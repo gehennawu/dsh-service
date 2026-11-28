@@ -14,17 +14,13 @@ const sameSelection = (left, right) => sameRoute(left, right) && left?.reasoning
 const effortSupported = (model, effort) => effort === undefined || (Array.isArray(model.reasoning?.efforts) && model.reasoning.efforts.some((level) => level.id === effort))
 const selectRoute = ({ provider, model, reasoningEffort }) => ({ provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
 
-const ZHIPU_WINDOW = /^已达到\s*[1-9]\d{0,2}\s*(?:小时|天|周|个月)\s*(?:的)?使用上限[。.]\s*您的限额将在\s*(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)\s*重置[。.]?$/
-const SUBSCRIPTION_WINDOW_ZH = /^(?:(?:您(?:的)?\s*)?(?:订阅|套餐)(?:的)?(?:用量|使用)?\s*(?:额度|配额|限额)(?:已)?(?:耗尽|用完|用尽)|(?:您)?已(?:达到|用完)(?:订阅|套餐)(?:的)?(?:使用上限|用量上限|额度))[。.!！]\s*(?:(?:您的)?(?:额度|配额|限额)将?在\s*)?(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)\s*(?:重置|恢复)[。.]?$/
-const SUBSCRIPTION_WINDOW_EN = /^(?:(?:you(?: have|['’]ve)? (?:hit|reached|exceeded) (?:your|the) (?:subscription|plan) (?:usage limit|quota|usage allowance))|(?:(?:your |the )?(?:subscription|plan) (?:usage limit|quota|usage allowance) (?:has been |is )?(?:reached|exhausted|used up|exceeded)))[.!]\s*(?:(?:your |the )?(?:quota|usage limit|usage allowance) (?:will reset|resets)|resets?) at\s+(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:Z| UTC)?[.!]?$/i
+const ZHIPU_QUOTA_HINT = /(?:已达到|超过).{0,32}(?:使用上限|用量上限)|(?:额度|限额|配额)(?:已)?(?:耗尽|用完|用尽)/
+const SUBSCRIPTION_QUOTA_HINT = /(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)(?:已)?(?:耗尽|用完|用尽)|(?:达到|超过|用完).{0,12}(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)|\b(?:hit|reached|exceeded) (?:your |the )?(?:subscription|plan) (?:usage limit|quota|usage allowance)\b|\b(?:subscription|plan) (?:usage limit|quota|usage allowance) (?:has been |is )?(?:reached|exhausted|used up|exceeded)\b/i
 
-// Only interpret a 429 error body; don't search arbitrary response text for words.
 function isQuotaFailure(provider, failure) {
   if (QUOTA_CODES.has(failure?.code)) return true
   if (failure?.code !== 'RATE_LIMIT' || typeof failure.message !== 'string' || failure.message.length > 4096) return false
-  const body = /^429(?:\s+|:\s*)([\s\S]+)$/.exec(failure.message)
-  if (!body) return false
-  let message = body[1].trim()
+  let message = failure.message.trim().replace(/^429(?:\s+|:\s*)/, '')
   let vendorCode
   if (message.startsWith('{')) {
     let response
@@ -34,14 +30,10 @@ function isQuotaFailure(provider, failure) {
     message = error?.message
   }
   if (typeof message !== 'string') return false
-  const reset = provider === 'zai-coding-cn'
-    ? ((vendorCode === '1308' || vendorCode === 1308) && ZHIPU_WINDOW.exec(message.trim()))
-    : SUBSCRIPTION_WINDOW_ZH.exec(message.trim()) ?? SUBSCRIPTION_WINDOW_EN.exec(message.trim())
-  if (!reset) return false
-  const timestamp = `${reset[1]}T${reset[2]}`
-  const date = new Date(`${timestamp}Z`)
-  // Check calendar validity without interpreting the provider's local timezone.
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === timestamp
+  if (provider === 'zai-coding-cn') {
+    return (vendorCode === '1308' || vendorCode === 1308) && ZHIPU_QUOTA_HINT.test(message)
+  }
+  return SUBSCRIPTION_QUOTA_HINT.test(message)
 }
 
 function decodeConfig(text) {

@@ -80,6 +80,7 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
   for (const [name, provider, error, final = error] of [
     ['flat', 'zai-coding-cn', `429 ${JSON.stringify({ code: '1308', message: text })}`],
     ['nested', 'zai-coding-cn', quota],
+    ['raw-json', 'zai-coding-cn', JSON.stringify({ code: 1308, message: '套餐额度已用完' })],
     ['colon', 'zai-coding-cn', `429: ${JSON.stringify({ code: '1308', message: text })}`],
     ['colon-rate-limit', 'zai-coding-cn', '429: Too Many Requests'],
     ['other-provider', 'primary', quota],
@@ -94,14 +95,14 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
     agent.model.select(route)
     await h.save(name)
     const forwarded = await h.fail(agent, { code: 'RATE_LIMIT', message: error, endMessage: final })
-    const expected = ['flat', 'nested', 'colon'].includes(name)
+    const expected = ['flat', 'nested', 'colon', 'raw-json', 'no-reset', 'invalid-reset'].includes(name)
     assert.equal(forwarded, !expected && name !== 'changed-final-error', name)
     assert.deepEqual(agent.model.current(), expected ? backup : route, name)
     assert.equal(agent.messages.length, expected ? 1 : 0, name)
   }
 })
 
-test('subscription keywords require explicit exhaustion and a concrete reset in the terminal 429', async (t) => {
+test('subscription keywords require explicit exhaustion in the terminal rate limit error', async (t) => {
   const h = await fixture(t)
   const en = "429 You’ve reached your subscription usage limit. Resets at 2026-11-27T00:57:36Z."
   const zh = '订阅额度已耗尽。您的额度将在 2026-11-27 00:57:36 重置。'
@@ -111,8 +112,10 @@ test('subscription keywords require explicit exhaustion and a concrete reset in 
     ['zh', structured(zh), true],
     ['temporary', '429 Too Many Requests. Resets at 2026-11-27T00:57:36Z.', false],
     ['generic-quota', '429 Quota exhausted. Resets at 2026-11-27T00:57:36Z.', false],
-    ['relative-delay', en.replace('at 2026-11-27T00:57:36Z', 'in 5 seconds'), false],
-    ['invalid-time', structured(zh.replace('11-27', '02-31')), false],
+    ['relative-delay', en.replace('at 2026-11-27T00:57:36Z', 'in 5 seconds'), true],
+    ['no-reset', '已达到套餐使用上限', true],
+    ['mentioned-plan', '429 Too Many Requests. Check your subscription quota.', false],
+    ['invalid-time', structured(zh.replace('11-27', '02-31')), true],
     ['changed-final', en, false, '429 Too Many Requests'],
   ]) {
     const agent = h.add(id)
