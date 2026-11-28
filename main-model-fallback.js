@@ -22,7 +22,7 @@ const SUBSCRIPTION_WINDOW_EN = /^(?:(?:you(?: have|['’]ve)? (?:hit|reached|exc
 function isQuotaFailure(provider, failure) {
   if (QUOTA_CODES.has(failure?.code)) return true
   if (failure?.code !== 'RATE_LIMIT' || typeof failure.message !== 'string' || failure.message.length > 4096) return false
-  const body = /^429\s+([\s\S]+)$/.exec(failure.message)
+  const body = /^429(?:\s+|:\s*)([\s\S]+)$/.exec(failure.message)
   if (!body) return false
   let message = body[1].trim()
   let vendorCode

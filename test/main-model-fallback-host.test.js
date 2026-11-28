@@ -80,6 +80,8 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
   for (const [name, provider, error, final = error] of [
     ['flat', 'zai-coding-cn', `429 ${JSON.stringify({ code: '1308', message: text })}`],
     ['nested', 'zai-coding-cn', quota],
+    ['colon', 'zai-coding-cn', `429: ${JSON.stringify({ code: '1308', message: text })}`],
+    ['colon-rate-limit', 'zai-coding-cn', '429: Too Many Requests'],
     ['other-provider', 'primary', quota],
     ['ordinary-rate', 'zai-coding-cn', message('1302', text)],
     ['ordinary-text', 'zai-coding-cn', message('1308', '请求过于频繁。您的限额将在 2026-11-27 00:57:36 重置。')],
@@ -92,7 +94,7 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
     agent.model.select(route)
     await h.save(name)
     const forwarded = await h.fail(agent, { code: 'RATE_LIMIT', message: error, endMessage: final })
-    const expected = name === 'flat' || name === 'nested'
+    const expected = ['flat', 'nested', 'colon'].includes(name)
     assert.equal(forwarded, !expected && name !== 'changed-final-error', name)
     assert.deepEqual(agent.model.current(), expected ? backup : route, name)
     assert.equal(agent.messages.length, expected ? 1 : 0, name)
