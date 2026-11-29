@@ -11128,6 +11128,131 @@ test('mobile adaptation immersive engine tolerates the 0.1.2-alpha.2 skeleton (b
 })
 
 
+test('mobile adaptation immersive engine climbs past stacked display:contents slot layers (0.2.3 brand wrapper around the scroll body)', async () => {
+  // 0.2.3-alpha.2 真机形状（2026-11-29 活体取证，长会话 room=19934px）：
+  //   root[data-phase] > body(.wSkVaW_body)
+  //     > [data-slot]（官方 hero.frame 槽位包裹层，display:contents）
+  //       > .q08b7a_layer（品牌像素鲸鱼层的 display:contents 包裹）
+  //         > scroller[data-conversation-scroll] > seat[data-composer-seat]
+  // 相位根比 scrollBody 高 3 层：旧实现「最多上溯两层」拿不到 data-phase，
+  // chatAvailable 恒 false ⇒ 手动滚动完全不触发沉浸（真机报告「怎么不生效了」）。
+  class FakeElement {
+    constructor(tag) {
+      this.tagName = tag; this.children = []; this.attributes = new Map()
+      this.style = {}; this.dataset = {}; this.parentNode = null; this.className = ''; this.listeners = new Map()
+    }
+    get isConnected() { let n = this; while (n.parentNode !== null) n = n.parentNode; return n === rootNode }
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c }
+    remove() { if (this.parentNode) { const i = this.parentNode.children.indexOf(this); if (i >= 0) this.parentNode.children.splice(i, 1); this.parentNode = null } }
+    setAttribute(k, v) { this.attributes.set(k, String(v)) }
+    getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null }
+    hasAttribute(k) { return this.attributes.has(k) }
+    removeAttribute(k) { this.attributes.delete(k) }
+    addEventListener(t, h) { (this.listeners.get(t) || this.listeners.set(t, new Set()).get(t)).add(h) }
+    removeEventListener(t, h) { this.listeners.get(t)?.delete(h) }
+    dispatch(t, event) { for (const h of this.listeners.get(t) || []) h(event || {}) }
+  }
+  const rootNode = new FakeElement('#root')
+  const head = new FakeElement('head'); rootNode.appendChild(head)
+  const bodyEl = new FakeElement('body'); rootNode.appendChild(bodyEl)
+  const htmlEl = new FakeElement('html'); rootNode.appendChild(htmlEl)
+  const frame = new FakeElement('div'); frame.className = 'pI_x6G_frame'; frame.setAttribute('data-sidebar-collapsed', '')
+  const centerCol = new FakeElement('div'); centerCol.className = 'centerCol'; frame.appendChild(centerCol)
+  bodyEl.appendChild(frame)
+
+  const convRoot = new FakeElement('div'); convRoot.setAttribute('data-phase', 'active')
+  const headerWrap = new FakeElement('div'); headerWrap.setAttribute('data-slot', 'conversation.session.header')
+  const headerEl = new FakeElement('header')
+  const bodyWrap = new FakeElement('div'); bodyWrap.className = 'wSkVaW_body'
+  const heroSlot = new FakeElement('div'); heroSlot.setAttribute('data-slot', 'conversation.hero.frame')
+  const brandLayer = new FakeElement('div'); brandLayer.className = 'q08b7a_layer'
+  const scroller = new FakeElement('div'); scroller.setAttribute('data-conversation-scroll', '')
+  const seat = new FakeElement('div'); seat.setAttribute('data-composer-seat', '')
+  headerWrap.appendChild(headerEl)
+  convRoot.appendChild(headerWrap)
+  convRoot.appendChild(bodyWrap)
+  bodyWrap.appendChild(heroSlot)
+  heroSlot.appendChild(brandLayer)
+  brandLayer.appendChild(scroller)
+  scroller.appendChild(seat)
+  centerCol.appendChild(convRoot)
+  scroller.scrollTop = 0
+  scroller.scrollHeight = 2000
+  scroller.clientHeight = 600
+
+  class FakeMutationObserver { constructor() {} observe() {} disconnect() {} }
+  globalThis.MutationObserver = FakeMutationObserver
+  globalThis.document = {
+    documentElement: htmlEl, head, body: bodyEl,
+    createElement: (tag) => new FakeElement(tag),
+    querySelector(selector) {
+      let found = null
+      const scan = (node) => { if (found === null && node.attributes?.has?.(selector.replace(/[[\]]/g, ''))) found = node; for (const c of node.children || []) scan(c) }
+      scan(rootNode)
+      return found
+    },
+    querySelectorAll(selector) {
+      const parts = selector.split(',').map((p) => p.trim()).filter(Boolean)
+      const found = []
+      const scan = (node) => {
+        if (node !== rootNode && parts.some((p) => /^\[[a-z-]+\]$/i.test(p) && node.attributes.has(p.slice(1, -1)))) found.push(node)
+        for (const c of node.children || []) scan(c)
+      }
+      scan(rootNode)
+      return found
+    },
+  }
+  const rpc = async (_channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0', instanceId: 'x' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+    if (endpoint === 'quota') return { ok: true, value: { serverTime: Date.now(), providers: [] } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+
+  const immersiveOn = () => htmlEl.attributes.has('data-dshsvc-immersive')
+  const freshGesture = () => htmlEl.dispatch('touchstart', {})
+  const dragTo = (targetY, step) => {
+    const dir = Math.sign(targetY - scroller.scrollTop)
+    let y = scroller.scrollTop
+    while ((dir > 0 && y < targetY) || (dir < 0 && y > targetY)) {
+      const next = Math.abs(targetY - y) < step ? targetY : y + dir * step
+      scroller.scrollTop = next
+      htmlEl.dispatch('scroll', { target: scroller })
+      y = next
+    }
+  }
+
+  try {
+    const renderer = createRenderer(rpc, { featureSettings: { mobileAdaptation: true }, services: { layout: { toggleSidebar() {}, closeDetails() {} } } })
+    globalThis.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+    globalThis.window.location = { search: '', reload() {} }
+    await renderer.load()
+
+    // 跨两层 display:contents 仍要找到相位根：会话可滚 → chatAvailable、头部标记打上
+    assert.equal(headerEl.attributes.has('data-dshsvc-chat-header'), true, 'header tag must land through the stacked slot layers')
+    assert.equal(heroSlot.attributes.has('data-dshsvc-chat-header'), false, 'display:contents slot wrapper must stay untagged')
+    assert.equal(brandLayer.attributes.has('data-dshsvc-chat-header'), false, 'brand layer must stay untagged')
+
+    freshGesture()
+    dragTo(264, 6)
+    assert.equal(immersiveOn(), true, 'manual downward scroll must still enter immersive')
+    freshGesture()
+    dragTo(240, 6)
+    assert.equal(immersiveOn(), false, 'manual upward scroll must reveal chrome')
+
+    await renderer.setFeature('mobileAdaptation', false)
+    assert.equal(htmlEl.attributes.has('data-dshsvc-mobile'), false)
+    assert.equal(htmlEl.attributes.has('data-dshsvc-immersive'), false)
+    assert.equal(headerEl.attributes.has('data-dshsvc-chat-header'), false)
+  } finally {
+    delete globalThis.document
+    delete globalThis.MutationObserver
+    delete globalThis.window.location.search
+  }
+})
+
 test('user reply jump: mounts the up-arrow above the to-bottom button, steps up through user replies on every click, and tears down on dispose', async () => {
   // 全平台引擎（与 mobileAdaptation 无关）：挂在官方 to-bottom 槽位（哈希前缀随包拆分
   // 漂移：rc.2 Md3f7G_ → 0.1.2-alpha.2 EvIC1a_，聊天视图迁进 dsh-client-ui-chat）内，

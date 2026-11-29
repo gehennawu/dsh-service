@@ -1110,9 +1110,14 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
         }
 
         /** 会话骨架三要素定位：全部官方属性钩子 + parentNode 走树，无类哈希。
-         *  0.1.2-alpha.2：官方把 scrollBody 包进新的 body 包裹层（.wSkVaW_body），
-         *  data-phase 落在根上（scroller 的祖父）；旧版则直接在父节点上。上溯
-         *  最多两层找 data-phase，命中即采纳该节点作 rootEl —— 两代形状通吃。 */
+         *  相位根与 scrollBody 之间可能隔着**任意层 display:contents 包裹**：0.1.2-alpha.2
+         *  只多一层 .wSkVaW_body；0.2.3 起官方槽位与品牌层还会再插 data-slot /
+         *  .q08b7a_layer（display:contents）——旧实现写死「最多上溯两层」会在最外层
+         *  包裹处折断，phase=null 让 chatAvailable 恒 false、沉浸整链哑火（2026-11-29
+         *  真机：长会话滑不动，scrollBody 祖先链 = q08b7a_layer → data-slot →
+         *  .wSkVaW_body[phase 根]）。改为沿祖先逐层找 data-phase，最多 8 层、遇
+         *  documentElement 即停；命中最近的相位根就采纳，不猜外层同名属性。 */
+        const PHASE_CLIMB_MAX = 8
         const chatContext = () => {
           let scroller = null
           try { scroller = document.querySelector('[data-conversation-scroll]') } catch (_) { return null }
@@ -1120,13 +1125,12 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           let rootEl = scroller.parentNode
           if (rootEl === null || rootEl === document.documentElement) return null
           let phase = null
-          try { phase = rootEl.getAttribute('data-phase') } catch (_) {}
           let cursor = rootEl
-          for (let depth = 0; phase === null && depth < 2; depth += 1) {
-            cursor = cursor === null || cursor === undefined ? null : cursor.parentNode
-            if (cursor === null || cursor === document.documentElement) break
-            try { phase = cursor.getAttribute('data-phase') } catch (_) { break }
-            if (phase !== null) rootEl = cursor
+          for (let depth = 0; cursor !== null && cursor !== undefined && cursor !== document.documentElement && depth < PHASE_CLIMB_MAX; depth += 1) {
+            let found = null
+            try { found = cursor.getAttribute('data-phase') } catch (_) { break }
+            if (found !== null) { rootEl = cursor; phase = found; break }
+            cursor = cursor.parentNode
           }
           return { scroller, rootEl, phase }
         }
