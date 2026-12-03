@@ -1075,8 +1075,8 @@ test('plugin configuration card saves feature switches and disabled features dis
   featureCardToggle.props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('feature-card-toggle').props['aria-expanded'], 'true')
-  // v0.39：卡片开关体 = 分组式 FeatureGroups（运行与观测/维护/交互/外部能力）。
-  assert.match(renderer.text('settings.plugin.item'), /服务控制（dsh-service）.*运行与观测.*健康诊断.*模型统计.*额度查询.*维护.*备份维护.*技能.*子代理.*会话管理.*交互.*任务通知.*移动端适配.*外部能力.*\/healthz 探活端点/)
+  // 卡片开关体 = 分组式 FeatureGroups（运行与观测/模型/维护/交互/外部能力）。
+  assert.match(renderer.text('settings.plugin.item'), /服务控制（dsh-service）.*运行与观测.*模型统计.*额度查询.*模型.*模型配置.*子代理模型.*主模型限额回退.*维护.*健康诊断.*会话管理.*技能管理.*备份维护.*交互.*任务通知.*移动端适配.*外部能力.*\/healthz 探活端点/)
   // v0.39：通知不再是顶层标签（配置→通知 常驻，功能关闭时仅置灰标注），
   // 所以这里只断言被关功能对应的内容不出现。
   assert.doesNotMatch(renderer.text('settings.section'), /模型统计|额度查询|备份维护/)
@@ -2664,7 +2664,7 @@ test('configuration page aggregates features and notifications without subpage m
     return out
   }
   assert.match(flattenNode(header), /配置/)
-  assert.match(flattenNode(header), /功能开关与任务通知设置。/)
+  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签管理。/)
   // 切到「通知」子页；任务通知功能关闭时页面保留并置灰标注。
   await renderer.findByTestId('config-tab-notifications').props.onClick()
   await renderer.flush()
@@ -6766,20 +6766,17 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   await renderer.flush()
 
   // 左列入口开关：默认关；开启注册 settings.section 条目（order 498），再关即注销。
-  // 开关与「额度查询」标题同一行，说明行（去掉「默认关闭；」前缀）紧贴开关之前。
+  // P0 收敛后，开关放在页头右侧 secondary 位，remote-quota-card 不再重复渲染开关或标题。
   const navSwitch = renderer.findByTestId('quota-nav-switch')
   assert.equal(navSwitch.props['aria-checked'], 'false')
   assert.equal(navSwitch.props['aria-label'], '设置页左列显示「额度查询」入口')
   assert.match(renderer.text('settings.section'), /开启后在设置页左侧标签显示入口/)
   assert.doesNotMatch(renderer.text('settings.section'), /默认关闭；/)
-  // 开关与标题同一行：两者是同一个 flex 行的直接子节点。
-  const titleRow = renderer.findByTestId('remote-quota-card').children.find(
-    (child) => child.props?.style?.display === 'flex'
-      && String(child.props.style.justifyContent) === 'space-between'
-      && JSON.stringify(child).includes('设置页左列显示「额度查询」入口'),
-  )
-  assert.ok(titleRow, 'the quota nav switch must sit on the card title row')
-  assert.equal(titleRow.props.style.alignItems, 'center')
+  const pageHeader = renderer.findByTestId('svc-page-header')
+  const quotaCard = renderer.findByTestId('remote-quota-card')
+  assert.equal(subtreeHas(pageHeader, 'quota-nav-switch'), true, 'the quota nav switch must sit in svc-page-header')
+  assert.equal(subtreeHas(quotaCard, 'quota-nav-switch'), false, 'embedded remote-quota-card must not repeat quota-nav-switch')
+  assert.doesNotMatch(nodeText(quotaCard), /额度查询/, 'embedded remote-quota-card must not duplicate the page title')
   assert.equal(renderer.registrations()['settings.section'].some((entry) => entry.id === 'dsh-service-quota'), false)
   navSwitch.props.onClick()
   await renderer.flush()
@@ -19235,8 +19232,10 @@ test('sidebar main panel: enabling it pairs main and sidebar.panellist with the 
   assert.equal(icon.node.props.width, 16)
   assert.equal(icon.node.props.height, 16)
   assert.equal(icon.node.props['aria-hidden'], 'true')
-  assert.equal(icon.node.props.fill, 'currentColor')
+  assert.equal(icon.node.props.fill, 'none')
+  assert.equal(icon.node.props.stroke, 'currentColor')
   assert.equal(icon.node.props.style.opacity, 1)
+  assert.deepEqual(icon.node.children.flat().map((node) => node.type), ['rect', 'rect', 'line', 'line'])
 })
 
 test('sidebar main panel: without the layout service it waits, then registers once layout arrives', async () => {
@@ -19944,4 +19943,150 @@ test('quota ring follows directory updates across adapted providers and hides on
   await renderer.flush()
   assert.equal(renderer.hasTest('quota-ring-trigger'), false)
   renderer.disposeFactory()
+})
+
+test('P0 hierarchy: diagnostics recheck stays inside health-card and models subtabs lift to ServicePanel', async () => {
+  const { rpc } = models3Fixture()
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+
+  // 维护 → 健康诊断：「重新诊断」在 health-card 内，不在 svc-page-header 内。
+  await openHealthPage(renderer)
+  assert.equal(subtreeHas(renderer.findByTestId('health-card'), 'diagnostics-recheck'), true)
+  assert.equal(subtreeHas(renderer.findByTestId('svc-page-header'), 'diagnostics-recheck'), false)
+
+  // 模型配置：快捷开关进 svc-page-header，models-tab-list 挂在 service-panel-root 下、不进 tab-panel；
+  // 嵌入式 models-page 不再嵌套第二层 data-dshsvc-root。
+  await openModelsPage(renderer)
+  assert.equal(subtreeHas(renderer.findByTestId('svc-page-header'), 'models-nav-switch'), true)
+  const panelRoot = renderer.findByTestId('service-panel-root')
+  const directTabList = panelRoot.children.find((child) => child?.props?.['data-testid'] === 'models-tab-list')
+  assert.ok(directTabList, 'models-tab-list must sit directly under service-panel-root')
+  assert.equal(subtreeHas(renderer.findByTestId('tab-panel'), 'models-tab-list'), false)
+  assert.equal(renderer.findByTestId('models-page').props['data-dshsvc-root'], undefined)
+})
+
+test('P0 hierarchy: all 4 standalone left-nav shortcut entries render data-dshsvc-root and svc-page-header', async () => {
+  const { rpc } = models3Fixture()
+  const renderer = createRenderer(rpc, {
+    mountOnly: ['settings.section'],
+    initialStorage: {
+      'dsh-service-shortcut-restart': 'true',
+      'dsh-service-shortcut-quota': 'true',
+      'dsh-service-shortcut-models': 'true',
+      'dsh-service-shortcut-sessions': 'true',
+    },
+  })
+  await renderer.load()
+  await settle(renderer)
+
+  assert.deepEqual(
+    renderer.registrations()['settings.section'].map((entry) => entry.id),
+    ['dsh-service', 'dsh-service-restart', 'dsh-service-quota', 'dsh-service-models', 'dsh-service-sessions'],
+  )
+  const sectionTrees = renderer.roots()[0]
+  assert.equal(sectionTrees.length, 5)
+  for (const standaloneTree of sectionTrees.slice(1)) {
+    assert.equal(standaloneTree.props['data-dshsvc-root'], '', 'each standalone shortcut root carries data-dshsvc-root')
+    assert.equal(subtreeHas(standaloneTree, 'svc-page-header'), true, 'each standalone shortcut renders SvcPageHeader')
+  }
+})
+
+test('P0 model config: home heading shrinks to 14px and expanded route detail drops duplicate 20px h3', async () => {
+  const { rpc } = models3Fixture()
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+
+  const providersRoot = renderer.findByTestId('model-providers')
+  let firstH3
+  const findFirstH3 = (node) => {
+    if (firstH3 !== undefined || node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const child of node) findFirstH3(child); return }
+    if (node.type === 'h3') { firstH3 = node; return }
+    for (const child of node.children || []) findFirstH3(child)
+  }
+  findFirstH3(providersRoot)
+  assert.ok(firstH3, 'Providers renders an h3 home title')
+  assert.equal(firstH3.props.style.fontSize, '14px')
+
+  const routeDetail = renderer.findByTestId('model-route-detail')
+  let oversizedH3 = false
+  let foundRouteCode = false
+  const inspectDetail = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const child of node) inspectDetail(child); return }
+    if (node.type === 'h3' && node.props?.style?.fontSize === '20px') oversizedH3 = true
+    if (node.type === 'code' && nodeText(node) === 'cpa') foundRouteCode = true
+    for (const child of node.children || []) inspectDetail(child)
+  }
+  inspectDetail(routeDetail)
+  assert.equal(oversizedH3, false, 'RouteDetail does not repeat a 20px provider h3')
+  assert.equal(foundRouteCode, true, 'RouteDetail compact header shows the route code')
+})
+
+test('P0 fixes: skill card uses --dsw-alias-border-l2 and backup count localizes in en', async () => {
+  const { default: fs } = await import('node:fs')
+  const { default: path } = await import('node:path')
+  const applySource = fs.readFileSync(path.join(process.cwd(), 'src/client/apply.js'), 'utf8')
+  assert.equal(applySource.includes('--dsh-alias-'), false)
+  assert.equal(applySource.includes('var(--dsw-alias-border-l2)'), true)
+
+  const fixture = createSkillsRpcFixture()
+  const skillsRenderer = baseSkillRenderer(fixture)
+  await skillsRenderer.load()
+  skillsRenderer.mount('settings.section')
+  skillsRenderer.findButton('维护').props.onClick()
+  await skillsRenderer.flush()
+  skillsRenderer.findButton('技能').props.onClick()
+  await settle(skillsRenderer, 3)
+  assert.equal(skillsRenderer.findByTestId('skill-entry-alpha').props.style.border, '1px solid var(--dsw-alias-border-l2)')
+
+  let backupItems = [
+    { id: 'b1', name: 'dsh-backup-1.tar.gz', createdAt: 1700000000000, sizeBytes: 1024, dshVersion: '0.2.3-alpha.3' },
+  ]
+  const backupRenderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.2.3-alpha.3', instanceId: 'i' } }
+    if (endpoint === 'check-update') return { ok: false, error: 'offline' }
+    if (endpoint === 'health') return { ok: true, value: { uptime: 0, rss: 0, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: backupItems, totalBytes: backupItems.reduce((sum, item) => sum + item.sizeBytes, 0) } }
+    return { ok: true, value: {} }
+  })
+  await backupRenderer.load()
+  await backupRenderer.findButton('维护').props.onClick()
+  await backupRenderer.flush()
+  await backupRenderer.findButton('备份维护').props.onClick()
+  await settle(backupRenderer, 3)
+  backupRenderer.setLocale('en')
+  await settle(backupRenderer)
+  assert.match(backupRenderer.text('settings.section'), /1 backup/)
+  assert.doesNotMatch(backupRenderer.text('settings.section'), /份/)
+
+  backupItems = [
+    { id: 'b1', name: 'dsh-backup-1.tar.gz', createdAt: 1700000000000, sizeBytes: 1024, dshVersion: '0.2.3-alpha.3' },
+    { id: 'b2', name: 'dsh-backup-2.tar.gz', createdAt: 1700001000000, sizeBytes: 2048, dshVersion: '0.2.3-alpha.3' },
+  ]
+  await backupRenderer.setLocale('zh')
+  await settle(backupRenderer)
+  // Trigger backup-list refresh by toggling locale or remounting maintenance tab cleanly via fresh reload
+  backupRenderer.disposeFactory()
+
+  const twoRenderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.2.3-alpha.3', instanceId: 'i' } }
+    if (endpoint === 'check-update') return { ok: false, error: 'offline' }
+    if (endpoint === 'health') return { ok: true, value: { uptime: 0, rss: 0, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: backupItems, totalBytes: 3072 } }
+    return { ok: true, value: {} }
+  })
+  await twoRenderer.load()
+  await twoRenderer.findButton('维护').props.onClick()
+  await twoRenderer.flush()
+  await twoRenderer.findButton('备份维护').props.onClick()
+  await settle(twoRenderer, 3)
+  twoRenderer.setLocale('en')
+  await settle(twoRenderer)
+  assert.match(twoRenderer.text('settings.section'), /2 backups/)
+  assert.doesNotMatch(twoRenderer.text('settings.section'), /份/)
 })

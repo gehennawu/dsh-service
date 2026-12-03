@@ -3,7 +3,7 @@
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；正文与拆分前
 // 逐字节一致。upgradeInFlight/runtimeEnvState 两个 let 的区域外读写经访问器暴露
 // （isUpgradeInFlight/setUpgradeInFlight/getRuntimeEnvState），let 本体留在厂内保持单事实源。
-function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle }) {
+function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle }) {
   const { useState, useEffect } = React
       const recoveryListeners = new Set()
       let recoveryState = { status: 'idle', elapsedMs: 0 }
@@ -330,7 +330,7 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
 
       // 重启区块：设置面板「重启」标签与设置页左列底部的专属入口共用，状态取自共享重启流。
       // showNavToggle 仅「重启」标签传入：控制设置页左列入口是否显示（默认关闭）。
-      function RestartSection({ showNavToggle }) {
+      function RestartSection({ showNavToggle, standalone = false }) {
         const translate = useTranslation()
         const flow = useRestartFlow()
         const runtimeEnv = useRuntimeEnv()
@@ -348,15 +348,46 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
         const card = svcCardStyle()
         const displaySurface = svcSurfaceStyle()
         const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' }
+        const navSwitch = showNavToggle === true
+          ? (SvcShortcutToggle
+              ? React.createElement(SvcShortcutToggle, { testId: 'restart-nav-switch', label: translate('restart.navToggle'), hint: translate('restart.navToggleHint'), checked: navEnabled, onToggle: () => setNavEnabled(!navEnabled) })
+              : React.createElement('button', {
+                  type: 'button',
+                  role: 'switch',
+                  'data-testid': 'restart-nav-switch',
+                  'aria-checked': String(navEnabled),
+                  'aria-label': translate('restart.navToggle'),
+                  title: translate('restart.navToggle'),
+                  onClick: () => setNavEnabled(!navEnabled),
+                  style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
+                }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: navEnabled ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: navEnabled ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
+          : null
+        const renderSectionHeader = () => {
+          if (standalone === true) return null
+          return SvcSectionHeader
+            ? React.createElement(SvcSectionHeader, { title: translate('restart.title'), action: navSwitch })
+            : React.createElement('div', { style: sectionTitle }, translate('restart.title'))
+        }
+        const wrapStandalone = (inner) => {
+          if (standalone !== true) return inner
+          const headerNode = SvcPageHeader
+            ? React.createElement(SvcPageHeader, { title: translate('restart.title') })
+            : React.createElement('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
+                React.createElement('div', { className: 'dshsvc-page-header-row' },
+                  React.createElement('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, translate('restart.title'))))
+          return React.createElement('div', { 'data-dshsvc-root': '', className: 'dshsvc-page' },
+            headerNode,
+            React.createElement('div', { style: { padding: '14px 2px 2px', color: 'var(--dsw-alias-label-primary)' } }, inner))
+        }
 
         // 重启后提示：桌面端（宿主由应用托管）与手动启动环境都不会自动拉起，等待文案换成
         // 各自的指引；托管环境仍示「服务恢复后自动刷新」。
         const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
         if (flow.stage === 2) {
-          return React.createElement('div', { 'data-testid': 'restart-card', style: card },
-            React.createElement('div', { style: sectionTitle }, translate('restart.title')),
+          return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
+            renderSectionHeader(),
             React.createElement('p', { style: { margin: 0, fontSize: '13px' } }, translate('restart.sent')),
-            React.createElement('p', { style: hint }, translate(desktopManaged ? 'restart.sentDesktopHint' : runtimeEnv !== null && runtimeEnv.manualStartLikely === true ? 'restart.sentManualHint' : 'restart.sentHint')))
+            React.createElement('p', { style: hint }, translate(desktopManaged ? 'restart.sentDesktopHint' : runtimeEnv !== null && runtimeEnv.manualStartLikely === true ? 'restart.sentManualHint' : 'restart.sentHint'))))
         }
 
         const activityLabels = {
@@ -386,8 +417,8 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
           : null
 
         // 重启按钮区块
-        return React.createElement('div', { 'data-testid': 'restart-card', style: card },
-          React.createElement('div', { style: sectionTitle }, translate('restart.title')),
+        return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
+          renderSectionHeader(),
           React.createElement('div', { 'data-testid': 'restart-region', style: displaySurface },
             React.createElement('p', { style: { margin: 0, fontSize: '13px' } }, translate('restart.description')),
             manualWarn,
@@ -408,22 +439,8 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
                     : null
             ),
             flow.stage === 1 ? React.createElement('p', { style: hint }, translate('restart.idleHint')) : null,
-            flow.error ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, String(flow.error)) : null,
-            showNavToggle
-              ? React.createElement('div', { style: { marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
-                  React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-                    React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, translate('restart.navToggle')),
-                    React.createElement('span', { style: hint }, translate('restart.navToggleHint'))),
-                  React.createElement('button', {
-                    type: 'button',
-                    role: 'switch',
-                    'data-testid': 'restart-nav-switch',
-                    'aria-checked': String(navEnabled),
-                    onClick: () => setNavEnabled(!navEnabled),
-                    style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-                  }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: navEnabled ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: navEnabled ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
-              : null)
-        )
+            flow.error ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, String(flow.error)) : null)
+        ))
       }
   // 区域外读写 upgradeInFlight/runtimeEnvState 两个 let 的访问器：let 本体留在厂内单事实源，
   // ServicePanel 升级两段式与健康快照经此跨界（原裸赋值/裸读的等价替换）。

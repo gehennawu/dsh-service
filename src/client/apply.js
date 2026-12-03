@@ -286,11 +286,17 @@
         { id: 'notifications', labelKey: 'tabs.notifications' },
         { id: 'navOrder', labelKey: 'tabs.navOrder' },
       ]
+      const getVisibleModelTabs = (features, hasFallback) => [
+        ...(features.modelCatalog !== false ? [{ id: 'providers', labelKey: 'tabs.providers' }] : []),
+        ...(features.subagentRoute !== false ? [{ id: 'subagent', labelKey: 'tabs.subagentRoute' }] : []),
+        ...(hasFallback ? [{ id: 'fallback', labelKey: 'mainModelFallback.label' }] : []),
+      ]
       // v0.39 页面元数据：每页一行描述（标题复用 tabs.* 词条）。
       // 概览/模型统计/维护/额度/诊断页 的描述取消（undefined = 不渲染），仅配置页保留一行。
       const PAGE_DESCRIPTIONS = {
         configuration: 'page.configuration.desc',
       }
+      const SVC_TAB_PANEL_STYLE = { padding: '14px 2px 2px', color: 'var(--dsw-alias-label-primary)' }
       /** 页面头部基元：非吸附轻量标题 + 一行描述；主操作位由各页逐步接入（action prop）。 */
       function SvcPageHeader({ title, description, action, secondary }) {
         return React.createElement('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
@@ -299,6 +305,30 @@
             action !== undefined && action !== null ? action : null,
             secondary !== undefined && secondary !== null ? React.createElement('div', { className: 'dshsvc-page-secondary', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, secondary) : null),
           description ? React.createElement('p', { className: 'dshsvc-page-desc', style: { margin: '2px 0 0', fontSize: '12px', color: 'var(--dsh-svc-text-muted)', lineHeight: 1.5 } }, description) : null)
+      }
+      /** 区块标题行基元：统一子页/区块首行 14px 标题与右侧操作或快捷入口开关。 */
+      function SvcSectionHeader({ title, action, testId, style }) {
+        return React.createElement('div', {
+          style: Object.assign({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }, style),
+        },
+          React.createElement('div', { ...(testId !== undefined ? { 'data-testid': testId } : {}), style: { fontSize: '14px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, title),
+          action !== undefined && action !== null ? action : null)
+      }
+      /** 四处设置页左列快捷入口的统一开关控件。 */
+      function SvcShortcutToggle({ testId, label, hint: toggleHint, checked, onToggle }) {
+        const isChecked = checked === true
+        return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
+          React.createElement('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, toggleHint),
+          React.createElement('button', {
+            type: 'button',
+            role: 'switch',
+            'data-testid': testId,
+            'aria-checked': String(isChecked),
+            'aria-label': label,
+            title: label,
+            onClick: onToggle,
+            style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${isChecked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: isChecked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
+          }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: isChecked ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: isChecked ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
       }
       /** 导航条基元：variant 'primary' = 分段条（激活=反色块），'sub' = 下划线子标签。
        * items=[{id,label,icon?,warning?,badge?}]；role=tablist/tab + aria-selected，
@@ -389,10 +419,10 @@
       }
       // v0.39 快捷入口收敛为三个（用户点名）：重启/额度查询/会话管理，各自独立开关、默认关。
       // 技能与子代理的左列入口撤销（维护页内仍有完整功能）；存储键统一迁到 shortcut-* 命名。
-      const restartNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-restart', legacyStorageKey: 'dsh-service-restart-nav', sectionId: 'dsh-service-restart', order: 499, labelKey: 'nav.restart', renderContent: () => React.createElement(RestartSection, null) })
+      const restartNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-restart', legacyStorageKey: 'dsh-service-restart-nav', sectionId: 'dsh-service-restart', order: 499, labelKey: 'nav.restart', renderContent: () => React.createElement(RestartSection, { standalone: true }) })
       const quotaNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-quota', legacyStorageKey: 'dsh-service-quota-nav', sectionId: 'dsh-service-quota', order: 498, labelKey: 'tabs.quota', feature: 'quotaLookup', renderContent: () => React.createElement(QuotaSection, null) })
       const modelsNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-models', legacyStorageKey: 'dsh-service-models-nav', sectionId: 'dsh-service-models', order: 497, labelKey: 'tabs.models', renderContent: () => React.createElement(ModelsSection, { SubagentSection, FallbackSection: mainModelFallback.SettingsSection }) })
-      const sessionsNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-sessions', legacyStorageKey: 'dsh-service-sessions-nav', sectionId: 'dsh-service-sessions', order: 495, labelKey: 'tabs.sessions', feature: 'sessionManager', renderContent: () => React.createElement(SessionsSection, null) })
+      const sessionsNavToggle = createNavEntryToggle({ storageKey: 'dsh-service-shortcut-sessions', legacyStorageKey: 'dsh-service-sessions-nav', sectionId: 'dsh-service-sessions', order: 495, labelKey: 'tabs.sessions', feature: 'sessionManager', renderContent: () => React.createElement(SessionsSection, { standalone: true }) })
       // ── 批量补全共享状态：跨标签/设置面板开关存活（宿主任务本身不随 UI 停止）──
       // ── 批量补全共享状态：正文已抽至 src/client/skills-batch-shared.js（工厂作用域分片）；
       // 工厂调用点在「技能管理」段 resolveSkillModelChoice 定义之后（模型目录三件套按值传入）。
@@ -417,7 +447,7 @@
       // ── 版本/重启流子系统：已整段抽至 src/client/version-restart.js（工厂作用域分片，
       // 清单见 scripts/client-source.mjs）。返回值解构回原名供 ServicePanel/导航入口/覆盖层消费；
       // upgradeInFlight/runtimeEnvState 两个 let 经访问器跨界（见下方调用点的 is/set/get 改写）。
-      const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle })
+      const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle })
 
       // ── 额度核心：已整段抽至 src/client/quota-core.js（工厂作用域分片，清单见
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。
@@ -1557,13 +1587,14 @@
       }
 
       // ─── 功能开关分组（v0.39）：配置页与官方插件卡共用的分组事实源 ──────────
-      // 运行/观测 + 维护 + 交互 三组默认展开；外部（/healthz）默认折叠。
+      // 分组按现行六页导航归属对齐（运行与观测 / 模型配置 / 维护 / 交互 / 外部能力）。
       // 两处共用同一分组与同一写入路径（featureScope.set，行级 saving 锁）。
       const FEATURE_GROUPS = [
-        ['features.group.runtime', ['healthDiagnostics', 'modelUsage', 'quotaLookup'], true],
-        ['features.group.maintenance', ['backupMaintenance', 'skillManager', 'subagentRoute', 'mainModelFallback', 'sessionManager', 'modelCatalog'], true],
-        ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel'], true],
-        ['features.external', ['healthz'], false],
+        ['features.group.runtime', ['modelUsage', 'quotaLookup']],
+        ['features.group.models', ['modelCatalog', 'subagentRoute', 'mainModelFallback']],
+        ['features.group.maintenance', ['healthDiagnostics', 'sessionManager', 'skillManager', 'backupMaintenance']],
+        ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel']],
+        ['features.external', ['healthz']],
       ]
       function FeatureGroups() {
         const translate = useTranslation()
@@ -2514,7 +2545,7 @@
         // 自带描述/用法/无效行（左列）+ 右侧开关列，注释块铺满全宽垫底。
         // 条目默认折叠：头部行只剩折叠箭头 + 名称徽标行（可点，独立开合）；描述/用法/开关/
         // 注释都进折叠体。无效 ⚠ 行是警告不是细节，折叠态也照常露出。
-        const entryCard = { border: '1px solid var(--dsh-alias-border-l2)', borderRadius: '10px', padding: '11px 13px', marginBottom: '8px', background: 'var(--dsh-svc-card-bg)' }
+        const entryCard = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', padding: '11px 13px', marginBottom: '8px', background: 'var(--dsh-svc-card-bg)' }
 
         const renderEntry = (entry) => {
           const expanded = expandedSkillIds.includes(entry.id)
@@ -2711,23 +2742,37 @@
         // 维护子页统一用卡式容器（同 subagent-section 的 cardStyle / restart-card 的 card），
         // 使本页首块与其它子页一样从 tab-panel 内容顶开始、底部留出同量留白。
         return React.createElement('div', { 'data-testid': 'skills-section', style: svcCardStyle() },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
-            React.createElement('input', { 'data-testid': 'skills-filter', value: filterText, placeholder: translate('skills.filter'), onChange: (event) => setFilterText(event.target.value), style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '200px' } }),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
+          React.createElement(SvcSectionHeader, {
+            title: translate('tabs.skills'),
+            action: React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
               // 条目默认折叠：一键全开/全收当前可见条目（过滤后只作用于命中的那些）。
               React.createElement('button', { type: 'button', 'data-testid': 'skills-expand-all', 'data-variant': 'neutral', disabled: visibleEntries.length === 0, style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px', cursor: visibleEntries.length === 0 ? 'default' : 'pointer', opacity: visibleEntries.length === 0 ? 0.55 : 1 }), onClick: () => toggleAllVisible() }, allVisibleExpanded ? translate('skills.collapseAll') : translate('skills.expandAll')),
               // v0.39：技能的设置页左列入口已撤销（维护页内有完整功能），只剩刷新按钮。
               // v0.39 统一：刷新钮三胞胎（usage/skills/sessions）同一紧凑 neutral 视觉。
-              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px' }), onClick: () => void load() }, '↻'))),
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px' }), onClick: () => void load() }, '↻')),
+          }),
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' } },
+            React.createElement('input', { 'data-testid': 'skills-filter', value: filterText, placeholder: translate('skills.filter'), onChange: (event) => setFilterText(event.target.value), style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '200px' } }),
+            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), style: { fontSize: '12px', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid ' + (batchCardOpen ? 'var(--dsw-alias-label-dimmed)' : 'var(--dsh-svc-border-strong)'), background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer' } }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
           loading && data === null ? React.createElement('p', { style: hint }, '…') : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
-          data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), style: { margin: '0 0 12px', fontSize: '12px', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid ' + (batchCardOpen ? 'var(--dsw-alias-label-dimmed)' : 'var(--dsh-svc-border-strong)'), background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer' } }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null,
           batchCardOpen && data !== null && data.llmAvailable ? renderBatchCard() : null,
           renderGroups())
       }
 
       function QuotaSection() {
-        return React.createElement(RemoteQuotaCard, null)
+        const translate = useTranslation()
+        const [quotaNav, setQuotaNav] = quotaNavToggle.useEnabled()
+        const navSwitch = React.createElement(SvcShortcutToggle, {
+          testId: 'quota-nav-switch',
+          label: translate('quota.navToggle'),
+          hint: translate('quota.navToggleHint'),
+          checked: quotaNav,
+          onToggle: () => setQuotaNav(!quotaNav),
+        })
+        return React.createElement('div', { 'data-dshsvc-root': '', className: 'dshsvc-page' },
+          React.createElement(SvcPageHeader, { title: translate('quota.cardTitle'), secondary: navSwitch }),
+          React.createElement('div', { style: SVC_TAB_PANEL_STYLE }, React.createElement(RemoteQuotaCard, { embedded: true })))
       }
 
       // ─── 会话管理（v0.35）：列表/搜索/详情/导出/归档/删除 ──────────────────
@@ -2943,7 +2988,7 @@
       }
       if (sessionMarkdownText !== null) console.info('[dsh-service-md] session detail markdown renderer ready')
 
-      function SessionsSection() {
+      function SessionsSection({ standalone = false } = {}) {
         const translate = useTranslation()
         const { useState, useEffect, useRef } = React
         const [navEnabled, setNavEnabled] = sessionsNavToggle.useEnabled()
@@ -4191,24 +4236,18 @@
                 React.createElement('button', { type: 'button', 'data-testid': 'sessions-delete-confirm', style: dangerSolidButton, disabled: deleting, onClick: () => void confirmDelete() }, deleting ? translate('sessions.status.working') : translate('sessions.delete.confirm')))))
         }
 
+        const navSwitch = React.createElement(SvcShortcutToggle, {
+          testId: 'sessions-nav-switch',
+          label: translate('sessions.navToggle'),
+          hint: translate('sessions.navToggleHint'),
+          checked: navEnabled,
+          onToggle: () => setNavEnabled(!navEnabled),
+        })
+
         // 根节点带 testid（与 remote-quota-card / restart-card / skills-section 一致），
         // 便于真机取证与结构断言定位这一块；此前是唯一没有根 testid 的顶层页块。
-        return React.createElement('div', { 'data-testid': 'sessions-section', style: svcCardStyle() },
-          React.createElement('div', { style: sectionTitle }, translate('sessions.title')),
-          // v0.35 用户点名：设置页左列入口开关放在面板靠上、筛选标签之前。
-          // v0.39 统一：与重启/额度同款胶囊开关（此前是复选框，与其他入口开关不一致）。
-          React.createElement('div', { 'data-testid': 'sessions-nav-toggle', style: { margin: '2px 0 8px' } },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } },
-              React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-                React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, translate('sessions.navToggle'))),
-              React.createElement('button', {
-                type: 'button',
-                role: 'switch',
-                'data-testid': 'sessions-nav-switch',
-                'aria-checked': String(navEnabled),
-                onClick: () => setNavEnabled(!navEnabled),
-                style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-              }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: navEnabled ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: navEnabled ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))),
+        const sectionNode = React.createElement('div', { 'data-testid': 'sessions-section', style: svcCardStyle() },
+          standalone === true ? null : React.createElement(SvcSectionHeader, { title: translate('sessions.title'), action: navSwitch }),
           React.createElement('div', { 'data-testid': 'sessions-toolbar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px' } },
             (['all', 'archived', 'deleted']).map((key) => React.createElement('button', { key, type: 'button', 'data-testid': 'sessions-filter-' + key, style: { ...chipButton, background: filter === key ? 'var(--dsh-svc-tab-active-bg)' : 'transparent', color: filter === key ? 'var(--dsh-svc-tab-active-text)' : 'var(--dsw-alias-label-primary)', fontWeight: filter === key ? 650 : 400 }, onClick: () => changeFilter(key) }, translate('sessions.filter.' + key))),
             React.createElement('select', { 'data-testid': 'sessions-sort', style: selectStyle, value: sort, onChange: (event) => setSort(event.target.value) },
@@ -4265,7 +4304,7 @@
                 title: translate('sessions.search.clear'),
                 'aria-label': translate('sessions.search.clear'),
                 onClick: () => { if (search === '') return; invalidateSearch(); setSearch('') },
-                style: { position: 'absolute', right: '7px', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, border: 0, borderRadius: '50%', background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px', lineHeight: 1, cursor: 'pointer' },
+                style: { position: 'absolute', right: '7px', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, border: 0, ...fullRound('50%'), background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px', lineHeight: 1, cursor: 'pointer' },
               }, '×') : null),
             filter === 'all' ? React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap', userSelect: 'none', cursor: 'pointer' } },
               React.createElement('input', { type: 'checkbox', 'data-testid': 'sessions-search-archived', checked: searchScopeArchived, onChange: (event) => { const next = event.target.checked; if (next === searchScopeArchived) return; invalidateSearch(search.trim() !== ''); setSearchScopeArchived(next) } }),
@@ -4294,9 +4333,15 @@
           renderArchiveModal(),
           renderDeleteModal(),
           renderClearModal())
+        if (standalone === true) {
+          return React.createElement('div', { 'data-dshsvc-root': '', className: 'dshsvc-page' },
+            React.createElement(SvcPageHeader, { title: translate('sessions.title'), secondary: navSwitch }),
+            React.createElement('div', { style: SVC_TAB_PANEL_STYLE }, sectionNode))
+        }
+        return sectionNode
       }
 
-      function RemoteQuotaCard() {
+      function RemoteQuotaCard({ embedded = false } = {}) {
         const translate = useTranslation()
         const { value: features } = useFeatures()
         const [quotaNav, setQuotaNav] = quotaNavToggle.useEnabled()
@@ -4598,21 +4643,18 @@
         // 注意 `RemoteQuotaCard` 还被设置页左列快捷入口直接复用（`renderContent` 原样挂进
         // `settings.section` 槽位、外层无包裹），`card` 的 padding/margin 在两个场景下都成立。
         return React.createElement('div', { 'data-testid': 'remote-quota-card', style: svcCardStyle() },
-          // 标题行：左「额度查询」，右「说明 + 左列入口胶囊开关」；开关与标题同一行，说明紧贴开关之前。
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' } },
-            React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('quota.cardTitle')),
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 } },
-              React.createElement('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, translate('quota.navToggleHint')),
-              React.createElement('button', {
-                type: 'button',
-                role: 'switch',
-                'data-testid': 'quota-nav-switch',
-                'aria-checked': String(quotaNav),
-                'aria-label': translate('quota.navToggle'),
-                title: translate('quota.navToggle'),
-                onClick: () => setQuotaNav(!quotaNav),
-                style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${quotaNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: quotaNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-              }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: quotaNav ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: quotaNav ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))),
+          embedded === true
+            ? null
+            : React.createElement(SvcSectionHeader, {
+                title: translate('quota.cardTitle'),
+                action: React.createElement(SvcShortcutToggle, {
+                  testId: 'quota-nav-switch',
+                  label: translate('quota.navToggle'),
+                  hint: translate('quota.navToggleHint'),
+                  checked: quotaNav,
+                  onToggle: () => setQuotaNav(!quotaNav),
+                }),
+              }),
           configError !== '' ? React.createElement('p', { 'data-testid': 'quota-config-error', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, configError) : null,
           // 「调整排序」开关（形状照搬设置栏标签管理页：展开列表 + 拖拽/↑↓/显隐 + 恢复默认/保存）。
           ...(adaptedRows.length >= 2
@@ -5224,6 +5266,8 @@
         useTranslation,
         rpcCall,
         SvcTabs,
+        SvcPageHeader,
+        SvcShortcutToggle,
         // 传 hook 本身而不是快照：ModelsSection 在自己的渲染期调用它，才能随开关热更新
         // （工厂这里位于 ServicePanel 之外，拿不到它的局部 features 快照）。
         useFeatures,
@@ -6075,7 +6119,7 @@
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const card = svcCardStyle()
         const displaySurface = svcSurfaceStyle()
-        const tabPanel = { padding: '14px 2px 2px', color: 'var(--dsw-alias-label-primary)' }
+        const tabPanel = SVC_TAB_PANEL_STYLE
         const inlineTab = { background: 'transparent', color: 'var(--dsw-alias-label-secondary)', border: 0, borderBottom: '2px solid transparent', padding: '8px 10px', cursor: 'pointer', fontSize: '13px', fontWeight: 550, transition: 'color 120ms, border-color 120ms' }
         const inlineTabActive = { color: 'var(--dsw-alias-brand-primary)', borderBottom: '2px solid var(--dsw-alias-brand-primary)', fontWeight: 700 }
         // 模型列表头部的紧凑口径切换：沿用下划线标签语言，但按 11px 行高缩比。
@@ -6799,9 +6843,10 @@
               : null)
           : null
 
+        const diagnosticsRecheckButton = React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', style: neutral, onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))
         const healthBlock = React.createElement('div', { key: 'health-section', 'data-testid': 'health-card', style: card },
-          // 区块标题恢复（健康诊断并入维护子页后页头统一为「维护」，与备份子页的「备份管理」同构）。
-          React.createElement('div', { style: sectionTitle }, translate('tabs.health')),
+          // 区块标题与「重新诊断」同归健康诊断子页内，不再越级放到「维护」父页头。
+          React.createElement(SvcSectionHeader, { title: translate('tabs.health'), action: diagnosticsRecheckButton }),
           healthSummaryBlock,
           pluginIssueBlock,
           permissionBlock)
@@ -6871,7 +6916,7 @@
                 React.createElement('p', { style: Object.assign({}, hint, { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }) }, translate('backup.description')),
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap' } },
                   React.createElement('span', { style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('backup.total', { size: formatSize(backups.totalBytes) })),
-                  backups.items.length > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, `${backups.items.length} 份`) : null)),
+                  backups.items.length > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate(backups.items.length === 1 ? 'backup.countOne' : 'backup.countMany', { count: backups.items.length })) : null)),
               React.createElement('div', { 'data-testid': 'backup-toolbar-actions', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                 React.createElement('button', {
                   type: 'button',
@@ -7289,7 +7334,10 @@
         // 非法/被功能关闭的值按白名单顺序回退到首个可用页；全关返回 null（重启恒开，实际不会发生）。
         // 配置页恒开在 features，无子页记忆（用户点名）。
         const [maintenanceTab, setMaintenanceTab] = useState('subagent')
+        const [modelsTab, setModelsTab] = useState('providers')
         const [configTab, setConfigTab] = useState('features')
+        const [quotaNav, setQuotaNav] = quotaNavToggle.useEnabled()
+        const [modelsNav, setModelsNav] = modelsNavToggle.useEnabled()
         useEffect(() => {
           let stored = null
           try { stored = localStorage.getItem('dsh-service-maintenance-tab') } catch (_) {}
@@ -7305,18 +7353,25 @@
         }
         const primaryTabs = getVisiblePrimaryTabs(features, tabWarnings)
         const maintenanceTabs = getVisibleMaintenanceTabs(features)
+        const visibleModelTabs = getVisibleModelTabs(features, Boolean(mainModelFallback.SettingsSection))
         const warningTabs = primaryTabs.filter((item) => item.warning).map((item) => translate(item.labelKey))
         const visiblePrimaryTab = primaryTabs.some((item) => item.id === activeTab) ? activeTab : 'overview'
         const visibleMaintenanceTab = normalizeMaintenanceTab(maintenanceTab, features)
+        const visibleModelsTab = visibleModelTabs.some((item) => item.id === modelsTab) ? modelsTab : (visibleModelTabs[0]?.id ?? null)
+        const pageHeaderSecondary = visiblePrimaryTab === 'quota'
+          ? React.createElement(SvcShortcutToggle, { testId: 'quota-nav-switch', label: translate('quota.navToggle'), hint: translate('quota.navToggleHint'), checked: quotaNav, onToggle: () => setQuotaNav(!quotaNav) })
+          : visiblePrimaryTab === 'models'
+            ? React.createElement(SvcShortcutToggle, { testId: 'models-nav-switch', label: translate('models.navToggle'), hint: translate('models.navToggleHint'), checked: modelsNav, onToggle: () => setModelsNav(!modelsNav) })
+            : null
         const tabContent = visiblePrimaryTab === 'overview'
           ? overviewBlock
           : visiblePrimaryTab === 'usage'
             ? usageBlock
             : visiblePrimaryTab === 'quota'
-              ? React.createElement(RemoteQuotaCard, null)
+              ? React.createElement(RemoteQuotaCard, { embedded: true })
             : visiblePrimaryTab === 'models'
               // SubagentSection 是 apply 内后置的函数声明；此处只在渲染期求值，不受声明顺序影响。
-              ? React.createElement(ModelsSection, { SubagentSection, FallbackSection: mainModelFallback.SettingsSection })
+              ? React.createElement(ModelsSection, { SubagentSection, FallbackSection: mainModelFallback.SettingsSection, embedded: true, activeTab: visibleModelsTab, onTabChange: setModelsTab })
             : visiblePrimaryTab === 'maintenance'
               ? (visibleMaintenanceTab === null
                   ? React.createElement('div', { 'data-testid': 'maintenance-empty', style: displaySurface }, translate('maintenance.empty'))
@@ -7339,7 +7394,9 @@
                 ? React.createElement(SettingsNavOrderSection, null)
                 // FeatureGroups 的根不带卡式内边距（官方插件卡共用该组件），配置页在这里补上，
                 // 使本页首块与其它页一样从 tab-panel 内容顶开始（原先靠 marginTop:10px 下沉 10px）。
-                : React.createElement('div', { style: card }, React.createElement(FeatureGroups, null))
+                : React.createElement('div', { style: card },
+                    React.createElement('div', { style: sectionTitle }, translate('tabs.features')),
+                    React.createElement(FeatureGroups, null))
         // v0.39：根节点带 data-dshsvc-root 作用域锚（焦点环/降动效/reduced-motion 都挂在它下）、
         // data-dshsvc-page 记录当前内部页、dshsvc-page 类收 800px 内容宽。导航渲染收敛到
         // SvcTabs 基元（role=tablist/tab + aria-selected）；旧 group/tray/top-tab 结构已移除。
@@ -7364,14 +7421,22 @@
             ariaLabel: translate('nav.label'),
           }),
           // 页面头部：标题随当前页切换（标签词条复用），描述见 PAGE_DESCRIPTIONS；
-          // 维护·健康诊断子页的「重新诊断」按钮驻留头部右缘（原顶层页口径平移），内容区不再独占一行。
+          // 顶层直接对应左列快捷入口的页签把开关统一放在页头右侧 secondary 位。
           React.createElement(SvcPageHeader, {
             title: translate(PRIMARY_TAB_LABELS[visiblePrimaryTab]),
             description: PAGE_DESCRIPTIONS[visiblePrimaryTab] !== undefined ? translate(PAGE_DESCRIPTIONS[visiblePrimaryTab]) : null,
-            action: visiblePrimaryTab === 'maintenance' && visibleMaintenanceTab === 'diagnostics'
-              ? React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', style: neutral, onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))
-              : null,
+            secondary: pageHeaderSecondary,
           }),
+          visiblePrimaryTab === 'models' && visibleModelTabs.length > 1
+            ? React.createElement(SvcTabs, {
+                items: visibleModelTabs.map((item) => ({ id: item.id, label: translate(item.labelKey) })),
+                activeId: visibleModelsTab,
+                onChange: (id) => { if (!canLeaveModelConfig()) return; setModelsTab(id) },
+                testIdPrefix: 'models-tab',
+                variant: 'sub',
+                ariaLabel: translate('tabs.models'),
+              })
+            : null,
           visiblePrimaryTab === 'maintenance' && maintenanceTabs.length > 0
             ? React.createElement(SvcTabs, {
                 items: maintenanceTabs.map((item) => ({ id: item.id, label: translate(item.labelKey), warning: item.id === 'diagnostics' && diagnosticsWarning })),

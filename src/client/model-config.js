@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, modelsNavToggle }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal(props) {
@@ -379,7 +379,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' } },
         el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
           el(Button, { id: 'model-detail-back', onClick: () => { if (canLeave()) onBack() } }, tr('models.smart.back')),
-          el('h3', { style: { margin: 0, fontSize: '16px', fontWeight: 600 } }, tr('models.smart.editTitle'))
+          el('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, tr('models.smart.editTitle'))
         ),
       ),
 
@@ -680,9 +680,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
     return el('article', { style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
       // Top Navigation / Breadcrumb row
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
-        el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-          el(ProviderIcon, { row, size: 22 }),
-          el('h3', { style: { margin: 0, fontSize: '20px', fontWeight: 700, overflowWrap: 'anywhere' } }, draft.displayName || row.displayName)
+        el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
+          draft.displayName && draft.displayName !== row.displayName
+            ? el('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, draft.displayName)
+            : null,
+          el('code', { style: { fontSize: '12px', color: 'var(--dsh-svc-text-muted)', overflowWrap: 'anywhere' } }, row.route)
         ),
         el('div', { style: { ...actions, position: 'relative' } },
           el('button', { type: 'button', role: 'switch', 'aria-checked': row.enabled !== false, 'aria-label': tr('models.smart.providerEnabled'), 'aria-description': tr('models.smart.enableBoundary'), disabled: busy,
@@ -1170,8 +1172,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
     const active = selected ? routes.find((row) => row.route === selected.route) ?? selected : null
     const select = (row) => { if (canLeave()) setSelected(row.route === active?.route ? null : row) }
 
-    return el('section', { style: { minWidth: 0 }, 'data-testid': 'model-providers' },
-      el('style', null, `
+    return el('section', { style: { minWidth: 0, padding: '4px 0 14px', marginBottom: '12px' }, 'data-testid': 'model-providers' },
+      el('style', { 'data-plugin': '@gehennawu/dsh-service' }, `
         .dsh-model-workspace { display:flex; flex-direction:column; gap:16px; min-width:0; }
         .dsh-model-provider-card { min-width:0; border:1px solid var(--dsw-alias-border-l2); border-radius:12px; background:var(--dsw-alias-bg-layer-3); margin-bottom:8px; }
         .dsh-model-content { min-width:0; padding:20px; border-top:1px solid var(--dsw-alias-border-l2); }
@@ -1188,7 +1190,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
       `),
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
         el('div', { style: { minWidth: 0 } },
-          el('h3', { style: { margin: 0, fontSize: '24px', fontWeight: 700 } }, tr('models.smart.homeTitle'))),
+          el('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, tr('models.smart.homeTitle'))),
         el('div', { style: actions },
           el(Button, { id: 'model-routes-refresh', 'aria-label': tr('models.smart.refreshProviders'), title: tr('models.smart.refreshProviders'), onClick: () => { if (canLeave()) void reload() } }, '↻'),
           el(Button, { id: 'model-route-create', style: svcButtonStyle('primary'), onClick: () => { if (canLeave()) setCreating(true) } }, '＋ ' + tr('models.smart.createRoute'))
@@ -1214,7 +1216,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
                 },
                   el(ProviderIcon, { row }),
                   el('span', { style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: '14px', fontWeight: 600 } }, row.displayName),
-                  el('span', { title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), 'aria-label': tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
+                  el('span', { title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), 'aria-label': tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', ...fullRound('50%'), flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
                   el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { flexShrink: 0, transition: 'transform 150ms', transform: active?.route === row.route ? 'rotate(180deg)' : 'none' } }, el('path', { d: 'm6 9 6 6 6-6' }))
                 ),
                 active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
@@ -1268,7 +1270,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
     )
   }
 
-  function ModelsSection({ SubagentSection, FallbackSection }) {
+  function ModelsSection({ SubagentSection, FallbackSection, embedded = false, activeTab: controlledTab, onTabChange }) {
     const tr = useTranslation()
     const { value: features } = useFeatures()
     const [modelsNav, setModelsNav] = modelsNavToggle ? modelsNavToggle.useEnabled() : [false, () => {}]
@@ -1278,25 +1280,49 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, useFeatures, mode
       ...(features.subagentRoute !== false ? [{ id: 'subagent', label: tr('tabs.subagentRoute') }] : []),
       ...(FallbackSection ? [{ id: 'fallback', label: tr('mainModelFallback.label') }] : []),
     ]
-    const active = items.some((x) => x.id === tab) ? tab : items[0]?.id
-    const navSwitchRow = modelsNavToggle ? el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginBottom: '4px' } },
-      el('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, tr('models.navToggleHint')),
-      el('button', {
-        type: 'button',
-        role: 'switch',
-        'data-testid': 'models-nav-switch',
-        'aria-checked': String(modelsNav),
-        'aria-label': tr('models.navToggle'),
-        title: tr('models.navToggle'),
-        onClick: () => setModelsNav(!modelsNav),
-        style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-      }, el('span', { style: { position: 'absolute', top: '1px', left: modelsNav ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: modelsNav ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))
-    ) : null
-    return el('div', { 'data-testid': 'models-page', 'data-dshsvc-root': '' },
-      navSwitchRow,
-      items.length > 1 ? el(SvcTabs, { items, activeId: active, onChange: (id) => { if (canLeave()) setTab(id) }, testIdPrefix: 'models-tab', variant: 'sub', ariaLabel: tr('tabs.models') }) : null,
-      active === 'providers' ? el(Providers, null) : active === 'subagent' ? el(SubagentSection, null) : active === 'fallback' ? el(FallbackSection, null) : null
-    )
+    const currentTab = embedded === true && typeof controlledTab === 'string' ? controlledTab : tab
+    const active = items.some((x) => x.id === currentTab) ? currentTab : items[0]?.id
+    const selectTab = (id) => {
+      if (!canLeave()) return
+      if (typeof onTabChange === 'function') onTabChange(id)
+      setTab(id)
+    }
+    const content = active === 'providers'
+      ? el(Providers, null)
+      : active === 'subagent'
+        ? el(SubagentSection, null)
+        : active === 'fallback'
+          ? el(FallbackSection, null)
+          : null
+    if (embedded === true) {
+      return el('div', { 'data-testid': 'models-page' }, content)
+    }
+    const navSwitch = modelsNavToggle
+      ? (SvcShortcutToggle
+          ? el(SvcShortcutToggle, { testId: 'models-nav-switch', label: tr('models.navToggle'), hint: tr('models.navToggleHint'), checked: modelsNav, onToggle: () => setModelsNav(!modelsNav) })
+          : el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
+              el('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, tr('models.navToggleHint')),
+              el('button', {
+                type: 'button',
+                role: 'switch',
+                'data-testid': 'models-nav-switch',
+                'aria-checked': String(modelsNav),
+                'aria-label': tr('models.navToggle'),
+                title: tr('models.navToggle'),
+                onClick: () => setModelsNav(!modelsNav),
+                style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
+              }, el('span', { style: { position: 'absolute', top: '1px', left: modelsNav ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: modelsNav ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))))
+      : null
+    const headerNode = SvcPageHeader
+      ? el(SvcPageHeader, { title: tr('tabs.models'), secondary: navSwitch })
+      : el('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
+          el('div', { className: 'dshsvc-page-header-row' },
+            el('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, tr('tabs.models')),
+            navSwitch !== null ? el('div', { className: 'dshsvc-page-secondary', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, navSwitch) : null))
+    return el('div', { 'data-testid': 'models-page', 'data-dshsvc-root': '', className: 'dshsvc-page' },
+      headerNode,
+      items.length > 1 ? el(SvcTabs, { items, activeId: active, onChange: selectTab, testIdPrefix: 'models-tab', variant: 'sub', ariaLabel: tr('tabs.models') }) : null,
+      el('div', { style: { padding: '14px 2px 2px', color: 'var(--dsw-alias-label-primary)' } }, content))
   }
 
   return { ModelsSection, canLeave, ModelDetail, RouteDetail, parseDraft, capacity, formatCapacity }

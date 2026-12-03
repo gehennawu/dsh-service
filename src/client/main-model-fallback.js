@@ -905,7 +905,8 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
   function SettingsSection() {
     const translate = useTranslation()
     const enabled = useFeatures().value.mainModelFallback !== false
-    return h('section', { 'data-testid': 'main-model-fallback-settings', style: { paddingBlock: '12px', minWidth: 0 } },
+    return h('section', { 'data-testid': 'main-model-fallback-settings', style: { padding: '4px 0 14px', marginBottom: '12px', minWidth: 0 } },
+      h('div', { style: { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' } }, translate('mainModelFallback.label')),
       enabled ? h(MainModelFallbackPane, { global: true })
         : h('p', { role: 'status', style: hintStyle }, translate('mainModelFallback.settings.disabled')))
   }
@@ -940,7 +941,7 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
          .dshsvc-fallback-search > :not(input) input{padding:0}
          .dshsvc-fallback-search input::placeholder{color:var(--dsw-alias-label-caption)}
          .dshsvc-fallback-search input:focus-visible{outline:1px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
-         .dshsvc-fallback-clear{position:absolute;top:50%;inset-inline-end:4px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:50%;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;padding:0}
+         .dshsvc-fallback-clear{position:absolute;top:50%;inset-inline-end:4px;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:50%;corner-shape:round;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;padding:0}
          .dshsvc-fallback-clear:hover,.dshsvc-fallback-clear:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
          .dshsvc-fallback-results:not([hidden]){min-height:0;overflow:hidden auto;overscroll-behavior:contain}
          .dshsvc-fallback-results button{scroll-margin-top:25px}
