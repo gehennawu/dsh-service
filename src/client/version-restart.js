@@ -318,7 +318,8 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
             : translate('recovery.waiting.body', { seconds: Math.floor(recovery.elapsedMs / 1000) })),
         timedOut
           ? React.createElement('button', {
-              style: Object.assign({}, svcRowActionStyle(), { marginTop: '16px', padding: '7px 16px' }),
+              className: svcButtonClass('ghost') + ' dshsvc-btn--row',
+              style: { marginTop: '16px', padding: '7px 16px' },
               onClick: () => window.location.reload(),
             }, translate('recovery.manual'))
           : null))
@@ -339,10 +340,9 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
           fetchVersionSnapshot()
         }, [])
         const [navEnabled, setNavEnabled] = restartNavToggle.useEnabled()
-        // 样式常量统一取自工厂级 svcButtonStyle/svcSurfaceStyle（v0.39 视觉语言收敛）。
-        const danger = svcButtonStyle('danger')
-        const dangerGhost = svcButtonStyle('dangerGhost')
-        const ghost = svcButtonStyle('ghost')
+        const dangerClass = svcButtonClass('danger')
+        const dangerGhostClass = svcButtonClass('dangerGhost')
+        const ghostClass = svcButtonClass('ghost')
         const row = { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const card = svcCardStyle()
@@ -351,16 +351,7 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
         const navSwitch = showNavToggle === true
           ? (SvcShortcutToggle
               ? React.createElement(SvcShortcutToggle, { testId: 'restart-nav-switch', label: translate('restart.navToggle'), hint: translate('restart.navToggleHint'), checked: navEnabled, onToggle: () => setNavEnabled(!navEnabled) })
-              : React.createElement('button', {
-                  type: 'button',
-                  role: 'switch',
-                  'data-testid': 'restart-nav-switch',
-                  'aria-checked': String(navEnabled),
-                  'aria-label': translate('restart.navToggle'),
-                  title: translate('restart.navToggle'),
-                  onClick: () => setNavEnabled(!navEnabled),
-                  style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: navEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-                }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: navEnabled ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: navEnabled ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
+              : React.createElement(SvcSwitch, { testId: 'restart-nav-switch', ariaLabel: translate('restart.navToggle'), title: translate('restart.navToggle'), checked: navEnabled, onClick: () => setNavEnabled(!navEnabled) }))
           : null
         const renderSectionHeader = () => {
           if (standalone === true) return null
@@ -425,16 +416,16 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
             activityWarning,
             React.createElement('div', { style: row },
               flow.stage === 0
-                ? React.createElement('button', { style: dangerGhost, 'data-variant': 'dangerGhost', onClick: checkRestart, disabled: flow.busy }, translate(flow.busy ? 'update.checking' : 'restart.button'))
+                ? React.createElement('button', { className: dangerGhostClass, 'data-variant': 'dangerGhost', onClick: checkRestart, disabled: flow.busy }, translate(flow.busy ? 'update.checking' : 'restart.button'))
                 : flow.stage === 1
                   ? [
-                      React.createElement('button', { key: 'confirm', style: danger, 'data-variant': 'danger', onClick: () => restartWeb(false), disabled: flow.busy }, translate(flow.busy ? 'restart.sending' : 'restart.confirm')),
-                      React.createElement('button', { key: 'cancel', style: ghost, onClick: () => setRestartFlow({ ...restartFlow, activity: null, stage: 0, busy: false, error: null }), disabled: flow.busy }, translate('restart.cancel')),
+                      React.createElement('button', { key: 'confirm', className: dangerClass, 'data-variant': 'danger', onClick: () => restartWeb(false), disabled: flow.busy }, translate(flow.busy ? 'restart.sending' : 'restart.confirm')),
+                      React.createElement('button', { key: 'cancel', className: ghostClass, onClick: () => setRestartFlow({ ...restartFlow, activity: null, stage: 0, busy: false, error: null }), disabled: flow.busy }, translate('restart.cancel')),
                     ]
                   : flow.stage === 3
                     ? [
-                        React.createElement('button', { key: 'force', style: danger, 'data-variant': 'danger', onClick: () => restartWeb(true), disabled: flow.busy }, translate(flow.busy ? 'restart.sending' : 'restart.force')),
-                        React.createElement('button', { key: 'cancel', style: ghost, onClick: () => setRestartFlow({ ...restartFlow, activity: null, stage: 0, busy: false, error: null }), disabled: flow.busy }, translate('restart.cancel')),
+                        React.createElement('button', { key: 'force', className: dangerClass, 'data-variant': 'danger', onClick: () => restartWeb(true), disabled: flow.busy }, translate(flow.busy ? 'restart.sending' : 'restart.force')),
+                        React.createElement('button', { key: 'cancel', className: ghostClass, onClick: () => setRestartFlow({ ...restartFlow, activity: null, stage: 0, busy: false, error: null }), disabled: flow.busy }, translate('restart.cancel')),
                       ]
                     : null
             ),

@@ -183,9 +183,11 @@
           '[data-testid^="sessions-row-"]:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,0.03))}',
           '[data-testid^="sessions-title-"]:hover{color:var(--dsw-alias-brand-primary,#4e68f3)}',
           '[data-testid^="backup-row-"]:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,0.03))}',
-          // 主导航条：单行连续分段条；激活段=文字反色块（tab-active 别名）。
-          '[data-dshsvc-root] .dshsvc-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:2px;width:100%;box-sizing:border-box;border:0.5px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);overflow:hidden}',
-          '[data-dshsvc-root] .dshsvc-tab{position:relative;display:inline-flex;align-items:center;gap:5px;padding:8px 12px;margin:0;border:0;border-radius:0;background:transparent;color:var(--dsh-svc-text-muted);font:inherit;font-size:12px;font-weight:550;line-height:16px;cursor:pointer;transition:color var(--dsh-svc-dur-fast) ease,background var(--dsh-svc-dur-fast) ease}',
+          // 主导航条：单行连续分段条（窄设置弹窗 ~556px 下 6 标签单行等比平铺不折成 4+2；超窄屏横滑无滚动条）。
+          '[data-dshsvc-root] .dshsvc-tabs{display:flex;align-items:center;flex-wrap:nowrap;gap:2px;width:100%;box-sizing:border-box;padding:3px;border:0.5px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
+          '[data-dshsvc-root] .dshsvc-tabs::-webkit-scrollbar{display:none}',
+          '[data-dshsvc-root] .dshsvc-tab{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:1 0 auto;white-space:nowrap;gap:4px;padding:7px 9px;margin:0;border:0;border-radius:8px;background:transparent;color:var(--dsh-svc-text-muted);font:inherit;font-size:12px;font-weight:550;line-height:16px;cursor:pointer;transition:color var(--dsh-svc-dur-fast) ease,background var(--dsh-svc-dur-fast) ease}',
+          '[data-dshsvc-root] .dshsvc-tab:not([aria-selected="true"]):hover{color:var(--dsh-svc-text);background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
           '[data-dshsvc-root] .dshsvc-tab[aria-selected="true"]{background:var(--dsh-svc-tab-active-bg);color:var(--dsh-svc-tab-active-text);font-weight:650;border-radius:8px}',
           // 二级子标签：下划线标签语言，与模型列表内联标签同源。
           '.dshsvc-subtabs,[data-dshsvc-root] .dshsvc-subtabs{display:flex;flex-wrap:wrap;gap:2px;margin:10px 0 0;border-bottom:1px solid var(--dsh-svc-border)}',
@@ -194,6 +196,8 @@
           // 页面头部：非吸附标题行（标题 + 主操作/次级组换行共处）+ 一行描述。
           '[data-dshsvc-root] .dshsvc-page-header{margin:14px 2px 2px}',
           '[data-dshsvc-root] .dshsvc-page-header-row{display:flex;align-items:center;justify-content:space-between;gap:var(--dsh-svc-space-3);flex-wrap:wrap}',
+          // 类驱动控件原语层（按钮/开关交互态，见 visual-primitives.js SVC_PRIMITIVE_CSS）。
+          SVC_PRIMITIVE_CSS,
         ].join('')
         document.head.appendChild(svcStyle)
       }
@@ -316,19 +320,9 @@
       }
       /** 四处设置页左列快捷入口的统一开关控件。 */
       function SvcShortcutToggle({ testId, label, hint: toggleHint, checked, onToggle }) {
-        const isChecked = checked === true
         return React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
           React.createElement('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, toggleHint),
-          React.createElement('button', {
-            type: 'button',
-            role: 'switch',
-            'data-testid': testId,
-            'aria-checked': String(isChecked),
-            'aria-label': label,
-            title: label,
-            onClick: onToggle,
-            style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${isChecked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: isChecked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-          }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: isChecked ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: isChecked ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
+          React.createElement(SvcSwitch, { testId, ariaLabel: label, title: label, checked: checked === true, onClick: onToggle }))
       }
       /** 导航条基元：variant 'primary' = 分段条（激活=反色块），'sub' = 下划线子标签。
        * items=[{id,label,icon?,warning?,badge?}]；role=tablist/tab + aria-selected，
@@ -1606,19 +1600,16 @@
           style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '7px 0' },
         },
         React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, translate('features.' + key)),
-        React.createElement('button', {
-          type: 'button',
-          role: 'switch',
-          'data-testid': 'feature-switch-' + key,
-          'aria-checked': String(value[key] !== false),
+        React.createElement(SvcSwitch, {
+          testId: 'feature-switch-' + key,
+          checked: value[key] !== false,
           disabled: !writable || saving === key,
           onClick: async () => {
             setSaving(key)
             try { await featureScope.set(key, value[key] === false) } catch (_) {}
             setSaving('')
           },
-          style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: '1px solid ' + (value[key] !== false ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: value[key] !== false ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: writable && saving === '' ? 'pointer' : 'default', opacity: writable ? 1 : 0.5, lineHeight: 0 },
-        }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: value[key] !== false ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: value[key] !== false ? '#fff' : 'var(--dsw-alias-label-tertiary)' } })))
+        }))
         // 注意：本组件的根**不带** `card` 内边距——它同时被官方插件卡的折叠面板复用
         // （那里的容器已自带 `margin: 0 16px; padding: 12px 0 8px`），在根上加卡式内边距会串味。
         // 配置页所需的卡式内边距由调用处那层容器负责（见 tabContent 的 configuration 分支）。
@@ -1755,13 +1746,13 @@
             type: 'button',
             'data-testid': 'nav-order-reset',
             onClick: resetDefault,
-            style: svcButtonStyle('ghost'),
+            className: svcButtonClass('ghost'),
           }, translate('config.navOrder.reset')),
           React.createElement('button', {
             type: 'button',
             'data-testid': 'nav-order-save',
             onClick: handleSave,
-            style: svcButtonStyle('primary'),
+            className: svcButtonClass('primary'),
           }, translate('config.navOrder.save')))),
         displayItems.length === 0
           ? React.createElement('div', { style: { padding: '16px', textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px' } }, translate('config.navOrder.empty'))
@@ -1872,33 +1863,14 @@
                   lineHeight: '24px',
                 },
               }, '↓'),
-              React.createElement('button', {
-                type: 'button',
-                role: 'switch',
-                'data-testid': 'nav-order-toggle-' + item.id,
-                'aria-checked': String(isVisible),
-                'aria-label': translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
+              React.createElement(SvcSwitch, {
+                testId: 'nav-order-toggle-' + item.id,
+                checked: isVisible,
+                ariaLabel: translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
                 title: isLocked ? translate('config.navOrder.locked') : translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
                 disabled: isLocked,
                 onClick: (e) => { e.stopPropagation(); toggleVisible(item.id) },
-                style: {
-                  width: '34px', height: '20px', ...fullRound('10px'),
-                  padding: 0, position: 'relative', flexShrink: 0,
-                  border: '1px solid ' + (isVisible ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'),
-                  background: isVisible ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)',
-                  cursor: isLocked ? 'not-allowed' : 'pointer',
-                  opacity: isLocked ? 0.6 : 1,
-                  lineHeight: 0,
-                },
-              }, React.createElement('span', {
-                style: {
-                  position: 'absolute', top: '1px',
-                  left: isVisible ? '15px' : '1px',
-                  width: '16px', height: '16px', ...fullRound('50%'),
-                  background: isVisible ? '#fff' : 'var(--dsw-alias-label-tertiary)',
-                  transition: 'left 120ms ease',
-                },
-              })),
+              }),
             ))
           })))
       }
@@ -2115,12 +2087,7 @@
           'aria-pressed': String(mode === candidate),
           disabled: loading,
           onClick: () => setMode(candidate),
-          style: Object.assign({}, svcRowActionStyle(), {
-            cursor: loading ? 'default' : 'pointer',
-            background: mode === candidate ? 'var(--dsh-svc-tab-active-bg)' : 'transparent',
-            color: mode === candidate ? 'var(--dsh-svc-tab-active-text)' : 'var(--dsh-svc-text)',
-            opacity: loading ? 0.55 : 1,
-          })
+          className: svcButtonClass('row') + ' dshsvc-btn--segment',
         }, translate('subagent.mode.' + candidate))
 
         const fallbackIconButton = (testId, disabled, onClick, label, danger = false) => React.createElement('button', {
@@ -2180,8 +2147,11 @@
           React.createElement('div', { 'data-testid': 'subagent-dock-toggle-row', style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '12px', padding: '10px 12px', border: '1px solid var(--dsh-svc-border)', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)' } },
             React.createElement('div', { style: { flex: 1, minWidth: 0 } },
               React.createElement('div', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('subagent.dock.title'))),
-            React.createElement('button', { type: 'button', role: 'switch', 'aria-checked': String(dockEnabled), 'data-testid': 'subagent-dock-toggle', onClick: () => { featureScope.set('subagentModelsDock', !dockEnabled).catch(() => {}) }, style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: '1px solid ' + (dockEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: dockEnabled ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 } },
-              React.createElement('span', { style: { position: 'absolute', top: '1px', left: dockEnabled ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: dockEnabled ? '#fff' : 'var(--dsw-alias-label-tertiary)', transition: 'left 150ms ease' } }))),
+            React.createElement(SvcSwitch, {
+              testId: 'subagent-dock-toggle',
+              checked: dockEnabled,
+              onClick: () => { featureScope.set('subagentModelsDock', !dockEnabled).catch(() => {}) },
+            })),
           snapshot !== null && snapshot.available === false ? React.createElement('p', { 'data-testid': 'subagent-unavailable', style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, translate('subagent.unavailable')) : null,
           // 首帧无缓存（首次安装/换浏览器）：给一行读取提示，避免整页空白像「坏掉了」。
           // 有缓存时首帧就是最终形态，不出现这行。
@@ -2263,14 +2233,14 @@
             fallbacks.length >= FALLBACK_MAX
               ? React.createElement('p', { 'data-testid': 'subagent-fallback-limit', style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, translate('subagent.fallback.limit', { max: String(FALLBACK_MAX) }))
               : React.createElement('div', { style: { display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' } },
-                  React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-add', disabled: saving || providers.length === 0, onClick: () => addFallback(), style: { fontSize: '12px', padding: '5px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px dashed var(--dsh-svc-border-strong)', background: 'transparent', color: 'var(--dsh-svc-text)', cursor: saving || providers.length === 0 ? 'default' : 'pointer', opacity: saving || providers.length === 0 ? 0.55 : 1 } }, translate('subagent.fallback.add')),
-                  fallbacks.length > 1 ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-sort', disabled: saving, onClick: () => setReorderMode((value) => !value), style: { fontSize: '12px', padding: '5px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsh-svc-border-strong)', background: reorderMode ? 'var(--dsh-svc-tab-active-bg)' : 'transparent', color: reorderMode ? 'var(--dsh-svc-tab-active-text)' : 'var(--dsh-svc-text)', cursor: saving ? 'default' : 'pointer', opacity: saving ? 0.55 : 1 } }, translate(reorderMode ? 'subagent.fallback.sort.done' : 'subagent.fallback.sort')) : null))
+                  React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-add', disabled: saving || providers.length === 0, onClick: () => addFallback(), className: svcButtonClass('ghost', 'sm'), style: { borderStyle: 'dashed' } }, translate('subagent.fallback.add')),
+                  fallbacks.length > 1 ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-sort', 'aria-pressed': String(reorderMode), disabled: saving, onClick: () => setReorderMode((value) => !value), className: svcButtonClass('row') + ' dshsvc-btn--segment' }, translate(reorderMode ? 'subagent.fallback.sort.done' : 'subagent.fallback.sort')) : null))
               : null,
           error !== '' ? React.createElement('p', { 'data-testid': 'subagent-error', style: { ...hintStyle, color: 'var(--dsw-alias-state-error-primary)' } }, mapSubagentError(translate, error)) : null,
           savedTick > 0 && error === '' ? React.createElement('p', { 'data-testid': 'subagent-saved', style: { ...hintStyle, color: 'var(--dsw-alias-state-success-primary)' } }, '✓ ' + translate('subagent.saved')) : null,
           React.createElement('div', { style: { display: 'flex', gap: '10px', marginTop: '12px', flexWrap: 'wrap' } },
-            React.createElement('button', { type: 'button', 'data-testid': 'subagent-save', disabled: saving || loading || (mode === 'custom' && (effectiveProvider === '' || effectiveModel === '')), onClick: () => void save(mode), style: { fontSize: '12px', padding: '6px 16px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid transparent', background: 'var(--dsw-alias-brand-primary)', color: 'var(--dsh-svc-brand-text)', cursor: saving ? 'default' : 'pointer', opacity: saving || loading || (mode === 'custom' && (effectiveProvider === '' || effectiveModel === '')) ? 0.55 : 1 } }, saving ? translate('subagent.saving') : translate('subagent.save')),
-            mode !== 'inherit' ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-reset', disabled: saving || loading, onClick: () => { setMode('inherit'); void save('inherit') }, style: { fontSize: '12px', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'transparent', color: 'var(--dsw-alias-state-error-primary)', cursor: saving ? 'default' : 'pointer', opacity: saving || loading ? 0.55 : 1 } }, translate('subagent.reset')) : null))
+            React.createElement('button', { type: 'button', 'data-testid': 'subagent-save', disabled: saving || loading || (mode === 'custom' && (effectiveProvider === '' || effectiveModel === '')), onClick: () => void save(mode), className: svcButtonClass('primary', 'sm') }, saving ? translate('subagent.saving') : translate('subagent.save')),
+            mode !== 'inherit' ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-reset', disabled: saving || loading, onClick: () => { setMode('inherit'); void save('inherit') }, className: svcButtonClass('dangerGhost', 'sm') }, translate('subagent.reset')) : null))
       }
 
       // ─── 技能管理（v0.22）：三区列表 / 启停 / AI 补全 / 批量 ────────────────
@@ -2530,16 +2500,14 @@
         // ── 渲染 ──
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const badge = (text, tone) => React.createElement('span', { key: text, style: svcBadgeStyle(tone === 'warn' ? 'warning' : tone === 'danger' ? 'danger' : 'neutral', { marginLeft: '6px', padding: '1px 7px', verticalAlign: 'middle' }) }, text)
-        const pillSwitch = (checked, opts) => React.createElement('button', {
-          type: 'button',
-          role: 'switch',
-          'data-testid': opts.testid,
-          'aria-checked': String(checked),
+        const pillSwitch = (checked, opts) => React.createElement(SvcSwitch, {
+          testId: opts.testid,
+          checked,
+          armed: opts.armed === true,
           title: opts.title,
           disabled: opts.disabled,
           onClick: opts.onClick,
-          style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', cursor: opts.disabled ? 'default' : 'pointer', lineHeight: 0, border: '1px solid ' + (opts.armed ? 'var(--dsw-alias-state-warn-primary)' : checked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: opts.armed ? 'transparent' : checked ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', opacity: opts.disabled ? 0.5 : 1 },
-        }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: checked && !opts.armed ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: opts.armed ? 'var(--dsw-alias-state-warn-primary)' : checked ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))
+        })
         // v0.31 用户点名两连修：AI 注释块独占整行占满技能展示区；技能自带的描述/用法行
         // 回到「文本 | 开关」双栏的左列原宽度，给右侧胶囊开关列留位。头部行 = 名称 +
         // 自带描述/用法/无效行（左列）+ 右侧开关列，注释块铺满全宽垫底。
@@ -2579,7 +2547,7 @@
               pillSwitch(entry.invocation.model, { testid: 'skill-switch-model-' + entry.name, disabled: !entry.writable, armed: confirmingKey === entry.id + ':model', title: confirmingKey === entry.id + ':model' ? translate('skills.switch.confirm') : undefined, onClick: () => void toggleSkill(entry, 'model') })),
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.switch.user'),
               pillSwitch(entry.invocation.user, { testid: 'skill-switch-user-' + entry.name, disabled: !entry.writable, armed: confirmingKey === entry.id + ':user', title: confirmingKey === entry.id + ':user' ? translate('skills.switch.confirm') : undefined, onClick: () => void toggleSkill(entry, 'user') })),
-            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-' + entry.name, onClick: () => void openDescribe(entry), style: Object.assign({}, svcRowActionStyle(), { fontSize: '11px', padding: '3px 10px' }) }, '✨ ' + translate('skills.describe.button')) : null) : null
+            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-' + entry.name, onClick: () => void openDescribe(entry), className: svcButtonClass('row'), style: { fontSize: '11px', padding: '3px 10px' } }, '✨ ' + translate('skills.describe.button')) : null) : null
           const headerRow = React.createElement('button', { type: 'button', 'data-testid': 'skill-header-' + entry.name, 'aria-expanded': String(expanded), onClick: () => toggleSkillExpanded(entry.id), style: { display: 'flex', alignItems: 'flex-start', gap: '8px', width: '100%', padding: 0, border: 0, background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' } },
             React.createElement('span', { 'aria-hidden': 'true', style: { flexShrink: 0, fontSize: '11px', lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary)' } }, expanded ? '▾' : '▸'),
             React.createElement('div', { style: { minWidth: 0, flex: 1 } }, nameLine))
@@ -2618,13 +2586,13 @@
               React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.describe.model')),
               React.createElement('select', { 'data-testid': 'skill-describe-model', value: modelItem === null ? '' : skillModelKey(modelItem), onChange: (event) => setDescribe((prev) => prev === null ? prev : { ...prev, modelItem: models.find((item) => skillModelKey(item) === event.target.value) ?? null }), style: inputStyle },
                 models.map((item) => React.createElement('option', { key: skillModelKey(item), value: skillModelKey(item) }, item.providerName + ' / ' + item.name))),
-              draft === null ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-run', disabled: busy || modelItem === null, onClick: () => void runDescribe(), style: Object.assign({}, svcButtonStyle('neutral'), { fontSize: '12px', minHeight: '28px', padding: '4px 12px', cursor: busy ? 'default' : 'pointer', opacity: busy || modelItem === null ? 0.55 : 1 }) }, busy ? translate('skills.describe.running') : translate('skills.describe.run')) : null) : null,
+              draft === null ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-run', disabled: busy || modelItem === null, onClick: () => void runDescribe(), className: svcButtonClass('neutral', 'sm') }, busy ? translate('skills.describe.running') : translate('skills.describe.run')) : null) : null,
             error !== '' ? React.createElement('p', { 'data-testid': 'skill-describe-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error)) : null,
             renderLogBox('skill-describe-log', describeLogs.map((line) => formatSkillLogLine(translate, line))),
             diffRows,
             applied ? React.createElement('p', { 'data-testid': 'skill-apply-done', style: { ...hint, color: 'var(--dsw-alias-state-success-primary)' } }, '✓ ' + translate('skills.apply.done')) : null,
             draft !== null && !applied ? React.createElement('p', { 'data-testid': 'skill-note-disclaimer', style: { ...hint, fontSize: '11px' } }, translate('skills.note.panelOnly')) : null,
-            draft !== null && !applied ? React.createElement('button', { type: 'button', 'data-testid': 'skill-apply-confirm', disabled: busy, onClick: () => void applyDraft(), style: { fontSize: '12px', padding: '6px 16px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid transparent', background: 'var(--dsw-alias-brand-primary)', color: 'var(--dsh-svc-brand-text)', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.55 : 1 } }, translate('skills.apply.confirm')) : null)
+            draft !== null && !applied ? React.createElement('button', { type: 'button', 'data-testid': 'skill-apply-confirm', disabled: busy, onClick: () => void applyDraft(), className: svcButtonClass('primary', 'sm') }, translate('skills.apply.confirm')) : null)
         }
 
         // 过滤后的可见条目：顶部「全部展开」按钮与分组列表共用同一份口径。
@@ -2688,11 +2656,11 @@
               batchModels !== null && batchModels.length > 0 ? React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.batch.model'),
                 React.createElement('select', { 'data-testid': 'skills-batch-model', value: batchModelItem === null ? '' : skillModelKey(batchModelItem), disabled: batchBusy || (batch !== null && batch.phase === 'running'), onChange: (event) => changeSkillsBatchModel(event.target.value), style: { fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', maxWidth: '100%' } },
                   batchModels.map((item) => React.createElement('option', { key: skillModelKey(item), value: skillModelKey(item) }, item.providerName + ' / ' + item.name)))) : null,
-              effectivePhase === 'idle' || effectivePhase === 'done' || effectivePhase === 'cancelled' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-plan', disabled: batchBusy, onClick: () => void planBatch(), style: Object.assign({}, svcButtonStyle('neutral'), { cursor: batchBusy ? 'default' : 'pointer', opacity: batchBusy ? 0.55 : 1 }) }, translate('skills.batch.plan')) : null,
+              effectivePhase === 'idle' || effectivePhase === 'done' || effectivePhase === 'cancelled' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-plan', disabled: batchBusy, onClick: () => void planBatch(), className: svcButtonClass('neutral', 'sm') }, translate('skills.batch.plan')) : null,
               batchPlan !== null ? React.createElement('span', { 'data-testid': 'skills-batch-candidates', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
                 translate('skills.batch.candidates', { count: batchPlan.candidates.length }) + (batchPlan.estBytes > 0 ? ' · ' + translate('skills.batch.estBytes', { size: formatSkillBytes(batchPlan.estBytes) }) : '') + (batchAnnotatedCount > 0 ? ' · ' + translate('skills.batch.annotated', { count: batchAnnotatedCount }) : '') + ' · ' + translate('skills.batch.skipped', { count: batchPlan.skipped.length })) : null,
-              batchPlan !== null && effectivePhase === 'planned' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-start', disabled: batchBusy || (batchPlan.candidates.length === 0 && batchAnnotatedCount === 0), onClick: () => void startBatch(), title: batchAnnotatedArmed ? translate('skills.switch.confirm') : undefined, style: { fontSize: '12px', padding: '5px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid transparent', background: batchAnnotatedArmed ? 'var(--dsh-svc-warning)' : 'var(--dsw-alias-brand-primary)', color: 'var(--dsh-svc-brand-text)', cursor: batchBusy ? 'default' : 'pointer', opacity: batchBusy ? 0.55 : 1 } }, batchAnnotatedArmed && batchAnnotatedCount > 0 ? translate('skills.batch.forceConfirm', { count: batchAnnotatedCount }) : translate('skills.batch.start')) : null,
-              batch !== null && batch.phase === 'running' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-cancel', onClick: () => void cancelBatch(), style: { fontSize: '12px', padding: '4px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'transparent', color: 'var(--dsw-alias-state-error-primary)', cursor: 'pointer' } }, translate('skills.batch.cancel')) : null,
+              batchPlan !== null && effectivePhase === 'planned' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-start', disabled: batchBusy || (batchPlan.candidates.length === 0 && batchAnnotatedCount === 0), onClick: () => void startBatch(), title: batchAnnotatedArmed ? translate('skills.switch.confirm') : undefined, className: svcButtonClass('primary', 'sm'), ...(batchAnnotatedArmed ? { style: { background: 'var(--dsh-svc-warning)', borderColor: 'var(--dsh-svc-warning)' } } : {}) }, batchAnnotatedArmed && batchAnnotatedCount > 0 ? translate('skills.batch.forceConfirm', { count: batchAnnotatedCount }) : translate('skills.batch.start')) : null,
+              batch !== null && batch.phase === 'running' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-cancel', onClick: () => void cancelBatch(), className: svcButtonClass('dangerGhost', 'sm') }, translate('skills.batch.cancel')) : null,
               batch !== null ? React.createElement('span', { 'data-testid': 'skills-batch-phase', style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('skills.batch.phase.' + phaseLabel)) : null),
             batchPlan !== null && batchPlan.candidates.length === 0 && batchAnnotatedCount === 0 ? React.createElement('p', { style: hint }, translate('skills.batch.no-candidates')) : null,
             // 跳过清单不只报数量：可展开查看每条的名称与原因（宿主本来就下发了 name+reason）。
@@ -2746,14 +2714,12 @@
             title: translate('tabs.skills'),
             action: React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
               // 条目默认折叠：一键全开/全收当前可见条目（过滤后只作用于命中的那些）。
-              React.createElement('button', { type: 'button', 'data-testid': 'skills-expand-all', 'data-variant': 'neutral', disabled: visibleEntries.length === 0, style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px', cursor: visibleEntries.length === 0 ? 'default' : 'pointer', opacity: visibleEntries.length === 0 ? 0.55 : 1 }), onClick: () => toggleAllVisible() }, allVisibleExpanded ? translate('skills.collapseAll') : translate('skills.expandAll')),
-              // v0.39：技能的设置页左列入口已撤销（维护页内有完整功能），只剩刷新按钮。
-              // v0.39 统一：刷新钮三胞胎（usage/skills/sessions）同一紧凑 neutral 视觉。
-              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px' }), onClick: () => void load() }, '↻')),
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-expand-all', 'data-variant': 'neutral', disabled: visibleEntries.length === 0, className: svcButtonClass('neutral', 'sm'), onClick: () => toggleAllVisible() }, allVisibleExpanded ? translate('skills.collapseAll') : translate('skills.expandAll')),
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => void load() }, '↻')),
           }),
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' } },
             React.createElement('input', { 'data-testid': 'skills-filter', value: filterText, placeholder: translate('skills.filter'), onChange: (event) => setFilterText(event.target.value), style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '200px' } }),
-            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), style: { fontSize: '12px', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid ' + (batchCardOpen ? 'var(--dsw-alias-label-dimmed)' : 'var(--dsh-svc-border-strong)'), background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer' } }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
+            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), className: svcButtonClass('ghost', 'sm'), ...(batchCardOpen ? { style: { borderColor: 'var(--dsw-alias-label-dimmed)' } } : {}) }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
           loading && data === null ? React.createElement('p', { style: hint }, '…') : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
           batchCardOpen && data !== null && data.llmAvailable ? renderBatchCard() : null,
@@ -3100,11 +3066,6 @@
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' }
         const chipButton = svcRowActionStyle()
-        // v0.39 按钮语义（安全教义）：删除初次出现 = 危险描边，实底红只留给最终确认。
-        const dangerOutlineButton = Object.assign({}, chipButton, { background: 'transparent', borderColor: 'var(--dsw-alias-state-error-primary)', color: 'var(--dsw-alias-state-error-primary)' })
-        const dangerSolidButton = Object.assign({}, chipButton, { background: 'var(--dsw-alias-state-error-primary)', borderColor: 'transparent', color: 'var(--dsh-svc-brand-text)' })
-        const batchActionActiveButton = Object.assign({}, chipButton, { background: 'var(--dsw-alias-bg-layer-2)', borderColor: 'var(--dsw-alias-border-l2)', color: 'var(--dsw-alias-label-primary)', fontWeight: 600 })
-        const batchDangerActiveButton = Object.assign({}, dangerOutlineButton, { fontWeight: 650, background: 'rgba(235, 71, 71, 0.08)', borderColor: 'var(--dsw-alias-state-error-primary)' })
         const inputStyle = { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '100%', boxSizing: 'border-box' }
         const selectStyle = { fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', maxWidth: '100%' }
 
@@ -3944,19 +3905,19 @@
           ].filter(Boolean)
           const actions = []
           if (!isDeleted) {
-            actions.push(React.createElement('button', { key: 'view', type: 'button', 'data-testid': 'sessions-row-view-' + id, style: chipButton, onClick: (event) => openDetail(id, 'events', null, event) }, translate('sessions.action.view')))
-            actions.push(React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-row-export-' + id, style: chipButton, disabled: exportingId === id, onClick: () => void doExport(id) }, exportingId === id ? translate('sessions.detail.exporting') : translate('sessions.action.export')))
+            actions.push(React.createElement('button', { key: 'view', type: 'button', 'data-testid': 'sessions-row-view-' + id, className: svcButtonClass('row'), onClick: (event) => openDetail(id, 'events', null, event) }, translate('sessions.action.view')))
+            actions.push(React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-row-export-' + id, className: svcButtonClass('row'), disabled: exportingId === id, onClick: () => void doExport(id) }, exportingId === id ? translate('sessions.detail.exporting') : translate('sessions.action.export')))
             if (!live && !archived) {
-              actions.push(React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-row-archive-' + id, style: chipButton, disabled: archivingId === id, onClick: (event) => void doArchive(id, event) }, archivingId === id ? translate('sessions.status.working') : translate('sessions.action.archive')))
+              actions.push(React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-row-archive-' + id, className: svcButtonClass('row'), disabled: archivingId === id, onClick: (event) => void doArchive(id, event) }, archivingId === id ? translate('sessions.status.working') : translate('sessions.action.archive')))
             }
             if (archived && list?.canUnarchive !== false) {
-              actions.push(React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-row-unarchive-' + id, style: chipButton, disabled: unarchivingId === id, onClick: () => void doUnarchive(id) }, unarchivingId === id ? translate('sessions.status.working') : translate('sessions.action.unarchive')))
+              actions.push(React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-row-unarchive-' + id, className: svcButtonClass('row'), disabled: unarchivingId === id, onClick: () => void doUnarchive(id) }, unarchivingId === id ? translate('sessions.status.working') : translate('sessions.action.unarchive')))
             }
             if (!live && archived) {
-              actions.push(React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-row-delete-' + id, style: dangerOutlineButton, onClick: () => void requestDelete(id) }, translate('sessions.action.delete')))
+              actions.push(React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-row-delete-' + id, className: svcButtonClass('dangerGhost', 'sm'), onClick: () => void requestDelete(id) }, translate('sessions.action.delete')))
             }
           } else {
-            actions.push(React.createElement('button', { key: 'clear', type: 'button', 'data-testid': 'sessions-row-clear-' + id, style: dangerOutlineButton, onClick: () => void requestClear(item) }, translate('sessions.action.clear')))
+            actions.push(React.createElement('button', { key: 'clear', type: 'button', 'data-testid': 'sessions-row-clear-' + id, className: svcButtonClass('dangerGhost', 'sm'), onClick: () => void requestClear(item) }, translate('sessions.action.clear')))
           }
           return React.createElement('div', {
             key: id,
@@ -4162,28 +4123,28 @@
           }
           return React.createElement('div', { 'data-testid': 'sessions-detail' },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' } },
-              React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-back', style: Object.assign({}, chipButton, { flexShrink: 0 }), onClick: () => setDetail(null) }, translate('sessions.glyph.back') + ' ' + translate('sessions.detail.back')),
+              React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-back', className: svcButtonClass('row'), style: { flexShrink: 0 }, onClick: () => setDetail(null) }, translate('sessions.glyph.back') + ' ' + translate('sessions.detail.back')),
               React.createElement('span', {
                 title: targetTitle,
                 style: { fontSize: '14px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1 1 auto' },
               }, targetTitle !== '' ? targetTitle : translate('sessions.row.noTitle')),
-              !mineRow?.archived ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-open', style: Object.assign({}, chipButton, { flexShrink: 0 }), onClick: () => { try { (ctx.get?.('uiWorkspace')?.openSession ?? ctx.sessions?.open)?.(detail.sessionId) } catch (_) {} } }, translate('sessions.detail.open')) : React.createElement('span', { title: translate('sessions.detail.archiveDisabled'), style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, translate('sessions.detail.archiveDisabled')),
-              React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-export', style: Object.assign({}, chipButton, { flexShrink: 0 }), disabled: exportingId === detail.sessionId, onClick: () => void doExport(detail.sessionId) }, exportingId === detail.sessionId ? translate('sessions.detail.exporting') : translate('sessions.detail.exportAll'))),
+              !mineRow?.archived ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-open', className: svcButtonClass('row'), style: { flexShrink: 0 }, onClick: () => { try { (ctx.get?.('uiWorkspace')?.openSession ?? ctx.sessions?.open)?.(detail.sessionId) } catch (_) {} } }, translate('sessions.detail.open')) : React.createElement('span', { title: translate('sessions.detail.archiveDisabled'), style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, translate('sessions.detail.archiveDisabled')),
+              React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-export', className: svcButtonClass('row'), style: { flexShrink: 0 }, disabled: exportingId === detail.sessionId, onClick: () => void doExport(detail.sessionId) }, exportingId === detail.sessionId ? translate('sessions.detail.exporting') : translate('sessions.detail.exportAll'))),
             detail.view === 'search' && detail.hitItems !== null ? React.createElement('div', { 'data-testid': 'sessions-jump-view', style: { marginBottom: '10px' } },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' } },
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-return-search', style: chipButton, onClick: () => setDetail(null) }, translate('sessions.glyph.back') + ' ' + translate('sessions.hit.return')),
+                React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-return-search', className: svcButtonClass('row'), onClick: () => setDetail(null) }, translate('sessions.glyph.back') + ' ' + translate('sessions.hit.return')),
                 React.createElement('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('sessions.hit.inSession', { count: Array.isArray(detail.hitItems) ? detail.hitItems.length : 0 })),
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-jump-prev', style: chipButton, disabled: jumpPrevSeq === undefined || detailLoading, onClick: () => { if (jumpPrevSeq !== undefined) void loadJumpWindow(detail.sessionId, jumpPrevSeq) } }, translate('sessions.hit.prev')),
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-jump-next', style: chipButton, disabled: jumpNextSeq === undefined || detailLoading, onClick: () => { if (jumpNextSeq !== undefined) void loadJumpWindow(detail.sessionId, jumpNextSeq) } }, translate('sessions.hit.next'))),
+                React.createElement('button', { type: 'button', 'data-testid': 'sessions-jump-prev', className: svcButtonClass('row'), disabled: jumpPrevSeq === undefined || detailLoading, onClick: () => { if (jumpPrevSeq !== undefined) void loadJumpWindow(detail.sessionId, jumpPrevSeq) } }, translate('sessions.hit.prev')),
+                React.createElement('button', { type: 'button', 'data-testid': 'sessions-jump-next', className: svcButtonClass('row'), disabled: jumpNextSeq === undefined || detailLoading, onClick: () => { if (jumpNextSeq !== undefined) void loadJumpWindow(detail.sessionId, jumpNextSeq) } }, translate('sessions.hit.next'))),
               React.createElement('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '8px' } },
                 hitSeqList.map((seq) => React.createElement('button', { key: seq, type: 'button', 'data-testid': 'sessions-jump-chip-' + seq, style: { ...chipButton, padding: '1px 8px', fontSize: '11px', ...fullRound('999px'), background: seq === detail.centerSeq ? 'var(--dsh-svc-tab-active-bg)' : 'transparent', color: seq === detail.centerSeq ? 'var(--dsh-svc-tab-active-text)' : 'var(--dsw-alias-label-secondary)' }, onClick: () => void loadJumpWindow(detail.sessionId, seq) }, '#' + seq))),
               detailLoading && detail.items.length === 0 ? React.createElement('p', { style: hint }, translate('sessions.status.loading')) : null,
               renderEventList(detail.items, hitSet),
-              detail.cursor !== undefined && detail.items.length > 0 ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-more', style: chipButton, disabled: detailLoading, onClick: () => void loadDetailPage(detail.sessionId, detail.cursor, detail.view) }, translate('sessions.detail.loadMore', { remaining: Math.max(0, detail.total - detail.items.length) })) : null,
+              detail.cursor !== undefined && detail.items.length > 0 ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-more', className: svcButtonClass('row'), disabled: detailLoading, onClick: () => void loadDetailPage(detail.sessionId, detail.cursor, detail.view) }, translate('sessions.detail.loadMore', { remaining: Math.max(0, detail.total - detail.items.length) })) : null,
               detail.cursor === undefined && detail.items.length > 0 ? React.createElement('p', { style: hint }, translate('sessions.detail.noMore', { total: detail.total })) : null) : null,
             detailError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, detailError) : null,
             detail.view !== 'search' ? renderEventList(detail.items, null) : null,
-            detail.view !== 'search' && detail.cursor !== undefined ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-more', style: chipButton, disabled: detailLoading, onClick: () => void loadDetailPage(detail.sessionId, detail.cursor, detail.view) }, translate('sessions.detail.loadMore', { remaining: Math.max(0, detail.total - detail.items.length) })) : null,
+            detail.view !== 'search' && detail.cursor !== undefined ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-detail-more', className: svcButtonClass('row'), disabled: detailLoading, onClick: () => void loadDetailPage(detail.sessionId, detail.cursor, detail.view) }, translate('sessions.detail.loadMore', { remaining: Math.max(0, detail.total - detail.items.length) })) : null,
             detail.view !== 'search' && detail.cursor === undefined && detail.items.length > 0 ? React.createElement('p', { style: hint }, translate('sessions.detail.noMore', { total: detail.total })) : null)
         }
 
@@ -4192,48 +4153,73 @@
           const isBatch = clearPlan.batch === true
           const items = Array.isArray(clearPlan.items) ? clearPlan.items : []
           const count = items.length
-          return React.createElement('div', { 'data-testid': 'sessions-clear-modal', style: { position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)' } },
-            React.createElement('div', { style: { width: 'min(480px, calc(100vw - 32px))', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '14px', padding: '18px', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' } },
-              React.createElement('div', { style: { fontSize: '15px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', marginBottom: '8px' } }, isBatch ? translate('sessions.batch.clearTitle', { count }) : translate('sessions.clear.title')),
-              React.createElement('p', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5, margin: '0 0 10px' } }, isBatch ? translate('sessions.batch.clearBody', { count }) : translate('sessions.clear.body')),
-              isBatch
-                ? React.createElement('ul', { 'data-testid': 'sessions-clear-list', style: { margin: '0 0 12px', paddingLeft: '18px', maxHeight: '220px', overflowY: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
-                    items.map((item) => React.createElement('li', { key: item.id }, item.title || translate('sessions.row.noTitle'))))
-                : React.createElement('div', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '12px' } }, items[0]?.title || translate('sessions.row.noTitle')),
-              clearError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, clearError) : null,
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-clear-cancel', style: chipButton, disabled: clearing, onClick: () => { setClearPlan(null); setClearError('') } }, translate('sessions.clear.cancel')),
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-clear-confirm', style: dangerSolidButton, disabled: clearing, onClick: () => void confirmClear() }, clearing ? translate('sessions.status.working') : translate('sessions.clear.confirm')))))
+          return React.createElement(SvcConfirmModal, {
+            testId: 'sessions-clear-modal',
+            titleId: 'dshsvc-clear-title',
+            title: isBatch ? translate('sessions.batch.clearTitle', { count }) : translate('sessions.clear.title'),
+            body: isBatch ? translate('sessions.batch.clearBody', { count }) : translate('sessions.clear.body'),
+            error: clearError,
+            cancelTestId: 'sessions-clear-cancel',
+            cancelLabel: translate('sessions.clear.cancel'),
+            confirmTestId: 'sessions-clear-confirm',
+            confirmLabel: clearing ? translate('sessions.status.working') : translate('sessions.clear.confirm'),
+            busy: clearing,
+            onCancel: () => { setClearPlan(null); setClearError('') },
+            onConfirm: () => void confirmClear(),
+          },
+            isBatch
+              ? React.createElement('ul', { 'data-testid': 'sessions-clear-list', style: { margin: '0 0 6px', paddingLeft: '18px', maxHeight: '220px', overflowY: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
+                  items.map((item) => React.createElement('li', { key: item.id }, item.title || translate('sessions.row.noTitle'))))
+              : React.createElement('div', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '6px' } }, items[0]?.title || translate('sessions.row.noTitle')))
         }
 
-        const renderArchiveModal = () => archivePlan === null ? null : React.createElement('div', { 'data-testid': 'sessions-archive-modal', ref: archiveDialog, role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'dshsvc-archive-title', style: { position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)' } },
-          React.createElement('div', { style: { width: 'min(520px, calc(100vw - 32px))', maxHeight: '85vh', overflowY: 'auto', overflowWrap: 'anywhere', padding: '18px', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '14px' } },
-            React.createElement('h3', { id: 'dshsvc-archive-title' }, translate('sessions.archive.title', { count: archivePlan.sessions.length })),
-            React.createElement('p', null, translate('sessions.archive.consequences')),
-            React.createElement('p', null, translate('sessions.archive.worktree')),
-            React.createElement('ul', null, archivePlan.sessions.map(item => React.createElement('li', { key: item.id }, item.title || item.id, ' · ', item.cwd || '—', ' · ', item.worktree === 'candidate' ? translate('sessions.archive.candidate', { path: item.worktreeCandidate?.path || '', branch: item.worktreeCandidate?.branch || '' }) : translate(item.worktree === 'none-recorded' ? 'sessions.archive.noneRecorded' : 'sessions.archive.unknown')))),
-            React.createElement('button', { type: 'button', 'data-testid': 'sessions-archive-cancel', style: chipButton, disabled: batchWorking === 'archive', onClick: () => { archiveGeneration.current += 1; setArchivePlan(null) } }, translate('sessions.delete.cancel')),
-            React.createElement('button', { type: 'button', 'data-testid': 'sessions-archive-confirm', style: dangerSolidButton, disabled: batchWorking === 'archive', onClick: () => void confirmArchive() }, translate('sessions.archive.confirm'))))
+        const renderArchiveModal = () => {
+          if (archivePlan === null) return null
+          return React.createElement(SvcConfirmModal, {
+            testId: 'sessions-archive-modal',
+            titleId: 'dshsvc-archive-title',
+            title: translate('sessions.archive.title', { count: archivePlan.sessions.length }),
+            body: translate('sessions.archive.consequences'),
+            dialogRef: archiveDialog,
+            maxWidth: 520,
+            cancelTestId: 'sessions-archive-cancel',
+            cancelLabel: translate('sessions.delete.cancel'),
+            confirmTestId: 'sessions-archive-confirm',
+            confirmLabel: translate('sessions.archive.confirm'),
+            busy: batchWorking === 'archive',
+            onCancel: () => { archiveGeneration.current += 1; setArchivePlan(null) },
+            onConfirm: () => void confirmArchive(),
+          },
+            React.createElement('p', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5, margin: '0 0 8px' } }, translate('sessions.archive.worktree')),
+            React.createElement('ul', { style: { margin: '0 0 6px', paddingLeft: '18px', maxHeight: '220px', overflowY: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
+              archivePlan.sessions.map((item) => React.createElement('li', { key: item.id }, item.title || item.id, ' · ', item.cwd || '—', ' · ', item.worktree === 'candidate' ? translate('sessions.archive.candidate', { path: item.worktreeCandidate?.path || '', branch: item.worktreeCandidate?.branch || '' }) : translate(item.worktree === 'none-recorded' ? 'sessions.archive.noneRecorded' : 'sessions.archive.unknown')))))
+        }
 
         const renderDeleteModal = () => {
           if (deletePlan === null) return null
           const batchSessions = deletePlan.batch === true && Array.isArray(deletePlan.sessions) ? deletePlan.sessions : null
           const session = batchSessions === null ? (deletePlan.session || {}) : {}
-          return React.createElement('div', { 'data-testid': 'sessions-delete-modal', style: { position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)' } },
-            React.createElement('div', { style: { width: 'min(480px, calc(100vw - 32px))', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '14px', padding: '18px', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' } },
-              React.createElement('div', { style: { fontSize: '15px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', marginBottom: '8px' } }, batchSessions === null ? translate('sessions.delete.title') : translate('sessions.batch.deleteTitle', { count: batchSessions.length })),
-              React.createElement('p', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5, margin: '0 0 10px' } }, batchSessions === null ? translate('sessions.delete.body') : translate('sessions.batch.deleteBody')),
-              batchSessions === null
-                ? React.createElement('div', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '6px' } }, session.title || translate('sessions.row.noTitle'))
-                : React.createElement('ul', { 'data-testid': 'sessions-batch-delete-list', style: { margin: '0 0 12px', paddingLeft: '18px', maxHeight: '220px', overflowY: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
-                    batchSessions.map((item) => React.createElement('li', { key: item.id }, translate('sessions.batch.deleteItem', { title: item.title || translate('sessions.row.noTitle'), bytes: formatBytes(item.bytes) })))),
-              batchSessions === null ? React.createElement('ul', { style: { margin: '0 0 12px', paddingLeft: '18px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
-                React.createElement('li', null, translate('sessions.delete.consequence.log', { bytes: formatBytes(session.bytes) })),
-                deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null,
-              deleteError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, deleteError) : null,
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-delete-cancel', style: chipButton, disabled: deleting, onClick: () => { setDeletePlan(null); setDeleteError('') } }, translate('sessions.delete.cancel')),
-                React.createElement('button', { type: 'button', 'data-testid': 'sessions-delete-confirm', style: dangerSolidButton, disabled: deleting, onClick: () => void confirmDelete() }, deleting ? translate('sessions.status.working') : translate('sessions.delete.confirm')))))
+          return React.createElement(SvcConfirmModal, {
+            testId: 'sessions-delete-modal',
+            titleId: 'dshsvc-delete-title',
+            title: batchSessions === null ? translate('sessions.delete.title') : translate('sessions.batch.deleteTitle', { count: batchSessions.length }),
+            body: batchSessions === null ? translate('sessions.delete.body') : translate('sessions.batch.deleteBody'),
+            error: deleteError,
+            cancelTestId: 'sessions-delete-cancel',
+            cancelLabel: translate('sessions.delete.cancel'),
+            confirmTestId: 'sessions-delete-confirm',
+            confirmLabel: deleting ? translate('sessions.status.working') : translate('sessions.delete.confirm'),
+            busy: deleting,
+            onCancel: () => { setDeletePlan(null); setDeleteError('') },
+            onConfirm: () => void confirmDelete(),
+          },
+            batchSessions === null
+              ? React.createElement('div', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '6px' } }, session.title || translate('sessions.row.noTitle'))
+              : React.createElement('ul', { 'data-testid': 'sessions-batch-delete-list', style: { margin: '0 0 6px', paddingLeft: '18px', maxHeight: '220px', overflowY: 'auto', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
+                  batchSessions.map((item) => React.createElement('li', { key: item.id }, translate('sessions.batch.deleteItem', { title: item.title || translate('sessions.row.noTitle'), bytes: formatBytes(item.bytes) })))),
+            batchSessions === null ? React.createElement('ul', { style: { margin: '0 0 6px', paddingLeft: '18px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
+              React.createElement('li', null, translate('sessions.delete.consequence.log', { bytes: formatBytes(session.bytes) })),
+              deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null)
         }
 
         const navSwitch = React.createElement(SvcShortcutToggle, {
@@ -4249,33 +4235,33 @@
         const sectionNode = React.createElement('div', { 'data-testid': 'sessions-section', style: svcCardStyle() },
           standalone === true ? null : React.createElement(SvcSectionHeader, { title: translate('sessions.title'), action: navSwitch }),
           React.createElement('div', { 'data-testid': 'sessions-toolbar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px' } },
-            (['all', 'archived', 'deleted']).map((key) => React.createElement('button', { key, type: 'button', 'data-testid': 'sessions-filter-' + key, style: { ...chipButton, background: filter === key ? 'var(--dsh-svc-tab-active-bg)' : 'transparent', color: filter === key ? 'var(--dsh-svc-tab-active-text)' : 'var(--dsw-alias-label-primary)', fontWeight: filter === key ? 650 : 400 }, onClick: () => changeFilter(key) }, translate('sessions.filter.' + key))),
+            (['all', 'archived', 'deleted']).map((key) => React.createElement('button', { key, type: 'button', 'data-testid': 'sessions-filter-' + key, 'aria-pressed': String(filter === key), className: svcButtonClass('row') + ' dshsvc-btn--segment', onClick: () => changeFilter(key) }, translate('sessions.filter.' + key))),
             React.createElement('select', { 'data-testid': 'sessions-sort', style: selectStyle, value: sort, onChange: (event) => setSort(event.target.value) },
               React.createElement('option', { value: 'createdDesc' }, translate('sessions.sort.createdDesc')),
               React.createElement('option', { value: 'createdAsc' }, translate('sessions.sort.createdAsc')),
               React.createElement('option', { value: 'title' }, translate('sessions.sort.title')),
               React.createElement('option', { value: 'project' }, translate('sessions.sort.project'))),
             // v0.36：切换筛选复用已取过的 scope 缓存；「刷新」才强制重拉当前 scope。
-            React.createElement('button', { type: 'button', 'data-testid': 'sessions-refresh', 'data-variant': 'neutral', style: Object.assign({}, svcButtonStyle('neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px' }), onClick: () => refreshList() }, translate('sessions.refresh')),
+            React.createElement('button', { type: 'button', 'data-testid': 'sessions-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => refreshList() }, translate('sessions.refresh')),
             detail === null && search.trim() === '' ? React.createElement('button', {
               type: 'button',
               'data-testid': 'sessions-batch-toggle',
               'data-variant': batchMode ? 'primary' : 'neutral',
-              style: Object.assign({}, svcButtonStyle(batchMode ? 'primary' : 'neutral'), { minHeight: '28px', padding: '4px 10px', fontSize: '12px' }),
+              className: svcButtonClass(batchMode ? 'primary' : 'neutral', 'sm'),
               onClick: batchMode ? exitBatchMode : enterBatchMode,
             }, translate(batchMode ? 'sessions.batch.exit' : 'sessions.batch.enter')) : null),
           detail === null && batchMode ? React.createElement('div', { 'data-testid': 'sessions-batch-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-3)' } },
-            React.createElement('button', { type: 'button', 'data-testid': 'sessions-select-all', style: chipButton, disabled: visibleSelectableIds.length === 0 || batchWorking !== '' || deleting || clearing, onClick: toggleSelectAll }, translate(allVisibleSelected ? 'sessions.batch.clearAll' : 'sessions.batch.selectAll')),
+            React.createElement('button', { type: 'button', 'data-testid': 'sessions-select-all', className: svcButtonClass('row'), disabled: visibleSelectableIds.length === 0 || batchWorking !== '' || deleting || clearing, onClick: toggleSelectAll }, translate(allVisibleSelected ? 'sessions.batch.clearAll' : 'sessions.batch.selectAll')),
             // 收纳：仅在可见子代理 > 0 时出现（隐藏代替禁用，零子代理视图少一个按钮）。
-            filter !== 'deleted' && visibleSubagentIds.length > 0 ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-batch-select-subagents', style: chipButton, disabled: batchWorking !== '' || deleting || clearing, onClick: selectSubagents }, translate('sessions.batch.selectSubagents')) : null,
+            filter !== 'deleted' && visibleSubagentIds.length > 0 ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-batch-select-subagents', className: svcButtonClass('row'), disabled: batchWorking !== '' || deleting || clearing, onClick: selectSubagents }, translate('sessions.batch.selectSubagents')) : null,
             React.createElement('span', { 'data-testid': 'sessions-selected-count', style: { fontSize: '12px', color: selectedIds.length > 0 ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)', fontWeight: selectedIds.length > 0 ? 600 : 400, marginRight: 'auto' } }, translate('sessions.batch.selected', { count: selectedIds.length })),
             filter === 'deleted'
-              ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-batch-clear', style: batchClearItems.length > 0 ? batchDangerActiveButton : dangerOutlineButton, disabled: batchClearItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchClear() }, translate('sessions.batch.clear', { count: batchClearItems.length }))
+              ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-batch-clear', className: svcButtonClass('dangerGhost', 'sm'), ...(batchClearItems.length > 0 ? { style: { fontWeight: 650, background: 'rgba(235, 71, 71, 0.08)' } } : {}), disabled: batchClearItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchClear() }, translate('sessions.batch.clear', { count: batchClearItems.length }))
               : [
-                  React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-batch-export', style: batchExportItems.length > 0 ? batchActionActiveButton : chipButton, disabled: batchExportItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchExport() }, batchWorking === 'export' ? translate('sessions.status.working') : translate('sessions.batch.export', { count: batchExportItems.length })),
-                  React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-batch-archive', style: batchArchiveItems.length > 0 ? batchActionActiveButton : chipButton, disabled: batchArchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchArchive() }, batchWorking === 'archive' ? translate('sessions.status.working') : translate('sessions.batch.archive', { count: batchArchiveItems.length })),
-                  list?.canUnarchive !== false ? React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-batch-unarchive', style: batchUnarchiveItems.length > 0 ? batchActionActiveButton : chipButton, disabled: batchUnarchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchUnarchive() }, batchWorking === 'unarchive' ? translate('sessions.status.working') : translate('sessions.batch.unarchive', { count: batchUnarchiveItems.length })) : null,
-                  React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-batch-delete', style: batchDeleteItems.length > 0 ? batchDangerActiveButton : dangerOutlineButton, disabled: batchDeleteItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchDelete() }, batchWorking === 'delete-plan' ? translate('sessions.status.working') : translate('sessions.batch.delete', { count: batchDeleteItems.length })),
+                  React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-batch-export', className: svcButtonClass(batchExportItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchExportItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchExport() }, batchWorking === 'export' ? translate('sessions.status.working') : translate('sessions.batch.export', { count: batchExportItems.length })),
+                  React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-batch-archive', className: svcButtonClass(batchArchiveItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchArchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchArchive() }, batchWorking === 'archive' ? translate('sessions.status.working') : translate('sessions.batch.archive', { count: batchArchiveItems.length })),
+                  list?.canUnarchive !== false ? React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-batch-unarchive', className: svcButtonClass(batchUnarchiveItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchUnarchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchUnarchive() }, batchWorking === 'unarchive' ? translate('sessions.status.working') : translate('sessions.batch.unarchive', { count: batchUnarchiveItems.length })) : null,
+                  React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-batch-delete', className: svcButtonClass('dangerGhost', 'sm'), ...(batchDeleteItems.length > 0 ? { style: { fontWeight: 650, background: 'rgba(235, 71, 71, 0.08)' } } : {}), disabled: batchDeleteItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchDelete() }, batchWorking === 'delete-plan' ? translate('sessions.status.working') : translate('sessions.batch.delete', { count: batchDeleteItems.length })),
                 ]) : null,
           detail === null && filter !== 'deleted' ? React.createElement('div', { 'data-testid': 'sessions-search-row', style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' } },
             React.createElement('div', { 'data-testid': 'sessions-search-field', style: { position: 'relative', flex: '1 1 200px', minWidth: '160px', display: 'flex', alignItems: 'center' } },
@@ -4665,7 +4651,7 @@
                   'aria-expanded': String(reorderMode),
                   title: translate('quota.reorder'),
                   onClick: () => setReorderMode(!reorderMode),
-                  style: { fontSize: '12px', lineHeight: '20px', padding: '2px 12px', ...fullRound(999), border: `1px solid ${reorderMode ? 'var(--dsw-alias-brand-primary)' : 'var(--dsh-svc-border-strong)'}`, background: 'transparent', color: reorderMode ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-primary)', cursor: 'pointer' },
+                  className: svcButtonClass(reorderMode ? 'brandGhost' : 'ghost', 'sm'),
                 }, translate('quota.reorder')))]
             : []),
           reorderMode && adaptedRows.length >= 2
@@ -4686,13 +4672,13 @@
                     type: 'button',
                     'data-testid': 'quota-card-order-reset',
                     onClick: resetCardsConfig,
-                    style: svcButtonStyle('ghost'),
+                    className: svcButtonClass('ghost'),
                   }, translate('config.navOrder.reset')),
                   React.createElement('button', {
                     type: 'button',
                     'data-testid': 'quota-card-order-save',
                     onClick: saveCardsConfig,
-                    style: svcButtonStyle('primary'),
+                    className: svcButtonClass('primary'),
                   }, translate('config.navOrder.save')))),
               React.createElement('div', {
                 'data-testid': 'quota-card-order-list',
@@ -4779,29 +4765,13 @@
                       opacity: index === managedCardItems.length - 1 ? 0.35 : 1, fontSize: '12px', lineHeight: '24px',
                     },
                   }, '↓'),
-                  React.createElement('button', {
-                    type: 'button',
-                    role: 'switch',
-                    'data-testid': 'quota-card-order-toggle-' + item.id,
-                    'aria-checked': String(isVisible),
-                    'aria-label': translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
+                  React.createElement(SvcSwitch, {
+                    testId: 'quota-card-order-toggle-' + item.id,
+                    checked: isVisible,
+                    ariaLabel: translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
                     title: translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
                     onClick: (e) => { e.stopPropagation(); toggleCardVisible(item.id) },
-                    style: {
-                      width: '34px', height: '20px', ...fullRound('10px'),
-                      padding: 0, position: 'relative', flexShrink: 0,
-                      border: '1px solid ' + (isVisible ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'),
-                      background: isVisible ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)',
-                      cursor: 'pointer', lineHeight: 0,
-                    },
-                  }, React.createElement('span', {
-                    style: {
-                      position: 'absolute', top: '1px', left: isVisible ? '15px' : '1px',
-                      width: '16px', height: '16px', ...fullRound('50%'),
-                      background: isVisible ? '#fff' : 'var(--dsw-alias-label-tertiary)',
-                      transition: 'left 120ms ease',
-                    },
-                  }))))
+                  })))
               })))
             : null,
           adaptedRows.length === 0
@@ -4872,7 +4842,8 @@
                           type: 'button',
                           'data-testid': `quota-remove-${row.provider}-${cardId}`,
                           onClick: () => removeResetCard(row.provider, cardId),
-                          style: { fontSize: '11px', padding: '2px 10px', ...fullRound(999), border: '1px solid var(--dsw-alias-state-error-primary)', background: 'transparent', color: 'var(--dsw-alias-state-error-primary)', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' },
+                          className: svcButtonClass('dangerGhost', 'xs'),
+                          style: { flexShrink: 0, whiteSpace: 'nowrap' },
                         }, translate('quota.resetCard.remove'))
                       : null)
                   }
@@ -4937,7 +4908,8 @@
                           type: 'button',
                           'data-testid': `quota-card-edit-${row.provider}-${slug}`,
                           onClick: () => openCardEditor(row, account),
-                          style: { fontSize: '12px', lineHeight: '20px', padding: '4px 14px', ...fullRound(999), border: '1px solid var(--dsh-svc-border-strong)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', width: 'auto', minWidth: 0, overflow: 'visible', flex: '0 0 auto', whiteSpace: 'nowrap' },
+                          className: svcButtonClass('ghost', 'sm'),
+                          style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
                         }, translate('quota.resetCard.edit')))
                     : null,
                   resetEditorFor(account, slug))
@@ -4961,8 +4933,8 @@
                     return React.createElement('div', { key: `reset-editor${suffix}`, 'data-testid': `quota-reset-editor-${row.provider}${suffix}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)' } },
                       resetField(translate('quota.resetCard.dateLabel'), 'quota-reset-input-date', 'datetime-local', 'expiresAt'),
                       resetField(translate('quota.resetCard.nameLabel'), 'quota-reset-input-name', 'text', 'label'),
-                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-card-save', onClick: saveResetCard, style: { minHeight: '28px', padding: '4px 12px', borderRadius: '7px', border: '1px solid var(--dsw-alias-brand-primary)', background: 'var(--dsw-alias-brand-primary)', color: 'var(--dsh-svc-brand-text)', cursor: 'pointer', fontSize: '12px' } }, translate('quota.resetCard.add')),
-                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-cancel', onClick: () => setCardEditor(null), style: svcRowActionStyle() }, translate('quota.resetCard.cancel')),
+                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-card-save', onClick: saveResetCard, className: svcButtonClass('primary', 'sm') }, translate('quota.resetCard.add')),
+                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-cancel', onClick: () => setCardEditor(null), className: svcButtonClass('row') }, translate('quota.resetCard.cancel')),
                     )
                   }
 
@@ -5060,7 +5032,7 @@
                   const peakTimeline = peakSchedule !== null
                     ? React.createElement(QuotaPeakTimeline, { key: 'peak-timeline', showCaption: true, schedule: peakSchedule })
                     : null
-                  return React.createElement('div', { key: row.provider, 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
+                  return React.createElement('div', { key: row.provider, 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-content-bg)' } },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px' } },
                       nameNode,
                       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
@@ -5088,7 +5060,7 @@
                         'data-testid': `quota-advanced-toggle-${row.provider}`,
                         'aria-expanded': String(isAdvanced),
                         onClick: () => setAdvancedOpen(isAdvanced ? null : row.provider),
-                        style: { fontSize: '11px', lineHeight: '20px', padding: '2px 10px', ...fullRound(999), border: '1px solid var(--dsh-svc-border-strong)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer' },
+                        className: svcButtonClass('ghost', 'xs'),
                       }, `${isAdvanced ? '▾' : '▸'} ${translate('quota.advanced')}`)),
                     ...(isAdvanced && Array.isArray(row.credentialHints) && row.credentialHints.length > 0
                       ? (() => {
@@ -5123,16 +5095,17 @@
                                     autoComplete: 'off',
                                     style: inputStyle,
                                   })),
-                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-save', onClick: () => saveCredential(row.provider), disabled: credDraft.value.trim() === '', style: { minHeight: '28px', padding: '4px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-brand-primary)', background: credDraft.value.trim() === '' ? 'transparent' : 'var(--dsw-alias-brand-primary)', color: credDraft.value.trim() === '' ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsh-svc-brand-text)', cursor: credDraft.value.trim() === '' ? 'default' : 'pointer', fontSize: '12px' } }, translate('quota.credential.save')),
-                                ...(selectedHint?.configured === true && selectedHint?.writable !== false ? [React.createElement('button', { type: 'button', key: 'cred-clear', 'data-testid': 'quota-cred-clear', title: credClearArmed ? translate('quota.credential.clearConfirm') : undefined, onClick: () => { if (!credClearArmed) { setCredClearArmed(true); return } setCredClearArmed(false); void clearCredential(row.provider, selectedName) }, style: { minHeight: '28px', padding: '4px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-state-error-primary)', background: credClearArmed ? 'var(--dsw-alias-state-error-primary)' : 'transparent', color: credClearArmed ? 'var(--dsh-svc-brand-text)' : 'var(--dsw-alias-state-error-primary)', cursor: 'pointer', fontSize: '12px', whiteSpace: 'nowrap' } }, translate(credClearArmed ? 'quota.credential.clearConfirm' : 'quota.credential.clear'))] : []),
-                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-cancel', onClick: closeCredEditor, style: svcRowActionStyle() }, translate('quota.resetCard.cancel')),
+                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-save', onClick: () => saveCredential(row.provider), disabled: credDraft.value.trim() === '', className: svcButtonClass(credDraft.value.trim() === '' ? 'brandGhost' : 'primary', 'sm') }, translate('quota.credential.save')),
+                                ...(selectedHint?.configured === true && selectedHint?.writable !== false ? [React.createElement('button', { type: 'button', key: 'cred-clear', 'data-testid': 'quota-cred-clear', title: credClearArmed ? translate('quota.credential.clearConfirm') : undefined, onClick: () => { if (!credClearArmed) { setCredClearArmed(true); return } setCredClearArmed(false); void clearCredential(row.provider, selectedName) }, className: svcButtonClass(credClearArmed ? 'danger' : 'dangerGhost', 'sm'), style: { whiteSpace: 'nowrap' } }, translate(credClearArmed ? 'quota.credential.clearConfirm' : 'quota.credential.clear'))] : []),
+                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-cancel', onClick: closeCredEditor, className: svcButtonClass('row') }, translate('quota.resetCard.cancel')),
                               )
                             : React.createElement('div', { key: 'cred-entry', style: { display: 'flex' } },
                                 React.createElement('button', {
                                   type: 'button',
                                   'data-testid': `quota-cred-edit-${row.provider}`,
                                   onClick: () => openCredEditor(row),
-                                  style: { fontSize: '12px', lineHeight: '20px', padding: '4px 14px', ...fullRound(999), border: '1px solid var(--dsw-alias-brand-primary)', background: 'transparent', color: 'var(--dsw-alias-brand-primary)', cursor: 'pointer', width: 'auto', minWidth: 0, overflow: 'visible', flex: '0 0 auto', whiteSpace: 'nowrap' },
+                                  className: svcButtonClass('brandGhost', 'sm'),
+                                  style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
                                 // 宿主按 kind registry 下发凭据入口语义键；客户端只本地化，避免新增 kind 时复制分支。
                                 // 已配置行统一显示「修改凭据（已配置）」——同一个编辑器，进去就能覆盖或清除。
                                 }, translate(anyConfigured
@@ -5170,7 +5143,8 @@
                                 type: 'button',
                                 'data-testid': `quota-realm-cap-edit-${row.provider}`,
                                 onClick: () => openRealmCapEditor(row),
-                                style: { fontSize: '12px', lineHeight: '20px', padding: '4px 14px', ...fullRound(999), border: '1px solid var(--dsh-svc-border-strong)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', width: 'auto', minWidth: 0, overflow: 'visible', flex: '0 0 auto', whiteSpace: 'nowrap' },
+                                className: svcButtonClass('ghost', 'sm'),
+                                style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
                               }, translate('quota.realmCap.edit')))]
                           }
                           const realms = Object.keys(row.realmCaps)
@@ -5195,19 +5169,19 @@
                             'data-testid': `quota-realm-cap-save-${row.provider}`,
                             disabled: realmCapSaving,
                             onClick: saveRealmCaps,
-                            style: { minHeight: '28px', padding: '4px 12px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-brand-primary)', background: 'var(--dsw-alias-brand-primary)', color: 'var(--dsh-svc-brand-text)', cursor: realmCapSaving ? 'default' : 'pointer', fontSize: '12px', opacity: realmCapSaving ? 0.6 : 1 },
+                            className: svcButtonClass('primary', 'sm'),
                           }, translate('quota.realmCap.save')),
                           React.createElement('button', {
                             type: 'button',
                             'data-testid': `quota-realm-cap-reset-${row.provider}`,
                             onClick: () => resetRealmCaps(row.provider),
-                            style: svcRowActionStyle(),
+                            className: svcButtonClass('row'),
                           }, translate('quota.realmCap.reset')),
                           React.createElement('button', {
                             type: 'button',
                             'data-testid': `quota-realm-cap-cancel-${row.provider}`,
                             onClick: () => setRealmCapDraft(null),
-                            style: svcRowActionStyle(),
+                            className: svcButtonClass('row'),
                           }, translate('quota.resetCard.cancel')),
                           React.createElement('div', { style: { flexBasis: '100%', fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.realmCap.hint')))]
                         })()
@@ -5219,7 +5193,8 @@
                         type: 'button',
                         'data-testid': `quota-card-edit-${row.provider}`,
                         onClick: () => openCardEditor(row),
-                        style: { fontSize: '12px', lineHeight: '20px', padding: '4px 14px', ...fullRound(999), border: '1px solid var(--dsh-svc-border-strong)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', width: 'auto', minWidth: 0, overflow: 'visible', flex: '0 0 auto', whiteSpace: 'nowrap' },
+                        className: svcButtonClass('ghost', 'sm'),
+                        style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
                       }, translate('quota.resetCard.edit')))] : []),
                     ] : []))
                 })),
@@ -5240,7 +5215,7 @@
                 setAddProvider('')
                 setAddKind('')
               },
-              style: { fontSize: '12px', padding: '3px 12px', borderRadius: '7px', border: '1px solid var(--dsw-alias-brand-primary)', background: addProvider === '' || addKind === '' ? 'transparent' : 'var(--dsw-alias-brand-primary)', color: addProvider === '' || addKind === '' ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsh-svc-brand-text)', cursor: addProvider === '' || addKind === '' ? 'default' : 'pointer' },
+              className: svcButtonClass(addProvider === '' || addKind === '' ? 'brandGhost' : 'primary', 'sm'),
             }, translate('quota.adapt')))] : []))
       }
 
@@ -6104,17 +6079,8 @@
           }
         }
 
-        // 样式（v0.39 收敛：按钮/展示面统一取自工厂级 svcButtonStyle/svcSurfaceStyle，
-        // 本地只保留布局类常量；variant 语义见工厂处注释——破坏动作初次=dangerGhost 描边、
-        // 最终确认=danger 实底，非破坏主操作=brandGhost 品牌描边）。
-        const btn = svcButtonStyle()
-        const primary      = svcButtonStyle('primary')
-        const secondary    = svcButtonStyle('brandGhost')
-        const neutral      = svcButtonStyle('neutral')
-        const danger       = svcButtonStyle('danger')
-        const dangerGhost  = svcButtonStyle('dangerGhost')
-        const ghost        = svcButtonStyle('ghost')
-        const toggle = Object.assign({}, btn, { background: 'transparent', color: 'var(--dsw-alias-label-primary)', border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', borderRadius: 0, padding: '10px 2px', width: '100%', textAlign: 'left', fontWeight: 600 })
+        // 按钮改走类驱动原语（svcButtonClass + SVC_PRIMITIVE_CSS），仅保留折叠行触发钮与布局常量。
+        const toggle = { minHeight: 'var(--dsh-svc-control-h, 36px)', fontSize: '13px', lineHeight: '20px', cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-primary)', border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', borderRadius: 0, padding: '10px 2px', width: '100%', textAlign: 'left', fontWeight: 600 }
         const row = { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const card = svcCardStyle()
@@ -6418,7 +6384,7 @@
           ['usage.steps', formatUsageValue(totals.steps, 'steps')],
           ['usage.hitRate', formatUsageValue(totals.cacheHitRate, 'cacheHitRate')],
         ]
-        const summaryBlock = (id, title, totals) => React.createElement('div', { style: { padding: '10px', borderRadius: '7px', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)' } },
+        const summaryBlock = (id, title, totals) => React.createElement('div', { 'data-testid': `usage-period-${id}`, style: { padding: '10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-primary)' } },
           React.createElement('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '5px' } }, translate(title)),
           summaryItems(totals).map(([label, value], index) => React.createElement('div', { key: label, 'data-testid': `usage-summary-${id}-${index}`, style: { display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '4px 0', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsw-alias-border-l1)' } },
             React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate(label)),
@@ -6601,7 +6567,7 @@
                     usageSegments.map(([, label, color]) => React.createElement('span', { key: label, style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
                       React.createElement('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: color } }),
                       translate(label)))),
-                  React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', style: neutral, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'))),
+                  React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'))),
                 React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', height: '180px', padding: '12px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                   React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                     chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
@@ -6681,7 +6647,7 @@
                   // 同一内缩；此前误挂在 usage-card 上（跳过 region），导致它比上方各块宽 13px/侧而显得脱节。
                   heatmapBlock)
             : React.createElement('p', { style: hint }, usageError || translate('usage.empty')),
-          ...(usage && usage.indexedSessions > 0 ? [] : [React.createElement('div', { key: 'usage-refresh-fallback', style: row }, React.createElement('button', { style: neutral, 'data-variant': 'neutral', onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))]))
+          ...(usage && usage.indexedSessions > 0 ? [] : [React.createElement('div', { key: 'usage-refresh-fallback', style: row }, React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))]))
 
         // 平台标签：process.platform 映射为常见系统名，arch 跟在后面（均为专有名词，不走词典）。
         const platformNames = { win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD', openbsd: 'OpenBSD' }
@@ -6746,7 +6712,7 @@
                 React.createElement('div', { style: hint }, translate('health.alert.diagnostics', { status: translate('health.overall.' + diagnostics.status) })))
             : null,
           diagnostics
-            ? React.createElement('div', { 'data-testid': 'health-check-list', style: Object.assign({}, displaySurface, { marginTop: '10px', padding: '8px 10px' }) },
+            ? React.createElement('div', { 'data-testid': 'health-check-list', style: { marginTop: diagnostics.status !== 'ok' ? '8px' : 0, padding: '2px 0' } },
                 ...diagnostics.checks.map((check, index) => renderCheckRow(check, index, diagnosticDetail(check))),
                 // 浏览器通知权限（客户端专属检查行，追加在宿主检查项之后）：宿主看不到浏览器侧权限，
                 // 故不塞进 diagnostics.checks（那是宿主下发的结构化报告，客户端伪造会混淆数据来源），
@@ -6789,9 +6755,9 @@
                             ? React.createElement('div', { style: { padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'rgba(211,51,51,0.08)' } },
                                 React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 6px', color: 'var(--dsw-alias-state-error-primary)' }) }, translate('plugin.restartHint', { name: issue.moduleName })),
                                 React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                                  React.createElement('button', { type: 'button', 'data-testid': `plugin-restart-confirm-${issue.entryId}`, style: danger, disabled: busy, onClick: () => restartPlugin(issue) }, translate(busy ? 'plugin.restarting' : 'plugin.restartConfirm')),
-                                  React.createElement('button', { type: 'button', style: ghost, disabled: busy, onClick: () => { setPluginConfirmEntry(null); setPluginRestartError(null) } }, translate('plugin.restartCancel'))))
-                            : React.createElement('button', { type: 'button', 'data-testid': `plugin-restart-${issue.entryId}`, style: dangerGhost, disabled: busy, onClick: () => { setPluginConfirmEntry(issue.entryId); setPluginRestartError(null) } }, translate(busy ? 'plugin.restarting' : 'plugin.restart')))
+                                  React.createElement('button', { type: 'button', 'data-testid': `plugin-restart-confirm-${issue.entryId}`, className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: busy, onClick: () => restartPlugin(issue) }, translate(busy ? 'plugin.restarting' : 'plugin.restartConfirm')),
+                                  React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), disabled: busy, onClick: () => { setPluginConfirmEntry(null); setPluginRestartError(null) } }, translate('plugin.restartCancel'))))
+                            : React.createElement('button', { type: 'button', 'data-testid': `plugin-restart-${issue.entryId}`, className: svcButtonClass('dangerGhost', 'sm'), 'data-variant': 'dangerGhost', disabled: busy, onClick: () => { setPluginConfirmEntry(issue.entryId); setPluginRestartError(null) } }, translate(busy ? 'plugin.restarting' : 'plugin.restart')))
                       : null,
                     pluginRestartError ? React.createElement('p', { 'data-testid': 'plugin-restart-error', style: Object.assign({}, hint, { margin: '4px 0 0', color: 'var(--dsw-alias-state-error-primary)' }) }, pluginRestartError) : null))
               }))
@@ -6808,7 +6774,8 @@
                   'data-testid': 'permissions-toggle',
                   'aria-expanded': String(permissionOpen),
                   onClick: () => setPermissionOpen((value) => !value),
-                  style: { fontSize: '12px', lineHeight: '20px', padding: '2px 12px', ...fullRound(999), border: '1px solid var(--dsh-svc-border-strong)', background: 'transparent', color: permissionAbnormal > 0 ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-primary)', cursor: 'pointer' },
+                  className: svcButtonClass('ghost', 'sm'),
+                  ...(permissionAbnormal > 0 ? { style: { color: 'var(--dsw-alias-state-warn-primary)' } } : {}),
                 }, `${permissionOpen ? '▾' : '▸'} ${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
               permissionOpen
                 ? React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
@@ -6819,8 +6786,8 @@
               React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600, color: permissionAbnormal > 0 ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-primary)' }) }, translate(permissionAbnormal > 0 ? 'permissions.summary.warning' : 'permissions.summary.ok', { count: permissionAbnormal > 0 ? permissionAbnormal : permissions.items.length })),
               React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600 }) }, translate('permissions.target', { owner: permissions.targetOwner })),
               React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-                React.createElement('button', { style: neutral, onClick: () => setPermissionDetails((value) => !value) }, translate(permissionDetails ? 'permissions.hideDetails' : 'permissions.showDetails')),
-                React.createElement('button', { style: neutral, 'data-variant': 'neutral', onClick: deepCheckPermissions, disabled: permissionDeepBusy }, translate(permissionDeepBusy ? 'permissions.deepChecking' : 'permissions.deep'))),
+                React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => setPermissionDetails((value) => !value) }, translate(permissionDetails ? 'permissions.hideDetails' : 'permissions.showDetails')),
+                React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: deepCheckPermissions, disabled: permissionDeepBusy }, translate(permissionDeepBusy ? 'permissions.deepChecking' : 'permissions.deep'))),
               permissionDeep ? React.createElement('p', { style: hint }, translate('permissions.deepSummary', { scanned: permissionDeep.scanned, duration: permissionDeep.durationMs, owner: permissionDeep.ownerIssues, directories: permissionDeep.directoryModeIssues, files: permissionDeep.fileModeIssues, unreadable: permissionDeep.unreadable })) : null,
               permissionDetails ? React.createElement('div', { style: { display: 'grid', gap: '8px', marginTop: '8px' } },
                 permissions.items.map((item) => React.createElement('div', {
@@ -6834,16 +6801,16 @@
                 ? React.createElement('div', { style: { marginTop: '10px' } },
                     React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate('permissions.confirmHint')),
                     React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                      React.createElement('button', { style: danger, disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
-                      React.createElement('button', { style: ghost, disabled: permissionBusy, onClick: () => setPermissionConfirm(false) }, translate('permissions.cancel'))))
+                      React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
+                      React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: permissionBusy, onClick: () => setPermissionConfirm(false) }, translate('permissions.cancel'))))
                 : permissionNeedsRepair
-                   ? React.createElement('button', { style: Object.assign({}, dangerGhost, { marginTop: '10px' }), 'data-variant': 'dangerGhost', disabled: permissionBusy, onClick: () => setPermissionConfirm(true) }, translate('permissions.repair'))
+                   ? React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), style: { marginTop: '10px' }, 'data-variant': 'dangerGhost', disabled: permissionBusy, onClick: () => setPermissionConfirm(true) }, translate('permissions.repair'))
                    : null,
               permissionError ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, permissionError) : null)
               : null)
           : null
 
-        const diagnosticsRecheckButton = React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', style: neutral, onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))
+        const diagnosticsRecheckButton = React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))
         const healthBlock = React.createElement('div', { key: 'health-section', 'data-testid': 'health-card', style: card },
           // 区块标题与「重新诊断」同归健康诊断子页内，不再越级放到「维护」父页头。
           React.createElement(SvcSectionHeader, { title: translate('tabs.health'), action: diagnosticsRecheckButton }),
@@ -6878,22 +6845,6 @@
             ? `${formatSize(backupProgress.copiedBytes)} / ${formatSize(backupProgress.totalBytes)}`
             : (backupProgress.archiveBytes > 0 ? formatSize(backupProgress.archiveBytes) : '')
 
-        const backupBtnBase = {
-          boxSizing: 'border-box',
-          height: '32px',
-          minHeight: '32px',
-          maxHeight: '32px',
-          padding: '5px 14px',
-          fontSize: '12px',
-          lineHeight: '20px',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '6px',
-          borderRadius: 'var(--dsh-svc-radius-control, 8px)',
-          verticalAlign: 'middle',
-        }
-
         const backupBlock = React.createElement('div', { key: 'backup-section' },
           React.createElement('div', { style: sectionTitle }, translate('backup.title')),
           React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
@@ -6920,7 +6871,8 @@
               React.createElement('div', { 'data-testid': 'backup-toolbar-actions', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                 React.createElement('button', {
                   type: 'button',
-                  style: Object.assign({}, secondary, backupBtnBase),
+                  className: svcButtonClass('brandGhost', 'sm'),
+                  style: { height: '32px', minHeight: '32px' },
                   'data-variant': 'brandGhost',
                   onClick: createBackup,
                   disabled: backupBusy,
@@ -6931,7 +6883,8 @@
                     React.createElement('polyline', { points: '7 3 7 8 15 8' })),
                   translate(backupBusy ? 'backup.creating' : 'backup.create')),
                 React.createElement('label', {
-                  style: Object.assign({}, neutral, backupBtnBase, { background: 'transparent', cursor: backupImportBusy ? 'default' : 'pointer' }),
+                  className: svcButtonClass('ghost', 'sm'),
+                  style: { height: '32px', minHeight: '32px', cursor: backupImportBusy ? 'default' : 'pointer' },
                 },
                   React.createElement('svg', { width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2.4', strokeLinecap: 'round', strokeLinejoin: 'round' },
                     React.createElement('path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }),
@@ -6954,7 +6907,7 @@
             backups.items.length === 0
               ? React.createElement('p', { style: hint }, translate('backup.empty'))
               : backups.items.length > 10
-                ? React.createElement('button', { style: Object.assign({}, ghost, { marginTop: '8px' }), onClick: () => setBackupDetails((value) => !value) }, translate(backupDetails ? 'backup.hideRecords' : 'backup.showRecords'))
+                ? React.createElement('button', { className: svcButtonClass('ghost', 'sm'), style: { marginTop: '8px' }, onClick: () => setBackupDetails((value) => !value) }, translate(backupDetails ? 'backup.hideRecords' : 'backup.showRecords'))
                 : null,
             backups.items.length > 0 && (backups.items.length <= 10 || backupDetails)
               ? React.createElement('div', { 'data-testid': 'backup-list', style: { marginTop: '8px', display: 'grid', gap: '6px' } },
@@ -6978,20 +6931,20 @@
                     React.createElement('div', { style: { display: 'flex', gap: '6px', flexShrink: 0 } },
                       backupDeleteId === item.id || backupRestoreId === item.id
                         ? null
-                        : React.createElement('button', { style: svcRowActionStyle(), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
+                        : React.createElement('button', { className: svcButtonClass('row'), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
                       backupDeleteId === item.id || backupRestoreId === item.id
                         ? null
-                        : React.createElement('button', { style: svcRowActionStyle(), disabled: backupBusy, onClick: () => prepareBackupRestore(item.id) }, translate(backupBusy && backupRestoreId === item.id ? 'backup.inspecting' : 'backup.restore')),
+                        : React.createElement('button', { className: svcButtonClass('row'), disabled: backupBusy, onClick: () => prepareBackupRestore(item.id) }, translate(backupBusy && backupRestoreId === item.id ? 'backup.inspecting' : 'backup.restore')),
                       backupDeleteId === item.id || backupRestoreId === item.id
                         ? null
-                        : React.createElement('button', { style: Object.assign({}, dangerGhost, { minHeight: '28px', padding: '4px 9px' }), 'data-variant': 'dangerGhost', disabled: backupBusy, onClick: () => setBackupDeleteId(item.id) }, translate('backup.delete')),
+                        : React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), 'data-variant': 'dangerGhost', disabled: backupBusy, onClick: () => setBackupDeleteId(item.id) }, translate('backup.delete')),
                     )),
                   backupDeleteId === item.id
                     ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'rgba(235, 71, 71, 0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
                         React.createElement('p', { style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', fontWeight: 550 } }, translate('backup.confirmHint')),
                         React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                          React.createElement('button', { style: danger, disabled: backupBusy, onClick: () => deleteBackup(item.id) }, translate('backup.confirm')),
-                          React.createElement('button', { style: ghost, disabled: backupBusy, onClick: () => setBackupDeleteId(null) }, translate('backup.cancel'))))
+                          React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: () => deleteBackup(item.id) }, translate('backup.confirm')),
+                          React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: () => setBackupDeleteId(null) }, translate('backup.cancel'))))
                     : backupRestoreId === item.id
                       ? React.createElement('div', { 'data-testid': 'backup-restore-preflight', style: { marginTop: '8px', padding: '12px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsw-alias-bg-layer-2)' } },
                           backupBusy && backupRestoreReport === null
@@ -7068,9 +7021,9 @@
                                 : translate('backup.plan.profilePatchesAbsent'))),
                             React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('backup.plan.expires', { time: new Date(backupRestorePlan.expiresAt).toLocaleTimeString() })),
                             React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                              React.createElement('button', { style: danger, disabled: backupBusy, onClick: commitBackupRestore }, translate('backup.restoreConfirm')),
-                              React.createElement('button', { style: ghost, disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel'))))
-                            : React.createElement('button', { style: ghost, disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel')))
+                              React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: commitBackupRestore }, translate('backup.restoreConfirm')),
+                              React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel'))))
+                            : React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel')))
                       : null)))
               : null))
 
@@ -7089,7 +7042,7 @@
             'aria-expanded': String(open),
             title: translate(open ? 'update.notes.hide' : 'update.notes.button'),
             onClick: () => { toggleNotes(id, 'current') },
-            style: Object.assign({}, ghost, { minHeight: '22px', padding: '1px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: '4px' }),
+            className: svcButtonClass('ghost', 'xs'),
           }, open ? null : chevronIcon(false), React.createElement('span', null, translate('update.notes.button')))
         }
         const versionRow = (id, label, fallbackVersion, state, action, latestNotes, topBorder) => {
@@ -7140,7 +7093,7 @@
         const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
         // 确认后果或已装好待重启期间收起升级按钮，避免重复触发或撞 no-newer-version 守卫。
         const pluginAction = pluginUpdate && !pluginRestartPending && !upgradeManualConfirm
-          ? React.createElement('button', { style: Object.assign({}, neutral, { minHeight: '24px', padding: '2px 8px', fontSize: '11px' }, desktopManaged ? { opacity: 0.5, cursor: 'default' } : {}), disabled: upgradeBusy || desktopManaged, title: desktopManaged ? translate('update.desktopManagedUpgrade') : undefined, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
+          ? React.createElement('button', { className: svcButtonClass('neutral', 'xs'), disabled: upgradeBusy || desktopManaged, title: desktopManaged ? translate('update.desktopManagedUpgrade') : undefined, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
           : null
         // 桌面端升级指引：只在「有可升级版本」或「已装好待重启」时出现，无新版本时不占版面。
         const desktopUpgradeNote = desktopManaged && (pluginUpdate || pluginRestartPending)
@@ -7171,7 +7124,7 @@
                     type: 'button',
                     'data-testid': testId('-retry'),
                     onClick: () => { loadNotes(kind, variant) },
-                    style: Object.assign({}, ghost, { minHeight: '22px', padding: '1px 8px', fontSize: '11px' }),
+                    className: svcButtonClass('ghost', 'xs'),
                   }, translate('update.notes.retry')))
               : notesState.phase === 'error'
                 ? React.createElement('p', { 'data-testid': testId('-error'), role: 'alert', style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } },
@@ -7212,8 +7165,8 @@
                   React.createElement('p', { style: { margin: '0 0 6px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', fontWeight: 600 } }, translate('update.manualConfirmTitle')),
                   React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('update.manualConfirm')),
                   React.createElement('div', { style: row },
-                    React.createElement('button', { style: dangerGhost, 'data-variant': 'dangerGhost', disabled: upgradeBusy, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.manualProceed')),
-                    React.createElement('button', { style: ghost, disabled: upgradeBusy, onClick: () => setUpgradeManualConfirm(false) }, translate('restart.cancel'))))
+                    React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), 'data-variant': 'dangerGhost', disabled: upgradeBusy, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.manualProceed')),
+                    React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: upgradeBusy, onClick: () => setUpgradeManualConfirm(false) }, translate('restart.cancel'))))
               : null,
             manualRestartHint
               ? React.createElement('div', { 'data-testid': 'upgrade-manual-pending', style: { marginTop: '10px', padding: '10px 12px', borderRadius: '6px', border: '1px solid var(--dsw-alias-state-warn-primary)', background: 'var(--dsh-svc-raised-bg)' } },
@@ -7229,19 +7182,11 @@
         const { enabled: notifyOn, done: notifyDoneOn, input: notifyInputOn, bell: notifyBellOn, setEnabled: setNotifyOn, setDone: setNotifyDoneOn, setInput: setNotifyInputOn, setBell: setNotifyBellOn } = useNotifyState()
         const notifSupported = typeof Notification !== 'undefined'
         const notifPermission = notifSupported ? Notification.permission : 'denied'
-        const notifySwitch = (on, onChange, disabled) => React.createElement('button', {
-          type: 'button',
-          role: 'switch',
-          'aria-checked': String(on === true),
-          'aria-disabled': disabled ? 'true' : undefined,
+        const notifySwitch = (on, onChange, disabled) => React.createElement(SvcSwitch, {
+          checked: on === true,
+          ariaDisabled: disabled ? 'true' : undefined,
           onClick: disabled ? undefined : () => onChange(!on),
-          style: {
-            width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative',
-            border: `1px solid ${on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`,
-            background: on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)',
-            cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1, lineHeight: 0,
-          },
-        }, React.createElement('span', { style: { position: 'absolute', top: '1px', left: on ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: on ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))
+        })
         const notifyRow = (testId, label, labelHint, on, onChange, disabled) => React.createElement('div', { 'data-testid': testId, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '5px 0' } },
           React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
             React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, label),
@@ -7255,7 +7200,7 @@
                 React.createElement('p', { style: hint }, translate('notification.description')),
                 notifPermission !== 'granted'
                   ? React.createElement('div', { style: { marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' } },
-                      React.createElement('button', { style: neutral, onClick: () => { Notification.requestPermission().then((p) => { if (p === 'granted') setNotifyOn(true) }) } }, translate('notification.enable')),
+                      React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => { Notification.requestPermission().then((p) => { if (p === 'granted') setNotifyOn(true) }) } }, translate('notification.enable')),
                       React.createElement('span', { style: hint }, notifPermission === 'denied' ? translate('notification.denied') : ''))
                   : React.createElement('div', { style: { marginTop: '8px', display: 'flex', flexDirection: 'column' } },
                       notifyRow('notify-row-master', translate('notification.master'), null, notifyOn, setNotifyOn, false),

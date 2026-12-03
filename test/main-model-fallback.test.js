@@ -37,11 +37,13 @@ test('the fallback registers the official model options and keyed pane slots', a
 
 test('the fallback keeps a visible standalone switch, reads official reasoning metadata, and leaves keys to the menu', async () => {
   const source = await read('src/client/main-model-fallback.js')
-  // 活体 Theme.listTokens 没有 --dsw-alias-switch-thumb；关闭态轨道/拇指必须用真实令牌，
-  // 否则浅色主题下开关整体不可见（2026-11-25 真机反馈）。
-  assert.match(source, /--dsw-alias-border-l3/)
-  assert.match(source, /--dsw-alias-bg-layer-1/)
+  const primitives = await read('src/client/visual-primitives.js')
+  // 开关统一复用 SvcSwitch；活体 Theme.listTokens 没有 --dsw-alias-switch-thumb，关闭态轨道/拇指必须用真实令牌。
+  assert.match(source, /React\.createElement\(SvcSwitch,/)
+  assert.match(primitives, /--dsw-alias-border-l2/)
+  assert.match(primitives, /--dsw-alias-bg-layer-2/)
   assert.doesNotMatch(source, /--dsw-alias-switch-thumb/)
+  assert.doesNotMatch(primitives, /--dsw-alias-switch-thumb/)
   // 状态不能只靠颜色：开关旁始终有开启/关闭文字。
   assert.match(source, /main-model-fallback-switch-state/)
   // 官方菜单保留键盘拦截（Escape/Tab/方向键），插件不注册 keydown/Tab 处理。

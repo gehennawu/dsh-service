@@ -527,49 +527,16 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
     return translate('mainModelFallback.saveError', { message })
   }
 
-  const switchOnColor = 'var(--dsw-alias-state-success-primary,#16a34a)'
-  // 胶囊开启时为绿色，关闭时为灰色，同时保留开关状态文字。
+  // 统一复用工厂级 SvcSwitch（34×20px、999px 全圆胶囊、开启绿底、关闭浅底）。
   function Switch({ checked, disabled, label, describedBy, onClick, testId = 'main-model-fallback-switch' }) {
-    const on = checked === true
-    const track = on ? switchOnColor : 'var(--dsw-alias-border-l3,#c9ccd2)'
-    return React.createElement('button', {
-      type: 'button',
-      role: 'switch',
-      'aria-checked': on ? 'true' : 'false',
-      'aria-label': label,
-      'aria-describedby': describedBy,
-      'data-testid': testId,
+    return React.createElement(SvcSwitch, {
+      checked,
       disabled: disabled === true,
+      ariaLabel: label,
+      ariaDescribedBy: describedBy,
+      testId,
       onClick,
-      style: {
-        position: 'relative',
-        flex: 'none',
-        width: '42px',
-        height: '24px',
-        padding: 0,
-        border: '1px solid ' + track,
-        ...fullRound('999px'),
-        background: track,
-        cursor: disabled === true ? 'default' : 'pointer',
-        opacity: disabled === true ? 0.55 : 1,
-        transition: 'background 120ms ease, border-color 120ms ease',
-      },
-    }, React.createElement('span', {
-      'aria-hidden': 'true',
-      style: {
-        position: 'absolute',
-        top: '2px',
-        left: on ? '19px' : '2px',
-        width: '18px',
-        height: '18px',
-        boxSizing: 'border-box',
-        ...fullRound('50%'),
-        background: 'var(--dsw-alias-bg-layer-1,#ffffff)',
-        border: '1px solid var(--dsw-alias-border-l3,#c9ccd2)',
-        boxShadow: 'var(--dsw-shadow-lv1,0 1px 2px rgba(0,0,0,0.18))',
-        transition: 'left 120ms ease',
-      },
-    }))
+    })
   }
 
   function MainModelFallbackPane(props) {

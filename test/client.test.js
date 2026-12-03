@@ -1409,6 +1409,11 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(text, /token 总量.*4\.3K/)
   assert.equal(renderer.findAllByTestIdPrefix('usage-summary-today-').length, 6)
   assert.equal(renderer.findAllByTestIdPrefix('usage-summary-seven-').length, 6)
+  for (const id of ['usage-period-today', 'usage-period-seven']) {
+    const periodCard = renderer.findByTestId(id)
+    assert.equal(periodCard.props.style.background, 'var(--dsh-svc-raised-bg)')
+    assert.equal(periodCard.props.style.border, '1px solid var(--dsw-alias-border-l1)')
+  }
   assert.match(text, /1K|3K|4\.1K/)
   assert.match(text, /5 次/)
   assert.match(text, /deepseek\/deepseek-chat.*openai\/gpt-5.*anthropic\/claude/)
@@ -2341,12 +2346,12 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   assert.equal(healthRegion.props.style.color, 'var(--dsh-svc-text)')
   const healthAction = renderer.findButton('立即健康检查')
   assert.equal(healthAction.props['data-variant'], 'neutral')
-  assert.equal(healthAction.props.style.background, 'var(--dsh-svc-page-bg)')
-  assert.equal(healthAction.props.style.color, 'var(--dsh-svc-text)')
-  assert.equal(healthAction.props.style.borderColor, 'var(--dsh-svc-border-strong)')
+  assert.match(healthAction.props.className, /dshsvc-btn--neutral/)
+  assert.equal(healthAction.props.style, undefined)
   await renderer.findButton('模型统计').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findButton('刷新统计').props['data-variant'], 'neutral')
+  assert.match(renderer.findButton('刷新统计').props.className, /dshsvc-btn--neutral/)
   await renderer.findButton('维护').props.onClick()
   await renderer.flush()
   await renderer.findButton('备份维护').props.onClick()
@@ -2354,9 +2359,7 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   // v0.39：创建备份 = 非破坏主操作，低饱和品牌描边（brandGhost），不再是弱化中性钮。
   const createBackup = renderer.findButton('创建备份')
   assert.equal(createBackup.props['data-variant'], 'brandGhost')
-  assert.equal(createBackup.props.style.background, 'transparent')
-  assert.equal(createBackup.props.style.color, 'var(--dsh-svc-brand)')
-  assert.equal(createBackup.props.style.borderColor, 'var(--dsh-svc-brand)')
+  assert.match(createBackup.props.className, /dshsvc-btn--brandGhost/)
   await renderer.findButton('维护').props.onClick()
   await renderer.flush()
   await renderer.findButton('重启').props.onClick()
@@ -2368,8 +2371,8 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   // v0.39 安全教义回归：重启初次出现 = 危险描边（dangerGhost），实底只留给最终确认。
   const restart = renderer.findButton('重启 dsh web')
   assert.equal(restart.props['data-variant'], 'dangerGhost')
-  assert.equal(restart.props.style.background, 'transparent')
-  assert.equal(restart.props.style.color, 'var(--dsh-svc-danger)')
+  assert.match(restart.props.className, /dshsvc-btn--dangerGhost/)
+  assert.equal(restart.props.style, undefined)
 })
 
 test('tab and top alerts identify health and backup failures without treating an empty backup list as failure', async () => {
@@ -4005,11 +4008,10 @@ test('service panel lists active work and requires an explicit force restart', a
   await renderer.flush()
 
   // v0.39 按钮语义：最终确认（仍要重启）= 危险实底；取消 = 幽灵描边。
-  // v0.42.2 深色修复：实底按钮文字走 --dsh-svc-brand-text（浅=白、深=近黑），不再写死 #fff。
   const forceConfirm = renderer.findButton('仍要重启')
   assert.equal(forceConfirm.props['data-variant'], 'danger')
-  assert.equal(forceConfirm.props.style.background, 'var(--dsh-svc-danger)')
-  assert.equal(forceConfirm.props.style.color, 'var(--dsh-svc-brand-text)')
+  assert.match(forceConfirm.props.className, /dshsvc-btn--danger/)
+  assert.equal(forceConfirm.props.style, undefined)
 
   assert.match(renderer.text(), /检测到 3 项运行中的工作/)
   assert.match(renderer.text(), /pnpm test/)
@@ -4024,8 +4026,8 @@ test('service panel lists active work and requires an explicit force restart', a
   // 回到初次出现态：重启入口恢复危险描边（dangerGhost），不是实底。
   const initialRestart = renderer.findButton('重启 dsh web')
   assert.equal(initialRestart.props['data-variant'], 'dangerGhost')
-  assert.equal(initialRestart.props.style.background, 'transparent')
-  assert.equal(initialRestart.props.style.color, 'var(--dsh-svc-danger)')
+  assert.match(initialRestart.props.className, /dshsvc-btn--dangerGhost/)
+  assert.equal(initialRestart.props.style, undefined)
 
   await renderer.findButton('重启 dsh web').props.onClick()
   await renderer.flush()
@@ -20089,4 +20091,200 @@ test('P0 fixes: skill card uses --dsw-alias-border-l2 and backup count localizes
   await settle(twoRenderer)
   assert.match(twoRenderer.text('settings.section'), /2 backups/)
   assert.doesNotMatch(twoRenderer.text('settings.section'), /份/)
+  twoRenderer.disposeFactory()
+})
+
+test('P1 switches: FeatureGroups, model-config, and main-model-fallback share unified 34x20 SvcSwitch', async () => {
+  const { rpc } = models3Fixture({
+    'main-model-fallback-get': () => ({ ok: true, value: { enabled: false, provider: 'deepseek-official', model: 'alt' } }),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+
+  const assertUnifiedSwitch = (node, label) => {
+    assert.equal(node.props.role, 'switch', `${label}: role=switch`)
+    assert.equal(node.props.className, 'dshsvc-switch', `${label}: shared dshsvc-switch class`)
+    assert.equal(node.props.style.width, '34px', `${label}: unified width`)
+    assert.equal(node.props.style.height, '20px', `${label}: unified height`)
+    assert.equal(node.props.style.borderRadius, '999px', `${label}: full pill radius`)
+    assert.equal(node.props.style.cornerShape, 'round', `${label}: round corner-shape`)
+    assert.equal(node.children[0].props.style.cornerShape, 'round', `${label}: thumb round corner-shape`)
+  }
+
+  // 配置 → 功能开关
+  await renderer.findButton('配置').props.onClick()
+  await settle(renderer)
+  assertUnifiedSwitch(renderer.findByTestId('feature-switch-modelUsage'), 'feature-switch-modelUsage')
+
+  // 模型配置：快捷开关、渠道启用开关、模型启用开关、智能补全开关
+  await openModelsRoute(renderer, 'cpa')
+  assertUnifiedSwitch(renderer.findByTestId('models-nav-switch'), 'models-nav-switch')
+  assertUnifiedSwitch(renderer.findByTestId('model-route-enabled'), 'model-route-enabled')
+  assertUnifiedSwitch(renderer.findByTestId('model-enabled-m1'), 'model-enabled-m1')
+  await openModelsModel(renderer, 'm1')
+  assertUnifiedSwitch(renderer.findByTestId('model-smart-toggle'), 'model-smart-toggle')
+
+  // 主模型限额回退开关
+  await renderer.findByTestId('models-tab-fallback').props.onClick()
+  await settle(renderer)
+  assertUnifiedSwitch(renderer.findByTestId('main-model-fallback-switch'), 'main-model-fallback-switch')
+  renderer.disposeFactory()
+})
+
+test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissions buttons, single-layer health list, crisp quota cards', async () => {
+  const injectedStyles = []
+  const prevDocument = globalThis.document
+  const prevObserver = globalThis.MutationObserver
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  globalThis.document = {
+    body: {},
+    head: { appendChild(el) { injectedStyles.push(el.textContent) } },
+    createElement() { return { dataset: {}, remove() {} } },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  try {
+    const renderer = createRenderer(async (channel, endpoint) => {
+      assert.equal(channel, '/dsh-service')
+      if (endpoint === 'version') return { ok: true, value: { current: '0.2.3-alpha.3', instanceId: 'i' } }
+      if (endpoint === 'check-update') return { ok: false, error: 'offline' }
+      if (endpoint === 'health') return { ok: true, value: { uptime: 0, rss: 0, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+      if (endpoint === 'diagnostics') return { ok: true, value: { status: 'ok', checks: [{ id: 'disk', status: 'ok' }] } }
+      if (endpoint === 'permissions-plan') return { ok: true, value: { supported: true, planId: 'p1', targetOwner: '1000:1000', items: [{ label: 'DSH_HOME', path: '/home/node/.dsh', owner: '1000:1000', mode: '0755', writable: true }] } }
+      if (endpoint === 'quota') {
+        return {
+          ok: true,
+          value: {
+            serverTime: Date.now(),
+            providers: [
+              { provider: 'prov-a', displayName: 'Provider A', adapted: true, kind: 'deepseek', windows: [{ id: 'w1', percent: 25 }] },
+              { provider: 'prov-b', displayName: 'Provider B', adapted: true, kind: 'deepseek', windows: [{ id: 'w2', percent: 60 }] },
+            ],
+          },
+        }
+      }
+      if (endpoint === 'backup-list') {
+        return { ok: true, value: { items: [{ id: 'b1', name: 'dsh-backup.tar.gz', createdAt: 1700000000000, sizeBytes: 1024 }], totalBytes: 1024 } }
+      }
+      return { ok: true, value: {} }
+    })
+    await renderer.load()
+
+    const css = injectedStyles.join('')
+    // P1: 类驱动按钮交互态已注入
+    assert.match(css, /\.dshsvc-btn--ghost:hover:not\(:disabled\)/)
+    assert.match(css, /\.dshsvc-btn--dangerGhost:hover:not\(:disabled\)/)
+    assert.match(css, /\.dshsvc-btn--segment\[aria-pressed="true"\]/)
+    // P2: 顶层 6 标签单行横排不折行
+    assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tabs\{[^}]*flex-wrap:nowrap/)
+    assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tab\{[^}]*white-space:nowrap/)
+
+    // 额度页：按钮改矩形类驱动（不再 999px 胶囊），卡片底改 content-bg
+    await renderer.findButton('额度查询').props.onClick()
+    await settle(renderer, 3)
+    const reorderBtn = renderer.findByTestId('quota-reorder-toggle')
+    assert.match(reorderBtn.props.className, /dshsvc-btn--ghost/)
+    assert.equal(reorderBtn.props.style?.borderRadius, undefined)
+    const advBtn = renderer.findByTestId('quota-advanced-toggle-prov-a')
+    assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
+    assert.equal(advBtn.props.style?.borderRadius, undefined)
+    assert.equal(renderer.findByTestId('quota-provider-card-prov-a').props.style.background, 'var(--dsh-svc-content-bg)')
+
+    // 诊断页：health-check-list 不再双层套 border/surface，permissions-toggle 不再 999px 胶囊
+    await openHealthPage(renderer)
+    await settle(renderer, 2)
+    const checkList = renderer.findByTestId('health-check-list')
+    assert.equal(checkList.props.style.border, undefined, 'health-check-list drops redundant nested surface border')
+    assert.equal(checkList.props.style.background, undefined, 'health-check-list drops redundant nested surface background')
+    const permBtn = renderer.findByTestId('permissions-toggle')
+    assert.match(permBtn.props.className, /dshsvc-btn--ghost/)
+    assert.equal(permBtn.props.style?.borderRadius, undefined)
+
+    // 备份行尾：导出/恢复/删除统一走紧凑矩形类（dshsvc-btn--row / dshsvc-btn--dangerGhost dshsvc-btn--sm）
+    await renderer.findButton('备份维护').props.onClick()
+    await settle(renderer, 2)
+    const backupRow = renderer.findByTestId('backup-row-b1')
+    const buttons = []
+    const collectButtons = (node) => {
+      if (Array.isArray(node)) { for (const c of node) collectButtons(c); return }
+      if (!node || typeof node !== 'object') return
+      if (node.type === 'button') buttons.push(node)
+      for (const c of node.children || []) collectButtons(c)
+    }
+    collectButtons(backupRow)
+    assert.equal(buttons.length, 3)
+    assert.match(buttons[0].props.className, /dshsvc-btn--row/)
+    assert.match(buttons[1].props.className, /dshsvc-btn--row/)
+    assert.match(buttons[2].props.className, /dshsvc-btn--dangerGhost.*dshsvc-btn--sm/)
+    renderer.disposeFactory()
+  } finally {
+    if (prevDocument === undefined) delete globalThis.document; else globalThis.document = prevDocument
+    if (prevObserver === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = prevObserver
+  }
+})
+
+test('P2 modals: sessions clear, archive, and delete confirmation dialogs share SvcConfirmModal contract', async () => {
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-list': (payload) => {
+      const scope = payload && payload.scope ? payload.scope : 'all'
+      if (scope === 'archived') return { ok: true, value: { available: true, items: SESSION_LIST_VALUE.items.filter((item) => item.archived), archivedIds: SESSION_LIST_VALUE.archivedIds, deleted: [] } }
+      if (scope === 'deleted') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [...SESSION_LIST_VALUE.deleted, { id: 'session-deleted-1', title: 'Deleted one', cwd: '/workspace', deletedAt: 3000 }] } }
+      return { ok: true, value: SESSION_LIST_VALUE }
+    },
+    'sessions-archive-plan': (payload) => ({
+      ok: true,
+      value: {
+        planId: 'archive:' + payload.ids.join(','),
+        expiresAt: Date.now() + 300000,
+        requiresConfirmation: true,
+        sessions: payload.ids.map((id) => ({ id, cwd: '/workspace', worktree: 'candidate', worktreeCandidate: { path: '/wt', branch: 'feat' } })),
+      },
+    }),
+    'sessions-delete-plan': () => ({
+      ok: true,
+      value: {
+        planId: 'plan-del-1',
+        session: { id: 'session-archived', title: 'Archived one', cwd: '/workspace', bytes: 1024, archived: true },
+        consequences: ['deletes-session-log'],
+      },
+    }),
+  }))
+  await openSessionManagerList(renderer)
+
+  const assertConfirmDialog = (modalId, cancelId, confirmId) => {
+    const modal = renderer.findByTestId(modalId)
+    assert.equal(modal.props.role, 'dialog', `${modalId}: role=dialog`)
+    assert.equal(modal.props['aria-modal'], true, `${modalId}: aria-modal=true`)
+    assert.equal(typeof modal.props['aria-labelledby'], 'string', `${modalId}: aria-labelledby`)
+    assert.match(renderer.findByTestId(cancelId).props.className, /dshsvc-btn--ghost/)
+    assert.match(renderer.findByTestId(confirmId).props.className, /dshsvc-btn--danger/)
+  }
+
+  // 1. Archive modal
+  await renderer.findByTestId('sessions-row-archive-session-cold').props.onClick()
+  await renderer.flush()
+  assertConfirmDialog('sessions-archive-modal', 'sessions-archive-cancel', 'sessions-archive-confirm')
+  await renderer.findByTestId('sessions-archive-cancel').props.onClick()
+  await renderer.flush()
+
+  // 2. Delete modal (on archived session)
+  await renderer.findByTestId('sessions-row-delete-session-archived').props.onClick()
+  await settle(renderer, 2)
+  assertConfirmDialog('sessions-delete-modal', 'sessions-delete-cancel', 'sessions-delete-confirm')
+  await renderer.findByTestId('sessions-delete-cancel').props.onClick()
+  await renderer.flush()
+
+  // 3. Clear modal (on deleted session)
+  await renderer.findByTestId('sessions-filter-deleted').props.onClick()
+  await settle(renderer, 2)
+  const clearTrigger = renderer.findAllByTestIdPrefix('sessions-row-clear-')[0]
+  assert.ok(clearTrigger, 'deleted list exposes a clear button')
+  await clearTrigger.props.onClick()
+  await settle(renderer, 2)
+  assertConfirmDialog('sessions-clear-modal', 'sessions-clear-cancel', 'sessions-clear-confirm')
+  await renderer.findByTestId('sessions-clear-cancel').props.onClick()
+  await renderer.flush()
+  renderer.disposeFactory()
 })

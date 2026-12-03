@@ -94,9 +94,38 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     }, [])
   }
 
-  function Button({ id, onClick, children, danger = false, compact = false, disabled = false, style, ...rest }) {
-    const baseStyle = compact ? svcRowActionStyle(danger ? { color: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)' } : {}) : svcButtonStyle(danger ? 'dangerGhost' : 'neutral')
-    return el('button', { ...rest, type: 'button', 'data-testid': id, disabled, style: { ...baseStyle, whiteSpace: 'nowrap', flexShrink: 0, ...style }, onClick }, children)
+  function Button({ id, onClick, children, variant, danger = false, compact = false, disabled = false, style, className, ...rest }) {
+    const resolvedVariant = variant ?? (danger ? 'dangerGhost' : compact ? 'row' : 'neutral')
+    if (typeof svcButtonClass === 'function') {
+      const cls = svcButtonClass(resolvedVariant, compact && resolvedVariant !== 'row' ? 'sm' : undefined) + (className ? ' ' + className : '')
+      return el('button', { ...rest, type: 'button', 'data-testid': id, disabled, className: cls, style: { whiteSpace: 'nowrap', flexShrink: 0, ...style }, onClick }, children)
+    }
+    const baseStyle = compact ? svcRowActionStyle(danger ? { color: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)' } : {}) : svcButtonStyle(variant ?? (danger ? 'dangerGhost' : 'neutral'))
+    return el('button', { ...rest, type: 'button', 'data-testid': id, disabled, ...(className ? { className } : {}), style: { ...baseStyle, whiteSpace: 'nowrap', flexShrink: 0, ...style }, onClick }, children)
+  }
+  function SwitchControl(props) {
+    if (typeof SvcSwitch === 'function') return el(SvcSwitch, props)
+    const on = props.checked === true
+    return el('button', {
+      type: 'button',
+      role: 'switch',
+      className: 'dshsvc-switch',
+      ...(props.testId !== undefined ? { 'data-testid': props.testId } : {}),
+      'aria-checked': props.ariaCheckedBoolean === true ? on : String(on),
+      ...(props.ariaLabel !== undefined ? { 'aria-label': props.ariaLabel } : {}),
+      ...(props.ariaDescribedBy !== undefined ? { 'aria-describedby': props.ariaDescribedBy } : {}),
+      ...(props.ariaDescription !== undefined ? { 'aria-description': props.ariaDescription } : {}),
+      ...(props.title !== undefined ? { title: props.title } : {}),
+      ...(props.disabled !== undefined ? { disabled: props.disabled === true } : {}),
+      onClick: props.onClick,
+      onMouseEnter: props.onMouseEnter,
+      onMouseMove: props.onMouseMove,
+      onMouseLeave: props.onMouseLeave,
+      onFocus: props.onFocus,
+      onBlur: props.onBlur,
+      onKeyDown: props.onKeyDown,
+      style: { width: '34px', height: '20px', ...fullRound('999px'), padding: 0, flexShrink: 0, position: 'relative', border: '1px solid ' + (on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: props.disabled ? 'default' : 'pointer', opacity: props.disabled ? 0.5 : 1, lineHeight: 0 },
+    }, el('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: '1px', left: on ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: on ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))
   }
   function RowIcon({ kind }) {
     return el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
@@ -387,7 +416,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         open: true, title: tr('models.smart.fillAll'), closeLabel: tr('models.smart.cancel'), onClose: () => setFillPlan(null),
         footer: el('div', { style: actions },
           el(Button, { onClick: () => setFillPlan(null) }, tr('models.smart.cancel')),
-          el(Button, { id: 'model-smart-fill-confirm', style: svcButtonStyle('primary'), onClick: () => { setDraft((current) => applySmartFill(current, fillPlan)); setFillPlan(null) } }, tr('models.smart.confirmFill'))),
+          el(Button, { id: 'model-smart-fill-confirm', variant: 'primary', onClick: () => { setDraft((current) => applySmartFill(current, fillPlan)); setFillPlan(null) } }, tr('models.smart.confirmFill'))),
       }, el('p', { style: muted }, tr('models.smart.fillConfirmPrompt')), el(SuggestionGroups, { groups: fillPlan, draft })) : null,
 
       // ── Section 1: 模型基础信息 (Identity Row - 2-Column Grid) ──
@@ -404,16 +433,18 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       el('div', { style: { ...actions, margin: '36px 0 12px' } },
         el('span', { style: { fontSize: '13px' } }, tr('models.smart.title')),
-        el('button', {
-          type: 'button', role: 'switch', 'aria-checked': enabled, 'data-testid': 'model-smart-toggle', 'aria-label': tr('models.smart.title'),
-          'aria-describedby': smartHelp ? 'model-smart-help' : undefined,
+        el(SwitchControl, {
+          checked: enabled,
+          ariaCheckedBoolean: true,
+          testId: 'model-smart-toggle',
+          ariaLabel: tr('models.smart.title'),
+          ariaDescribedBy: smartHelp ? 'model-smart-help' : undefined,
           onMouseEnter: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setSmartHelp({ x: rect.left, y: rect.bottom }) },
           onMouseLeave: () => setSmartHelp(null),
           onFocus: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setSmartHelp({ x: rect.left, y: rect.bottom }) },
           onBlur: () => setSmartHelp(null),
-          style: { width: '38px', height: '22px', ...fullRound('999px'), border: 0, padding: '2px', display: 'inline-flex', alignItems: 'center', justifyContent: enabled ? 'flex-end' : 'flex-start', background: enabled ? 'var(--dsw-alias-button-primary-fill)' : 'var(--dsw-alias-state-idle-primary)', cursor: 'pointer' },
           onClick: () => setEnabled(!enabled),
-        }, el('span', { style: { width: '18px', height: '18px', ...fullRound('50%'), background: 'var(--dsw-alias-bg-layer-3)' } })),
+        }),
         enabled ? el(Button, { id: 'model-smart-refresh', onClick: () => setQueryRound(queryRound + 1) }, tr('models.smart.refresh')) : null),
 
       smartHelp ? el('div', { id: 'model-smart-help', role: 'tooltip', style: { position: 'fixed', zIndex: 1000, left: Math.max(12, Math.min(smartHelp.x, window.innerWidth - 312)), top: Math.max(12, Math.min(smartHelp.y + 8, window.innerHeight - 180)), width: '300px', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere', pointerEvents: 'none' } }, tr('models.smart.help')) : null,
@@ -423,7 +454,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         result ? el('div', null,
           fillSuggestions.length > 0 ? el('div', { 'data-testid': 'model-smart-inline-bar', style: { ...actions, justifyContent: 'space-between', marginBottom: '8px' } },
             el('b', { style: { fontSize: '12px' } }, tr('models.smart.suggestedValues')),
-            el(Button, { id: 'model-smart-auto-fill', 'data-testid': 'model-smart-auto-fill', style: svcButtonStyle('primary'), onClick: () => setFillPlan(fillSuggestions) }, tr('models.smart.fillAll'))) : null,
+            el(Button, { id: 'model-smart-auto-fill', 'data-testid': 'model-smart-auto-fill', variant: 'primary', onClick: () => setFillPlan(fillSuggestions) }, tr('models.smart.fillAll'))) : null,
           fillSuggestions.length === 0 ? el('p', { role: 'status', 'data-testid': 'model-smart-empty', style: { ...muted, margin: 0 } }, tr('models.smart.noSuggestions')) : el(SuggestionGroups, { groups: fillSuggestions, draft }),
           // 别名归一提示：原始 ID 在固定来源无记录、改按规范化别名查询时明示，避免误当成精确身份。
           result.identity?.via === 'alias' ? el('p', { role: 'status', 'data-testid': 'model-smart-alias', style: { ...muted, margin: '10px 0 0', lineHeight: '18px', overflowWrap: 'anywhere' } }, tr('models.smart.aliasIdentity').replace('{requested}', String(result.identity.requestedModelId ?? '')).replace('{matched}', String(result.identity.modelId ?? ''))) : null,
@@ -590,7 +621,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         el('code', { style: { fontSize: '12px', display: 'block', marginBottom: '4px', overflowWrap: 'anywhere' } }, (testPlan.text ?? 'ping') + ' · maxTokens=' + testPlan.maxTokens + ' · ' + testPlan.timeoutMs + 'ms'),
         testPlan.mayCharge === true ? el('small', { style: { ...muted, display: 'block', marginBottom: '8px' } }, tr('models.smart.testMayCharge')) : null,
         el('div', { style: actions },
-          el(Button, { id: 'model-test-confirm', disabled: busy, style: svcButtonStyle('primary'), onClick: async () => {
+          el(Button, { id: 'model-test-confirm', disabled: busy, variant: 'primary', onClick: async () => {
             setBusy(true)
             try {
               const res = await rpcCall('models3-test-commit', { planId: testPlan.planId })
@@ -608,7 +639,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         dirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
         // 测试只针对已保存状态；草稿未保存时给出明确原因而不是静默失败。
         el(Button, { id: 'model-detail-test', disabled: busy || dirty, title: dirty ? tr('models.smart.testNeedsSaved') : tr('models.smart.test'), onClick: () => void test() }, tr('models.smart.test')),
-        el(Button, { id: 'model-detail-save', disabled: busy || !dirty, onClick: () => void save(), style: { ...svcButtonStyle(dirty ? 'primary' : 'neutral'), ...(!dirty ? { opacity: 0.5, cursor: 'not-allowed' } : {}) } }, tr('models.smart.save')))
+        el(Button, { id: 'model-detail-save', disabled: busy || !dirty, onClick: () => void save(), variant: dirty ? 'primary' : 'neutral' }, tr('models.smart.save')))
     )
   }
 
@@ -687,7 +718,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           el('code', { style: { fontSize: '12px', color: 'var(--dsh-svc-text-muted)', overflowWrap: 'anywhere' } }, row.route)
         ),
         el('div', { style: { ...actions, position: 'relative' } },
-          el('button', { type: 'button', role: 'switch', 'aria-checked': row.enabled !== false, 'aria-label': tr('models.smart.providerEnabled'), 'aria-description': tr('models.smart.enableBoundary'), disabled: busy,
+          el(SwitchControl, {
+            checked: row.enabled !== false,
+            ariaCheckedBoolean: true,
+            testId: 'model-route-enabled',
+            ariaLabel: tr('models.smart.providerEnabled'),
+            ariaDescription: tr('models.smart.enableBoundary'),
+            disabled: busy,
             onMouseEnter: (event) => setEnabledHelp({ x: event.clientX, y: event.clientY }), onMouseMove: (event) => setEnabledHelp({ x: event.clientX, y: event.clientY }), onMouseLeave: () => setEnabledHelp(null),
             onFocus: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setEnabledHelp({ x: rect.right, y: rect.bottom }) }, onBlur: () => setEnabledHelp(null),
             onKeyDown: (event) => { if (event.key === 'Escape') setEnabledHelp(null) },
@@ -703,8 +740,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                 const result = await rpcCall('models3-enabled-commit', { planId: preview.value.planId })
                 if (!result.ok) setError(result.error); else reload()
               } catch (_) { setError('operation-failed') } finally { setBusy(false) }
-            }, 'data-testid': 'model-route-enabled', style: { width: '38px', height: '22px', border: 0, ...fullRound('999px'), padding: '2px', background: row.enabled !== false ? 'var(--dsw-alias-button-primary-fill)' : 'var(--dsw-alias-state-idle-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: row.enabled !== false ? 'flex-end' : 'flex-start' } },
-            el('span', { style: { width: '18px', height: '18px', ...fullRound('50%'), background: 'var(--dsw-alias-bg-layer-3)' } })),
+            },
+          }),
           enabledHelp ? el('div', { role: 'tooltip', 'data-testid': 'model-route-enabled-help', style: { position: 'fixed', zIndex: 1000, left: Math.max(12, enabledHelp.x - Math.min(300, enabledHelp.x - 12)), top: Math.min(enabledHelp.y + 16, window.innerHeight - 100), width: Math.max(0, Math.min(300, enabledHelp.x - 12)), boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere', pointerEvents: 'none' } }, tr('models.smart.enableBoundary')) : null,
           el(Button, { id: 'model-route-menu', 'aria-label': tr('models.smart.providerActions'), 'aria-expanded': menuOpen, 'aria-haspopup': 'menu', compact: true, onClick: () => setMenuOpen(!menuOpen) }, '⋯'),
           menuOpen ? el('div', { role: 'menu', style: { position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 2, minWidth: '160px', padding: '4px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsw-alias-bg-overlay)', boxShadow: '0 6px 18px var(--dsw-alias-bg-mask-drop)' }, onKeyDown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); setMenuOpen(false) } }, onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) } },
@@ -718,7 +755,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         open: true, title: tr('models.smart.rename'), closeLabel: tr('models.smart.cancel'), onClose: () => setRenaming(false),
         footer: el(React.Fragment, null,
           el(Button, { onClick: () => setRenaming(false) }, tr('models.smart.cancel')),
-          el(Button, { id: 'model-route-rename-confirm', disabled: !renameValue.trim(), style: svcButtonStyle('primary'), onClick: () => { setDraft({ ...draft, displayName: renameValue.trim() }); setRenaming(false) } }, tr('models.smart.renameApply'))),
+          el(Button, { id: 'model-route-rename-confirm', disabled: !renameValue.trim(), variant: 'primary', onClick: () => { setDraft({ ...draft, displayName: renameValue.trim() }); setRenaming(false) } }, tr('models.smart.renameApply'))),
       }, el('input', { autoFocus: true, style: inputStyle, value: renameValue, 'aria-label': tr('models.smart.field.displayName'), onChange: (event) => setRenameValue(event.target.value) })) : null,
       el('section', { style: { minWidth: 0, marginBottom: '24px', display: 'grid', gap: '14px' } },
         el(Field, { field: 'baseURL', value: draft.baseURL, schema: opened.schema, onChange: (v) => { if (!busy) setDraft({ ...draft, baseURL: v }) } }),
@@ -770,7 +807,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             onClose: () => { if (!busy) { setDiscovered(null); setPicked([]) } },
             footer: el(React.Fragment, null,
               el(Button, { disabled: busy, onClick: () => { setDiscovered(null); setPicked([]) } }, tr('models.smart.cancel')),
-              el(Button, { id: 'model-add-batch', disabled: busy || picked.length === 0, style: svcButtonStyle('primary'), onClick: async () => {
+              el(Button, { id: 'model-add-batch', disabled: busy || picked.length === 0, variant: 'primary', onClick: async () => {
                 setBusy(true); setError('')
                 try {
                   const res = await rpcCall('models3-add-models', { sessionId: opened.sessionId, modelIds: picked })
@@ -823,7 +860,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
               } }, el(RowIcon, { kind: 'test' })),
               el(Button, { id: 'model-open-' + item.id, compact: true, title: tr('models.smart.edit'), 'aria-label': tr('models.smart.edit') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (canLeave()) setModel(item) } }, el(RowIcon, { kind: 'edit' })),
               el(Button, { id: 'model-delete-' + item.id, compact: true, title: tr('models.smart.remove'), 'aria-label': tr('models.smart.remove') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => void prepare('models3-remove-preview', { sessionId: opened.sessionId, modelIds: [item.id] }, 'remove') }, el(RowIcon, { kind: 'delete' })),
-              el('button', { type: 'button', role: 'switch', 'data-testid': 'model-enabled-' + item.id, 'aria-label': tr('models.smart.modelEnabled') + ' ' + item.id, 'aria-checked': opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false, disabled: busy,
+              el(SwitchControl, {
+                checked: opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false,
+                ariaCheckedBoolean: true,
+                testId: 'model-enabled-' + item.id,
+                ariaLabel: tr('models.smart.modelEnabled') + ' ' + item.id,
+                disabled: busy,
                 onClick: async () => {
                   const expected = opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false
                   setBusy(true); setError('')
@@ -836,8 +878,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                     }
                   } catch (_) { setError('operation-failed') } finally { setBusy(false) }
                 },
-                style: { width: '34px', height: '20px', ...fullRound('999px'), border: 0, padding: '2px', flexShrink: 0, display: 'flex', alignItems: 'center', cursor: 'pointer', justifyContent: opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false ? 'flex-end' : 'flex-start', background: opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false ? 'var(--dsw-alias-button-primary-fill)' : 'var(--dsw-alias-state-idle-primary)' },
-              }, el('span', { style: { width: '16px', height: '16px', ...fullRound('50%'), background: 'var(--dsw-alias-bg-layer-3)' } }))
+              })
             )
           )
         ),
@@ -846,7 +887,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       el('div', { style: { ...actions, marginTop: '12px' } },
         routeDirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-        !opened.readOnly ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty, style: { ...svcButtonStyle(routeDirty ? 'primary' : 'neutral'), ...(!routeDirty ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }, onClick: async () => {
+        !opened.readOnly ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty, variant: routeDirty ? 'primary' : 'neutral', onClick: async () => {
           setError('')
           let patch
           try { patch = parseDraft(draft, opened.profile, fields) } catch (_) { setError('schema-invalid'); return }
@@ -1085,7 +1126,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       ),
 
       dirty ? el('p', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-      el(Button, { id: 'model-create-save', disabled: !dirty || saving, style: { ...svcButtonStyle(dirty ? 'primary' : 'neutral'), ...(!dirty ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }, onClick: async () => {
+      el(Button, { id: 'model-create-save', disabled: !dirty || saving, variant: dirty ? 'primary' : 'neutral', onClick: async () => {
         if (!protocols.includes(api)) { setError('protocol-unsupported'); return }
         if (api === 'google-generative-ai' && !key.trim()) { setError('gemini-key-required'); return }
         const allIds = [...new Set([...picked, ...ids.split(/[\s,]+/).filter(Boolean)])]
@@ -1193,7 +1234,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           el('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, tr('models.smart.homeTitle'))),
         el('div', { style: actions },
           el(Button, { id: 'model-routes-refresh', 'aria-label': tr('models.smart.refreshProviders'), title: tr('models.smart.refreshProviders'), onClick: () => { if (canLeave()) void reload() } }, '↻'),
-          el(Button, { id: 'model-route-create', style: svcButtonStyle('primary'), onClick: () => { if (canLeave()) setCreating(true) } }, '＋ ' + tr('models.smart.createRoute'))
+          el(Button, { id: 'model-route-create', variant: 'primary', onClick: () => { if (canLeave()) setCreating(true) } }, '＋ ' + tr('models.smart.createRoute'))
         )
       ),
 
@@ -1242,7 +1283,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         record.taken ? el('p', { role: 'alert', 'data-testid': 'model-removed-taken', style: { ...muted, color: 'var(--dsw-alias-state-warn-primary)', margin: '0 0 8px' } }, tr('models.smart.forgetRecordTaken').replace('{route}', record.route)) : null,
         restore ? el('p', { style: muted }, tr('models.smart.credentialRetained')) : null,
         el('div', { style: actions },
-          restore ? el(Button, { id: 'model-restore-confirm', style: svcButtonStyle('primary'), disabled: forgetBusy, onClick: async () => {
+          restore ? el(Button, { id: 'model-restore-confirm', variant: 'primary', disabled: forgetBusy, onClick: async () => {
             const res = await rpcCall('models3-restore-commit', { planId: restore.planId })
             if (!res.ok) setError(res.error)
             else { selection.current += 1; setRestore(null); setRecord(null); void reload() }
@@ -1302,16 +1343,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           ? el(SvcShortcutToggle, { testId: 'models-nav-switch', label: tr('models.navToggle'), hint: tr('models.navToggleHint'), checked: modelsNav, onToggle: () => setModelsNav(!modelsNav) })
           : el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
               el('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, tr('models.navToggleHint')),
-              el('button', {
-                type: 'button',
-                role: 'switch',
-                'data-testid': 'models-nav-switch',
-                'aria-checked': String(modelsNav),
-                'aria-label': tr('models.navToggle'),
-                title: tr('models.navToggle'),
-                onClick: () => setModelsNav(!modelsNav),
-                style: { width: '34px', height: '20px', ...fullRound('10px'), padding: 0, flexShrink: 0, position: 'relative', border: `1px solid ${modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'}`, background: modelsNav ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: 'pointer', lineHeight: 0 },
-              }, el('span', { style: { position: 'absolute', top: '1px', left: modelsNav ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: modelsNav ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))))
+              el(SwitchControl, { testId: 'models-nav-switch', ariaLabel: tr('models.navToggle'), title: tr('models.navToggle'), checked: modelsNav, onClick: () => setModelsNav(!modelsNav) })))
       : null
     const headerNode = SvcPageHeader
       ? el(SvcPageHeader, { title: tr('tabs.models'), secondary: navSwitch })
