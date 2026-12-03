@@ -6830,6 +6830,8 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   // 载荷免次数；成功后表单清空但保持打开，方便连续追加。
   assert.deepEqual(cardCalls, [{ provider: 'zai-coding-cn', expiresAt: '2099-06-30T08:00:00.000Z', label: '周额度重置卡', timezoneOffsetMinutes: 0, timeZone: 'UTC' }])
   assert.ok(renderer.hasTest('quota-reset-editor-zai-coding-cn'))
+  assert.equal(renderer.findByTestId('quota-reset-editor-zai-coding-cn').props.style.background, 'var(--dsh-svc-card-bg)')
+  assert.equal(renderer.findByTestId('quota-reset-editor-zai-coding-cn').props.style.border, '1px solid var(--dsw-alias-border-l1)')
   assert.equal(renderer.findByTestId('quota-reset-input-date').props.value, '')
   assert.equal(renderer.findByTestId('quota-reset-input-name').props.value, '')
   assert.ok(renderer.hasTest('quota-reset-card-zai-coding-cn-rc-1'))
@@ -20181,7 +20183,7 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tabs\{[^}]*flex-wrap:nowrap/)
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tab\{[^}]*white-space:nowrap/)
 
-    // 额度页：按钮改矩形类驱动（不再 999px 胶囊），卡片底改 content-bg
+    // 额度页：按钮改矩形类驱动（不再 999px 胶囊），外层包 displaySurface，供应商卡走 raised-bg 与用量统计同构
     await renderer.findButton('额度查询').props.onClick()
     await settle(renderer, 3)
     const reorderBtn = renderer.findByTestId('quota-reorder-toggle')
@@ -20190,7 +20192,10 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     const advBtn = renderer.findByTestId('quota-advanced-toggle-prov-a')
     assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
     assert.equal(advBtn.props.style?.borderRadius, undefined)
-    assert.equal(renderer.findByTestId('quota-provider-card-prov-a').props.style.background, 'var(--dsh-svc-content-bg)')
+    const quotaSurface = renderer.findByTestId('quota-surface-region')
+    assert.equal(quotaSurface.props.style.background, 'var(--dsh-svc-surface-bg)')
+    assert.equal(quotaSurface.props.style.border, '1px solid var(--dsh-svc-border)')
+    assert.equal(renderer.findByTestId('quota-provider-card-prov-a').props.style.background, 'var(--dsh-svc-raised-bg)')
 
     // 诊断页：health-check-list 不再双层套 border/surface，permissions-toggle 不再 999px 胶囊
     await openHealthPage(renderer)

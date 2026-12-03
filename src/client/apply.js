@@ -4642,9 +4642,10 @@
                 }),
               }),
           configError !== '' ? React.createElement('p', { 'data-testid': 'quota-config-error', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, configError) : null,
-          // 「调整排序」开关（形状照搬设置栏标签管理页：展开列表 + 拖拽/↑↓/显隐 + 恢复默认/保存）。
-          ...(adaptedRows.length >= 2
-            ? [React.createElement('div', { key: 'quota-reorder-row', style: { display: 'flex', justifyContent: 'flex-end', margin: '2px 0 8px' } },
+          React.createElement('div', { 'data-testid': 'quota-surface-region', style: svcSurfaceStyle({ padding: '12px', borderRadius: '9px' }) },
+            // 「调整排序」开关（形状照搬设置栏标签管理页：展开列表 + 拖拽/↑↓/显隐 + 恢复默认/保存）。
+            ...(adaptedRows.length >= 2
+              ? [React.createElement('div', { key: 'quota-reorder-row', style: { display: 'flex', justifyContent: 'flex-end', margin: '0 0 8px' } },
                 React.createElement('button', {
                   type: 'button',
                   'data-testid': 'quota-reorder-toggle',
@@ -4930,7 +4931,7 @@
                     if (!isAdvanced || cardEditor === null || cardEditor.provider !== row.provider) return null
                     if ((typeof cardEditor.account === 'string' ? cardEditor.account : '') !== target) return null
                     const suffix = slug === undefined ? '' : `-${slug}`
-                    return React.createElement('div', { key: `reset-editor${suffix}`, 'data-testid': `quota-reset-editor-${row.provider}${suffix}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)' } },
+                    return React.createElement('div', { key: `reset-editor${suffix}`, 'data-testid': `quota-reset-editor-${row.provider}${suffix}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
                       resetField(translate('quota.resetCard.dateLabel'), 'quota-reset-input-date', 'datetime-local', 'expiresAt'),
                       resetField(translate('quota.resetCard.nameLabel'), 'quota-reset-input-name', 'text', 'label'),
                       React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-card-save', onClick: saveResetCard, className: svcButtonClass('primary', 'sm') }, translate('quota.resetCard.add')),
@@ -5032,7 +5033,7 @@
                   const peakTimeline = peakSchedule !== null
                     ? React.createElement(QuotaPeakTimeline, { key: 'peak-timeline', showCaption: true, schedule: peakSchedule })
                     : null
-                  return React.createElement('div', { key: row.provider, 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-content-bg)' } },
+                  return React.createElement('div', { key: row.provider, 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)' } },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px' } },
                       nameNode,
                       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
@@ -5072,7 +5073,7 @@
                           // 一律下发 credentialHints，这里只按「有没有已配置的线索」切换入口文案。
                           const anyConfigured = hints.some((hint) => hint.configured === true)
                           return [editingCred
-                            ? React.createElement('div', { key: 'cred-editor', 'data-testid': `quota-cred-editor-${row.provider}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)' } },
+                            ? React.createElement('div', { key: 'cred-editor', 'data-testid': `quota-cred-editor-${row.provider}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
                                 hints.length > 1
                                   ? React.createElement('label', { style: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                                       translate('quota.credential.nameLabel'),
@@ -5151,7 +5152,7 @@
                           return [React.createElement('div', {
                             key: 'realm-cap-editor',
                             'data-testid': `quota-realm-cap-editor-${row.provider}`,
-                            style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)' },
+                            style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' },
                           },
                           ...realms.map((realm) => React.createElement('label', { key: `realm-${realm}`, style: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                             `${realm} · ${translate('quota.realmCap.unit')}`,
@@ -5198,7 +5199,7 @@
                       }, translate('quota.resetCard.edit')))] : []),
                     ] : []))
                 })),
-          ...(candidateRows.length > 0 ? [React.createElement('div', { key: 'quota-add-adapt', 'data-testid': 'quota-add-adapt', style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginTop: adaptedRows.length > 0 ? '2px' : '4px', paddingTop: '10px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
+          ...(candidateRows.length > 0 ? [React.createElement('div', { key: 'quota-add-adapt', 'data-testid': 'quota-add-adapt', style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginTop: adaptedRows.length > 0 ? '10px' : '4px', paddingTop: '10px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
             React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.addAdapt')),
             React.createElement('select', { 'data-testid': 'quota-add-provider', value: addProvider, onChange: (event) => setAddProvider(event.target.value), style: quotaSelectStyle },
               React.createElement('option', { value: '' }, translate('quota.addPickProvider')),
@@ -5216,7 +5217,7 @@
                 setAddKind('')
               },
               className: svcButtonClass(addProvider === '' || addKind === '' ? 'brandGhost' : 'primary', 'sm'),
-            }, translate('quota.adapt')))] : []))
+            }, translate('quota.adapt')))] : [])))
       }
 
       // 跳过会话告警的「已关闭」记忆键。存的是**失败集合指纹**（见 ServicePanel 内注释），
