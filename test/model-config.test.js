@@ -60,12 +60,12 @@ test('smart fill matches model identity without requiring a built-in provider pr
 })
 
 const clone = (x) => structuredClone(x)
-function host({ profiles, inherited = {}, providerAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
+function host({ profiles, inherited = {}, schema, providerAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
   const raw = { providers: clone(profiles ?? { relay: { api: 'openai-completions', baseURL: 'http://127.0.0.1/v1', models: [{ id: 'one', unknown: { keep: 3 } }, { id: 'two' }], vendorExtra: true } }) }
   let revision = 1
   const calls = []
   const entry = { options: { id: 'renamed-owner', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw }, fiber: { state: 2, uid: 'test-owner' } }
-  const settings = { describe: () => [{ ns: entry.options.id, revision, value: { providers: raw.providers } }], mutate: async (ns, ops, expected) => {
+  const settings = { describe: () => [{ ns: entry.options.id, revision, schema, value: { providers: raw.providers } }], mutate: async (ns, ops, expected) => {
     if (expected !== revision) { const err = new Error('stale'); err.code = 'SETTINGS_CONFLICT'; throw err }
     if (failSave) throw new Error('schema error includes NEVER_PRINT_SECRET')
     const next = clone(raw)
@@ -94,6 +94,40 @@ function host({ profiles, inherited = {}, providerAvailability, secret = {}, fai
   const open = async () => (await call('models3-open', { route: 'relay' })).value
   return { raw, state, calls, keys, credentialCalls, call, open, bump: () => revision++, services, catalogCalls: () => catalogCalls }
 }
+
+test('advanced compat is gated by exact host schema, protocol, scope and enum', async () => {
+  const schema = { uid: 1, refs: {
+    1: { type: 'object', dict: { providers: 2 } }, 2: { type: 'dict', inner: 3 },
+    3: { type: 'object', dict: { compat: 4, models: 8 } },
+    4: { type: 'object', dict: { requiresToolsWithToolHistory: 5, promptCacheKeyMode: 6 } },
+    5: { type: 'boolean' }, 6: { type: 'union', list: [7] }, 7: { type: 'const', value: 'auto' },
+    8: { type: 'array', inner: 9 }, 9: { type: 'object', dict: { compat: 10 } },
+    10: { type: 'object', dict: { supportsMessageThreads: 5 } },
+  } }
+  const profiles = { relay: { api: 'openai-completions', compat: { futureFlag: true }, models: [{ id: 'one' }] } }
+  const env = host({ schema, profiles, inherited: { providers: { relay: { compat: { promptCacheKeyMode: 'auto' } } } } })
+  const opened = await env.open()
+  assert.deepEqual(opened.schema.routeCompatKeys, ['requiresToolsWithToolHistory', 'promptCacheKeyMode'])
+  assert.deepEqual(opened.schema.modelCompatKeys, [])
+  const saveRoute = (compat) => env.call('models3-save-route', { sessionId: opened.sessionId, patch: { compat } })
+  assert.equal((await saveRoute({ promptCacheKeyMode: 'disabled' })).error, 'schema-invalid')
+  assert.equal((await saveRoute({ supportsMessageThreads: true })).error, 'compat-not-offered')
+  assert.equal((await env.call('models3-save-model', { sessionId: opened.sessionId, modelId: 'one', patch: { compat: { requiresToolsWithToolHistory: true } } })).error, 'compat-not-offered')
+  assert.equal(env.calls.length, 0)
+  assert.equal((await saveRoute({ requiresToolsWithToolHistory: true, promptCacheKeyMode: 'auto' })).ok, true)
+  assert.deepEqual(env.raw.providers.relay.compat, { futureFlag: true, requiresToolsWithToolHistory: true, promptCacheKeyMode: 'auto' })
+  const reopened = await env.open()
+  assert.equal((await env.call('models3-save-route', { sessionId: reopened.sessionId, compatEdits: { futureFlag: null } })).error, 'compat-not-offered')
+  assert.equal((await env.call('models3-save-route', { sessionId: reopened.sessionId, compatEdits: { promptCacheKeyMode: null } })).ok, true)
+  assert.deepEqual(env.calls.at(-1).ops, [{ op: 'unset', path: ['providers', 'relay', 'compat', 'promptCacheKeyMode'] }])
+  assert.deepEqual(env.raw.providers.relay.compat, { futureFlag: true, requiresToolsWithToolHistory: true, promptCacheKeyMode: 'auto' })
+  const old = host({ profiles })
+  const oldOpened = await old.open()
+  assert.deepEqual(oldOpened.schema.routeCompatKeys, [])
+  assert.equal((await old.call('models3-save-route', { sessionId: oldOpened.sessionId, patch: { compat: { requiresToolsWithToolHistory: true } } })).error, 'compat-not-offered')
+  assert.equal((await old.call('models3-save-route', { sessionId: oldOpened.sessionId, unset: ['compat'] })).error, 'compat-not-offered')
+  assert.equal(old.calls.length, 0)
+})
 test('Gemini unknown host capability blocks creation before credentials and preserves raw edits', async () => {
   const env = host({ profiles: { relay: { api: 'google-generative-ai', apiKeyEnv: 'KEY', models: [{ id: 'one', reasoningEfforts: { max: 'legacy-wire' }, unknown: 7 }], vendor: true } } })
   const create = await env.call('models3-create-preview', { route: 'google', key: 'isolated-key', profile: { api: 'google-generative-ai', baseURL: 'https://gateway.example/v1beta', models: [{ id: 'new' }] } })

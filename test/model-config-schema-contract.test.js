@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, COMPAT_GATES, validateImageCountPair } from '../model-config-schema.js'
+import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, COMPAT_GATES, additionalCompatFor, validateImageCountPair } from '../model-config-schema.js'
 import vm from 'node:vm'
-import { modelProtocolCapabilities } from '../model-workbench-settings.js'
+import { modelCompatCapabilities, modelProtocolCapabilities } from '../model-workbench-settings.js'
 
 test('protocol capabilities follow only the exact provider api schema graph and fail closed', () => {
   const schema = { uid: 1, refs: { 1: { type: 'object', dict: { providers: 2 } }, 2: { type: 'dict', inner: 3 }, 3: { type: 'object', dict: { api: 4 } }, 4: { type: 'union', list: [5] }, 5: { type: 'const', value: 'openai-completions' }, 6: { type: 'const', value: 'google-generative-ai' } } }
@@ -53,14 +53,17 @@ test('model configuration vocabulary exhaustively tracks installed persistable s
   assert.deepEqual([...ROUTE_FIELDS].sort(), fields.sort())
 })
 test('model configuration protocol gates never offer withheld installed compat keys', async (t) => {
-  let source; try { source = await readFile(sourcePath, 'utf8') } catch (_) { t.skip('Installed pi-ai unavailable'); return }
+  let source, Config; try { source = await readFile(sourcePath, 'utf8'); ({ Config } = await import('file://' + sourcePath)) } catch (_) { t.skip('Installed pi-ai unavailable'); return }
+  const shape = Config.toJSON()
+  const offer = (api, scope) => [...(COMPAT_GATES[api] ?? []), ...additionalCompatFor(api, modelCompatCapabilities(shape, scope))].sort()
   for (const [api, symbol] of [['openai-completions', 'COMPLETIONS_COMPAT_GATE'], ['openai-responses', 'RESPONSES_COMPAT_GATE']]) {
     const block = new RegExp('const ' + symbol + ' = \\{([\\s\\S]*?)\\n\\};').exec(source)?.[1]
     assert.ok(block)
     const offered = [...block.matchAll(/([A-Za-z][A-Za-z0-9]*): "offer"/g)].map((x) => x[1])
-    assert.deepEqual([...COMPAT_GATES[api]].sort(), offered.sort())
+    assert.deepEqual(offer(api, 'route'), offered.sort())
+    assert.deepEqual(offer(api, 'model'), offered.sort())
   }
-  const anthropic = /"anthropic-messages": \{([\s\S]*?)\n\s*\}/.exec(source)?.[1]
+  const anthropic = /const ANTHROPIC_COMPAT_GATE = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? /"anthropic-messages": \{([\s\S]*?)\n\s*\}/.exec(source)?.[1]
   assert.ok(anthropic)
-  assert.deepEqual([...COMPAT_GATES['anthropic-messages']].sort(), [...anthropic.matchAll(/([A-Za-z][A-Za-z0-9]*): "offer"/g)].map((x) => x[1]).sort())
+  assert.deepEqual(offer('anthropic-messages', 'model'), [...anthropic.matchAll(/([A-Za-z][A-Za-z0-9]*): "offer"/g)].map((x) => x[1]).sort())
 })

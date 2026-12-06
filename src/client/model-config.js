@@ -15,7 +15,6 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', marginBottom: '12px' }
   const actions = { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }
   const modelFields = ['name', 'contextWindow', 'maxTokens', 'input', 'reasoningEfforts', 'compat']
-  // 渠道页只编辑身份与连接；高级渠道参数不再在这里提供入口。
   const routeFields = ['displayName', 'api', 'baseURL']
   const numbers = ['contextWindow', 'maxTokens', 'defaultContextWindow', 'defaultMaxTokens', 'timeoutMs', 'websocketConnectTimeoutMs', 'streamIdleTimeoutMs', 'maxRequestImageBytes', 'requestImagePixelBudget', 'requestImageMaxBytes']
   const REASONING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -37,9 +36,39 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const shown = (value) => value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   const initialTexts = (value, fields) => Object.fromEntries(fields.map((key) => [key, numbers.includes(key) ? value[key] === undefined ? '' : String(value[key]) : value[key] === undefined ? '' : value[key]]))
+  function AdvancedCompat({ schema, scope, value, onChange, disabled }) {
+    const tr = useTranslation()
+    const keys = schema?.[scope + 'CompatKeys']
+    if (!Array.isArray(keys) || !keys.length) return null
+    const current = value && typeof value === 'object' ? value : {}
+    return el('details', { 'data-testid': scope + '-alpha4-compat', style: { margin: '8px 0 14px' } },
+      el('summary', { style: { ...muted, cursor: 'pointer' } }, tr('models.smart.advancedCompat')),
+      el('div', { style: { ...grid2, marginTop: '8px' } }, ...keys.map((key) => {
+        const modes = key === 'promptCacheKeyMode' ? schema[scope + 'CompatCacheModes'] ?? [] : ['true', 'false']
+        const original = current[key]
+        const selected = original === undefined ? '' : String(original)
+        return el('label', { key },
+          el('span', { style: labelStyle }, tr('models.smart.advancedCompat.' + key)),
+          el('select', { style: inputStyle, disabled, 'data-testid': scope + '-compat-' + key, value: modes.includes(selected) ? selected : selected === '' ? '' : 'stored', onChange: (event) => {
+            const choice = event.target.value
+            if (choice && !modes.includes(choice)) return
+            onChange(key, choice === '' ? null : key === 'promptCacheKeyMode' ? choice : choice === 'true')
+          } }, el('option', { value: '' }, tr('models.smart.advancedCompat.inherit')),
+          selected !== '' && !modes.includes(selected) ? el('option', { value: 'stored', disabled: true }, tr('models.smart.advancedCompat.stored')) : null,
+          ...modes.map((mode) => el('option', { key: mode, value: mode }, tr('models.smart.advancedCompat.' + mode)))))
+      })))
+  }
   const rebaseUntouched = (draft, before, latest, fields, chosen = {}) => {
     const oldTexts = initialTexts(before, fields); const newTexts = initialTexts(latest, fields)
     return Object.fromEntries(fields.map((field) => [field, !chosen[field] && equal(draft[field], oldTexts[field]) ? newTexts[field] : draft[field]]))
+  }
+  const compatValue = (baseline, edits) => Object.fromEntries(Object.entries({ ...baseline, ...edits }).filter(([key]) => !Object.hasOwn(edits, key) || edits[key] !== null))
+  const compatPayload = (edits) => Object.keys(edits).length ? { compatEdits: edits } : {}
+  const updateCompat = (edits, baseline, key, value) => {
+    const next = { ...edits }
+    if (equal(value, baseline?.[key]) || value === null && baseline?.[key] === undefined) delete next[key]
+    else next[key] = value
+    return next
   }
   const numericText = (value) => {
     if (typeof value !== 'string') return value
@@ -245,6 +274,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [rebased, setRebased] = useState(null)
     const [baselineOverride, setBaselineOverride] = useState(null)
     const [conflictChoices, setConflictChoices] = useState({})
+    const [compatEdits, setCompatEdits] = useState({})
     const currentOpened = rebased ?? opened
     const currentBaseline = baselineOverride ?? baseline
     const catalogModel = currentOpened.catalogModels?.find((entry) => entry.id === modelId && (!model.api || entry.api === model.api)) ?? {}
@@ -258,7 +288,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const gemini = resolvedApi === 'google-generative-ai'
     const effortLevels = gemini ? REASONING_LEVELS.slice(0, 4) : REASONING_LEVELS
     const sequence = useRef(0)
-    const dirty = !equal(draft, initialTexts(currentBaseline, modelFields)) || modelId !== (currentBaseline.id ?? '')
+    const dirty = !equal(draft, initialTexts(currentBaseline, modelFields)) || modelId !== (currentBaseline.id ?? '') || Object.keys(compatEdits).length > 0
     useLeaveGuard(dirty, tr)
 
     // maxTokens 语义提示（不自动改值）：route 配置的是**单次请求输出预留**，不是模型能力上限。
@@ -343,7 +373,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       setBusy(true); setError(''); setNotice('')
       try {
         let patch; try { patch = parseDraft(draft, currentBaseline, modelFields) } catch (_) { setError('schema-invalid'); return }
-        const res = await rpcCall('models3-save-model', { sessionId: currentOpened.sessionId, modelId: modelId.trim(), ...(!isNew ? { originalModelId: currentBaseline.id } : {}), patch: patch.patch, unset: patch.unset, add: isNew })
+        const res = await rpcCall('models3-save-model', { sessionId: currentOpened.sessionId, modelId: modelId.trim(), ...(!isNew ? { originalModelId: currentBaseline.id } : {}), patch: patch.patch, unset: patch.unset, add: isNew, ...compatPayload(compatEdits) })
         if (!res.ok) setError(res.error)
         else onSaved()
       } catch (_) {
@@ -599,6 +629,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       ),
 
+      el(AdvancedCompat, { schema: currentOpened.schema, scope: 'model', value: compatValue(currentBaseline.compat, compatEdits), disabled: busy || currentOpened.readOnly, onChange: (key, value) => setCompatEdits(updateCompat(compatEdits, currentBaseline.compat, key, value)) }),
       isNew ? el('details', { style: { margin: '16px 0' }, 'data-testid': 'model-new-parameters' },
         el('summary', { style: { cursor: 'pointer', ...muted } }, tr('models.smart.parametersJson')),
         el('pre', { style: { padding: '12px', background: 'var(--dsw-alias-bg-layer-2)', borderRadius: '8px', fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, JSON.stringify({ id: modelId, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== '' && value !== undefined)) }, null, 2))) : null,
@@ -682,7 +713,9 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [manual, setManual] = useState('')
     const [plan, setPlan] = useState(null)
     const [key, setKey] = useState('')
-    const routeDirty = draft !== null && opened !== null && !equal(draft, initialTexts(opened.profile, routeFields))
+    const [compatEdits, setCompatEdits] = useState({})
+    useEffect(() => { setCompatEdits({}) }, [opened?.sessionId])
+    const routeDirty = draft !== null && opened !== null && (!equal(draft, initialTexts(opened.profile, routeFields)) || Object.keys(compatEdits).length > 0)
     const dirty = routeDirty || key !== '' || manual !== '' || picked.length > 0
     useLeaveGuard(model === null && dirty, tr)
 
@@ -763,10 +796,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           (opened.builtin || row.source === 'builtin') ? el('label', null,
             el('span', { style: labelStyle }, tr('models.smart.field.api')),
             el('input', { style: inputStyle, readOnly: true, 'aria-label': tr('models.smart.field.api'), value: opened.resolvedApi || draft.api || opened.effective?.api || opened.catalogModels?.find((entry) => entry.api)?.api || tr('models.smart.protocolUnknown') })
-          ) : el(Field, { field: 'api', value: draft.api, schema: opened.schema, onChange: (v) => { if (!busy) setDraft({ ...draft, api: v }) } }),
+          ) : el(Field, { field: 'api', value: draft.api, schema: opened.schema, onChange: (v) => { if (!busy) { setDraft({ ...draft, api: v }); setCompatEdits({}) } } }),
           // 混合协议目录（v2.0.9）：宿主在目录含 ≥2 种 api 时下发 catalogApis，提示路由级协议的覆盖语义。
           Array.isArray(opened.catalogApis) && opened.catalogApis.length > 1 ? el('p', { 'data-testid': 'model-mixed-api-hint', role: 'note', style: { ...muted, margin: 0 } }, tr('models.smart.mixedApiHint').replace('{apis}', opened.catalogApis.join(', '))) : null
         ),
+        draft.api === (opened.profile.api ?? '') ? el(AdvancedCompat, { schema: opened.schema, scope: 'route', value: compatValue(opened.profile.compat, compatEdits), disabled: busy || opened.readOnly, onChange: (key, value) => setCompatEdits(updateCompat(compatEdits, opened.profile.compat, key, value)) }) : null,
         el('div', null,
           el('label', { style: labelStyle }, tr('models.smart.key')),
           ['missing', 'authorized'].includes(opened.credentialState) ? el('p', { role: 'status', style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.keyState.' + opened.credentialState)) : null,
@@ -893,7 +927,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           try { patch = parseDraft(draft, opened.profile, fields) } catch (_) { setError('schema-invalid'); return }
           setBusy(true)
           try {
-            const res = await rpcCall('models3-save-route', { sessionId: opened.sessionId, ...patch })
+            const res = await rpcCall('models3-save-route', { sessionId: opened.sessionId, ...patch, ...compatPayload(compatEdits) })
             if (!res.ok) setError(res.error); else saved()
           } catch (_) { setError('operation-failed') } finally { setBusy(false) }
         } }, tr('models.smart.saveRoute')) : null,

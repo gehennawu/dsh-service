@@ -16806,6 +16806,23 @@ test('models page create view searches on-demand discovered candidates', async (
   assert.deepEqual(models3Calls(calls, 'models3-create-preview')[0].payload.profile.models, [{ id: 'disc-07' }])
 })
 
+test('model advanced compatibility only sends a host-confirmed named edit', async () => {
+  const opened = { ...MODELS3_OPEN_CPA, profile: { ...MODELS3_OPEN_CPA.profile, compat: { hiddenVendorField: true, requiresToolsWithToolHistory: true } }, schema: { ...MODELS3_OPEN_CPA.schema, routeCompatKeys: ['requiresToolsWithToolHistory'] } }
+  const { calls, rpc } = models3Fixture({ 'models3-open': () => ({ ok: true, value: opened }) })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  assert.equal(renderer.findByTestId('route-compat-requiresToolsWithToolHistory').props.value, 'true')
+  assert.equal(renderer.hasTest('route-compat-hiddenVendorField'), false)
+  renderer.findByTestId('route-compat-requiresToolsWithToolHistory').props.onChange({ target: { value: '' } })
+  await settle(renderer)
+  renderer.findByTestId('model-route-save').props.onClick()
+  await settle(renderer)
+  const [{ payload }] = models3Calls(calls, 'models3-save-route')
+  assert.deepEqual(payload.patch, {})
+  assert.deepEqual(payload.compatEdits, { requiresToolsWithToolHistory: null })
+})
+
 test('models page route detail edits connection and replaces the key through preview and commit', async () => {
   let credentialCommits = 0
   const { calls, rpc } = models3Fixture({

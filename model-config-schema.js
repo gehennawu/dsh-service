@@ -31,6 +31,32 @@ export const COMPAT_ENUMS = {
   thinkingTokenBudgetField: ['thinking_token_budget', 'thinking_budget', 'thinking_budget_tokens'],
   cacheControlFormat: ['anthropic'],
 }
+// The host schema describes a shared compat object, not applicability per API.
+// Intersect its proven fields with the adapter's known protocol-specific offers.
+const additionalCompat = {
+  'openai-completions': ['requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'promptCacheKeyMode'],
+  'openai-responses': ['promptCacheKeyMode'],
+  'azure-openai-responses': ['promptCacheKeyMode'],
+  'openai-codex-responses': ['promptCacheKeyMode'],
+  'anthropic-messages': ['supportsMessageThreads'],
+  'mistral-conversations': ['supportsStrictMode'],
+  'google-generative-ai': ['supportsStrictMode'],
+  'google-vertex': ['supportsStrictMode'],
+}
+const cacheModes = ['auto', 'enabled', 'disabled']
+export function additionalCompatFor(api, capabilities) {
+  return (Object.hasOwn(additionalCompat, api) ? additionalCompat[api] : []).filter((key) =>
+    key === 'promptCacheKeyMode' ? capabilities?.cacheModes?.length > 0
+      // Strict mode already existed in the shared object on older hosts. Require
+      // the new contract as well before adding previously unsupported groups.
+      : capabilities?.booleans?.includes(key) && (key !== 'supportsStrictMode' || capabilities?.booleans?.includes('requiresToolsWithToolHistory') && capabilities?.cacheModes?.length > 0))
+}
+export function compatCapabilitiesFromFields(fields) {
+  return {
+    booleans: ['requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'supportsMessageThreads', 'supportsStrictMode'].filter((key) => fields[key] === true),
+    cacheModes: cacheModes.filter((value) => fields.promptCacheKeyMode?.includes(value)),
+  }
+}
 export const ROUTE_ENUMS = { api: PROTOCOLS, reasoning: LEVELS, cacheRetention: ['none', 'short', 'long'], transport: ['sse', 'websocket', 'websocket-cached', 'auto'] }
 export const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 const reserved = new Set(['__proto__', 'prototype', 'constructor', '__jsExpr'])
@@ -80,19 +106,20 @@ function validateTemplate(values) {
     if (!object(value) || Object.keys(value).some((k) => !['$var', 'omitWhenOff'].includes(k)) || !['thinking.enabled', 'thinking.effort', 'thinking.budget'].includes(value.$var) || value.omitWhenOff !== undefined && typeof value.omitWhenOff !== 'boolean') fail()
   }
 }
-export function validateCompat(value, api, previous = {}) {
+export function validateCompat(value, api, previous = {}, capabilities) {
   if (!object(value)) fail()
   for (const [key, val] of Object.entries(value)) {
     // Untouched unknown keys remain available in the raw baseline, never editors.
     if (JSON.stringify(previous?.[key]) === JSON.stringify(val)) continue
-    if (!(COMPAT_GATES[api] ?? []).includes(key)) fail('compat-not-offered')
+    if (!(Object.hasOwn(COMPAT_GATES, api) && COMPAT_GATES[api].includes(key)) && !additionalCompatFor(api, capabilities).includes(key)) fail('compat-not-offered')
+    if (key === 'promptCacheKeyMode') { if (!capabilities.cacheModes.includes(val)) fail(); continue }
     if (COMPAT_ENUMS[key]) { if (!COMPAT_ENUMS[key].includes(val)) fail(); continue }
     if (key === 'vllmPriority') { if (!Number.isSafeInteger(val)) fail(); continue }
     if (key === 'chatTemplateArgs' || key === 'chatTemplateKwargs') { validateTemplate(val); continue }
     if (typeof val !== 'boolean') fail()
   }
 }
-export function validateField(field, value, { api, previous } = {}) {
+export function validateField(field, value, { api, previous, compat } = {}) {
   if (value === undefined) return
   // Pass-through-only fields have no plugin-side wire validation; refuse them so a
   // value the host schema owns is never reinterpreted by this write surface.
@@ -116,7 +143,7 @@ export function validateField(field, value, { api, previous } = {}) {
     if (!object(value) || Object.keys(value).some((k) => !LEVELS.includes(k)) || Object.entries(value).some(([k, v]) => !(k === 'off' && (v === null || v === '') || typeof v === 'string' && v.length > 0 && v.length <= 128)) || !Object.entries(value).some(([k, v]) => k !== 'off' && typeof v === 'string' && v.length > 0)) fail()
     return
   }
-  if (field === 'compat') { validateCompat(value, api, previous); return }
+  if (field === 'compat') { validateCompat(value, api, previous, compat); return }
   if (field === 'headers') {
     if (!object(value) || Object.entries(value).some(([k, v]) => !safeHeaderName(k) || sensitiveHeader(k) || typeof v !== 'string' || v.length > 4096 || /[\r\n\0]/.test(v))) fail('sensitive-header')
     return
@@ -134,7 +161,7 @@ export function validateField(field, value, { api, previous } = {}) {
   }
   fail('unknown-field')
 }
-export function patchFields(raw, patch, unset, fields, api, inherited = {}) {
+export function patchFields(raw, patch, unset, fields, api, inherited = {}, compat) {
   if (!object(patch) || !Array.isArray(unset)) fail('unknown-field')
   // Snapshot-only fields are not client-authorable: check them before the generic
   // vocabulary gate so an unset can never delete a stored value that this plugin
@@ -148,7 +175,7 @@ export function patchFields(raw, patch, unset, fields, api, inherited = {}) {
     else delete next[field]
   }
   for (const [field, value] of Object.entries(patch)) {
-    validateField(field, value, { api, previous: raw[field] })
+    validateField(field, value, { api, previous: raw[field], compat })
     if (value === undefined) fail('schema-invalid')
     next[field] = structuredClone(value)
   }

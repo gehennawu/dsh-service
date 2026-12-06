@@ -23,18 +23,26 @@
 //     两段式确认由客户端承载，宿主侧以 fingerprint 复检拒绝并发覆盖。
 
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import * as nodeModule from 'node:module'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { brotliDecompress, gunzip } from 'node:zlib'
 import https from 'node:https'
 
-/** DSH 包名（目录定位用；DSH 由宿主安装，不作为插件依赖打包）。 */
+/** 宿主包名（只用于锚点校验；DSH 由宿主安装，不作为插件依赖打包）。 */
 const DSH_PACKAGE = '@deepseek-ai/dsh'
-/** pi-ai 内置目录相对 DSH 包根的路径（data/*.json 每文件一个渠道）。 */
-const PI_AI_DATA_SUBPATH = ['node_modules', '@earendil-works', 'pi-ai', 'dist', 'providers', 'data']
+/** 在宿主里实际挂载的 pi-ai 适配器：优先以它解析，命中的才是运行时真正加载的那份目录。 */
+const LLM_PI_AI_PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
+/** pi-ai 包名与内置目录相对包根的路径（data/*.json 每文件一个渠道）。 */
+const PI_AI_PACKAGE = '@earendil-works/pi-ai'
+const PI_AI_DATA_SUBPATH = ['dist', 'providers', 'data']
+/** 锚点上溯深度上限（与 index.js 的 readDshVersion 同口径，异常路径不无限上溯）。 */
+const ANCHOR_MAX_DEPTH = 12
+/** `module.findPackageJSON` 在 Node 22.14 / 23.2 才出现；老宿主没有它时走手工候选。 */
+const findPackageJSON = typeof nodeModule.findPackageJSON === 'function' ? nodeModule.findPackageJSON : null
 
 /** 侧车（写前快照 / 绑定 / 验证摘要）单文件分区；schemaVersion 不匹配即 fail-closed。 */
 const WORKBENCH_SIDECAR_VERSION = 1
@@ -321,44 +329,190 @@ export function buildPiAiIndex(texts) {
   return { channels, channelIds, byHost, byModelId, whiteHosts }
 }
 
-/** 定位 @deepseek-ai/dsh 包入口：require.resolve → 向上扫 node_modules → 常见全局目录。 */
-export function locateDshPackageJson() {
+/** 把锚点规范成真实存在的绝对路径；file URL、相对路径、包根与入口文件都接受。 */
+function normalizeAnchor(anchor) {
+  if (typeof anchor !== 'string' || anchor === '') return null
+  let value = anchor
+  if (value.startsWith('file://')) {
+    try { value = fileURLToPath(value) } catch (_) { return null }
+  }
+  if (!isAbsolute(value)) value = resolve(value)
   try {
-    return import.meta.resolve?.(`${DSH_PACKAGE}/package.json`)
+    statSync(value)
+    return realpathSync(value)
   } catch (_) {
-    // 继续：import.meta.resolve 在部分宿主不可用
+    return null
   }
-  let dir = dirname(fileURLToPath(import.meta.url))
-  for (;;) {
-    const candidate = join(dir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
-    if (existsSync(candidate)) return candidate
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
+}
+
+function readManifest(manifestPath) {
+  try {
+    const value = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    return isPlainObject(value) && typeof value.name === 'string' ? value : null
+  } catch (_) {
+    return null
   }
-  for (const base of ['/usr/local/lib/node_modules', '/usr/lib/node_modules']) {
-    const candidate = join(base, '@deepseek-ai', 'dsh', 'package.json')
-    if (existsSync(candidate)) return candidate
+}
+
+/** 词法包含（不解软链：pnpm 的包路径保留 node_modules 逻辑位置，跟随后再判会误杀）。 */
+function containsPath(root, candidate) {
+  if (typeof root !== 'string' || typeof candidate !== 'string') return false
+  const rel = relative(root, candidate)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+/**
+ * 从入口向上找 `name === '@deepseek-ai/dsh'` 的 package.json。
+ * 只认包名，不认目录名：安装前缀可任意命名，同名不同包也不会被当宿主。
+ */
+function findDshPackage(anchorPath) {
+  let directory = anchorPath
+  try {
+    if (!statSync(anchorPath).isDirectory()) directory = dirname(anchorPath)
+  } catch (_) {
+    return null
+  }
+  for (let depth = 0; depth < ANCHOR_MAX_DEPTH; depth += 1) {
+    const packageJson = join(directory, 'package.json')
+    const manifest = readManifest(packageJson)
+    if (manifest !== null && manifest.name === DSH_PACKAGE) return { root: directory, packageJson, manifest }
+    const parent = dirname(directory)
+    if (parent === directory) break
+    directory = parent
   }
   return null
 }
 
-/** 读取 pi-ai 内置目录；布局漂移或未安装时返回空索引（调用方降级，不判失败）。 */
-export async function loadPiAiCatalog() {
-  const dshEntry = locateDshPackageJson()
-  if (dshEntry === null) return buildPiAiIndex({})
-  // import.meta.resolve 可能给 file:// URL，统一成路径再拼子路径。
-  const entryPath = typeof dshEntry === 'string' && dshEntry.startsWith('file://') ? fileURLToPath(dshEntry) : dshEntry
-  const piDir = join(dirname(entryPath), ...PI_AI_DATA_SUBPATH)
+/** 宿主包所在的 `node_modules`（npm 提升层）；布局异常时返回 null，调用方只信包内候选。 */
+function dshInstallRoot(packageRoot) {
+  const scope = dirname(packageRoot)
+  const root = dirname(scope)
+  return basename(scope) === '@deepseek-ai' && basename(root) === 'node_modules' ? root : null
+}
+
+/**
+ * 用 Node 自身的解析规则找包：从 base（同为 manifest 路径）起，嵌套与提升布局都覆盖。
+ * 结果必须落在本次锚定的安装树内，杜绝“同机另一套全局安装”被错误借用。
+ */
+function resolvePackage(packageName, base, allowedRoots, resolver = findPackageJSON) {
+  if (typeof resolver !== 'function') return null
   try {
-    const files = await readdir(piDir)
+    const packageJson = resolver(packageName, base)
+    if (typeof packageJson !== 'string') return null
+    const root = dirname(packageJson)
+    if (!allowedRoots.some((allowed) => containsPath(allowed, root))) return null
+    const manifest = readManifest(packageJson)
+    return manifest !== null && manifest.name === packageName ? { root, packageJson, manifest } : null
+  } catch (_) {
+    return null
+  }
+}
+
+/** 老宿主没有 findPackageJSON，或它解析到安装树外时，按 Node 的 node_modules 上溯顺序找包。 */
+function findPackageOnDisk(packageName, baseRoots, ceiling, allowedRoots) {
+  const parts = packageName.split('/')
+  for (const base of baseRoots) {
+    if (typeof base !== 'string' || base === '') continue
+    let directory = base
+    for (let depth = 0; depth < ANCHOR_MAX_DEPTH * 2; depth += 1) {
+      if (basename(directory) !== 'node_modules') {
+        const packageJson = join(directory, 'node_modules', ...parts, 'package.json')
+        const root = dirname(packageJson)
+        if (allowedRoots.some((allowed) => containsPath(allowed, root))) {
+          const manifest = readManifest(packageJson)
+          if (manifest !== null && manifest.name === packageName) return { root, packageJson, manifest }
+        }
+      }
+      if (ceiling !== null && directory === ceiling) break
+      const parent = dirname(directory)
+      if (parent === directory) break
+      directory = parent
+    }
+  }
+  return null
+}
+
+/**
+ * 定位运行中宿主的 pi-ai 安装：以进程入口（或 `link:` 插件的宿主前缀）为锚点，
+ * 先找该宿主的 `dsh-llm-pi-ai` 适配器，再从适配器所在模块解析 pi-ai——与 Node 对
+ * 适配器 `import('@earendil-works/pi-ai')` 的解析一致（npm 提升/嵌套都命中）。
+ *
+ * 适配器缺席、适配器解析不到自己的 pi-ai、入口不属于任何 DSH 安装时一律返回 null：
+ * 同一安装树里可能有与适配器不匹配的 pi-ai 副本，此时借 DSH manifest 的解析结果等于
+ * 用错目录，宁可让调用方降级也不冒充目标版本。
+ *
+ * 锚点缺失或解析结果落在安装树外时同样返回 null；
+ * 绝不回落到硬编码的全局目录（那会把同机另一套安装的目录冒充目标版本）。
+ */
+export function locatePiAiInstall(anchor, options = {}) {
+  const entry = anchor === undefined ? process.argv[1] : anchor
+  // 测试注入点：老宿主没有 module.findPackageJSON 时传 null 可强制走手工候选。
+  const resolver = isPlainObject(options) && 'findPackageJSON' in options ? options.findPackageJSON : findPackageJSON
+  const anchorPath = normalizeAnchor(entry)
+  if (anchorPath === null) return null
+  const dsh = findDshPackage(anchorPath)
+  if (dsh === null) return null
+  const installRoot = dshInstallRoot(dsh.root)
+  const allowedRoots = installRoot === null ? [dsh.root] : [dsh.root, installRoot]
+  // 上溯到安装前缀为止（node_modules 的父目录），绝不越过本次锚定的安装树。
+  const ceiling = installRoot === null ? dsh.root : dirname(installRoot)
+  const llmPiAi = resolvePackage(LLM_PI_AI_PACKAGE, dsh.packageJson, allowedRoots, resolver)
+    ?? findPackageOnDisk(LLM_PI_AI_PACKAGE, [dsh.root], ceiling, allowedRoots)
+  if (llmPiAi === null) return null
+  // 只从适配器所在模块解析，绝不改从 DSH manifest 借另一份 pi-ai。
+  let piAi = resolvePackage(PI_AI_PACKAGE, llmPiAi.packageJson, allowedRoots, resolver)
+  if (piAi === null) piAi = findPackageOnDisk(PI_AI_PACKAGE, [llmPiAi.root], ceiling, allowedRoots)
+  if (piAi === null) return null
+  const dataDir = join(piAi.root, ...PI_AI_DATA_SUBPATH)
+  try {
+    if (!statSync(dataDir).isDirectory()) return null
+  } catch (_) {
+    return null
+  }
+  return {
+    dataDir,
+    packageJson: piAi.packageJson,
+    version: typeof piAi.manifest.version === 'string' ? piAi.manifest.version : null,
+    dshPackageJson: dsh.packageJson,
+  }
+}
+
+/**
+ * 运行中宿主实际使用的 pi-ai 数据目录（`dist/providers/data`）；定位不到返回 null。
+ * 可传 anchor 供测试注入真实前缀入口；不传时以 `process.argv[1]` 为锚点。
+ * 返回值只可能是本次锚定安装树内的目录，布局漂移或旧宿主无锚点时安全降级。
+ */
+export function locatePiAiDataDir(anchor, options) {
+  const install = locatePiAiInstall(anchor, options)
+  return install === null ? null : install.dataDir
+}
+
+/**
+ * 定位本次锚定宿主的 `@deepseek-ai/dsh` 包清单；定位不到返回 null。
+ * 保留此导出用于既有的目录消费者，语义已从“任意可解析位置”收紧为“运行入口所在的安装”。
+ */
+export function locateDshPackageJson(anchor) {
+  const entry = anchor === undefined ? process.argv[1] : anchor
+  const anchorPath = normalizeAnchor(entry)
+  if (anchorPath === null) return null
+  const dsh = findDshPackage(anchorPath)
+  return dsh === null ? null : dsh.packageJson
+}
+
+/** 读取 pi-ai 内置目录；布局漂移、未安装或锚点不明时返回空索引（调用方降级，不判失败）。 */
+export async function loadPiAiCatalog(options = {}) {
+  const anchor = typeof options === 'string' ? options : isPlainObject(options) ? options.anchor : undefined
+  const dataDir = locatePiAiDataDir(anchor)
+  if (dataDir === null) return buildPiAiIndex({})
+  try {
+    const files = await readdir(dataDir)
     const texts = {}
     for (const file of files) {
       if (!file.endsWith('.json') || file.startsWith('.')) continue
       const channel = file.slice(0, -5)
       if (channel.includes('.bak')) continue
       try {
-        texts[channel] = await readFile(join(piDir, file), 'utf8')
+        texts[channel] = await readFile(join(dataDir, file), 'utf8')
       } catch (_) {
         // 单文件读取失败跳过，其余照常（部分目录可用优于整体失败）
       }

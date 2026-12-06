@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import https from 'node:https'
 import { EventEmitter } from 'node:events'
 import { modelsProbeLookup } from '../model-workbench.js'
+import { modelCompatCapabilities } from '../model-workbench-settings.js'
 const root = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/'
 let SettingsForms, Config
 try {
@@ -48,6 +49,30 @@ test('installed schema exposes Gemini capability and guarded creation requires a
   const preview = await host.routes['models3-create-preview'].handle({ route: 'gemini', profile, key: 'isolated-key' })
   assert.equal(preview.ok, true, preview.error)
   assert.equal(host.count(), 0)
+})
+test('installed SettingsForms persists supported compat at each exact scope', { skip: !SettingsForms || !Config }, async () => {
+  const host = makeHost()
+  const { booleans } = modelCompatCapabilities(Config.toJSON(), 'route')
+  const supported = booleans.includes('requiresToolsWithToolHistory')
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  assert.equal(opened.value.schema.routeCompatKeys.includes('requiresToolsWithToolHistory'), supported)
+  const route = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, compatEdits: { requiresToolsWithToolHistory: true } })
+  if (!supported) {
+    assert.equal(route.error, 'compat-not-offered')
+    assert.equal(host.count(), 0)
+    return
+  }
+  assert.equal(route.ok, true, route.error)
+  assert.deepEqual(host.raw.providers.relay.compat, { requiresToolsWithToolHistory: true })
+  const model = await host.routes['models3-open'].handle({ route: 'relay' })
+  const saved = await host.routes['models3-save-model'].handle({ sessionId: model.value.sessionId, modelId: 'one', compatEdits: { promptCacheKeyMode: 'disabled' } })
+  assert.equal(saved.ok, true, saved.error)
+  assert.deepEqual(host.raw.providers.relay.models[0].compat, { promptCacheKeyMode: 'disabled' })
+  assert.deepEqual(host.raw.providers.relay.models[0].unknown, { untouched: true })
+  const reopen = await host.routes['models3-open'].handle({ route: 'relay' })
+  const unset = await host.routes['models3-save-route'].handle({ sessionId: reopen.value.sessionId, compatEdits: { requiresToolsWithToolHistory: null } })
+  assert.equal(unset.ok, true, unset.error)
+  assert.equal(Object.hasOwn(host.raw.providers.relay.compat ?? {}, 'requiresToolsWithToolHistory'), false)
 })
 test('Gemini redundant api patch retains historical wire while a real switch requires resolved key', { skip: !SettingsForms || !Config }, async () => {
   const host = makeHost()

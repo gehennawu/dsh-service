@@ -27,6 +27,7 @@
 // identity so a baseline can be re-checked after asynchronous work.
 
 import { createHash } from 'node:crypto'
+import { compatCapabilitiesFromFields } from './model-config-schema.js'
 
 const PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
 const NS = 'llm-pi-ai'
@@ -240,6 +241,29 @@ export function modelProtocolCapabilities(schema) {
   } catch (_) { return null }
 }
 
+/** Inspect the precise route/model paths independently; unrelated schema nodes never grant writes. */
+export function modelCompatCapabilities(schema, scope) {
+  const fields = {}
+  const node = (id) => schema?.refs?.[id]
+  const root = node(schema?.uid)
+  const providers = node(root?.dict?.providers)
+  const profile = node(providers?.inner)
+  const array = node(profile?.dict?.models)
+  const owner = scope === 'model' && array?.type === 'array' ? node(array.inner) : scope === 'route' ? profile : undefined
+  const compat = node(owner?.dict?.compat)
+  if (providers?.type === 'dict' && owner?.type === 'object' && compat?.type === 'object') {
+    for (const key of ['requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'supportsMessageThreads', 'supportsStrictMode']) {
+      fields[key] = node(compat.dict?.[key])?.type === 'boolean'
+    }
+    const cache = node(compat.dict?.promptCacheKeyMode)
+    if (cache?.type === 'union' && Array.isArray(cache.list)) {
+      const members = cache.list.map(node)
+      if (members.every((item) => item?.type === 'const' && typeof item.value === 'string')) fields.promptCacheKeyMode = members.map((item) => item.value)
+    }
+  }
+  return compatCapabilitiesFromFields(fields)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Facade
 // ─────────────────────────────────────────────────────────────────────────────
@@ -255,6 +279,7 @@ function facade({
   const access = {
     namespace: ns,
     protocols: modelProtocolCapabilities(schema),
+    compat: { route: modelCompatCapabilities(schema, 'route'), model: modelCompatCapabilities(schema, 'model') },
     revision,
     revisionTracked,
     identity,

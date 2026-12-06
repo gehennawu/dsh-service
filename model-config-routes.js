@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createMetadataCache, createSourceFetcher, loadPiEvidenceFromDir, querySmartFill } from './model-smart-fill.js'
 import { modelSettingsFor, redactSensitive } from './model-workbench-settings.js'
-import { createPiCatalogCache, loadPiAiCatalog, locateDshPackageJson, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
-import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, object, displayProfile, containsSensitive, sensitiveHeader, patchFields, schemaVocabulary, validateField, validateImageCountPair } from './model-config-schema.js'
+import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
+import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, additionalCompatFor, object, displayProfile, containsSensitive, sensitiveHeader, patchFields, schemaVocabulary, validateField, validateImageCountPair } from './model-config-schema.js'
 
 const clone = (value) => structuredClone(value)
 const has = (value, key) => object(value) && Object.hasOwn(value, key)
@@ -41,10 +39,8 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
   let piEvidence = null
   const ensureEvidence = () => {
     if (piEvidence === null) piEvidence = (async () => {
-      const entry = locateDshPackageJson()
-      if (!entry) return null
-      const path = String(entry).startsWith('file://') ? fileURLToPath(entry) : entry
-      return loadPiEvidenceFromDir(join(dirname(path), 'node_modules', '@earendil-works', 'pi-ai', 'dist', 'providers', 'data'))
+      const dir = locatePiAiDataDir()
+      return dir === null ? null : loadPiEvidenceFromDir(dir)
     })().catch(() => { piEvidence = null; return null })
     return piEvidence
   }
@@ -84,12 +80,40 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
   }
   const protocolsFor = (access) => PROTOCOLS.filter((api) => api !== 'google-generative-ai' || access.protocols?.includes(api))
   const requireProtocol = (access, api) => { if (api === 'google-generative-ai' && !access.protocols?.includes(api)) error('protocol-unsupported') }
-  const sessionDTO = (access, route, raw) => ({
+  const compatKeys = (api, capabilities) => [...(own(schemaVocabulary().compatGates, api) ?? []), ...additionalCompatFor(api, capabilities)]
+  const preserveUnknownCompat = (previous, next, payload, api, capabilities) => {
+    const known = compatKeys(api, capabilities)
+    const unknown = Object.fromEntries(Object.entries(previous.compat ?? {}).filter(([key]) => !known.includes(key)))
+    if ((payload.unset ?? []).includes('compat') && Object.keys(unknown).length) error('compat-not-offered')
+    if (has(payload.patch, 'compat')) next.compat = { ...unknown, ...next.compat }
+  }
+  const withCompatEdits = (payload, baseline, api, capabilities, inherited) => {
+    if (!Object.hasOwn(payload, 'compatEdits')) return payload
+    if (!object(payload.compatEdits) || has(payload.patch, 'compat') || (payload.unset ?? []).includes('compat')) error('schema-invalid')
+    const allowed = additionalCompatFor(api, capabilities)
+    const compat = { ...baseline }
+    for (const [key, value] of Object.entries(payload.compatEdits)) {
+      if (!allowed.includes(key)) error('compat-not-offered')
+      if (value === null) {
+        if (has(inherited, key)) compat[key] = clone(inherited[key])
+        else delete compat[key]
+      }
+      else compat[key] = value
+    }
+    return { ...payload, patch: { ...payload.patch, compat } }
+  }
+  const uniqueCatalogApi = (catalog, route) => {
+    const apis = new Set([...catalog.byModelId.values()].flat().filter((entry) => entry.channel === route && entry.api).map((entry) => entry.api))
+    return apis.size === 1 ? [...apis][0] : undefined
+  }
+  const sessionDTO = (access, route, raw, compatApi) => ({
     route, profile: displayProfile(raw),
     inherited: displayProfile(access.inherited?.()?.providers?.[route] ?? {}),
     explicit: displayProfile(access.explicit?.()?.providers?.[route] ?? {}),
     effective: displayProfile(access.effective?.()?.providers?.[route] ?? {}),
-    schema: { ...schemaVocabulary(), protocols: protocolsFor(access), routeEnums: { ...schemaVocabulary().routeEnums, api: protocolsFor(access) } },
+    schema: { ...schemaVocabulary(), protocols: protocolsFor(access), routeEnums: { ...schemaVocabulary().routeEnums, api: protocolsFor(access) },
+      modelCompatKeys: additionalCompatFor(compatApi, access.compat.model), routeCompatKeys: additionalCompatFor(compatApi, access.compat.route),
+      modelCompatCacheModes: access.compat.model.cacheModes, routeCompatCacheModes: access.compat.route.cacheModes },
   })
   // A complete non-sensitive snapshot is a precondition, not a post-write promise.
   const snapshotValue = (raw) => {
@@ -342,7 +366,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         models: [],
       }
       const sessionId = remember(sessions, { route: id, baseline: fingerprint(access), readOnly: false, ownerEntry: access.namespace })
-      const dto = sessionDTO(access, id, effectiveRaw)
+      const dto = sessionDTO(access, id, effectiveRaw, raw?.api ?? uniqueCatalogApi(catalog, id))
       dto.builtin = builtin(catalog, id)
       dto.resolvedApi = effectiveRaw.api ?? defaultEntry?.api ?? [...catalog.byModelId.values()].flat().find((entry) => entry.channel === id && entry.api)?.api ?? ''
       dto.credentialState = 'unknown'
@@ -396,16 +420,15 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (renamed && models.some((model) => model.id === payload.modelId)) error('duplicate-model')
       if (payload.add === true ? position !== -1 : position === -1) error(payload.add === true ? 'duplicate-model' : 'unknown-model')
       const previous = position === -1 ? { id: payload.modelId } : models[position]
-      const next = patchFields(previous, payload.patch ?? {}, payload.unset ?? [], MODEL_FIELDS, raw.api)
+      const inheritedModel = access.inherited?.()?.providers?.[session.route]?.models?.find((row) => row.id === originalModelId)
+      const compat = (routeRaw(access, session.route)?.api ?? uniqueCatalogApi(catalog, session.route)) === raw.api ? access.compat.model : undefined
+      payload = withCompatEdits(payload, previous.compat, raw.api, compat, inheritedModel?.compat)
+      const next = patchFields(previous, payload.patch ?? {}, payload.unset ?? [], MODEL_FIELDS, raw.api, {}, compat)
       next.id = payload.modelId
       // Models are a replaced array in Profile composition, so deleting a field
       // from that array does not magically re-expose an inherited model row.
-      const inheritedModel = access.inherited?.()?.providers?.[session.route]?.models?.find((row) => row.id === originalModelId)
       for (const field of payload.unset ?? []) if (has(inheritedModel, field)) next[field] = clone(inheritedModel[field])
-      if (has(payload.patch, 'compat')) {
-        const offered = schemaVocabulary().compatGates[raw.api] ?? []
-        next.compat = { ...Object.fromEntries(Object.entries(previous.compat ?? {}).filter(([key]) => !offered.includes(key))), ...next.compat }
-      }
+      preserveUnknownCompat(previous, next, payload, raw.api, compat)
       if (position === -1) models.push(next); else models[position] = next
       if (!selfCheckModelsPatch(models).ok) error('schema-invalid')
       const result = await apply(session, { ...(routeRaw(access, session.route) ?? {}), models }, { ops: [{ op: 'set', path: ['providers', session.route, 'models'], value: models }], ...(renamed ? { deletedIds: [originalModelId], renamedModelId: originalModelId } : {}) })
@@ -445,7 +468,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       const inherited = access.inherited?.()?.providers?.[session.route] ?? {}
       if (has(payload.patch, 'api')) requireProtocol(access, payload.patch.api)
-      const next = patchFields(raw, payload.patch ?? {}, payload.unset ?? [], ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), payload.patch?.api ?? raw.api, inherited)
+      const targetApi = payload.patch?.api ?? ((payload.unset ?? []).includes('api') ? inherited.api : raw.api)
+      const compat = (has(payload.patch, 'api') ? targetApi : (payload.unset ?? []).includes('api') ? inherited.api : routeRaw(access, session.route)?.api ?? uniqueCatalogApi(catalog, session.route)) === targetApi ? access.compat.route : undefined
+      payload = withCompatEdits(payload, raw.compat, targetApi, compat, inherited.compat)
+      const next = patchFields(raw, payload.patch ?? {}, payload.unset ?? [], ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), targetApi, inherited, compat)
       if (raw.api !== next.api) requireProtocol(access, next.api)
       if (next.api === 'google-generative-ai' && raw.api !== next.api) {
         if (!next.apiKeyEnv) error('gemini-key-required')
@@ -457,13 +483,21 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (has(payload.patch, 'headers')) next.headers = { ...Object.fromEntries(Object.entries(raw.headers ?? {}).filter(([key]) => sensitiveHeader(key))), ...next.headers }
       if ((payload.unset ?? []).includes('headers') && Object.keys(raw.headers ?? {}).some(sensitiveHeader)) error('sensitive-header')
       // Preserve unknown nested keys; the client never owns their write baseline.
-      for (const key of ['compat', 'thinkingBudgets', 'retryPolicy']) if (has(payload.patch, key)) {
-        const known = key === 'compat' ? schemaVocabulary().compatGates[next.api] ?? [] : key === 'thinkingBudgets' ? ['minimal', 'low', 'medium', 'high'] : ['mode', 'maxRetries', 'retryableCodes', 'backoff']
+      preserveUnknownCompat(raw, next, payload, next.api, compat)
+      for (const key of ['thinkingBudgets', 'retryPolicy']) if (has(payload.patch, key)) {
+        const known = key === 'thinkingBudgets' ? ['minimal', 'low', 'medium', 'high'] : ['mode', 'maxRetries', 'retryableCodes', 'backoff']
         next[key] = { ...Object.fromEntries(Object.entries(raw[key] ?? {}).filter(([name]) => !known.includes(name))), ...next[key] }
       }
       const ops = []
       for (const key of payload.unset ?? []) ops.push({ op: 'unset', path: ['providers', session.route, key] })
-      for (const key of Object.keys(payload.patch ?? {})) ops.push({ op: 'set', path: ['providers', session.route, key], value: next[key] })
+      for (const key of Object.keys(payload.patch ?? {})) {
+        if (key === 'compat' && payload.compatEdits !== undefined) {
+          for (const [field, value] of Object.entries(payload.compatEdits)) {
+            const path = ['providers', session.route, 'compat', field]
+            ops.push(value === null ? { op: 'unset', path } : { op: 'set', path, value })
+          }
+        } else ops.push({ op: 'set', path: ['providers', session.route, key], value: next[key] })
+      }
       const result = await apply(session, next, { ops })
       sessions.delete(payload.sessionId)
       return result
@@ -567,10 +601,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       requireProtocol(access, profile?.api)
       if (profile?.api === 'google-generative-ai' && !(typeof key === 'string' && key.trim())) error('gemini-key-required')
       if (!object(profile) || Object.keys(profile).some((key) => ![...ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), 'models'].includes(key))) error('unknown-field')
-      for (const [field, value] of Object.entries(profile)) if (field !== 'models') validateField(field, value, { api: profile.api })
+      for (const [field, value] of Object.entries(profile)) if (field !== 'models') validateField(field, value, { api: profile.api, compat: access.compat.route })
       validateImageCountPair(profile)
       if (!PROTOCOLS.includes(profile.api) || !profile.baseURL || !selfCheckModelsPatch(profile.models).ok) error('schema-invalid')
-      for (const row of profile.models) { if (Object.keys(row).some((x) => !['id', ...MODEL_FIELDS].includes(x))) error('unknown-field'); for (const [field, value] of Object.entries(row)) if (field !== 'id') validateField(field, value, { api: profile.api }) }
+      for (const row of profile.models) { if (Object.keys(row).some((x) => !['id', ...MODEL_FIELDS].includes(x))) error('unknown-field'); for (const [field, value] of Object.entries(row)) if (field !== 'id') validateField(field, value, { api: profile.api, compat: access.compat.model }) }
       const credentialRef = typeof key === 'string' && key.trim() ? `${deriveKeyRefFor(id)}_${uuid().replaceAll('-', '').slice(0, 12)}` : null
       const planId = remember(plans, { kind: 'create', route: id, baseline: fingerprint(access), next: clone(profile), key: typeof key === 'string' && key.trim() ? key.trim() : null, credentialRef })
       return { planId, route: id, profile: displayProfile(profile), credentialStored: false }
@@ -578,7 +612,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     'models3-create-commit': route(async ({ planId }) => {
       const plan = get(plans, planId)
       if (plan.kind !== 'create') error('unknown-plan')
-      requireProtocol(latest(plan), plan.next.api)
+      const access = latest(plan)
+      requireProtocol(access, plan.next.api)
+      validateField('compat', plan.next.compat, { api: plan.next.api, compat: access.compat.route })
+      for (const row of plan.next.models) validateField('compat', row.compat, { api: plan.next.api, compat: access.compat.model })
       if (plan.key && plan.credentialRef) {
         const service = ctx.get('credentials')
         if (!service?.set) error('credential-rejected')
