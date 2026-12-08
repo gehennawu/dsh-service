@@ -33,7 +33,7 @@
 
 </div>
 
-A service-control and operations plugin for DSH Web: safe restart, version management and one-click upgrade, health diagnostics, model-usage statistics, quota lookup, backup management, task notifications, skills management, session management, and Linux file-permission maintenance.
+A service-control and operations plugin for DSH Web: safe restart, version management and one-click upgrade, health diagnostics, model-usage statistics, quota lookup, backup management, task notifications, skills management, session management, and file-permission maintenance (Linux POSIX modes / Windows ACLs).
 
 ![Overview](./screenshots/overview_en.png)
 
@@ -97,7 +97,7 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 - **Usage index** reports indexed / failed sessions and update time. Partial failures do not block other sessions; disabling model statistics omits this check.
 - **Notification permission** reports blocked or missing browser permission with recovery guidance; it does not affect overview status and is omitted when notifications are disabled.
 - **Plugin health checks** list failures and missing dependencies; failed plugins can be reloaded after confirmation. Manually disabled plugins are not anomalies; disposed or unknown states are informational only.
-- Permissions & repair provides deep scans and two-step permission repairs.
+- Permissions & repair provides deep scans and two-step permission repairs. On Linux, checks and repairs follow POSIX owner/mode; on Windows they follow ACLs: the directory summary shows access-control entries (e.g. `SYSTEM=F;Administrators=F;user=F`), the credentials file `.credentials.yaml` may only be accessible to the current user, SYSTEM and Administrators, and a repair disables inheritance and removes other grants. The `dsh-home` row of diagnostics shows an ACL summary on Windows instead of a meaningless `0666`.
 - Suspected manual launches warn of no restart assurance; missing backups are informational.
 - Entry: Maintenance → Health diagnostics (the first subpage and the default landing); failures light the Maintenance tab ⚠ and the sub-tab ⚠.
 
@@ -159,6 +159,7 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 - **Cross-device / cross-platform restore**: every path inside an archive is relative and restore lands under the local `$DSH_HOME`, so a different DSH_HOME, username, or mount point makes no difference to import; `meta/backup.json` also records the source platform and architecture, and the preflight reports when the source system differs from the current one. The preflight additionally lists read-only notices (they never block a restore): paths past the classic Windows limit, paths differing only by case collapsing on this volume, and a sessions directory that is currently unwritable (in use or lacking permissions)
 - **Target profile selection**: you choose which local profile the archive's `profiles/<name>` content restores into — candidates come from the profiles that actually exist here (the active one is marked), or you can keep the source name. A cross-name mapping does **not** overwrite the local profile's plugin manifest (`package.json`) by default; tick the box to overwrite it explicitly. The Profile configuration layer (`cordis.patch.yml`) is restored whenever the archive carries it
 - Restore uses a transaction journal and rollback directory: sessions are replaced in full, config is made exact to the snapshot, and profiles update according to that mapping while keeping node_modules, credentials, and attachments. Managed runtimes restart automatically; manual launches receive hand-restart instructions. On Windows, a target left in use by another process fails with explicit guidance (quit the desktop app, pause sync clients, disable real-time antivirus scanning, then retry)
+- **Backup / restore on Windows**: archive entry paths are validated segment by segment (`..`, drive prefixes and backslashes are rejected), so a restore can never write outside the sessions directory; publishing a backup prefers hard links and falls back to renaming when the file system has no hard links (exFAT, network shares); the directory rename at restore commit retries up to 6 times at 150 ms intervals on `EPERM/EBUSY/EACCES/ENOTEMPTY` (files in use) and otherwise rolls back with the "files in use" guidance. The `tar` command is resolved by the host via `PATH`/`PATHEXT`; the built-in Windows `bsdtar` (`tar.exe`) is sufficient, nothing extra to install.
 
 ### Skills management
 
@@ -295,8 +296,8 @@ flowchart TB
     end
 
     subgraph Host["⚙️ Host half (index.js)"]
-        RPC["Loopback RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
-        SPAWN["Controlled spawn<br/>chmod / chown / npm upgrade"]
+        RPC["Local-only RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
+        SPAWN["Controlled spawn<br/>chmod / chown / icacls / npm upgrade"]
     end
 
     subgraph DSH["🚀 DSH core runtime (read-only consumption)"]
@@ -311,7 +312,7 @@ flowchart TB
         QUOTA["Upstream quota APIs"]
     end
 
-    UI -- "Typert JSON-RPC (loopback)" --> RPC
+    UI -- "Typert JSON-RPC (local machine only)" --> RPC
     RPC --> CORE
     RPC --> SPAWN
     RPC --> REG
@@ -323,7 +324,7 @@ flowchart TB
 
 Key contracts:
 
-- **Loopback only**: capabilities are exposed solely through the `/dsh-service` loopback channel; webServer routes return only information-free status codes
+- **Local machine only**: capabilities are exposed solely through the `/dsh-service` channel, which accepts only requests whose HTTP Host is `localhost`, a loopback address or one of this machine's own interface addresses, and whose connection comes from this machine (loopback or one of its interface addresses). When the service runs as `dsh web --host <local IP>`, the browser on the same machine keeps working; other devices are rejected with 403 even after passing the host's remote-login authentication. Requiring a local Host also blocks DNS rebinding. webServer routes return only information-free status codes
 - **Restart = `process.exit(42)`**: the plugin only sends an exit signal; an external process manager brings it back — no manager, no restart guarantee
 - **Zero input concatenation**: the browser side never supplies URLs, package names, commands, or paths; all commands go through a host-side whitelist
 - **Credentials never leave the host**: API keys are resolved only inside the host process; the browser receives only normalized window data
@@ -401,7 +402,8 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 | --- | --- | --- | --- |
 | Linux + Docker Compose | Supported | Supported with a restart policy | Verified |
 | Linux + systemd / pm2 | Expected to work | Managed externally | Not separately tested |
-| macOS / Windows + pm2 or similar | Not blocked by the code | Managed externally | Not tested |
+| Windows + pm2 / NSSM / WinSW | Not blocked by the code | Managed externally | Not tested |
+| macOS + pm2 or similar | Not blocked by the code | Managed externally | Not tested |
 | DSH Desktop (Windows, Electron) | Supported | Owned by the desktop app | Verified (real host, 2026-09-28) |
 | DSH Desktop (macOS / Linux, Electron) | Not blocked by the code | Owned by the desktop app | Not verified |
 | Direct `dsh web` execution | Supported | Not supported | Expected behavior |
@@ -413,13 +415,15 @@ Requirements: Node.js `>=22` (DSH `0.2.2` and later require Node.js `>=24.9` on 
 
 **DSH Desktop**: restart and post-restore restart require quitting and reopening the app; upgrade through its own plugin manager. Notifications require system permission, and clicking one may not restore a hidden window—use the tray. Other platforms are best-effort, without compatibility guarantees.
 
+**Windows notes**: file permissions are judged by ACLs rather than POSIX modes (see "Permissions & repair"); backup / restore retry on files in use and give explicit guidance (see "Cross-device / cross-platform restore"); about 20 cases in `npm test` depend on POSIX `chmod`/`chown`, `/usr/bin` paths, the UTC time zone or the local environment (update sources, line endings) and are expected to fail on Windows—that is not a functional problem; a fully green run on Linux/WSL is the release gate.
+
 ## 🔒 Security design
 
 | Area | Boundary |
 | --- | --- |
 | Input | The browser cannot supply URLs, package names, commands, or file paths. **One exception**: right-Sidebar file editing accepts only a `dsh-resource://file/session/<session>/<path>` resource address (decoded per segment; every other shape is refused); the session and workspace root are always resolved host-side, and writes are fenced by the session's sandbox policy |
 | Network | Update checks only access fixed npm registry endpoints |
-| RPC | Maintenance RPCs and backup downloads require both a loopback connection and a loopback HTTP Host. RPCs still require host authentication, even if remote login is enabled. Reverse proxies must not forward these routes to remote clients |
+| RPC | Maintenance RPCs and backup downloads require a connection from this machine (loopback or one of its interface addresses) and an HTTP Host that is `localhost`, a loopback address or one of this machine's interface addresses. RPCs still require host authentication, even if remote login is enabled. Reverse proxies must not forward these routes to remote clients |
 | Data | The usage index stores no messages, prompts, tool arguments, or credentials; API keys are used inside the host process only |
 | Actions | Destructive operations (restart, delete, permission repair) all require two-step confirmation |
 | Credentials | Stored in the DSH credential store (`$DSH_HOME/.credentials.yaml`), sent to fixed endpoints only |
