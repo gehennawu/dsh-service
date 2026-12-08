@@ -9,7 +9,7 @@
   <em>A service-control &amp; operations plugin for DeepSeek Harness (DSH) Web.</em>
 </p>
 
-[![Version](https://img.shields.io/badge/version-2.2.0-3b82f6.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.3.0-3b82f6.svg?style=flat-square)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
 [![DSH Compatibility](https://img.shields.io/badge/DSH-%E2%89%A50.1.1--rc.2%20%C2%B7%20%E6%97%A0%E4%B8%8A%E7%95%8C-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
 [![Cordis](https://img.shields.io/badge/Cordis-v4.x-f59e0b.svg?style=flat-square)](https://cordis.moe/)
@@ -33,7 +33,7 @@
 
 </div>
 
-DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级、健康诊断、模型用量统计、额度查询、备份管理、任务通知、技能管理、会话管理与 Linux 文件权限维护。
+DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级、健康诊断、模型用量统计、额度查询、备份管理、任务通知、技能管理、会话管理与文件权限维护（Linux POSIX 模式 / Windows ACL）。
 
 ![概览](./screenshots/overview.png)
 
@@ -97,7 +97,7 @@ DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级
 - **使用统计索引**显示已索引 / 失败会话数与更新时间；部分读取失败不会阻止其他会话统计，关闭模型统计后不再检查此项。
 - **通知权限**提示浏览器未授权或拒绝通知，并给出恢复入口；不影响概览状态，关闭任务通知后不再显示。
 - **插件健康检查**列出失败或依赖未就绪的插件及错误；失败插件可确认后重新加载。手动停用不算异常，已释放或未知状态仅作信息提示。
-- 「权限与修复」提供文件权限深检与两段式确认修复。
+- 「权限与修复」提供文件权限深检与两段式确认修复。Linux 按 POSIX 属主/模式检查与修复；Windows 按 ACL 检查：目录摘要显示访问控制条目（如 `SYSTEM=F;Administrators=F;user=F`），凭据文档 `.credentials.yaml` 只允许当前用户、SYSTEM、Administrators 访问，修复时断开继承并移除其他授权，诊断里的 `dsh-home` 行在 Windows 上显示 ACL 摘要而不是无意义的 `0666`。
 - 入口：维护 → 健康诊断（维护子页首位，默认落页）；故障会点亮维护标签 ⚠ 与子标签 ⚠。
 - 疑似手动启动时提示「重启无保障」；无备份仅作信息提示。
 
@@ -161,6 +161,7 @@ DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级
 - **跨设备 / 跨平台恢复**：归档内的路径全部是相对的，恢复按**本机** `$DSH_HOME` 落地，所以 DSH_HOME、用户名、挂载点不同都不影响导入；`meta/backup.json` 另记录备份时的来源平台与架构，预检会提示来源与当前系统不同。预检同时列出只读提示（不阻断恢复）：路径超过 Windows 经典上限、仅大小写不同的路径在当前卷上会折叠、会话目录当前不可写（占用或权限不足）
 - **目标 profile 选择**：归档里的 `profiles/<名>` 内容恢复进**本机哪个 profile** 由你选——候选来自本机实际存在的 profile（含当前活动 profile 标记），或保持与源同名；跨名映射默认**不覆盖**本机 profile 的插件清单 `package.json`，可显式勾选覆盖；Profile 配置层 `cordis.patch.yml` 归档有则照常恢复
 - 恢复提交使用事务日志和回滚目录：会话整体替换，配置按快照精确替换，profile 按上述映射更新并保留 node_modules/凭据/附件；成功后托管环境自动重启，手动启动环境提示用户手动重启；Windows 上目标文件被占用导致失败时给出明确指引（退出桌面应用、暂停同步盘、关闭杀毒实时扫描后重试）
+- **Windows 上的备份/恢复**：归档条目路径按段校验（拒绝 `..`、盘符前缀和反斜杠），恢复不会把内容写出会话目录；发布备份优先硬链接，文件系统不支持硬链接（exFAT、网络盘等）时自动回退为重命名；提交恢复时的目录重命名遇到 `EPERM/EBUSY/EACCES/ENOTEMPTY`（文件被占用）会以 150 ms 间隔最多重试 6 次，仍失败则回滚并按「文件被占用」给出指引。`tar` 命令由宿主按 `PATH`/`PATHEXT` 解析，Windows 自带的 `bsdtar`（`tar.exe`）即可用，无需额外安装。
 
 ### 技能管理
 
@@ -313,7 +314,7 @@ flowchart TB
         QUOTA["上游额度 API"]
     end
 
-    UI -- "Typert JSON-RPC（loopback）" --> RPC
+    UI -- "Typert JSON-RPC（仅本机）" --> RPC
     RPC --> CORE
     RPC --> SPAWN
     RPC --> REG
@@ -325,7 +326,7 @@ flowchart TB
 
 关键契约：
 
-- **仅 loopback**：能力只经 `/dsh-service` loopback channel 暴露；webServer 路由只返回不含信息量的状态码
+- **仅本机**：能力只经 `/dsh-service` channel 暴露，只接受「HTTP Host 是 localhost、回环地址或本机任一网卡地址，且连接来自本机（回环或本机网卡地址）」的请求——服务用 `dsh web --host <本机 IP>` 启动时，本机浏览器照常可用；其他设备即使通过了宿主的远程登录鉴权也会被拒（403）。Host 必须是本机地址这一条同时防 DNS 重绑定。webServer 路由只返回不含信息量的状态码
 - **重启 = `process.exit(42)`**：插件只发退出信号，由外层进程管理器拉起；没有管理器时重启无保障
 - **零输入拼接**：浏览器侧不接受 URL / 包名 / 命令 / 路径，命令全部走宿主侧白名单
 - **凭据不出宿主**：API key 只在宿主进程内解析，浏览器只收到归一化窗口数据
@@ -337,7 +338,7 @@ flowchart TB
 1. 打开左侧边栏的「**插件**」页。
 2. 点右上角的「**+ 添加插件**」按钮。
 3. 在弹窗里按来源**三选一**填写（同一个输入框接受三种形式，底部提示会随填写内容变化）：
-   - **npm 包名（推荐）**：`@gehennawu/dsh-service@2.2.0`——**带上精确版本号**（写法 `包名@版本号`）；
+   - **npm 包名（推荐）**：`@gehennawu/dsh-service@2.3.0`——**带上精确版本号**（写法 `包名@版本号`）；
    - **GitHub 仓库地址**：`https://github.com/gehennawu/dsh-service`（公开仓库，无需令牌；`github:gehennawu/dsh-service` 简写同样可用）；
    - **本地插件目录**：本机上的绝对路径，例如 `/path/to/dsh-service`（自研或已下载的插件）。
 4. 「**安装源**」按网络情况选择：默认「**npm 官方源**」；国内网络拉取受限时可选「**中国大陆镜像源**」（影响走包名安装时的拉取源，GitHub 地址与本地目录不受其影响）。
@@ -348,17 +349,17 @@ flowchart TB
 
 > 提示：三种形式都走官方安装链路，无需手动改 profile 文件；图形界面填 GitHub 地址与命令行 `github:` 前缀等价。
 
-> **npm 方式为什么建议带版本号**：pnpm 11 默认启用供应链发布观察期（`minimumReleaseAge`，1440 分钟）。**不带版本号**（含 `@latest`）时，发布时间未满观察期的版本不会被自动安装，包管理器会退到「最近的、已过观察期的那一版」——插件页因此可能提示「本次安装的是 x.y.z，而非最新版本 a.b.c」；**写精确版本号**（如 `@gehennawu/dsh-service@2.2.0`）才会安装你点名的那一版。观察期属供应链安全策略，不代表新版有问题；不着急时等满 24 小时，不带版本号安装同样会装到新版。
+> **npm 方式为什么建议带版本号**：pnpm 11 默认启用供应链发布观察期（`minimumReleaseAge`，1440 分钟）。**不带版本号**（含 `@latest`）时，发布时间未满观察期的版本不会被自动安装，包管理器会退到「最近的、已过观察期的那一版」——插件页因此可能提示「本次安装的是 x.y.z，而非最新版本 a.b.c」；**写精确版本号**（如 `@gehennawu/dsh-service@2.3.0`）才会安装你点名的那一版。观察期属供应链安全策略，不代表新版有问题；不着急时等满 24 小时，不带版本号安装同样会装到新版。
 
 ### 方式二：命令行
 
 | 方式 | 命令 |
 | --- | --- |
-| npm（推荐） | `dsh plugin --profile web add @gehennawu/dsh-service@2.2.0` |
+| npm（推荐） | `dsh plugin --profile web add @gehennawu/dsh-service@2.3.0` |
 | GitHub | `dsh plugin --profile web add github:gehennawu/dsh-service` |
 | 本地开发 | `dsh plugin --profile web add link:/path/to/dsh-service` |
 
-命令行走 npm / pnpm 的默认源；需要镜像时，请先按 npm / pnpm 的常规做法把 registry 指到镜像站，再执行上面的命令。npm 方式同样受 pnpm 发布观察期影响：不带版本号会装到最近的、已过观察期的版本，写精确版本号（`@gehennawu/dsh-service@2.2.0`）才会装该版（原因见「方式一」的提示）。
+命令行走 npm / pnpm 的默认源；需要镜像时，请先按 npm / pnpm 的常规做法把 registry 指到镜像站，再执行上面的命令。npm 方式同样受 pnpm 发布观察期影响：不带版本号会装到最近的、已过观察期的版本，写精确版本号（`@gehennawu/dsh-service@2.3.0`）才会装该版（原因见「方式一」的提示）。
 
 安装或更新后重启 DSH Web：
 
@@ -403,7 +404,8 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 | --- | --- | --- | --- |
 | Linux + Docker Compose | 支持 | 配置 restart policy 后支持 | 已验证 |
 | Linux + systemd / pm2 | 预期支持 | 由进程管理器负责 | 未单独验证 |
-| macOS / Windows + pm2 等 | 代码未限制 | 由进程管理器负责 | 未验证 |
+| Windows + pm2 / NSSM / WinSW | 代码未限制 | 由进程管理器负责 | 未验证 |
+| macOS + pm2 等 | 代码未限制 | 由进程管理器负责 | 未验证 |
 | DSH Desktop（Windows，Electron） | 支持 | 由桌面应用负责 | 已验证（2026-09-28 真机） |
 | DSH Desktop（macOS / Linux，Electron） | 代码未限制 | 由桌面应用负责 | 未验证 |
 | 直接运行 `dsh web` | 支持 | 不支持 | 预期行为 |
@@ -415,13 +417,14 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 **DSH Desktop**：重启与恢复后的重启改为提示退出应用后重新打开；一键升级使用桌面应用自带的插件管理页。通知需授予系统权限，点击通知可能无法唤回隐藏窗口，请用托盘打开。其他平台尽力而为，不承诺兼容。
 
+**Windows 注意事项**：文件权限按 ACL 而非 POSIX 模式判定（详见「权限与修复」）；备份/恢复对被占用文件有重试与明确指引（详见「跨设备 / 跨平台恢复」）；开发时 `npm test` 中约 20 个用例依赖 POSIX `chmod`/`chown`、`/usr/bin` 路径、UTC 时区或本机环境（更新源、换行符），在 Windows 上预期失败，不代表功能异常——以 Linux/WSL 上的全绿为发布门槛。
 ## 🔒 安全设计
 
 | 领域 | 边界 |
 | --- | --- |
 | 输入 | 浏览器不能传入 URL、包名、命令或文件路径。**唯一例外**：右栏文件编辑只接受 `dsh-resource://file/session/<会话>/<路径>` 资源地址（逐段解码、拒绝其他形态），会话与工作区根一律宿主侧解析，写盘再经会话沙箱策略围栏 |
 | 网络 | 更新检查只访问固定 npm registry 地址 |
-| RPC | 运维 RPC 和备份下载只接受回环连接及回环 HTTP Host；RPC 仍由宿主鉴权，即使宿主启用了远程登录也不放宽。反向代理不得将这些路由转发给远程客户端 |
+| RPC | 运维 RPC 和备份下载只接受来自本机的连接（回环或本机网卡地址），且 HTTP Host 必须是 localhost、回环地址或本机网卡地址；RPC 仍由宿主鉴权，即使宿主启用了远程登录也不放宽。反向代理不得将这些路由转发给远程客户端 |
 | 数据 | 用量索引不保存消息、Prompt、工具参数或凭据；API key 只在宿主进程内使用 |
 | 操作 | 破坏性操作（重启、删除、修复权限）均需两段式确认 |
 | 凭据 | 写入 DSH 凭据库（`$DSH_HOME/.credentials.yaml`），只发往固定端点 |
@@ -503,7 +506,7 @@ Step Plan 订阅没有 API-key 形态的查询接口，需要网页登录态令�
 <details>
 <summary><strong>插件管理页装了插件，版本却停在旧版？</strong></summary>
 
-pnpm 11 默认启用供应链发布观察期（`minimumReleaseAge`，1440 分钟）：安装时**不带版本号**（含 `@latest`）只会选「发布时间已满观察期的最新版」，刚发布的新版会被跳过，官方插件页会提示「本次安装的是 x.y.z，而非最新版本 a.b.c」。要立刻装上新版：在插件管理页卸载后按 `包名@版本号` 重装（例如 `@gehennawu/dsh-service@2.2.0`），或直接用本插件的「**服务控制 → 一键升级**」——它按精确版本安装，不受观察期影响。观察期属供应链安全策略（新发布版本可能含尚未被发现的缺陷），等满 24 小时后不带版本号安装也会自然装到新版。
+pnpm 11 默认启用供应链发布观察期（`minimumReleaseAge`，1440 分钟）：安装时**不带版本号**（含 `@latest`）只会选「发布时间已满观察期的最新版」，刚发布的新版会被跳过，官方插件页会提示「本次安装的是 x.y.z，而非最新版本 a.b.c」。要立刻装上新版：在插件管理页卸载后按 `包名@版本号` 重装（例如 `@gehennawu/dsh-service@2.3.0`），或直接用本插件的「**服务控制 → 一键升级**」——它按精确版本安装，不受观察期影响。观察期属供应链安全策略（新发布版本可能含尚未被发现的缺陷），等满 24 小时后不带版本号安装也会自然装到新版。
 </details>
 
 <details>

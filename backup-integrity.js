@@ -175,6 +175,31 @@ function restoreFailureCode(error, platform) {
   return 'restore-failed'
 }
 
+// Windows 上 rename 会因目标/源被其他进程短暂持有而失败（杀软实时扫描刚写完的文件、
+// 搜索索引器、同步盘），这类占用通常几十到几百毫秒内自行释放。重试只针对 win32 的
+// 占用类 errno，其它平台与其它错误码原样抛出，不改变 POSIX 语义；重试耗尽后抛出
+// 最后一次的错误，由 restoreFailureCode 归因为 restore-files-locked。
+const WINDOWS_RENAME_ATTEMPTS = 6
+const WINDOWS_RENAME_DELAY_MS = 150
+
+async function renameWithRetry(from, to, options = {}) {
+  const attempts = options.attempts ?? (process.platform === 'win32' ? WINDOWS_RENAME_ATTEMPTS : 1)
+  const delayMs = options.delayMs ?? WINDOWS_RENAME_DELAY_MS
+  const impl = options.rename ?? rename
+  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  let lastError
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await impl(from, to)
+    } catch (error) {
+      lastError = error
+      if (attempt === attempts || !WINDOWS_LOCK_ERROR_CODES.includes(error?.code)) throw error
+      await sleep(delayMs)
+    }
+  }
+  throw lastError
+}
+
 function isSafeProfileName(value) {
   return typeof value === 'string' && PROFILE_NAME_RE.test(value) && value !== '.' && value !== '..'
 }
@@ -693,7 +718,7 @@ async function writeJournal(path, value) {
   const temporary = `${path}.${randomUUID()}.tmp`
   try {
     await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
-    await rename(temporary, path)
+    await renameWithRetry(temporary, path)
   } finally {
     await rm(temporary, { force: true })
   }
@@ -706,7 +731,7 @@ async function rollbackOperations(operations) {
     if (rollbackExists) {
       await rm(operation.target, { recursive: true, force: true })
       await mkdir(dirname(operation.target), { recursive: true, mode: 0o700 })
-      await rename(operation.rollback, operation.target)
+      await renameWithRetry(operation.rollback, operation.target)
     } else if (operation.existed === false) {
       await rm(operation.target, { recursive: true, force: true })
     }
@@ -980,11 +1005,11 @@ export function createBackupIntegrity(options) {
         await writeJournal(journalPath, { version: 1, rollbackDir, operations })
         if (operation.existed) {
           await mkdir(dirname(operation.rollback), { recursive: true, mode: 0o700 })
-          await rename(operation.target, operation.rollback)
+          await renameWithRetry(operation.target, operation.rollback)
         }
         if (await pathExists(operation.staged)) {
           await mkdir(dirname(operation.target), { recursive: true, mode: 0o700 })
-          await rename(operation.staged, operation.target)
+          await renameWithRetry(operation.staged, operation.target)
         }
       }
       await unlink(journalPath)
@@ -1022,4 +1047,4 @@ export function createBackupIntegrity(options) {
   return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, dispose }
 }
 
-export { CONFIG_FILES, PLAN_TTL_MS, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }
+export { CONFIG_FILES, PLAN_TTL_MS, collectPlatformNotices, normalizeProfileMapping, renameWithRetry, restoreFailureCode }

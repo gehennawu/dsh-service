@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EventEmitter } from 'node:events'
@@ -16,8 +16,8 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import fsPromises from 'node:fs/promises'
 
 import pluginDefault from '../index.js'
-import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { collectPlatformNotices, normalizeProfileMapping, renameWithRetry, restoreFailureCode } from '../backup-integrity.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, isSafeArchiveRelativePath, publishBackupExclusively, parseIcaclsOutput, parseSddlAllowSids, describeAces, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -1377,7 +1377,7 @@ test('backup RPC creates the fixed archive shape, lists totals, rejects forged i
     child.stdout.on('data', (chunk) => { stdout += chunk })
     child.stderr.on('data', (chunk) => { stderr += chunk })
     child.on('error', reject)
-    child.on('close', (code) => code === 0 ? resolve(stdout.trim().split('\n')) : reject(new Error(stderr)))
+    child.on('close', (code) => code === 0 ? resolve(stdout.replace(/\r\n/g, '\n').trim().split('\n')) : reject(new Error(stderr)))
   })
   assert.ok(archiveEntries.includes('sessions/workspace/session-1/events.jsonl'))
   assert.ok(archiveEntries.includes('config/settings.yaml'))
@@ -1607,7 +1607,7 @@ test('backup archives carry each profile cordis.patch.yml and report the archive
     child.stdout.on('data', (chunk) => { stdout += chunk })
     child.stderr.on('data', (chunk) => { stderr += chunk })
     child.on('error', reject)
-    child.on('close', (code) => code === 0 ? resolve(stdout.trim().split('\n')) : reject(new Error(stderr)))
+    child.on('close', (code) => code === 0 ? resolve(stdout.replace(/\r\n/g, '\n').trim().split('\n')) : reject(new Error(stderr)))
   })
   assert.ok(archiveEntries.includes('profiles/web/package.json'))
   assert.ok(archiveEntries.includes('profiles/web/cordis.patch.yml'), 'the profile patch layer must ship in the archive')
@@ -1801,6 +1801,143 @@ test('backup-target-profiles lists local profiles and restore honours an explici
   // 省略映射时保持既有语义：同名 + 覆盖 manifest。
   const identity = await handler('backup-restore-prepare', { id })
   assert.deepEqual(identity.value.targets.profiles.mapping, [{ source: 'web', target: 'web', manifest: true, patch: true }])
+})
+
+test('persisted session archive paths are validated per segment on every platform', () => {
+  const sep = process.platform === 'win32' ? '\\' : '/'
+  // 正常的嵌套相对路径在两个平台都必须放行——Windows 的 relative() 返回反斜杠，不能整体拒绝。
+  assert.equal(isSafeArchiveRelativePath(['project-a', 'enc-1', 'session.jsonl.zstd'].join(sep)), true)
+  for (const bad of ['', '..', `..${sep}x`, `.${sep}x`, `a${sep}${sep}b`, `a${sep}..${sep}b`, 'C:x', 'a\0b', sep]) {
+    assert.equal(isSafeArchiveRelativePath(bad), false, JSON.stringify(bad))
+  }
+  // 另一平台的分隔符一律视为越界：POSIX 拒绝反斜杠，Windows 拒绝正斜杠。
+  assert.equal(isSafeArchiveRelativePath(process.platform === 'win32' ? 'a/b' : 'a\\b'), false)
+})
+
+test('backup publish falls back to rename when hard links are unsupported and tolerates a locked temp name', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-service-publish-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const stage = async (name, content) => { const path = join(dir, name); await writeFile(path, content); return path }
+  const locked = (code) => Object.assign(new Error(code), { code })
+
+  // link 以 EPERM 失败（exFAT/网络盘不支持硬链接）→ 退回 rename：目标内容正确、暂存名消失。
+  const a = await stage('a.tmp', 'a')
+  const targetA = join(dir, 'a.tar.gz')
+  await publishBackupExclusively(a, targetA, { link: async () => { throw locked('EPERM') } })
+  assert.equal(await readFile(targetA, 'utf8'), 'a')
+  await assert.rejects(fsPromises.lstat(a), { code: 'ENOENT' })
+
+  // 回退 rename 前目标已存在 → 仍按同名冲突拒绝，绝不覆盖已有归档。
+  const b = await stage('b.tmp', 'b')
+  const targetB = join(dir, 'b.tar.gz')
+  await writeFile(targetB, 'existing')
+  await assert.rejects(publishBackupExclusively(b, targetB, { link: async () => { throw locked('EPERM') } }), /backup-name-collision/)
+  assert.equal(await readFile(targetB, 'utf8'), 'existing')
+  assert.equal(await readFile(b, 'utf8'), 'b')
+
+  // link 直接报 EEXIST → 同名冲突，不触发回退。
+  const c = await stage('c.tmp', 'c')
+  await assert.rejects(publishBackupExclusively(c, join(dir, 'c.tar.gz'), { link: async () => { throw locked('EEXIST') } }), /backup-name-collision/)
+
+  // 非占用类错误（如磁盘满）原样抛出，不回退也不吞掉。
+  const d = await stage('d.tmp', 'd')
+  await assert.rejects(publishBackupExclusively(d, join(dir, 'd.tar.gz'), { link: async () => { throw locked('ENOSPC') } }), { code: 'ENOSPC' })
+  assert.equal(await readFile(d, 'utf8'), 'd')
+
+  // link 成功但暂存名删除被占用（杀软实时扫描）→ 发布仍算成功，暂存名留给调用方清理。
+  const e = await stage('e.tmp', 'e')
+  const targetE = join(dir, 'e.tar.gz')
+  await publishBackupExclusively(e, targetE, { unlink: async () => { throw locked('EBUSY') } })
+  assert.equal(await readFile(targetE, 'utf8'), 'e')
+})
+
+test('renameWithRetry retries only Windows lock errnos and gives up with the last error', async () => {
+  const sleep = async () => {}
+  const locked = (code) => Object.assign(new Error(code), { code })
+  // 前两次 EPERM（被占用），第三次成功。
+  let calls = 0
+  await renameWithRetry('a', 'b', { attempts: 6, sleep, rename: async () => { calls += 1; if (calls < 3) throw locked('EPERM') } })
+  assert.equal(calls, 3)
+  // 非占用类错误不重试。
+  calls = 0
+  await assert.rejects(renameWithRetry('a', 'b', { attempts: 6, sleep, rename: async () => { calls += 1; throw locked('ENOENT') } }), { code: 'ENOENT' })
+  assert.equal(calls, 1)
+  // 重试耗尽后抛出最后一次错误，由 restoreFailureCode 归因为 restore-files-locked。
+  calls = 0
+  await assert.rejects(renameWithRetry('a', 'b', { attempts: 3, sleep, rename: async () => { calls += 1; throw locked('EBUSY') } }), { code: 'EBUSY' })
+  assert.equal(calls, 3)
+})
+
+test('icacls and SDDL parsers read trustees and SIDs without locale-dependent names', () => {
+  const sample = [
+    'C:\\Users\\tyutl\\.dsh NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)',
+    '                   BUILTIN\\Administrators:(I)(OI)(CI)(F)',
+    '                   LUYC-WIN\\tyutl:(I)(OI)(CI)(F)',
+    '',
+    'Successfully processed 1 files; Failed processing 0 files',
+  ].join('\r\n')
+  const aces = parseIcaclsOutput(sample, 'C:\\Users\\tyutl\\.dsh')
+  assert.deepEqual(aces, [
+    { trustee: 'NT AUTHORITY\\SYSTEM', inherited: true, rights: 'F' },
+    { trustee: 'BUILTIN\\Administrators', inherited: true, rights: 'F' },
+    { trustee: 'LUYC-WIN\\tyutl', inherited: true, rights: 'F' },
+  ])
+  assert.equal(describeAces(aces), 'SYSTEM=F;Administrators=F;tyutl=F')
+  assert.equal(describeAces([]), 'acl:none')
+  assert.equal(describeAces(parseIcaclsOutput('x BUILTIN\\Users:(OI)(CI)(RX) Everyone:(M)', 'x')), 'Users=RX;Everyone=M')
+  assert.equal(describeAces([...aces, { trustee: 'OTHER', rights: 'R' }], 3), 'SYSTEM=F;Administrators=F;tyutl=F;+1')
+  // 路径不剔除时首行会把路径并进受托者名；summary 行与空行不产生 ACE。
+  assert.equal(parseIcaclsOutput(sample)[0].trustee, '\\Users\\tyutl\\.dsh NT AUTHORITY\\SYSTEM')
+  const sddl = 'creds.yaml\r\n\r\nD:(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-1-2-3-1001)(D;;FR;;;BU)(A;;FR;;;BU)\r\n'
+  assert.deepEqual(parseSddlAllowSids(sddl), ['SY', 'BA', 'S-1-5-21-1-2-3-1001', 'BU'])
+  assert.deepEqual(parseSddlAllowSids(''), [])
+})
+
+test('windows permission checks snapshot ACLs, flag an exposed credentials file, and harden it on repair', { skip: process.platform !== 'win32' }, async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-acl-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const credentials = join(dshHome, '.credentials.yaml')
+  await writeFile(credentials, 'secret: x\n')
+  const { handler } = createHost({ services: { subprocess: localSubprocess() }, env: { DSH_HOME: dshHome } })
+
+  const snapshot = await handler('permissions-plan', {})
+  assert.equal(snapshot.ok, true, JSON.stringify(snapshot))
+  assert.equal(snapshot.value.supported, true)
+  assert.equal(snapshot.value.platform, 'win32')
+  assert.equal(snapshot.value.items[0].writable, true)
+  assert.match(snapshot.value.items[0].owner, /\\/)
+  assert.match(snapshot.value.items[0].mode, /^(acl:none|[^\s=]+=[A-Z?]+(;[^\s=]+=[A-Z?]+)*(;\+\d)?)$/)
+
+  // 默认继承（SYSTEM / Administrators / 当前用户）不算暴露。
+  const clean = await handler('permissions-deep', { planId: snapshot.value.planId })
+  assert.equal(clean.ok, true, JSON.stringify(clean))
+  assert.equal(clean.value.fileModeIssues, 0, JSON.stringify(clean.value))
+  // 诊断在 win32 也带 permissions 行，dsh-home 的 detail 是 ACE 摘要而不是无意义的 0666。
+  const diagnostics = await handler('diagnostics', {})
+  assert.equal(diagnostics.value.checks.find((check) => check.id === 'permissions').status, 'ok')
+  assert.doesNotMatch(diagnostics.value.checks.find((check) => check.id === 'dsh-home').detail, /^0[0-7]{3}$/)
+
+  // 给 BUILTIN\Users（SID 不随语言本地化）加读权限 → 凭据文档判为暴露；/save 落盘的 SDDL
+  // 把知名 SID 写成两字母缩写（BU = S-1-5-32-545）。
+  const grant = await new Promise((resolve, reject) => {
+    const child = spawn('icacls', [credentials, '/grant', '*S-1-5-32-545:R'])
+    let stderr = ''
+    child.stderr.on('data', (chunk) => { stderr += chunk })
+    child.on('error', reject)
+    child.on('close', (code) => code === 0 ? resolve() : reject(new Error(stderr)))
+  })
+  await grant
+  const exposed = await handler('permissions-deep', { planId: snapshot.value.planId })
+  assert.equal(exposed.value.fileModeIssues, 1, JSON.stringify(exposed.value))
+  assert.equal(exposed.value.samples[0].issue, 'file-access')
+  assert.equal(exposed.value.samples[0].detail, 'BU')
+
+  // 修复：断开继承，只保留当前用户、SYSTEM、Administrators → 复检不再异常。
+  const repaired = await handler('permissions-repair', { planId: snapshot.value.planId })
+  assert.equal(repaired.ok, true, JSON.stringify(repaired))
+  const recheck = await handler('permissions-deep', { planId: repaired.value.planId })
+  assert.equal(recheck.ok, true, JSON.stringify(recheck))
+  assert.equal(recheck.value.fileModeIssues, 0, JSON.stringify(recheck.value))
 })
 
 test('restore failure classification maps Windows lock errnos only on win32', () => {
@@ -2070,6 +2207,19 @@ test('RPC uses the authenticated host route, scopes it to loopback and fails clo
   assert.deepEqual(await call('localhost:3080', undefined), { status: 403, body: undefined })
   assert.deepEqual(await call('127.0.0.1:3080', '::ffff:127.0.0.1'), { status: 200, body: 'native RPC' })
   assert.deepEqual(await call('[::1]:3080', '::1'), { status: 200, body: 'native RPC' })
+  // 服务绑定在本机网卡地址上（dsh web --host 192.168.x.x）时，本机浏览器的 Host 与
+  // remoteAddress 都是那个地址：放行。Host 是别的地址（攻击者域名/文档网段）或连接来自
+  // 其他设备时仍然 403——"仅本机访问"的边界不变。
+  const lanAddress = Object.values(networkInterfaces()).flat().find((entry) => entry?.family === 'IPv4' && entry.internal === false)?.address
+  if (lanAddress !== undefined) {
+    assert.deepEqual(await call(`${lanAddress}:3080`, lanAddress), { status: 200, body: 'native RPC' })
+    assert.deepEqual(await call(`${lanAddress}:3080`, `::ffff:${lanAddress}`), { status: 200, body: 'native RPC' })
+    assert.deepEqual(await call(`${lanAddress}:3080`, '203.0.113.9'), { status: 403, body: undefined })
+  }
+  assert.deepEqual(await call('192.0.2.10:3080', '192.0.2.10'), { status: 403, body: undefined })
+  assert.deepEqual(await call('example.test:3080', '127.0.0.1'), { status: 403, body: undefined })
+  assert.deepEqual(await call('[::1', '::1'), { status: 403, body: undefined })
+  assert.deepEqual(await call('fe80::1:3080', '::1'), { status: 403, body: undefined })
 
   // 注册失败不能退回一个不确定是否经过宿主鉴权的直接路由。
   const fallbackRoutes = []
