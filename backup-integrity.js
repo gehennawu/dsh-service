@@ -39,6 +39,8 @@ const MAX_EXPANDED_BYTES = 1024 * 1024 * 1024
 const MAX_ARCHIVE_ENTRIES = 200000
 const MAX_ISSUES = 20
 const JOURNAL_FILE = 'dsh-service-restore-journal.json'
+const COMMITTED_RESTORE_PREFIX = '.dsh-service-restore-committed-'
+const RESTORE_PLAN_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
 const gunzipArchive = promisify(gunzip)
 
 function domainError(code, detail) {
@@ -746,6 +748,35 @@ async function recoverJournal(dshHome, platform) {
   }
 }
 
+async function cleanCommittedRestore(dshHome, planId) {
+  const backupDir = join(dshHome, 'backups')
+  try {
+    for (const dirname of [`.restore-rollback-${planId}`, `.restore-plan-${planId}`]) {
+      await rm(join(backupDir, dirname), { recursive: true, force: true, maxRetries: 3 })
+    }
+    await rm(join(dshHome, `${COMMITTED_RESTORE_PREFIX}${planId}`), { force: true })
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+async function retryCommittedRestoreCleanup(dshHome) {
+  let entries
+  try {
+    entries = await readdir(dshHome, { withFileTypes: true })
+  } catch (error) {
+    return error?.code !== 'ENOENT'
+  }
+  let pending = false
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith(COMMITTED_RESTORE_PREFIX)) continue
+    const planId = entry.name.slice(COMMITTED_RESTORE_PREFIX.length)
+    if (RESTORE_PLAN_ID_RE.test(planId) && !(await cleanCommittedRestore(dshHome, planId))) pending = true
+  }
+  return pending
+}
+
 function publicPlan(plan) {
   return {
     planId: plan.planId,
@@ -775,6 +806,7 @@ export function createBackupIntegrity(options) {
     // 目标平台：必须是「恢复实际发生的那台机器」的事实，默认取宿主进程平台。
     // 只驱动提示、错误措辞与文件系统占用重试，绝不参与归档裁决。
     platform = process.platform,
+    resumeCommittedCleanup = false,
     // 目标机可选的 profile 名清单（宿主侧 readdir 结果）；映射的目标必须落在其中
     // 或与源同名（同名新建是既有语义）。
     listProfiles = async () => [],
@@ -791,6 +823,17 @@ export function createBackupIntegrity(options) {
   const ensureRecovered = async () => {
     await recovery
     if (recoveryError !== undefined) throw recoveryError
+  }
+  if (resumeCommittedCleanup) withLock(async () => {
+    await ensureRecovered()
+    await retryCommittedRestoreCleanup(dshHome)
+  }).catch(() => {})
+
+  async function retryRestoreCleanup() {
+    return withLock(async () => {
+      await recovery
+      return retryCommittedRestoreCleanup(dshHome)
+    })
   }
 
   async function resolveSource(id) {
@@ -1011,7 +1054,8 @@ export function createBackupIntegrity(options) {
           await renameForRestore(operation.staged, operation.target, platform)
         }
       }
-      await unlink(journalPath)
+      // 同一目录内原子切换日志：切换前仍能回滚，切换后只允许清理，不能回滚。
+      await renameForRestore(journalPath, join(dshHome, `${COMMITTED_RESTORE_PREFIX}${plan.planId}`), platform)
     } catch (error) {
       try {
         await rollbackOperations(operations, platform)
@@ -1023,10 +1067,7 @@ export function createBackupIntegrity(options) {
       }
       throw domainError(restoreFailureCode(error, platform))
     }
-    // 日志删除即提交完成；此后不能因暂存清理失败而回滚已经提交的数据。
-    for (const dir of [rollbackDir, plan.staging]) {
-      await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
-    }
+    const restoreCleanupPending = !(await cleanCommittedRestore(dshHome, plan.planId))
 
     // 桌面端（electronShell）与终端手动启动同理：没有东西会把 Host 拉起来，恢复完成后不调度
     // exit(42)（桌面端退出会被壳判为崩溃并弹原生恢复对话框），改由客户端示「重启应用」指引。
@@ -1035,6 +1076,7 @@ export function createBackupIntegrity(options) {
     return {
       restoredFrom: plan.source.name,
       previousInstanceId,
+      ...(restoreCleanupPending ? { restoreCleanupPending } : {}),
       restart: { scheduled: !manual, requiresManualRestart: manual, previousInstanceId },
     }
     })
@@ -1045,7 +1087,7 @@ export function createBackupIntegrity(options) {
     plans.clear()
   }
 
-  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, dispose }
+  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, dispose }
 }
 
 export { CONFIG_FILES, PLAN_TTL_MS, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }

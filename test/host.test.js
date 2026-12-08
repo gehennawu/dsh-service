@@ -1756,7 +1756,7 @@ test('manual runtime restore commits without scheduling exit and returns hand-re
   assert.deepEqual(scheduled, [])
 })
 
-test('restore keeps committed data when cleanup of the rollback directory is blocked', async (t) => {
+test('restore keeps committed data and retries blocked cleanup after restart', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-restore-cleanup-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
   const backupDir = join(dshHome, 'backups')
@@ -1764,13 +1764,17 @@ test('restore keeps committed data when cleanup of the rollback directory is blo
   await mkdir(join(dshHome, 'sessions'))
   await writeFile(join(dshHome, 'sessions', 'current.jsonl'), 'current\n')
   await writeFile(join(backupDir, 'dsh-backup-20250819-120000.tar.gz'), validBackupArchive())
-  const { handler } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'win32', DSH_SERVICE_RUNTIME_ENV: 'manual' } })
+  const openHost = () => createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'win32', DSH_SERVICE_RUNTIME_ENV: 'manual' } }).handler
+  const handler = openHost()
   const id = (await handler('backup-list', {})).value.items[0].id
   const prepared = await handler('backup-restore-prepare', { id })
   assert.equal(prepared.ok, true)
+  const rollback = join(backupDir, `.restore-rollback-${prepared.value.planId}`)
+  const untracked = join(backupDir, '.restore-rollback-11111111-1111-4111-8111-111111111111')
+  await mkdir(untracked)
   const remove = fsPromises.rm
   const cleanup = t.mock.method(fsPromises, 'rm', async (path, ...args) => {
-    if (path === join(backupDir, `.restore-rollback-${prepared.value.planId}`)) {
+    if (path === rollback) {
       throw Object.assign(new Error('rollback directory is in use'), { code: 'EBUSY' })
     }
     return remove(path, ...args)
@@ -1779,11 +1783,50 @@ test('restore keeps committed data when cleanup of the rollback directory is blo
   try {
     const committed = await handler('backup-restore-commit', { planId: prepared.value.planId })
     assert.equal(committed.ok, true, JSON.stringify(committed))
+    assert.equal(committed.value.restoreCleanupPending, true)
+    assert.equal((await openHost()('backup-list', {})).value.restoreCleanupPending, true)
+    assert.equal(await readFile(join(rollback, 'sessions', 'current.jsonl'), 'utf8'), 'current\n')
   } finally {
     cleanup.mock.restore()
     syncBuiltinESMExports()
   }
+  const listed = await openHost()('backup-list', {})
+  assert.equal(listed.ok, true)
+  assert.notEqual(listed.value.restoreCleanupPending, true)
+  assert.deepEqual((await readdir(backupDir)).sort(), ['.restore-rollback-11111111-1111-4111-8111-111111111111', 'dsh-backup-20250819-120000.tar.gz'])
   assert.equal(await readFile(join(dshHome, 'sessions', 'workspace', 'session-1.jsonl'), 'utf8'), '{"type":"restored"}\n')
+})
+
+test('restore rolls back if it cannot persist the commit point', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-restore-commit-point-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  const archiveName = 'dsh-backup-20250819-120000.tar.gz'
+  const oldSession = join(dshHome, 'sessions', 'current.jsonl')
+  await mkdir(backupDir)
+  await mkdir(dirname(oldSession))
+  await writeFile(oldSession, 'current\n')
+  await writeFile(join(backupDir, archiveName), validBackupArchive())
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'linux' } })
+  const id = (await handler('backup-list', {})).value.items[0].id
+  const prepared = await handler('backup-restore-prepare', { id })
+  assert.equal(prepared.ok, true)
+  const rename = fsPromises.rename
+  const fail = t.mock.method(fsPromises, 'rename', async (from, to) => {
+    if (from === join(dshHome, 'dsh-service-restore-journal.json')) throw Object.assign(new Error('cannot persist commit'), { code: 'EIO' })
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(await handler('backup-restore-commit', { planId: prepared.value.planId }), { ok: false, error: 'restore-failed' })
+  } finally {
+    fail.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(scheduled, [])
+  assert.equal(await readFile(oldSession, 'utf8'), 'current\n')
+  assert.deepEqual(await readdir(backupDir), [archiveName])
+  assert.notEqual((await handler('backup-list', {})).value.restoreCleanupPending, true)
 })
 
 test('backup archives carry each profile cordis.patch.yml and report the archive format', async (t) => {

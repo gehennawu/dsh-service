@@ -5690,6 +5690,7 @@ function apply(ctx, featureConfig) {
     runtimeEnv,
     previousInstanceId: instanceId,
     scheduleRestart: () => scheduleRestart(ctx, runtimeEnv),
+    resumeCommittedCleanup: true,
     // 目标平台与目标 profile 清单都由宿主侧事实提供：恢复发生在哪台机器上，
     // 就以哪台机器的进程平台与 profiles 目录为准，浏览器不参与判定。
     platform: readBackupPlatform(),

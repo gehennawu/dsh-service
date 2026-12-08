@@ -3952,6 +3952,41 @@ test('backup restore manual result shows restart instructions without starting r
   assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 30000), [], 'recovery polling did not start')
 })
 
+test('backup page shows pending old-data cleanup after restoring and after reload', async () => {
+  const item = { id: 'b1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1, createdAt: '2025-08-19T12:00:00.000Z' }
+  let pending = false
+  const openBackupPage = async () => {
+    const renderer = createRenderer(async (_channel, endpoint) => {
+      if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7' } }
+      if (endpoint === 'health') return { ok: false }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [item], totalBytes: 1, restoreCleanupPending: pending } }
+      if (endpoint === 'backup-inspect') return { ok: true, value: { validForRestore: true, archive: { entryCount: 1, logicalBytes: 1 }, sections: { sessions: { files: 1 }, config: { files: [] }, profiles: { count: 0 } }, issues: [] } }
+      if (endpoint === 'backup-restore-prepare') return { ok: true, value: { planId: 'cleanup-plan', expiresAt: Date.now() + 300000, targets: { config: { replace: [], remove: [] }, profiles: { upsert: [] } } } }
+      if (endpoint === 'backup-restore-commit') {
+        pending = true
+        return { ok: true, value: { restoreCleanupPending: true, restart: { requiresManualRestart: true } } }
+      }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    })
+    await renderer.load()
+    await renderer.findButton('维护').props.onClick()
+    await renderer.flush()
+    await renderer.findButton('备份维护').props.onClick()
+    await renderer.flush()
+    return renderer
+  }
+  const renderer = await openBackupPage()
+  assert.doesNotMatch(renderer.text('settings.section'), /旧数据待清理/)
+  await renderer.findButton('恢复').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('确认恢复').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text('settings.section'), /恢复完成.*旧数据待清理/s)
+  assert.match((await openBackupPage()).text('settings.section'), /旧数据待清理/)
+  pending = false
+  assert.doesNotMatch((await openBackupPage()).text('settings.section'), /旧数据待清理/)
+})
+
 test('desktop backup restore asks for a desktop app restart instead of the terminal instructions', async () => {
   const item = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
   let versionCalls = 0
