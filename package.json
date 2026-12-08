@@ -1,7 +1,7 @@
 {
   "name": "@gehennawu/dsh-service",
-  "version": "2.2.0",
-  "description": "DSH Web 运维面板：安全重启、健康监控、备份和 Linux 权限维护。",
+  "version": "2.3.0",
+  "description": "DSH Web 运维面板：安全重启、健康监控、备份和文件权限维护（Linux / Windows）。",
   "type": "module",
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
