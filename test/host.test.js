@@ -3,8 +3,10 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { EventEmitter } from 'node:events'
 import http from 'node:http'
@@ -1309,7 +1311,7 @@ test('backup creation stages sessions through the persistence raw-artifact seam 
     },
     locate(entry) {
       assert.equal(entry.id, 's1')
-      return { kind: 'jsonl', path: join(dshHome, 'sessions', 'project-a', 'enc-id-1', 'session.jsonl.zstd') }
+      return { kind: 'jsonl', path: join(dshHome, 'sessions', '..project-a', 'enc-id-1', 'session.jsonl.zstd') }
     },
   }
   const { handler } = createHost({
@@ -1329,7 +1331,7 @@ test('backup creation stages sessions through the persistence raw-artifact seam 
     child.on('error', reject)
     child.on('close', (code) => code === 0 ? resolve() : reject(new Error(stderr)))
   })
-  const artifact = join(extractDir, 'sessions', 'project-a', 'enc-id-1', 'session.jsonl.zstd')
+  const artifact = join(extractDir, 'sessions', '..project-a', 'enc-id-1', 'session.jsonl.zstd')
   const bytes = await readFile(artifact)
   // 首帧必须恰好是一行 header（后端 assertZstdHeaderFrame 约束）；分帧压缩保证首帧独立。
   const compressAsync = promisify(zstdCompress)
@@ -1412,6 +1414,74 @@ test('backup RPC creates the fixed archive shape, lists totals, rejects forged i
   assert.equal(deleted.ok, true)
   assert.equal(deleted.value.items.length, 1)
   assert.equal(deleted.value.totalBytes, imported.value.items.find((item) => item.name === 'dsh-backup-20250819-120000.tar.gz').sizeBytes)
+})
+
+test('backup creation refuses unsafe publication when hard links are unavailable', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-no-link-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  const { handler } = createHost({ services: { subprocess: localSubprocess() }, env: { DSH_HOME: dshHome } })
+  const link = fsPromises.link
+  const unavailable = t.mock.method(fsPromises, 'link', async (source, target) => {
+    if (dirname(target) === backupDir) throw Object.assign(new Error('hard links unavailable'), { code: 'ENOTSUP' })
+    return link(source, target)
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(await handler('backup-create', {}), { ok: false, error: 'backup-publish-link-failed' })
+  } finally {
+    unavailable.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(await readdir(backupDir), [])
+})
+
+test('backup creation preserves an archive published by another writer at the same name', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-publication-race-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  const { handler } = createHost({ services: { subprocess: localSubprocess() }, env: { DSH_HOME: dshHome } })
+  const prior = validBackupArchive()
+  const link = fsPromises.link
+  const race = t.mock.method(fsPromises, 'link', async (source, target) => {
+    if (dirname(target) === backupDir) await writeFile(target, prior, { flag: 'wx' })
+    return link(source, target)
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(await handler('backup-create', {}), { ok: false, error: 'backup-name-collision' })
+  } finally {
+    race.mock.restore()
+    syncBuiltinESMExports()
+  }
+  const names = await readdir(backupDir)
+  assert.equal(names.length, 1)
+  assert.deepEqual(await readFile(join(backupDir, names[0])), prior)
+})
+
+test('backup import preserves an archive published by another writer at the same name', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-import-publication-race-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  const name = 'dsh-backup-20250819-120000.tar.gz'
+  const target = join(backupDir, name)
+  const prior = backupArchiveWithMeta()
+  const { handler } = createHost({ env: { DSH_HOME: dshHome } })
+  const beforePublication = (publish) => async (source, destination) => {
+    if (destination === target) await writeFile(target, prior, { flag: 'wx' })
+    return publish(source, destination)
+  }
+  const race = ['link', 'rename'].map((method) => t.mock.method(fsPromises, method, beforePublication(fsPromises[method])))
+  syncBuiltinESMExports()
+  try {
+    const imported = await handler('backup-import', { name, data: validBackupArchive().toString('base64') })
+    assert.deepEqual(imported, { ok: false, error: 'invalid-backup' })
+  } finally {
+    for (const mock of race) mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(await readFile(target), prior)
+  assert.deepEqual(await readdir(backupDir), [name])
 })
 
 test('backup-import accepts a large valid archive without overflowing Base64 validation', async (t) => {
@@ -1569,6 +1639,108 @@ test('restore preflight consumes expired and drifted plans without changing live
   assert.equal(scheduled.some((entry) => entry.delay === 500), false)
 })
 
+test('Windows restore reports an occupied target during commit fingerprinting without modifying live data', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-restore-fingerprint-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  const targetFile = join(dshHome, 'sessions', 'current.jsonl')
+  await mkdir(backupDir)
+  await mkdir(dirname(targetFile))
+  await writeFile(join(backupDir, 'dsh-backup-20250819-120000.tar.gz'), validBackupArchive())
+  await writeFile(targetFile, 'current\n')
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'win32' } })
+  const id = (await handler('backup-list', {})).value.items[0].id
+  const prepared = await handler('backup-restore-prepare', { id })
+  assert.equal(prepared.ok, true, JSON.stringify(prepared))
+
+  const openStream = fs.createReadStream
+  const locked = t.mock.method(fs, 'createReadStream', (path, ...args) => {
+    if (path !== targetFile) return openStream(path, ...args)
+    return new Readable({ read() { this.destroy(Object.assign(new Error('target file is in use'), { code: 'EBUSY' })) } })
+  })
+  syncBuiltinESMExports()
+  try {
+    const planId = prepared.value.planId
+    assert.deepEqual(await handler('backup-restore-commit', { planId }), { ok: false, error: 'restore-files-locked' })
+    assert.deepEqual(await handler('backup-restore-commit', { planId }), { ok: false, error: 'restore-plan-used' })
+    assert.deepEqual(await handler('backup-restore-prepare', { id }), { ok: false, error: 'restore-files-locked' })
+  } finally {
+    locked.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(await readFile(targetFile, 'utf8'), 'current\n')
+  assert.deepEqual(scheduled, [])
+  assert.deepEqual(await readdir(backupDir), ['dsh-backup-20250819-120000.tar.gz'])
+  assert.equal((await handler('backup-restore-prepare', { id })).ok, true)
+})
+
+test('Windows restore retries transient renames and rolls back when a staged rename stays occupied', async (t) => {
+  for (const blocked of [false, true]) {
+    await t.test(blocked ? 'keeps original data when the lock persists' : 'restores when the lock clears', async (t) => {
+      const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-restore-rename-'))
+      t.after(() => rm(dshHome, { recursive: true, force: true }))
+      const backupDir = join(dshHome, 'backups')
+      const sessions = join(dshHome, 'sessions')
+      const archiveName = 'dsh-backup-20250819-120000.tar.gz'
+      await mkdir(backupDir)
+      await mkdir(sessions)
+      await writeFile(join(backupDir, archiveName), validBackupArchive())
+      await writeFile(join(sessions, 'current.jsonl'), 'current\n')
+      await writeFile(join(dshHome, 'settings.yaml'), 'theme: current\n')
+      const { handler, scheduled } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'win32', DSH_SERVICE_RUNTIME_ENV: 'manual' } })
+      const id = (await handler('backup-list', {})).value.items[0].id
+      const prepared = await handler('backup-restore-prepare', { id })
+      assert.equal(prepared.ok, true, JSON.stringify(prepared))
+
+      const rename = fsPromises.rename
+      let attempts = 0
+      const lock = t.mock.method(fsPromises, 'rename', async (from, to) => {
+        if (to === sessions && from.startsWith(join(backupDir, '.restore-plan-'))) {
+          attempts += 1
+          if (blocked || attempts === 1) throw Object.assign(new Error('target file is in use'), { code: 'EBUSY' })
+        }
+        return rename(from, to)
+      })
+      syncBuiltinESMExports()
+      let committed
+      try {
+        committed = await handler('backup-restore-commit', { planId: prepared.value.planId })
+      } finally {
+        lock.mock.restore()
+        syncBuiltinESMExports()
+      }
+      if (blocked) {
+        assert.deepEqual(committed, { ok: false, error: 'restore-files-locked' })
+        assert.equal(attempts, 6)
+        assert.equal(await readFile(join(sessions, 'current.jsonl'), 'utf8'), 'current\n')
+        assert.equal(await readFile(join(dshHome, 'settings.yaml'), 'utf8'), 'theme: current\n')
+      } else {
+        assert.equal(committed.ok, true, JSON.stringify(committed))
+        assert.equal(attempts, 2)
+        assert.equal(await readFile(join(sessions, 'workspace', 'session-1.jsonl'), 'utf8'), '{"type":"restored"}\n')
+      }
+      assert.deepEqual(scheduled, [])
+      assert.deepEqual(await readdir(backupDir), [archiveName])
+    })
+  }
+})
+
+test('electron shell restore commits without exit(42) and returns app-restart guidance', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-desktop-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await mkdir(join(dshHome, 'backups'), { recursive: true })
+  await writeFile(join(dshHome, 'backups', 'dsh-backup-20250819-120000.tar.gz'), validBackupArchive())
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_RUNTIME_ENV: 'desktop' } })
+  const id = (await handler('backup-list', {})).value.items[0].id
+  const plan = await handler('backup-restore-prepare', { id })
+  const committed = await handler('backup-restore-commit', { planId: plan.value.planId })
+  assert.equal(committed.ok, true, JSON.stringify(committed))
+  assert.equal(committed.value.restart.requiresManualRestart, true)
+  assert.equal(committed.value.restart.scheduled, false)
+  assert.deepEqual(scheduled, [])
+  assert.equal(await readFile(join(dshHome, 'sessions', 'workspace', 'session-1.jsonl'), 'utf8'), '{"type":"restored"}\n')
+})
+
 test('manual runtime restore commits without scheduling exit and returns hand-restart guidance', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-manual-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -1582,6 +1754,36 @@ test('manual runtime restore commits without scheduling exit and returns hand-re
   assert.equal(committed.value.restart.scheduled, false)
   assert.equal(committed.value.restart.requiresManualRestart, true)
   assert.deepEqual(scheduled, [])
+})
+
+test('restore keeps committed data when cleanup of the rollback directory is blocked', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-restore-cleanup-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const backupDir = join(dshHome, 'backups')
+  await mkdir(backupDir)
+  await mkdir(join(dshHome, 'sessions'))
+  await writeFile(join(dshHome, 'sessions', 'current.jsonl'), 'current\n')
+  await writeFile(join(backupDir, 'dsh-backup-20250819-120000.tar.gz'), validBackupArchive())
+  const { handler } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_BACKUP_PLATFORM: 'win32', DSH_SERVICE_RUNTIME_ENV: 'manual' } })
+  const id = (await handler('backup-list', {})).value.items[0].id
+  const prepared = await handler('backup-restore-prepare', { id })
+  assert.equal(prepared.ok, true)
+  const remove = fsPromises.rm
+  const cleanup = t.mock.method(fsPromises, 'rm', async (path, ...args) => {
+    if (path === join(backupDir, `.restore-rollback-${prepared.value.planId}`)) {
+      throw Object.assign(new Error('rollback directory is in use'), { code: 'EBUSY' })
+    }
+    return remove(path, ...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const committed = await handler('backup-restore-commit', { planId: prepared.value.planId })
+    assert.equal(committed.ok, true, JSON.stringify(committed))
+  } finally {
+    cleanup.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(await readFile(join(dshHome, 'sessions', 'workspace', 'session-1.jsonl'), 'utf8'), '{"type":"restored"}\n')
 })
 
 test('backup archives carry each profile cordis.patch.yml and report the archive format', async (t) => {

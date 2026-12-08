@@ -1181,7 +1181,8 @@ async function locatePersistedSessions(persistence, sessionsRoot) {
     try { location = persistence.locate(snapshot.header) } catch (_) { continue }
     if (typeof location?.path !== 'string') continue
     const rel = relative(sessionsRoot, location.path)
-    if (rel === '' || rel.startsWith('..') || rel.startsWith(sep) || rel.includes('\\') || /^[A-Za-z]:/.test(rel) || rel.includes('\0')) continue
+    // relative() 在 Windows 返回原生反斜杠；只拒绝越界或不能安全归档的路径段。
+    if (rel.includes('\0') || /^[A-Za-z]:/.test(rel) || rel.split(sep).some((part) => part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\'))) continue
     entries.push({ id: String(snapshot.header.id), path: location.path, rel })
   }
   return entries
@@ -1220,13 +1221,21 @@ async function stagePersistedSessions(persistence, sessionsRoot, targetRoot, ent
 }
 
 async function publishBackupExclusively(source, target) {
+  // link 原子拒绝同名目标；不能退回可能覆盖既有归档的 rename。
   try {
     await link(source, target)
   } catch (error) {
-    if (error?.code === 'EEXIST') throw new Error('backup-name-collision')
+    if (error?.code === 'EEXIST') throw Object.assign(new Error('backup-name-collision'), { code: 'backup-name-collision' })
+    if (['EACCES', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(error?.code)) {
+      throw new Error('backup-publish-link-failed', { cause: error })
+    }
     throw error
   }
-  await unlink(source)
+}
+
+// 暂存清理不改变发布结果；Windows 上扫描器可能短暂占用刚关闭的文件。
+function discardBackupTemporary(path) {
+  return rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
 }
 
 async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive) {
@@ -1387,8 +1396,8 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
     await publishBackupExclusively(temporary, finalPath)
     try { await chmod(finalPath, 0o600) } catch (_) {}
   } finally {
-    await rm(temporary, { force: true })
-    await rm(workspace, { recursive: true, force: true })
+    await discardBackupTemporary(temporary)
+    await discardBackupTemporary(workspace)
   }
 }
 
@@ -1453,10 +1462,12 @@ async function importBackup(dshHome, name, encoded, validatePath) {
       const report = await validatePath({ id: backupId(name), name, path: temporary, sizeBytes: data.length, mtimeMs: Date.now() })
       if (report?.validForRestore !== true) throw Object.assign(new Error('backup-archive-invalid'), { code: 'backup-archive-invalid' })
     }
-    if (await pathExists(target)) return undefined
-    await rename(temporary, target)
+    try { await publishBackupExclusively(temporary, target) } catch (error) {
+      if (error?.code === 'backup-name-collision') return undefined
+      throw error
+    }
   } finally {
-    await rm(temporary, { force: true })
+    await discardBackupTemporary(temporary)
   }
   return listBackups(dshHome)
 }
