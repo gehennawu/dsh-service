@@ -5288,6 +5288,7 @@
         const [backupTargetProfiles, setBackupTargetProfiles] = useState(null)
         const [backupProfileChoice, setBackupProfileChoice] = useState({})
         const [backupManualRestart, setBackupManualRestart] = useState(false)
+        const [restoreCleanupPending, setRestoreCleanupPending] = useState(false)
         const [backupExportBusy, setBackupExportBusy] = useState(false)
         const [backupImportBusy, setBackupImportBusy] = useState(false)
         const [backupDetails, setBackupDetails] = useState(false)
@@ -5635,7 +5636,10 @@
           rpcCall('backup-list', {}).then((res) => {
             if (!active) return
             if (!res || res.ok === false) setBackupError(translate('backup.error'))
-            else setBackups(res.value)
+            else {
+              setBackups(res.value)
+              setRestoreCleanupPending(res.value?.restoreCleanupPending === true)
+            }
           }).catch(() => {
             if (active) setBackupError(translate('backup.error'))
           })
@@ -5952,6 +5956,7 @@
           try {
             const res = await rpcCall('backup-restore-commit', { planId: backupRestorePlan.planId })
             if (!res || res.ok === false) throw Object.assign(new Error('backup restore failed'), { code: res?.error })
+            if (res.value?.restoreCleanupPending === true) setRestoreCleanupPending(true)
             setBackupRestoreId(null)
             setBackupRestoreReport(null)
             setBackupRestorePlan(null)
@@ -6904,6 +6909,7 @@
             backupManualRestart ? React.createElement('div', { 'data-testid': 'backup-manual-restart', style: { marginTop: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-warn-primary)', background: 'rgba(198,128,0,0.10)' } },
               React.createElement('div', { style: { fontWeight: 650, color: 'var(--dsw-alias-state-warn-primary)' } }, translate(runtimeEnv !== null && runtimeEnv.electronShell === true ? 'backup.manualRestartTitleDesktop' : 'backup.manualRestartTitle')),
               React.createElement('p', { style: Object.assign({}, hint, { margin: '4px 0 0' }) }, translate(runtimeEnv !== null && runtimeEnv.electronShell === true ? 'backup.manualRestartBodyDesktop' : 'backup.manualRestartBody'))) : null,
+            restoreCleanupPending ? React.createElement('p', { role: 'status', 'data-testid': 'backup-cleanup-pending', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('backup.cleanupPending')) : null,
             backupError ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, backupError) : null,
             backups.items.length === 0
               ? React.createElement('p', { style: hint }, translate('backup.empty'))

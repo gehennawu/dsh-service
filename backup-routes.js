@@ -30,7 +30,9 @@ export function createBackupRoutes({
   return {
     'backup-list': { feature: 'backupMaintenance', handle: async (payload, rpcEndpoint) => {
       try {
-        return { ok: true, value: await listBackups(dshHome) }
+        const value = await listBackups(dshHome)
+        const restoreCleanupPending = await backupIntegrity.retryRestoreCleanup()
+        return { ok: true, value: restoreCleanupPending ? { ...value, restoreCleanupPending } : value }
       } catch (error) {
         return rpcFailure(error)
       }

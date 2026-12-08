@@ -39,6 +39,8 @@ const MAX_EXPANDED_BYTES = 1024 * 1024 * 1024
 const MAX_ARCHIVE_ENTRIES = 200000
 const MAX_ISSUES = 20
 const JOURNAL_FILE = 'dsh-service-restore-journal.json'
+const COMMITTED_RESTORE_PREFIX = '.dsh-service-restore-committed-'
+const RESTORE_PLAN_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
 const gunzipArchive = promisify(gunzip)
 
 function domainError(code, detail) {
@@ -173,6 +175,18 @@ function collectPlatformNotices(paths, options) {
 function restoreFailureCode(error, platform) {
   if (platform === 'win32' && WINDOWS_LOCK_ERROR_CODES.includes(error?.code)) return 'restore-files-locked'
   return 'restore-failed'
+}
+
+// Windows 上的短时占用可自行释放；其他平台和非占用错误不重试。
+async function renameForRestore(from, to, platform) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await rename(from, to)
+    } catch (error) {
+      if (attempt >= 6 || restoreFailureCode(error, platform) !== 'restore-files-locked') throw error
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+  }
 }
 
 function isSafeProfileName(value) {
@@ -633,7 +647,16 @@ async function fingerprintNode(path, logical, hash, summary) {
   hash.update(`F\0${logical}\0${info.size}\0${await hashFile(path)}\0`)
 }
 
-async function fingerprintTargets(dshHome, profileNames) {
+async function fingerprintTargets(dshHome, profileNames, platform) {
+  try {
+    return await readTargetFingerprint(dshHome, profileNames)
+  } catch (error) {
+    if (restoreFailureCode(error, platform) === 'restore-files-locked') throw domainError('restore-files-locked')
+    throw error
+  }
+}
+
+async function readTargetFingerprint(dshHome, profileNames) {
   const hash = createHash('sha256')
   const summary = { bytes: 0 }
   await fingerprintNode(join(dshHome, 'sessions'), 'sessions', hash, summary)
@@ -689,40 +712,69 @@ async function probeSessionsWritable(dshHome) {
   }
 }
 
-async function writeJournal(path, value) {
+async function writeJournal(path, value, platform) {
   const temporary = `${path}.${randomUUID()}.tmp`
   try {
     await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
-    await rename(temporary, path)
+    await renameForRestore(temporary, path, platform)
   } finally {
-    await rm(temporary, { force: true })
+    await rm(temporary, { force: true }).catch(() => {})
   }
 }
 
-async function rollbackOperations(operations) {
+async function rollbackOperations(operations, platform) {
   for (const operation of [...operations].reverse()) {
     if (operation.started !== true) continue
     const rollbackExists = await pathExists(operation.rollback)
     if (rollbackExists) {
       await rm(operation.target, { recursive: true, force: true })
       await mkdir(dirname(operation.target), { recursive: true, mode: 0o700 })
-      await rename(operation.rollback, operation.target)
+      await renameForRestore(operation.rollback, operation.target, platform)
     } else if (operation.existed === false) {
       await rm(operation.target, { recursive: true, force: true })
     }
   }
 }
 
-async function recoverJournal(dshHome) {
+async function recoverJournal(dshHome, platform) {
   const journalPath = join(dshHome, JOURNAL_FILE)
   try {
     const journal = JSON.parse(await readFile(journalPath, 'utf8'))
-    if (Array.isArray(journal?.operations)) await rollbackOperations(journal.operations)
+    if (Array.isArray(journal?.operations)) await rollbackOperations(journal.operations, platform)
     if (typeof journal?.rollbackDir === 'string') await rm(journal.rollbackDir, { recursive: true, force: true })
     await unlink(journalPath)
   } catch (error) {
     if (error?.code !== 'ENOENT') throw domainError('recovery-required')
   }
+}
+
+async function cleanCommittedRestore(dshHome, planId) {
+  const backupDir = join(dshHome, 'backups')
+  try {
+    for (const dirname of [`.restore-rollback-${planId}`, `.restore-plan-${planId}`]) {
+      await rm(join(backupDir, dirname), { recursive: true, force: true, maxRetries: 3 })
+    }
+    await rm(join(dshHome, `${COMMITTED_RESTORE_PREFIX}${planId}`), { force: true })
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+async function retryCommittedRestoreCleanup(dshHome) {
+  let entries
+  try {
+    entries = await readdir(dshHome, { withFileTypes: true })
+  } catch (error) {
+    return error?.code !== 'ENOENT'
+  }
+  let pending = false
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith(COMMITTED_RESTORE_PREFIX)) continue
+    const planId = entry.name.slice(COMMITTED_RESTORE_PREFIX.length)
+    if (RESTORE_PLAN_ID_RE.test(planId) && !(await cleanCommittedRestore(dshHome, planId))) pending = true
+  }
+  return pending
 }
 
 function publicPlan(plan) {
@@ -752,8 +804,9 @@ export function createBackupIntegrity(options) {
     scheduleRestart = () => {},
     now = () => Date.now(),
     // 目标平台：必须是「恢复实际发生的那台机器」的事实，默认取宿主进程平台。
-    // 只驱动只读提示与错误措辞，绝不参与归档裁决。
+    // 只驱动提示、错误措辞与文件系统占用重试，绝不参与归档裁决。
     platform = process.platform,
+    resumeCommittedCleanup = false,
     // 目标机可选的 profile 名清单（宿主侧 readdir 结果）；映射的目标必须落在其中
     // 或与源同名（同名新建是既有语义）。
     listProfiles = async () => [],
@@ -766,10 +819,21 @@ export function createBackupIntegrity(options) {
     operation = current.catch(() => {})
     return current
   }
-  const recovery = recoverJournal(dshHome).catch((error) => { recoveryError = error })
+  const recovery = recoverJournal(dshHome, platform).catch((error) => { recoveryError = error })
   const ensureRecovered = async () => {
     await recovery
     if (recoveryError !== undefined) throw recoveryError
+  }
+  if (resumeCommittedCleanup) withLock(async () => {
+    await ensureRecovered()
+    await retryCommittedRestoreCleanup(dshHome)
+  }).catch(() => {})
+
+  async function retryRestoreCleanup() {
+    return withLock(async () => {
+      await recovery
+      return retryCommittedRestoreCleanup(dshHome)
+    })
   }
 
   async function resolveSource(id) {
@@ -849,7 +913,7 @@ export function createBackupIntegrity(options) {
         await rm(existing.staging, { recursive: true, force: true })
       }
     }
-    const targetState = await fingerprintTargets(dshHome, targetProfiles)
+    const targetState = await fingerprintTargets(dshHome, targetProfiles, platform)
     const planId = randomUUID()
     const staging = join(dshHome, 'backups', `.restore-plan-${planId}`)
     await materialize(inspected.parsed, staging)
@@ -944,7 +1008,10 @@ export function createBackupIntegrity(options) {
       await rm(plan.staging, { recursive: true, force: true })
       throw domainError('restore-source-changed')
     }
-    const targetState = await fingerprintTargets(dshHome, plan.targetProfiles)
+    const targetState = await fingerprintTargets(dshHome, plan.targetProfiles, platform).catch(async (error) => {
+      await rm(plan.staging, { recursive: true, force: true }).catch(() => {})
+      throw error
+    })
     if (targetState.fingerprint !== plan.targetFingerprint) {
       await rm(plan.staging, { recursive: true, force: true })
       throw domainError('restore-target-changed')
@@ -972,27 +1039,26 @@ export function createBackupIntegrity(options) {
       }
     }
     const journalPath = join(dshHome, JOURNAL_FILE)
-    await mkdir(rollbackDir, { recursive: true, mode: 0o700 })
-    await writeJournal(journalPath, { version: 1, rollbackDir, operations })
     try {
+      await mkdir(rollbackDir, { recursive: true, mode: 0o700 })
+      await writeJournal(journalPath, { version: 1, rollbackDir, operations }, platform)
       for (const operation of operations) {
         operation.started = true
-        await writeJournal(journalPath, { version: 1, rollbackDir, operations })
+        await writeJournal(journalPath, { version: 1, rollbackDir, operations }, platform)
         if (operation.existed) {
           await mkdir(dirname(operation.rollback), { recursive: true, mode: 0o700 })
-          await rename(operation.target, operation.rollback)
+          await renameForRestore(operation.target, operation.rollback, platform)
         }
         if (await pathExists(operation.staged)) {
           await mkdir(dirname(operation.target), { recursive: true, mode: 0o700 })
-          await rename(operation.staged, operation.target)
+          await renameForRestore(operation.staged, operation.target, platform)
         }
       }
-      await unlink(journalPath)
-      await rm(rollbackDir, { recursive: true, force: true })
-      await rm(plan.staging, { recursive: true, force: true })
+      // 同一目录内原子切换日志：切换前仍能回滚，切换后只允许清理，不能回滚。
+      await renameForRestore(journalPath, join(dshHome, `${COMMITTED_RESTORE_PREFIX}${plan.planId}`), platform)
     } catch (error) {
       try {
-        await rollbackOperations(operations)
+        await rollbackOperations(operations, platform)
         await rm(rollbackDir, { recursive: true, force: true })
         await rm(plan.staging, { recursive: true, force: true })
         await rm(journalPath, { force: true })
@@ -1001,6 +1067,7 @@ export function createBackupIntegrity(options) {
       }
       throw domainError(restoreFailureCode(error, platform))
     }
+    const restoreCleanupPending = !(await cleanCommittedRestore(dshHome, plan.planId))
 
     // 桌面端（electronShell）与终端手动启动同理：没有东西会把 Host 拉起来，恢复完成后不调度
     // exit(42)（桌面端退出会被壳判为崩溃并弹原生恢复对话框），改由客户端示「重启应用」指引。
@@ -1009,6 +1076,7 @@ export function createBackupIntegrity(options) {
     return {
       restoredFrom: plan.source.name,
       previousInstanceId,
+      ...(restoreCleanupPending ? { restoreCleanupPending } : {}),
       restart: { scheduled: !manual, requiresManualRestart: manual, previousInstanceId },
     }
     })
@@ -1019,7 +1087,7 @@ export function createBackupIntegrity(options) {
     plans.clear()
   }
 
-  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, dispose }
+  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, dispose }
 }
 
 export { CONFIG_FILES, PLAN_TTL_MS, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }
