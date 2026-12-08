@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { access, chmod, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, networkInterfaces, tmpdir } from 'node:os'
 import { BlockList } from 'node:net'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -1173,6 +1173,14 @@ async function compressZstdFrame(input) {
   return zstdCompressAsync(input, zstdFrameOptions)
 }
 
+// 归档相对路径按当前平台分隔符切段逐段校验：空段、'.'、'..'、NUL、盘符前缀以及
+// 另一平台的分隔符都视为越界。Windows 的 relative() 天然返回反斜杠，不能整体拒绝 '\\'，
+// 否则每个持久化会话都会被跳过、备份看似成功却不含任何会话。
+function isSafeArchiveRelativePath(rel) {
+  if (rel === '' || rel.includes('\0') || /^[A-Za-z]:/.test(rel)) return false
+  return !rel.split(sep).some((segment) => segment === '' || segment === '.' || segment === '..' || segment.includes('/') || segment.includes('\\'))
+}
+
 // 列出持久化会话的合法归档相对路径（同步到 locate 输出的物理路径，越界即跳过）。
 async function locatePersistedSessions(persistence, sessionsRoot) {
   const entries = []
@@ -1181,7 +1189,7 @@ async function locatePersistedSessions(persistence, sessionsRoot) {
     try { location = persistence.locate(snapshot.header) } catch (_) { continue }
     if (typeof location?.path !== 'string') continue
     const rel = relative(sessionsRoot, location.path)
-    if (rel === '' || rel.startsWith('..') || rel.startsWith(sep) || rel.includes('\\') || /^[A-Za-z]:/.test(rel) || rel.includes('\0')) continue
+    if (!isSafeArchiveRelativePath(rel)) continue
     entries.push({ id: String(snapshot.header.id), path: location.path, rel })
   }
   return entries
@@ -1219,14 +1227,34 @@ async function stagePersistedSessions(persistence, sessionsRoot, targetRoot, ent
   }
 }
 
-async function publishBackupExclusively(source, target) {
+// 不支持硬链接的文件系统（exFAT/FAT32、部分 SMB/网络盘）上 link 会以这些 errno 失败。
+const HARDLINK_UNSUPPORTED_CODES = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'ENOSYS', 'EOPNOTSUPP'])
+
+// 独占发布：硬链接保证「目标不存在才落盘」（link 对已存在目标报 EEXIST），随后删除暂存名。
+// 不支持硬链接的文件系统退回 rename：rename 会静默覆盖，所以先确认目标不存在，
+// 「目标已存在」仍映射为 backup-name-collision（备份已由 withBackupLock 串行化，不会在此竞态）。
+// 暂存名删除失败不影响已发布的归档——Windows 杀软实时扫描常短暂持有刚写完的文件；
+// 残片交给调用方 finally 里的 rm(maxRetries) 兜底。
+async function publishBackupExclusively(source, target, impl = {}) {
+  const linkImpl = impl.link ?? link
+  const unlinkImpl = impl.unlink ?? unlink
+  const renameImpl = impl.rename ?? rename
   try {
-    await link(source, target)
+    await linkImpl(source, target)
   } catch (error) {
     if (error?.code === 'EEXIST') throw new Error('backup-name-collision')
-    throw error
+    if (!HARDLINK_UNSUPPORTED_CODES.has(error?.code)) throw error
+    if (await pathExists(target)) throw new Error('backup-name-collision')
+    await renameImpl(source, target)
+    return
   }
-  await unlink(source)
+  try { await unlinkImpl(source) } catch (_) {}
+}
+
+// 暂存清理不能盖掉真正的结果：Windows 上杀毒/索引器可能短暂持有刚关闭的文件句柄，
+// rm 带 maxRetries 重试占用类 errno；重试耗尽也只留下一个暂存残片，不改写备份结论。
+function discardTemporary(path, options = {}) {
+  return rm(path, { ...options, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
 }
 
 async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive) {
@@ -1387,8 +1415,8 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
     await publishBackupExclusively(temporary, finalPath)
     try { await chmod(finalPath, 0o600) } catch (_) {}
   } finally {
-    await rm(temporary, { force: true })
-    await rm(workspace, { recursive: true, force: true })
+    await discardTemporary(temporary)
+    await discardTemporary(workspace, { recursive: true })
   }
 }
 
@@ -1456,7 +1484,7 @@ async function importBackup(dshHome, name, encoded, validatePath) {
     if (await pathExists(target)) return undefined
     await rename(temporary, target)
   } finally {
-    await rm(temporary, { force: true })
+    await discardTemporary(temporary)
   }
   return listBackups(dshHome)
 }
@@ -3248,10 +3276,104 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv) {
   return { result: 'upgraded', profile: profile.name, previous: pluginVersion, installed }
 }
 
-async function permissionSnapshot(ctx, dshHome, plans) {
-  if (process.platform !== 'linux' || typeof process.getuid !== 'function' || typeof process.getgid !== 'function') {
-    return { supported: false }
+// ── Windows ACL：权限检查/修复的 win32 实现 ──────────────────────────────────
+// Linux 侧的 owner+mode 契约在 Windows 上对应 DACL。快照只做两件事：当前用户可写性
+//（fs.access）与 ACE 摘要（仅展示——icacls 打印的受托者名称随系统语言本地化，不能用来判定）。
+// 只有宿主自己的凭据文档带「仅当前用户」契约：判定走 `icacls /save` 落盘的 SDDL 里的 SID
+//（不本地化），允许集合 = 当前用户 + SYSTEM + Administrators，与 Linux 上 root 仍可读的语义对齐。
+// 修复以 SID 形式（*S-1-5-…）下发 icacls，同样不受本地化影响。
+const WINDOWS_CREDENTIALS_ALLOWED_SDDL_SIDS = Object.freeze(['SY', 'BA', 'OW'])
+const WINDOWS_SYSTEM_SID = 'S-1-5-18'
+const WINDOWS_ADMINISTRATORS_SID = 'S-1-5-32-544'
+const WINDOWS_ACE_FLAGS = new Set(['I', 'ID', 'OI', 'CI', 'IO', 'NP', 'SA', 'CA'])
+
+function permissionChecksSupported() {
+  if (process.platform === 'win32') return true
+  return process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function'
+}
+
+function windowsUserName() {
+  const domain = typeof process.env.USERDOMAIN === 'string' ? process.env.USERDOMAIN : ''
+  const user = typeof process.env.USERNAME === 'string' ? process.env.USERNAME : ''
+  return domain === '' && user === '' ? 'windows-user' : `${domain}\\${user}`
+}
+
+// 解析 `icacls <path>` 的文本输出：每条 ACE 形如 `TRUSTEE:(I)(OI)(CI)(F)`，受托者名可含空格
+//（NT AUTHORITY\SYSTEM）。首行是 `<path> TRUSTEE:...`，已知路径先剔除，避免路径并进受托者名。
+function parseIcaclsOutput(text, path) {
+  const body = typeof path === 'string' ? String(text ?? '').replace(path, ' ') : String(text ?? '')
+  const aces = []
+  for (const match of body.matchAll(/([^\s:]+(?: [^\s:]+)*?):((?:\([A-Z]+\))+)/g)) {
+    const flags = [...match[2].matchAll(/\(([A-Z]+)\)/g)].map((item) => item[1])
+    aces.push({
+      trustee: match[1],
+      inherited: flags.includes('I') || flags.includes('ID'),
+      rights: flags.filter((flag) => !WINDOWS_ACE_FLAGS.has(flag)).join('') || '?',
+    })
   }
+  return aces
+}
+
+// 展示用摘要：受托者短名=权限字母，最多 4 条，其余折叠成 +N。没有 ACE 时明确写出，
+// 而不是显示无意义的 0666（Node 在 win32 上给出的 mode 不反映 ACL）。
+function describeAces(aces, limit = 4) {
+  if (aces.length === 0) return 'acl:none'
+  const shown = aces.slice(0, limit).map((ace) => `${ace.trustee.split('\\').pop()}=${ace.rights}`)
+  return shown.join(';') + (aces.length > limit ? `;+${aces.length - limit}` : '')
+}
+
+// `icacls <path> /save <file>` 落盘 UTF-16LE 的 SDDL：ACE 形如 (A;ID;FA;;;SY)，六个字段
+// 依次是 类型;标志;权限;对象 GUID;继承 GUID;受托者 SID。只收集 allow ACE。
+function parseSddlAllowSids(text) {
+  const sids = []
+  for (const match of String(text ?? '').matchAll(/\(([^)]*)\)/g)) {
+    const fields = match[1].split(';')
+    if (fields[0] !== 'A' && fields[0] !== 'OA') continue
+    const sid = fields[5]
+    if (typeof sid === 'string' && sid !== '') sids.push(sid)
+  }
+  return sids
+}
+
+async function describeWindowsAcl(ctx, path) {
+  try {
+    const result = await runCommandResult(ctx, ['icacls', path])
+    if (result.exitCode !== 0) return '----'
+    return describeAces(parseIcaclsOutput(result.stdout, path))
+  } catch (_) {
+    return '----'
+  }
+}
+
+async function windowsUserSid(ctx) {
+  const result = await runCommandResult(ctx, ['whoami', '/user', '/fo', 'csv', '/nh'])
+  const match = /"(S-1-[^"]+)"/.exec(result.stdout)
+  if (result.exitCode !== 0 || match === null) {
+    throw new Error(`whoami-failed: ${(result.stderr || '').trim() || result.exitCode}`)
+  }
+  return match[1]
+}
+
+// 凭据文档的「仅当前用户」契约在 Windows 上的判定：任何 allow ACE 的受托者落在允许集合之外
+// 即视为暴露（读权限也算——Linux 侧对 group/other 的任意位同样判异常）。
+async function windowsCredentialsExposure(ctx, path, userSid) {
+  const savePath = join(tmpdir(), `.dsh-service-acl-${randomUUID()}`)
+  try {
+    const result = await runCommandResult(ctx, ['icacls', path, '/save', savePath])
+    if (result.exitCode !== 0) {
+      return { exposed: false, foreign: [], detail: (result.stderr || '').trim() || `icacls-${result.exitCode}` }
+    }
+    const sids = parseSddlAllowSids(await readFile(savePath, 'utf16le'))
+    const foreign = sids.filter((sid) => sid !== userSid && !WINDOWS_CREDENTIALS_ALLOWED_SDDL_SIDS.includes(sid))
+    return { exposed: foreign.length > 0, foreign, detail: foreign.join(',') || `${sids.length} aces` }
+  } finally {
+    await discardTemporary(savePath)
+  }
+}
+
+async function permissionSnapshot(ctx, dshHome, plans) {
+  if (!permissionChecksSupported()) return { supported: false }
+  const windows = process.platform === 'win32'
   const workspaceRegistry = ctx.get('workspaceRegistry')
   const entries = [{ label: 'DSH_HOME', path: dshHome }]
   if (workspaceRegistry !== undefined) {
@@ -3268,8 +3390,8 @@ async function permissionSnapshot(ctx, dshHome, plans) {
       items.push({
         label: entry.label,
         path: entry.path,
-        owner: `${info.uid}:${info.gid}`,
-        mode: modeString(info.mode),
+        owner: windows ? windowsUserName() : `${info.uid}:${info.gid}`,
+        mode: windows ? await describeWindowsAcl(ctx, entry.path) : modeString(info.mode),
         writable: await hasAgentAccess(entry.path, true),
       })
     } catch (error) {
@@ -3287,8 +3409,9 @@ async function permissionSnapshot(ctx, dshHome, plans) {
   plans.set(planId, items.filter((item) => item.error === undefined).map((item) => item.path))
   return {
     supported: true,
+    platform: process.platform,
     planId,
-    targetOwner: `${process.getuid()}:${process.getgid()}`,
+    targetOwner: windows ? windowsUserName() : `${process.getuid()}:${process.getgid()}`,
     items,
   }
 }
@@ -3312,12 +3435,21 @@ async function hasAgentAccess(path, directory) {
   }
 }
 
-async function deepCheckPermissions(dshHome, plans, planId) {
+async function deepCheckPermissions(dshHome, plans, planId, ctx) {
   if (typeof planId !== 'string') return undefined
   const paths = plans.get(planId)
   if (paths === undefined) return undefined
   const startedAt = Date.now()
   const result = { scanned: 0, ownerIssues: 0, directoryModeIssues: 0, fileModeIssues: 0, unreadable: 0, samples: [] }
+  // Windows：凭据文档的「仅当前用户」契约按 SDDL 里的 SID 判定；用户 SID 只取一次，取不到
+//（无 subprocess）时退化为单纯的可访问性检查，不把未知当成异常。
+  const windows = process.platform === 'win32'
+  let windowsSid
+  const resolveWindowsSid = async () => {
+    if (windowsSid !== undefined) return windowsSid
+    windowsSid = ctx === undefined ? null : await windowsUserSid(ctx).catch(() => null)
+    return windowsSid
+  }
   const queue = []
   const inspect = async (path) => {
     let info
@@ -3333,8 +3465,18 @@ async function deepCheckPermissions(dshHome, plans, planId) {
     const mode = info.mode & 0o777
     if (isCredentialsDocument(path, dshHome)) {
       const accessible = await hasAgentAccess(path, false)
-      if ((mode & 0o077) !== 0 || !accessible) { result.fileModeIssues += 1; issues.push('file-access') }
-      if (issues.length > 0 && result.samples.length < 50) result.samples.push({ path, issue: issues.join(','), detail: modeString(info.mode) })
+      let exposed = false
+      let detail = windows ? 'acl' : modeString(info.mode)
+      if (windows) {
+        const sid = await resolveWindowsSid()
+        if (sid !== null) {
+          const exposure = await windowsCredentialsExposure(ctx, path, sid)
+          exposed = exposure.exposed
+          detail = exposure.detail
+        }
+      }
+      if ((windows ? exposed : (mode & 0o077) !== 0) || !accessible) { result.fileModeIssues += 1; issues.push('file-access') }
+      if (issues.length > 0 && result.samples.length < 50) result.samples.push({ path, issue: issues.join(','), detail })
       return
     }
     if (info.isDirectory()) {
@@ -3383,6 +3525,7 @@ async function repairPermissions(ctx, dshHome, plans, planId) {
   const paths = plans.get(planId)
   if (paths === undefined) return undefined
   plans.delete(planId)
+  if (process.platform === 'win32') return repairWindowsPermissions(ctx, dshHome, plans, paths)
   const owner = `${process.getuid()}:${process.getgid()}`
   const roots = []
   for (const path of [...paths].sort((a, b) => a.length - b.length)) {
@@ -3399,6 +3542,41 @@ async function repairPermissions(ctx, dshHome, plans, planId) {
     const credentials = join(dshHome, '.credentials.yaml')
     const info = await lstat(credentials)
     if (info.isFile()) await runFixedCommand(ctx, ['chmod', '600', '--', credentials])
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+  }
+  return permissionSnapshot(ctx, dshHome, plans)
+}
+
+// Windows 修复：对每个根递归（/T）给当前用户补一条「完全控制」的 allow ACE——只新增、不删除
+// 已有 ACE。icacls 没有 .git 排除项，这里接受与 Linux 的差异：.git 也会被授予当前用户
+//（不改属主，对 git 的 dubious-ownership 检查无副作用）。/C 遇错继续，但退出码仍反映失败，
+// 与 Linux 侧 chmod 失败即抛的口径一致。凭据文档：断开继承，只保留当前用户、SYSTEM、
+// Administrators（与 chmod 600 + root 可读对齐）。
+async function repairWindowsPermissions(ctx, dshHome, plans, paths) {
+  const userSid = await windowsUserSid(ctx)
+  const roots = []
+  for (const path of [...paths].sort((a, b) => a.length - b.length)) {
+    if (roots.some((root) => isAtOrUnderPath(root, path))) continue
+    roots.push(path)
+  }
+  for (const path of roots) {
+    await runFixedCommand(ctx, ['icacls', path, '/grant', `*${userSid}:(OI)(CI)F`, '/T', '/C', '/Q'])
+  }
+  try {
+    const credentials = join(dshHome, '.credentials.yaml')
+    const info = await lstat(credentials)
+    if (info.isFile()) {
+      // 先读出暴露的受托者，再一次调用里完成：断继承 + 只授予当前用户/SYSTEM/Administrators +
+      // 删除其余显式授权。/grant:r 只替换「指定的」受托者的权限，不会清掉别的 ACE，所以
+      // /remove:g 必须带上；/save 给出的两字母别名（BU 等）可直接以 *BU 形式传给 icacls。
+      const exposure = await windowsCredentialsExposure(ctx, credentials, userSid)
+      await runFixedCommand(ctx, [
+        'icacls', credentials, '/inheritance:r',
+        '/grant:r', `*${userSid}:F`, `*${WINDOWS_SYSTEM_SID}:F`, `*${WINDOWS_ADMINISTRATORS_SID}:F`,
+        ...(exposure.foreign.length > 0 ? ['/remove:g', ...exposure.foreign.map((sid) => `*${sid}`)] : []),
+      ])
+    }
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
   }
@@ -3443,7 +3621,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
 
   try {
     const info = await stat(dshHome)
-    add('dsh-home', info.isDirectory() ? 'ok' : 'error', modeString(info.mode))
+    add('dsh-home', info.isDirectory() ? 'ok' : 'error', process.platform === 'win32' ? await describeWindowsAcl(ctx, dshHome) : modeString(info.mode))
   } catch (error) { add('dsh-home', 'error', error?.code || error?.message || error) }
 
   try {
@@ -3458,7 +3636,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
     try { add('tar', 'ok', await subprocess.resolveExecutable('tar')) } catch (error) { add('tar', 'error', error?.message || error) }
   }
 
-  if (process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function') {
+  if (permissionChecksSupported()) {
     try {
       const snapshot = await permissionSnapshot(ctx, dshHome, new Map())
       const abnormal = snapshot.items.filter((item) => item.writable === false).length
@@ -5508,15 +5686,78 @@ function isLoopbackAddress(address) {
   return typeof address === 'string' && loopbackAddresses.check(address, address.includes(':') ? 'ipv6' : 'ipv4')
 }
 
-function isLoopbackHttpRequest(req) {
+// 本机网卡地址（含 IPv6，去掉 zone id），5 s 缓存。未命中时由调用方强制刷新一次，
+// 所以 Wi-Fi 重连、新网卡出现后不必等缓存过期。
+let localInterfaceAddressCache = { at: 0, addresses: new Set() }
+
+function localInterfaceAddresses(options = {}) {
+  const stale = Date.now() - localInterfaceAddressCache.at > 5_000
+  // 强制刷新最多每秒一次：远端设备被拒的请求不会每次都触发一次网卡枚举。
+  const forced = options.refresh && Date.now() - localInterfaceAddressCache.at > 1_000
+  if (forced || stale) {
+    const addresses = new Set()
+    for (const entries of Object.values(networkInterfaces())) {
+      for (const entry of entries ?? []) {
+        const address = normalizeHostAddress(entry.address)
+        if (address !== '') addresses.add(address)
+      }
+    }
+    localInterfaceAddressCache = { at: Date.now(), addresses }
+  }
+  return localInterfaceAddressCache.addresses
+}
+
+// 把地址规范成可比较的形式：IPv4-mapped IPv6 还原成 IPv4，IPv6 经 URL 规范成压缩小写，
+// 去掉 zone id；`::ffff:192.168.1.22` 与 `192.168.1.22` 视为同一个地址。
+function normalizeHostAddress(address) {
+  if (typeof address !== 'string' || address === '') return ''
+  const withoutZone = address.replace(/%.+$/, '')
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(withoutZone)
+  if (mapped !== null) return mapped[1]
+  if (!withoutZone.includes(':')) return withoutZone.toLowerCase()
+  try {
+    return new URL(`http://[${withoutZone}]`).hostname.slice(1, -1)
+  } catch (_) {
+    return ''
+  }
+}
+
+// Host 头的地址部分：`[::1]:3080` → `::1`，`192.168.1.22:3080` → `192.168.1.22`，
+// `localhost:3080` → `localhost`。不带方括号的裸 IPv6 不是合法 Host 头，视为无法识别。
+function hostHeaderAddress(host) {
+  if (typeof host !== 'string' || host === '') return ''
+  let address
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']')
+    if (end === -1) return ''
+    address = host.slice(1, end)
+  } else {
+    const index = host.lastIndexOf(':')
+    if (index !== -1 && host.indexOf(':') !== index) return ''
+    address = index === -1 ? host : host.slice(0, index)
+  }
+  return normalizeHostAddress(address)
+}
+
+// 本机请求：Host 是 localhost、回环地址或本机任一网卡地址，且连接来自本机
+//（回环地址或本机网卡地址——服务绑定在 LAN IP 上时，本机浏览器的 remoteAddress
+// 就是那个 IP）。Host 必须是本机地址这一条保留了防 DNS 重绑定的意义：攻击者的
+// 域名解析到本机后，Host 头仍是攻击者域名，不会等于任何本机地址。
+function isLocalHttpRequest(req) {
   const host = req.headers?.host
-  if (typeof host !== 'string' || !/^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?$/i.test(host)) return false
-  return isLoopbackAddress(req.socket?.remoteAddress)
+  const hostAddress = hostHeaderAddress(host)
+  const remoteAddress = normalizeHostAddress(req.socket?.remoteAddress)
+  if (hostAddress === '' || remoteAddress === '') return false
+  const isLocal = (address) => {
+    if (address === 'localhost' || isLoopbackAddress(address)) return true
+    return localInterfaceAddresses().has(address) || localInterfaceAddresses({ refresh: true }).has(address)
+  }
+  return isLocal(hostAddress) && isLocal(remoteAddress)
 }
 
 function loopbackHttpHandler(handler) {
   return function (req, res, ...args) {
-    if (isLoopbackHttpRequest(req)) return handler.call(this, req, res, ...args)
+    if (isLocalHttpRequest(req)) return handler.call(this, req, res, ...args)
     res.writeHead(403)
     res.end()
   }
@@ -6586,7 +6827,7 @@ function apply(ctx, featureConfig) {
 
     } },
     'permissions-deep': { feature: 'healthDiagnostics', handle: async (payload, rpcEndpoint) => {
-      const value = await deepCheckPermissions(dshHome, permissionPlans, payload?.planId)
+      const value = await deepCheckPermissions(dshHome, permissionPlans, payload?.planId, ctx)
       if (value === undefined) return { ok: false, error: 'unknown-permission-plan' }
       return { ok: true, value }
 
@@ -6758,6 +6999,11 @@ function apply(ctx, featureConfig) {
 
 export {
   DEFAULT_FEATURE_SETTINGS,
+  isSafeArchiveRelativePath,
+  publishBackupExclusively,
+  parseIcaclsOutput,
+  parseSddlAllowSids,
+  describeAces,
   SKILL_SOURCE_RANK,
   appendVaryToken,
   apply,

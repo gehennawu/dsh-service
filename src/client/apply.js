@@ -6780,7 +6780,7 @@
                 }, `${permissionOpen ? '▾' : '▸'} ${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
               permissionOpen
                 ? React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
-              React.createElement('p', { style: hint }, translate('permissions.description')),
+              React.createElement('p', { style: hint }, translate(permissions.platform === 'win32' ? 'permissions.description.windows' : 'permissions.description')),
               permissionAbnormal > 0 ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 11px', borderRadius: '7px', background: 'rgba(198,128,0,0.12)', border: '1px solid rgba(198,128,0,0.3)' } },
                 React.createElement('div', { style: { fontSize: '12px', fontWeight: 700 } }, translate('health.alert.title')),
                 React.createElement('div', { style: hint }, translate('permissions.summary.warning', { count: permissionAbnormal }))) : null,
@@ -6800,7 +6800,7 @@
                 React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}`)))) : null,
               permissionConfirm
                 ? React.createElement('div', { style: { marginTop: '10px' } },
-                    React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate('permissions.confirmHint')),
+                    React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(permissions.platform === 'win32' ? 'permissions.confirmHint.windows' : 'permissions.confirmHint')),
                     React.createElement('div', { style: { display: 'flex', gap: '8px' } },
                       React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
                       React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: permissionBusy, onClick: () => setPermissionConfirm(false) }, translate('permissions.cancel'))))
