@@ -63,13 +63,13 @@ test('advanced editing stays out of the ordinary interface', () => {
   assert.match(source, /'data-testid': 'model-discovery-no-match'/)
   assert.match(source, /'data-testid': 'model-create-selected'/)
   // 停用只在有引用时确认；测试一律先确认。
-  assert.match(source, /plan\.kind === 'availability'/)
+  assert.match(source, /plan\?\.kind === 'availability' \? el\(Modal,/)
   assert.match(source, /'data-testid': 'model-availability-references'/)
   assert.match(source, /'data-testid': 'model-test-details'/)
 })
 test('new editing controls are localized in both languages', () => {
   const locale = readFileSync(new URL('../src/client/model-config-i18n.js', import.meta.url), 'utf8')
-  for (const key of ['field.modelId', 'modality.textInput', 'modality.imageInput', 'modality.textOutput', 'wireValue', 'testMayCharge', 'testNeedsSaved', 'disableProvider', 'disableReferences', 'selectedCount', 'hiddenPicks', 'removeHiddenPicks', 'wireEditor', 'maxTokensHelpLabel']) {
+  for (const key of ['field.modelId', 'modality.textInput', 'modality.imageInput', 'modality.textOutput', 'wireValue', 'testMayCharge', 'testNeedsSaved', 'disableProvider', 'disableReferences', 'disableModel', 'disableModelBoundary', 'actionFailed', 'dismissAction', 'error.availability-references-changed', 'error.model-availability-preview-required', 'error.model-availability-preview-unsupported', 'selectedCount', 'hiddenPicks', 'removeHiddenPicks', 'wireEditor', 'maxTokensHelpLabel']) {
     assert.equal((locale.match(new RegExp(`'models\\.smart\\.${key.replaceAll('.', '\\.')}':`, 'g')) ?? []).length, 2, `${key} must exist in zh and en`)
   }
 })

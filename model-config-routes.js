@@ -195,26 +195,36 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const session = get(sessions, sessionId)
       const access = latest(session)
       if (!routeRaw(access, session.route)?.models?.some((model) => model.id === modelId)) error('bad-model-id')
+      if (!enabled && (await references(session.route, [modelId])).length) error('model-availability-preview-required')
       const result = await providerAvailability.setModel(session.route, modelId, enabled, expected)
       notifyProviderAvailability()
       return result
     })),
-    'models3-enabled-preview': route(async ({ sessionId, enabled }) => {
+    'models3-enabled-preview': route(async ({ sessionId, enabled, modelId }) => {
       if (!providerAvailability || typeof enabled !== 'boolean') error('bad-payload')
       await providerAvailability.loading
       const session = get(sessions, sessionId)
-      latest(session)
-      const previous = providerAvailability.enabled(session.route)
-      const uses = await references(session.route)
-      const planId = remember(plans, { kind: 'availability', session, enabled, previous })
-      return { planId, route: session.route, previous, enabled, references: uses, configurationRetained: true, credentialRetained: true }
+      const access = latest(session)
+      const model = modelId !== undefined
+      if (model && (!validId(modelId) || !routeRaw(access, session.route)?.models?.some((item) => item.id === modelId))) error('bad-model-id')
+      const previous = model ? providerAvailability.modelEnabled(session.route, modelId) : providerAvailability.enabled(session.route)
+      const uses = await references(session.route, model ? [modelId] : undefined)
+      const target = model ? { modelId } : {}
+      const planId = remember(plans, { kind: 'availability', session, enabled, previous, references: uses, ...target })
+      return { planId, route: session.route, previous, enabled, references: uses, configurationRetained: true, credentialRetained: true, ...target }
     }),
     'models3-enabled-commit': route(async ({ planId }) => {
       const plan = get(plans, planId)
       if (plan.kind !== 'availability') error('unknown-plan')
       return serialize(async () => {
         latest(plan.session)
-        const result = await providerAvailability.set(plan.session.route, plan.enabled, plan.previous)
+        if (!plan.enabled) {
+          const current = await references(plan.session.route, plan.modelId === undefined ? undefined : [plan.modelId])
+          if (current.some((use) => !plan.references.some((shown) => shown.kind === use.kind && shown.provider === use.provider && shown.model === use.model))) error('availability-references-changed')
+        }
+        const result = plan.modelId === undefined
+          ? await providerAvailability.set(plan.session.route, plan.enabled, plan.previous)
+          : await providerAvailability.setModel(plan.session.route, plan.modelId, plan.enabled, plan.previous)
         plans.delete(planId)
         notifyProviderAvailability()
         return result

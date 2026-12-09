@@ -16,7 +16,7 @@ try {
   ;({ Config } = await import(pathToFileURL(root + 'dsh-llm-pi-ai/lib/index.js')))
 } catch (_) {}
 const clone = (value) => structuredClone(value)
-function makeHost(services = {}) {
+function makeHost(services = {}, loadSubagentRoute) {
   const raw = { ordinary: { survives: true }, providers: { relay: { api: 'openai-completions', baseURL: 'http://localhost/v1', models: [{ id: 'one', name: 'Inherited Name', unknown: { untouched: true } }, { id: 'two' }], unknown: 4 } } }
   const inherited = { providers: { relay: { displayName: 'Inherited Provider', defaultContextWindow: 64000 } } }
   const entry = { id: 'loader-entry', options: { id: 'pi-profile', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw }, fiber: { state: 2, uid: 'pi-owner', runtime: { Config }, config: null, ctx: { get: () => undefined } } }
@@ -37,7 +37,7 @@ function makeHost(services = {}) {
   const state = { providers: {}, removed: {}, bindings: {}, validations: {}, recovery: {} }
   const workbenchStore = { load: async () => clone(state), mutate: async (fn) => { const next = clone(state); fn(next); Object.assign(state, next) } }
   const providerAvailability = createProviderAvailability(workbenchStore)
-  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, ...services })[key] }, workbenchStore, providerAvailability, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
+  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, ...services })[key] }, workbenchStore, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
   return { raw, entry, editor, settings, state, routes, count: () => swaps }
 }
 test('installed schema exposes Gemini capability and guarded creation requires a key', { skip: !SettingsForms || !Config }, async () => {
@@ -189,6 +189,29 @@ test('installed SettingsForms: availability preview/commit retains complete prof
   const rejected = await host.routes['models3-enabled-commit'].handle({ planId: stale.value.planId })
   assert.equal(rejected.error, 'conflict')
   assert.equal(host.state.disabledProviders.relay, true)
+})
+
+test('model availability preview scopes subagent references and rejects newly added references at commit', { skip: !SettingsForms || !Config }, async () => {
+  const routing = { mode: 'custom', provider: 'relay', model: 'one', fallbacks: [] }
+  const host = makeHost({}, async () => routing)
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  const preview = (modelId) => host.routes['models3-enabled-preview'].handle({ sessionId: opened.value.sessionId, enabled: false, modelId })
+  const commit = (planId) => host.routes['models3-enabled-commit'].handle({ planId })
+  assert.equal((await preview('missing')).error, 'bad-model-id')
+  const one = await preview('one')
+  assert.deepEqual(one.value.references, [{ kind: 'subagent-route', provider: 'relay', model: 'one' }])
+  assert.equal(one.value.modelId, 'one')
+  assert.equal((await host.routes['models3-model-enabled'].handle({ sessionId: opened.value.sessionId, modelId: 'one', enabled: false, expected: true })).error, 'model-availability-preview-required')
+  const two = await preview('two')
+  assert.deepEqual(two.value.references, [])
+  assert.equal(host.state.disabledModels, undefined)
+  routing.fallbacks.push({ provider: 'relay', model: 'two' })
+  assert.equal((await commit(two.value.planId)).error, 'availability-references-changed')
+  assert.equal(host.state.disabledModels, undefined)
+  assert.equal((await commit(one.value.planId)).ok, true)
+  assert.deepEqual(host.state.disabledModels, { '["relay","one"]': true })
+  assert.equal(host.state.disabledProviders, undefined)
+  assert.equal(host.count(), 0)
 })
 
 test('installed SettingsForms: real schema writes keep unknown keys, inherited defaults and guarded revision', { skip: !SettingsForms || !Config }, async () => {

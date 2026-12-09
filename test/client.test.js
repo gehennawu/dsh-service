@@ -16981,7 +16981,7 @@ test('models page route detail edits connection and replaces the key through pre
 test('models page deletes models and providers after a preview and blocks referenced removal', async () => {
   const { calls, rpc } = models3Fixture({
     'models3-remove-preview': (payload) => (Array.isArray(payload.modelIds) && payload.modelIds.includes('m2')
-      ? { ok: true, value: { planId: 'plan-blocked', route: 'cpa', references: [{ kind: 'agent-default-model', provider: 'cpa', model: 'm2' }], blocked: true, modelsRemoved: ['m2'], credentialRetained: true, before: {} } }
+      ? { ok: true, value: { planId: 'plan-blocked', route: 'cpa', references: [{ kind: 'subagent-route', provider: 'cpa', model: 'm2' }], blocked: true, modelsRemoved: ['m2'], credentialRetained: true, before: {} } }
       : { ok: true, value: { planId: 'plan-remove', route: 'cpa', references: [], blocked: false, removeRoute: !Array.isArray(payload.modelIds), modelsRemoved: Array.isArray(payload.modelIds) ? payload.modelIds : ['m1', 'm2'], credentialRetained: true, before: {} } }),
     'models3-remove-commit': () => ({ ok: true, value: { route: 'cpa', saved: true, undoable: true, recoveryRecorded: true, credentialValueRestored: false } }),
   })
@@ -17004,14 +17004,14 @@ test('models page deletes models and providers after a preview and blocks refere
   await settle(renderer)
   assert.deepEqual(models3Calls(calls, 'models3-remove-commit')[0].payload, { planId: 'plan-remove' })
 
-  // 被主模型引用的模型：预览列出引用事实，确认按钮禁用且不写入。
+  // 被子代理引用的模型：预览列出引用事实，确认按钮禁用且不写入。
   renderer.findByTestId('model-delete-m2').props.onClick()
   await settle(renderer)
   const conflicts = deepFindId(renderer, 'model-removal-conflicts')
   assert.ok(conflicts, 'the referenced model surfaces a conflicts block')
   const conflictText = nodeText(conflicts)
   assert.match(conflictText, /无法删除：以下设置仍在引用/)
-  assert.match(conflictText, /主对话默认模型/)
+  assert.match(conflictText, /子代理主模型/)
   assert.match(conflictText, /cpa \/ m2/)
   assert.match(deepText(renderer), /请先在子代理设置或默认模型设置中更换这些引用/)
   assert.equal(deepFindId(renderer, 'model-plan-confirm').props.disabled, true, 'a referenced model cannot be removed')
@@ -18171,9 +18171,8 @@ test('models homepage availability switch with no affected references commits im
   snapshot.routes[0].enabled = true
   const { calls, rpc } = models3Fixture({
     'models3-snapshot': () => ({ ok: true, value: structuredClone(snapshot) }),
-    'models3-enabled-preview': (payload) => ({ ok: true, value: { planId: 'enabled-plan', enabled: payload.enabled, configurationRetained: true } }),
-    'models3-enabled-commit': () => { snapshot.routes[0].enabled = false; return { ok: true, value: { enabled: false } } },
-    'models3-model-enabled': (payload) => ({ ok: true, value: { modelId: payload.modelId, enabled: payload.enabled } }),
+    'models3-enabled-preview': (payload) => ({ ok: true, value: { planId: payload.modelId ?? 'enabled-plan', modelId: payload.modelId, enabled: payload.enabled, configurationRetained: true } }),
+    'models3-enabled-commit': ({ planId }) => { if (planId === 'enabled-plan') snapshot.routes[0].enabled = false; return { ok: true, value: { enabled: false } } },
   })
   const renderer = createRenderer(rpc)
   await renderer.load()
@@ -18192,7 +18191,8 @@ test('models homepage availability switch with no affected references commits im
   const snapshotsBefore = models3Calls(calls, 'models3-snapshot').length
   renderer.findByTestId('model-enabled-m1').props.onClick()
   await settle(renderer)
-  assert.deepEqual(models3Calls(calls, 'models3-model-enabled')[0].payload, { sessionId: 's-cpa', modelId: 'm1', enabled: false, expected: true })
+  assert.deepEqual(models3Calls(calls, 'models3-enabled-preview').at(-1).payload, { sessionId: 's-cpa', modelId: 'm1', enabled: false })
+  assert.deepEqual(models3Calls(calls, 'models3-enabled-commit').at(-1).payload, { planId: 'm1' })
   assert.equal(models3Calls(calls, 'models3-snapshot').length > snapshotsBefore, true, 'a successful switch refreshes the snapshot')
 })
 
@@ -18201,7 +18201,7 @@ test('models homepage availability switch confirms the affected references befor
   snapshot.routes[0].enabled = true
   const { calls, rpc } = models3Fixture({
     'models3-snapshot': () => ({ ok: true, value: structuredClone(snapshot) }),
-    'models3-enabled-preview': () => ({ ok: true, value: { planId: 'enabled-plan', enabled: false, previous: true, references: [{ kind: 'agent-default-model', provider: 'cpa', model: 'm1' }], configurationRetained: true, credentialRetained: true } }),
+    'models3-enabled-preview': () => ({ ok: true, value: { planId: 'enabled-plan', enabled: false, previous: true, references: [{ kind: 'subagent-route', provider: 'cpa', model: 'm1' }], configurationRetained: true, credentialRetained: true } }),
     'models3-enabled-commit': () => ({ ok: true, value: { enabled: false } }),
   })
   const renderer = createRenderer(rpc)
@@ -18210,13 +18210,70 @@ test('models homepage availability switch confirms the affected references befor
   renderer.findByTestId('model-route-enabled').props.onClick()
   await settle(renderer)
   assert.equal(models3Calls(calls, 'models3-enabled-commit').length, 0, 'a referenced provider never flips before confirmation')
-  const plan = nodeText(renderer.findByTestId('model-availability-references'))
-  assert.match(plan, /主对话默认模型/)
+  assert.equal(renderer.hasTest('model-availability-references'), false, 'references must not be in a card at the bottom of the page')
+  const plan = nodeText(deepFindId(renderer, 'model-availability-references'))
+  assert.match(plan, /子代理主模型/)
   assert.match(plan, /cpa \/ m1/)
   assert.match(plan, /配置与密钥保留/)
-  renderer.findByTestId('model-plan-confirm').props.onClick()
+  assert.ok(deepFind(renderer, (node) => node.props?.title === '停用渠道：cpa'))
+  deepFindId(renderer, 'model-plan-confirm').props.onClick()
   await settle(renderer)
   assert.deepEqual(models3Calls(calls, 'models3-enabled-commit')[0].payload, { planId: 'enabled-plan' })
+})
+
+test('models page shows a modal when deletion or disabling fails', async () => {
+  const { calls, rpc } = models3Fixture({
+    'models3-remove-preview': (payload) => payload.modelIds ? rpcError('last-model-undeletable') : { ok: true, value: { planId: 'remove-route', route: 'cpa', removeRoute: true } },
+    'models3-remove-commit': () => rpcError('removal-blocked'),
+    'models3-enabled-preview': () => rpcError('conflict'),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  const click = async (id) => { await deepFindId(renderer, id).props.onClick(); await settle(renderer) }
+  const assertErrorModal = async (text) => {
+    assert.equal(renderer.hasTest('model-config-error'), false, 'no bottom-of-page error')
+    assert.match(nodeText(deepFindId(renderer, 'model-action-error')), text)
+    await click('model-action-error-dismiss')
+    assert.throws(() => deepFindId(renderer, 'model-action-error'), /was not rendered/)
+  }
+  await click('model-delete-m1')
+  await assertErrorModal(/不能删除自定义渠道的最后一个模型/)
+  assert.equal(models3Calls(calls, 'models3-remove-commit').length, 0)
+  await click('model-route-menu')
+  await click('model-route-delete')
+  await click('model-plan-confirm')
+  await assertErrorModal(/子代理引用/)
+  await click('model-enabled-m1')
+  await assertErrorModal(/配置或状态已发生变化，未执行此操作/)
+  assert.equal(deepFindId(renderer, 'model-enabled-m1').props['aria-checked'], true)
+})
+
+test('models page previews exact model references and will not submit an older provider-wide plan', async () => {
+  let olderHost = false
+  const { calls, rpc } = models3Fixture({
+    'models3-enabled-preview': () => ({ ok: true, value: { planId: 'preview', enabled: false, ...(olderHost ? {} : { modelId: 'm1' }), references: [{ kind: 'subagent-fallback', provider: 'cpa', model: 'm1' }] } }),
+    'models3-enabled-commit': () => ({ ok: true, value: { enabled: false, modelId: 'm1' } }),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  const click = async (id) => { await deepFindId(renderer, id).props.onClick(); await settle(renderer) }
+  await click('model-enabled-m1')
+  assert.match(nodeText(deepFindId(renderer, 'model-availability-references')), /子代理回退模型.*cpa \/ m1/)
+  assert.ok(deepFind(renderer, (node) => node.props?.title === '停用模型：m1'))
+  await click('model-disable-cancel')
+  assert.equal(models3Calls(calls, 'models3-enabled-commit').length, 0)
+  olderHost = true
+  await click('model-enabled-m1')
+  assert.match(nodeText(deepFindId(renderer, 'model-action-error')), /不支持按模型预览/)
+  assert.equal(models3Calls(calls, 'models3-enabled-commit').length, 0)
+  await click('model-action-error-dismiss')
+  olderHost = false
+  await click('model-enabled-m1')
+  await click('model-plan-confirm')
+  assert.equal(models3Calls(calls, 'models3-enabled-commit').length, 1)
+  assert.equal(deepFindId(renderer, 'model-enabled-m1').props['aria-checked'], false)
 })
 
 test('models homepage keeps a vertical accordion and switches provider details on click', async () => {

@@ -105,7 +105,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       const check = () => !current.current.dirty || typeof window !== 'undefined' && typeof window.confirm === 'function' && window.confirm(current.current.tr('models.smart.leave'))
       dirtyGuards.add(check)
       const beforeUnload = (event) => { if (current.current.dirty) { event.preventDefault(); event.returnValue = '' } }
-      const escape = (event) => { if (event.key === 'Escape' && current.current.dirty && !check()) { event.preventDefault(); event.stopImmediatePropagation?.() } }
+      const escape = (event) => {
+        if (event.key !== 'Escape' || !current.current.dirty) return
+        const dialog = event.target?.closest?.('[role="dialog"][aria-modal="true"]')
+        if (dialog && !dialog.matches('[data-shortcut-modal="settings"]')) return
+        if (!check()) { event.preventDefault(); event.stopImmediatePropagation?.() }
+      }
       const shellLeave = (event) => {
         if (!current.current.dirty || typeof document === 'undefined') return
         const panel = document.querySelector?.('[role="dialog"][data-shortcut-modal="settings"]')
@@ -172,11 +177,16 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       el('dd', { style: { margin: 0, fontSize: '13px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, typeof entry === 'object' ? JSON.stringify(entry, null, 2) : String(entry))
     )))
   }
+  const errorStyle = { color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', margin: '8px 0', overflowWrap: 'anywhere' }
+  function errorMessage(tr, error) {
+    const key = 'models.smart.error.' + error
+    const message = tr(key)
+    return message === key ? tr('models.smart.error.generic').replace('{code}', error) : message
+  }
   function ErrorText({ error }) {
     const tr = useTranslation()
     if (!error) return null
-    const key = 'models.smart.error.' + error
-    return el('p', { role: 'alert', 'data-testid': 'model-config-error', style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', margin: '8px 0', overflowWrap: 'anywhere' } }, tr(key) === key ? tr('models.smart.error.generic').replace('{code}', error) : tr(key))
+    return el('p', { role: 'alert', 'data-testid': 'model-config-error', style: errorStyle }, errorMessage(tr, error))
   }
 
   // 基础调用失败的可见摘要：只列有界、已脱敏的字段，不改写为「成功」。
@@ -688,6 +698,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [draft, setDraft] = useState(null)
     const [model, setModel] = useState(null)
     const [error, setError] = useState('')
+    const [actionError, setActionError] = useState('')
     const [notice, setNotice] = useState('')
     const [testRunning, setTestRunning] = useState(null)
     const [testElapsed, setTestElapsed] = useState(0)
@@ -733,11 +744,31 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const fields = routeFields
     const prepare = async (endpoint, payload, kind) => {
       setError('')
+      const report = kind === 'remove' ? setActionError : setError
       try {
         const res = await rpcCall(endpoint, payload)
-        if (!res.ok) setError(res.error)
+        if (!res.ok) report(res.error)
         else setPlan({ ...res.value, kind })
-      } catch (_) { setError('operation-failed') }
+      } catch (_) { report('operation-failed') }
+    }
+    const commitAvailability = async (preview) => {
+      const result = await rpcCall('models3-enabled-commit', { planId: preview.planId })
+      if (!result.ok) { setActionError(result.error); return }
+      if (preview.modelId !== undefined) {
+        setOpened((current) => ({ ...current, modelAvailability: [...(current.modelAvailability ?? []).filter((model) => model.id !== preview.modelId), { id: preview.modelId, enabled: preview.enabled }] }))
+      }
+      reload()
+    }
+    const changeAvailability = async (enabled, modelId) => {
+      setEnabledHelp(null); setBusy(true); setError('')
+      try {
+        const preview = await rpcCall('models3-enabled-preview', { sessionId: opened.sessionId, enabled, ...(modelId === undefined ? {} : { modelId }) })
+        if (!preview.ok) { setActionError(preview.error); return }
+        // A host running the older endpoint ignores modelId and returns a provider-wide plan.
+        if (preview.value.modelId !== modelId) { setActionError('model-availability-preview-unsupported'); return }
+        if (!enabled && preview.value.references?.length) { setPlan({ ...preview.value, kind: 'availability' }); return }
+        await commitAvailability(preview.value)
+      } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
     }
     const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
 
@@ -761,19 +792,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             onMouseEnter: (event) => setEnabledHelp({ x: event.clientX, y: event.clientY }), onMouseMove: (event) => setEnabledHelp({ x: event.clientX, y: event.clientY }), onMouseLeave: () => setEnabledHelp(null),
             onFocus: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setEnabledHelp({ x: rect.right, y: rect.bottom }) }, onBlur: () => setEnabledHelp(null),
             onKeyDown: (event) => { if (event.key === 'Escape') setEnabledHelp(null) },
-            onClick: async () => {
-              setEnabledHelp(null); setBusy(true); setError('')
-              try {
-                const nextEnabled = row.enabled === false
-                const preview = await rpcCall('models3-enabled-preview', { sessionId: opened.sessionId, enabled: nextEnabled })
-                if (!preview.ok) { setError(preview.error); return }
-                // 停用会影响主对话/子代理引用：有引用时先展示后果再确认；启用与无引用停用保持一键。
-                const references = preview.value.references ?? []
-                if (!nextEnabled && references.length > 0) { setPlan({ ...preview.value, kind: 'availability' }); return }
-                const result = await rpcCall('models3-enabled-commit', { planId: preview.value.planId })
-                if (!result.ok) setError(result.error); else reload()
-              } catch (_) { setError('operation-failed') } finally { setBusy(false) }
-            },
+             onClick: () => changeAvailability(row.enabled === false),
           }),
           enabledHelp ? el('div', { role: 'tooltip', 'data-testid': 'model-route-enabled-help', style: { position: 'fixed', zIndex: 1000, left: Math.max(12, enabledHelp.x - Math.min(300, enabledHelp.x - 12)), top: Math.min(enabledHelp.y + 16, window.innerHeight - 100), width: Math.max(0, Math.min(300, enabledHelp.x - 12)), boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere', pointerEvents: 'none' } }, tr('models.smart.enableBoundary')) : null,
           el(Button, { id: 'model-route-menu', 'aria-label': tr('models.smart.providerActions'), 'aria-expanded': menuOpen, 'aria-haspopup': 'menu', compact: true, onClick: () => setMenuOpen(!menuOpen) }, '⋯'),
@@ -900,18 +919,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                 testId: 'model-enabled-' + item.id,
                 ariaLabel: tr('models.smart.modelEnabled') + ' ' + item.id,
                 disabled: busy,
-                onClick: async () => {
-                  const expected = opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false
-                  setBusy(true); setError('')
-                  try {
-                    const result = await rpcCall('models3-model-enabled', { sessionId: opened.sessionId, modelId: item.id, enabled: !expected, expected })
-                    if (!result.ok) setError(result.error)
-                    else {
-                      setOpened({ ...opened, modelAvailability: [...(opened.modelAvailability ?? []).filter((model) => model.id !== item.id), { id: item.id, enabled: !expected }] })
-                      reload()
-                    }
-                  } catch (_) { setError('operation-failed') } finally { setBusy(false) }
-                },
+                 onClick: () => changeAvailability(opened.modelAvailability?.find((model) => model.id === item.id)?.enabled === false, item.id),
               })
             )
           )
@@ -937,16 +945,17 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       plan?.kind === 'remove' ? el(Modal, {
         open: true, title: tr(plan.removeRoute ? 'models.smart.deleteRoute' : 'models.smart.deleteModelTitle'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
-          el(Button, { disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+           el(Button, { 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
           el(Button, { id: 'model-plan-confirm', danger: true, disabled: busy || plan.blocked, onClick: async (event) => {
             event?.stopPropagation?.()
-            setBusy(true); setError('')
+             if (busy || plan.blocked) return
+             setBusy(true); setError('')
             try {
               const res = await rpcCall('models3-remove-commit', { planId: plan.planId })
-              if (!res.ok) { setError(res.error); setPlan(null) }
+               if (!res.ok) { setActionError(res.error); setPlan(null) }
               else if (plan.removeRoute) { setPlan(null); reload(); onBack() }
                else { setPlan(null); await load(); if (onModelsChanged) onModelsChanged(row); else reload() }
-            } catch (_) { setError('operation-failed'); setPlan(null) } finally { setBusy(false) }
+             } catch (_) { setActionError('operation-failed'); setPlan(null) } finally { setBusy(false) }
           } }, tr('models.smart.remove'))),
       }, el('div', { 'data-testid': 'model-plan' },
         el('p', { style: { fontSize: '14px', margin: '0 0 12px' } }, tr(plan.removeRoute ? 'models.smart.deleteRoutePrompt' : 'models.smart.deleteModelPrompt')),
@@ -957,43 +966,54 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           el('ul', { style: { margin: '8px 0', paddingLeft: '20px' } }, ...plan.references.map((reference, index) => el('li', { key: index }, tr('models.smart.referenceKind.' + reference.kind) + '：', el('code', null, reference.provider + ' / ' + reference.model)))),
           el('p', { style: { margin: '8px 0' } }, tr('models.smart.resolveRemovalConflicts'))) : null,
         plan.blocked ? el('p', { role: 'alert', style: { ...muted, color: 'var(--dsw-alias-state-error-primary)' } }, tr('models.smart.error.removal-blocked')) : null
-      )) : plan ? el('section', { style: { ...subCard, marginTop: '12px' }, 'data-testid': 'model-plan' },
-        el('h4', { style: { margin: '0 0 6px 0', fontSize: '13px' } }, tr(plan.kind === 'test' ? 'models.smart.test' : plan.kind === 'availability' ? 'models.smart.disableProvider' : 'models.smart.consequences')),
-        el('p', { style: { ...muted, overflowWrap: 'anywhere' } }, plan.route || row.displayName),
-        // 停用渠道：宿主已算出主对话/子代理引用，必须逐条展示后再确认。
-        plan.kind === 'availability' ? el('div', { 'data-testid': 'model-availability-references' },
-          el('p', { style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.disableBoundary')),
-          (plan.references ?? []).length > 0 ? el('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', overflowWrap: 'anywhere' } },
-            el('b', null, tr('models.smart.disableReferences')),
-            el('ul', { style: { margin: '8px 0', paddingLeft: '20px' } }, ...(plan.references ?? []).map((reference, index) => el('li', { key: index }, tr('models.smart.referenceKind.' + reference.kind) + '：', el('code', null, reference.provider + ' / ' + reference.model))))) : null,
-          el('p', { style: muted }, tr('models.smart.credentialRetained'))) : null,
+       )) : plan?.kind === 'availability' ? el(Modal, {
+         open: true, title: tr(plan.modelId === undefined ? 'models.smart.disableProviderTitle' : 'models.smart.disableModelTitle').replace('{target}', () => plan.modelId ?? (plan.route || row.route)),
+         closeLabel: tr('models.smart.dismissAction'), onClose: () => { if (!busy) setPlan(null) },
+         footer: el(React.Fragment, null,
+           el(Button, { id: 'model-disable-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+           el(Button, { id: 'model-plan-confirm', danger: true, disabled: busy, onClick: async () => {
+             if (busy) return
+             setBusy(true)
+             try { await commitAvailability(plan) }
+             catch (_) { setActionError('operation-failed') }
+             finally { setPlan(null); setBusy(false) }
+           } }, tr(plan.modelId === undefined ? 'models.smart.disableProvider' : 'models.smart.disableModel'))),
+       }, el('div', { 'data-testid': 'model-availability-references', style: { overflowWrap: 'anywhere' } },
+         el('p', { style: { ...muted, margin: '0 0 6px' } }, tr(plan.modelId === undefined ? 'models.smart.disableBoundary' : 'models.smart.disableModelBoundary')),
+         el('b', null, tr('models.smart.disableReferences')),
+         el('ul', { style: { margin: '8px 0', paddingInlineStart: '20px' } }, ...(plan.references ?? []).map((reference, index) => el('li', { key: index }, tr('models.smart.referenceKind.' + reference.kind) + '：', el('code', null, reference.provider + ' / ' + reference.model))))
+       )) : plan ? el('section', { style: { ...subCard, marginTop: '12px' }, 'data-testid': 'model-plan' },
+         el('h4', { style: { margin: '0 0 6px 0', fontSize: '13px' } }, tr(plan.kind === 'test' ? 'models.smart.test' : 'models.smart.consequences')),
+         el('p', { style: { ...muted, overflowWrap: 'anywhere' } }, plan.route || row.displayName),
         // 真实调用：固定内容、token 上限、超时与计费边界。
         plan.kind === 'test' ? el('div', { 'data-testid': 'model-test-details' },
           el('p', { style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.testBoundary')),
           el('code', { style: { fontSize: '12px', display: 'block', marginBottom: '4px', overflowWrap: 'anywhere' } }, (plan.text ?? 'ping') + ' · maxTokens=' + plan.maxTokens + ' · ' + plan.timeoutMs + 'ms'),
           plan.mayCharge === true ? el('small', { style: { ...muted, display: 'block' } }, tr('models.smart.testMayCharge')) : null) : null,
-        plan.kind !== 'availability' && plan.kind !== 'test' ? el('p', { style: muted }, tr('models.smart.credentialRetained')) : null,
+         plan.kind !== 'test' ? el('p', { style: muted }, tr('models.smart.credentialRetained')) : null,
         el('div', { style: actions },
           el(Button, { id: 'model-plan-confirm', danger: plan.kind === 'remove', disabled: plan.blocked || busy, onClick: async () => {
             const kind = plan.kind
             setBusy(true); setError('')
             if (kind === 'test') { setTestElapsed(0); setTestRunning({ modelId: plan.modelId, startedAt: Date.now() }) }
             try {
-              const res = await rpcCall('models3-' + (kind === 'test' ? 'test' : kind === 'availability' ? 'enabled' : kind === 'credential' ? 'credential' : kind === 'remove' ? 'remove' : 'restore') + '-commit', { planId: plan.planId, ...(kind === 'credential' ? { key } : {}) })
+               const res = await rpcCall('models3-' + (kind === 'test' ? 'test' : kind === 'credential' ? 'credential' : 'restore') + '-commit', { planId: plan.planId, ...(kind === 'credential' ? { key } : {}) })
               setPlan(null)
               if (!res.ok) setError(res.error)
               else if (res.value.configurationFailed) { setKey(''); setNotice(tr('models.smart.keyPartial')) }
               else if (kind === 'test') { if (res.value.ok) setNotice(tr('models.smart.testPassed')); else setError(testFailureText(tr, res.value)) }
-              else if (kind === 'availability') { reload() }
-              else if (kind === 'remove' && !plan.modelsRemoved?.length) { reload(); onBack() }
-              else saved()
+               else saved()
             } catch (_) { setPlan(null); setError('operation-failed') } finally { setTestRunning(null); setBusy(false) }
           } }, tr('models.smart.confirm')),
           el(Button, { disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel'))
         )
       ) : null,
 
-      el(ErrorText, { error }),
+       actionError ? el(Modal, {
+         open: true, title: tr('models.smart.actionFailed'), closeLabel: tr('models.smart.dismissAction'), onClose: () => setActionError(''),
+         footer: el(Button, { id: 'model-action-error-dismiss', 'data-modal-autofocus': '', variant: 'primary', onClick: () => setActionError('') }, tr('models.smart.dismissAction')),
+       }, el('p', { role: 'alert', 'data-testid': 'model-action-error', style: errorStyle }, errorMessage(tr, actionError === 'conflict' ? 'action-conflict' : actionError))) : null,
+       el(ErrorText, { error }),
       notice ? el('p', { role: 'status', style: { color: notice === tr('models.smart.testFailed') ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)', fontSize: '13px' } }, notice) : null,
 
       testRunning ? el('p', { role: 'status', 'aria-live': 'polite', 'data-testid': 'model-test-progress', style: { ...muted, fontSize: '13px', overflowWrap: 'anywhere' } }, testRunning.modelId + ' · ' + tr('models.smart.testing').replace('{seconds}', String(testElapsed))) : null,
