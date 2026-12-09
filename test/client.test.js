@@ -16572,6 +16572,49 @@ test('models page surfaces a failed snapshot and recovers on refresh', async () 
   assert.equal(renderer.findAllByTestIdPrefix('model-route-open-').length, 2, 'a successful refresh repopulates the list')
 })
 
+test('models page flags an invalid provider ID as it is typed', async () => {
+  const { calls, rpc } = models3Fixture()
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsPage(renderer)
+  renderer.findByTestId('model-route-create').props.onClick()
+  await settle(renderer)
+
+  const field = () => byAria(renderer, '渠道标识（小写字母、数字、连字符）')
+  const save = () => renderer.findByTestId('model-create-save')
+  assert.equal(renderer.hasTest('model-create-id-error'), false, 'opening a blank form does not show an error')
+  for (const value of ['CDASD', '1abc', 'a_b', '中文', 'a b', 'abc--def', 'abc-', 'a'.repeat(65)]) {
+    field().props.onChange({ target: { value } })
+    await settle(renderer)
+    assert.equal(field().props['aria-invalid'], true, `flags ${value} before save`)
+    const error = renderer.findByTestId('model-create-id-error')
+    assert.equal(renderer.findByTestId('model-create-id-feedback').props.id, field().props['aria-describedby'])
+    assert.match(nodeText(error), /以小写字母开头/)
+    assert.equal(save().props.disabled, true)
+  }
+  // A complete draft still cannot reach preview, even if the click handler is called directly.
+  byAria(renderer, 'API地址').props.onChange({ target: { value: 'https://relay.example/v1' } })
+  byAria(renderer, '手动模型 ID（空白或逗号分隔）').props.onChange({ target: { value: 'one' } })
+  await settle(renderer)
+  await save().props.onClick()
+  assert.equal(models3Calls(calls, 'models3-create-preview').length, 0)
+  assert.equal(models3Calls(calls, 'models3-create-commit').length, 0)
+
+  field().props.onChange({ target: { value: 'cdasd-2' } })
+  await settle(renderer)
+  assert.ok(!field().props['aria-invalid'])
+  assert.equal(renderer.hasTest('model-create-id-error'), false)
+  assert.equal(save().props.disabled, false)
+
+  field().props.onChange({ target: { value: '' } })
+  byAria(renderer, '渠道显示名称').props.onChange({ target: { value: 'Draft' } })
+  await settle(renderer)
+  await save().props.onClick()
+  await settle(renderer)
+  assert.match(nodeText(renderer.findByTestId('model-create-id-error')), /请输入渠道标识/)
+  assert.equal(models3Calls(calls, 'models3-create-preview').length, 0)
+})
+
 test('models page creates a custom provider through preview and commit, then opens it', async () => {
   let created = false
   const extra = { route: 'relay2', displayName: 'Relay Two', source: 'custom', configured: true, modelCount: 2, runtimeLoaded: true, lastValidation: null }

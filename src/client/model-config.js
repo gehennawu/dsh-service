@@ -1027,6 +1027,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [discovering, setDiscovering] = useState(false)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
+    // Match models3-create-preview on the trimmed value sent to the host.
+    const routeId = id.trim()
+    const routeIdValid = routeId.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(routeId)
+    const routeIdError = !routeId && (id || error === 'route-id-required') ? 'models.smart.routeIdRequired'
+      : (id && !routeIdValid) || error === 'bad-route' ? 'models.smart.routeIdInvalid' : null
+    const routeIdErrorId = 'dshsvc-model-create-id-error'
     const dirty = !!(id || name || url || key || ids || picked.length > 0 || api !== 'openai-completions')
     useLeaveGuard(dirty, tr)
 
@@ -1102,8 +1108,18 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       // Identity & URL Grid
       el('div', { style: grid2 },
         el('div', null,
-          el('label', { style: labelStyle }, tr('models.smart.routeId')),
-          el('input', { style: inputStyle, value: id, 'aria-label': tr('models.smart.routeId'), placeholder: 'deepseek, openai...', onChange: changed(setId) })
+          el('label', { style: labelStyle, htmlFor: 'dshsvc-model-create-id' }, tr('models.smart.routeId')),
+          el('input', {
+            id: 'dshsvc-model-create-id',
+            style: routeIdError ? { ...inputStyle, borderColor: 'var(--dsw-alias-state-error-primary)' } : inputStyle,
+            value: id, 'aria-label': tr('models.smart.routeId'), 'aria-invalid': routeIdError ? true : undefined,
+            'aria-describedby': routeIdError ? routeIdErrorId : undefined, 'aria-required': true,
+            autoCapitalize: 'none', spellCheck: false, placeholder: 'my-provider-2', onChange: changed(setId),
+          }),
+          el('div', { id: routeIdErrorId, 'aria-live': 'polite', 'data-testid': 'model-create-id-feedback' }, routeIdError ? el('p', {
+            'data-testid': 'model-create-id-error',
+            style: { ...muted, color: 'var(--dsw-alias-state-error-primary)', margin: '4px 0 0' },
+          }, tr(routeIdError)) : null)
         ),
         el('div', null,
           el('label', { style: labelStyle }, tr('models.smart.field.displayName')),
@@ -1160,7 +1176,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       ),
 
       dirty ? el('p', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-      el(Button, { id: 'model-create-save', disabled: !dirty || saving, variant: dirty ? 'primary' : 'neutral', onClick: async () => {
+      el(Button, { id: 'model-create-save', disabled: !dirty || saving || !!routeIdError, variant: dirty ? 'primary' : 'neutral', onClick: async () => {
+        if (!routeIdValid) { if (!routeId) setError('route-id-required'); return }
         if (!protocols.includes(api)) { setError('protocol-unsupported'); return }
         if (api === 'google-generative-ai' && !key.trim()) { setError('gemini-key-required'); return }
         const allIds = [...new Set([...picked, ...ids.split(/[\s,]+/).filter(Boolean)])]
@@ -1169,18 +1186,18 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         try {
           const models = allIds.map((modelId) => ({ id: modelId }))
           const payload = {
-            route: id.trim(),
-            profile: { displayName: name.trim() || id.trim(), api, baseURL: url.trim(), models },
+            route: routeId,
+            profile: { displayName: name.trim() || routeId, api, baseURL: url.trim(), models },
             ...(key.trim() ? { key: key.trim() } : {}),
           }
           const prepared = await rpcCall('models3-create-preview', payload)
           if (!prepared.ok) { setError(prepared.error); return }
           const res = await rpcCall('models3-create-commit', { planId: prepared.value.planId })
           if (!res.ok) setError(res.error)
-          else onCreated(id.trim())
+          else onCreated(routeId)
         } catch (_) { setError('operation-failed') } finally { setSaving(false) }
       } }, tr('models.smart.save')),
-      el(ErrorText, { error: error === 'noModelsSelected' ? tr('models.smart.noModelsSelected') : error })
+      el(ErrorText, { error: error === 'route-id-required' || error === 'bad-route' ? '' : error === 'noModelsSelected' ? tr('models.smart.noModelsSelected') : error })
     )
   }
 
