@@ -1193,7 +1193,7 @@
         const [showAll, setShowAll] = useState(false)
         const provider = directoryState?.current?.provider ?? null
         const currentModel = directoryState?.current?.model ?? null
-        const row = provider !== null ? (quota.providers || []).find((entry) => entry.provider === provider && entry.adapted === true) : null
+        const row = provider !== null ? (quota.providers || []).find((entry) => entry.provider === provider && entry.adapted === true && entry.enabled !== false) : null
         const allWindows = Array.isArray(row?.windows) ? row.windows : []
 
         // 当提供方是 cliproxy (CPA) 时，根据当前会话模型推断上游（Claude / Gemini / Codex）
@@ -1244,7 +1244,7 @@
         useEffect(() => {
           if (provider === null) return
           const matchedRow = (quota.providers || []).find((entry) => entry.provider === provider && entry.adapted === true)
-          const needsData = matchedRow === undefined || (Array.isArray(matchedRow.windows) === false && matchedRow.refreshing !== true && matchedRow.errorCode === undefined)
+          const needsData = matchedRow === undefined || (matchedRow.enabled !== false && Array.isArray(matchedRow.windows) === false && matchedRow.refreshing !== true && matchedRow.errorCode === undefined)
           if (needsData && !quotaRefetchRequested.current.has(provider)) {
             quotaRefetchRequested.current.add(provider)
             fetchQuotaSnapshot({ providers: [provider] })
@@ -4364,6 +4364,19 @@
         // v0.39 卡片分区（确认规格：身份 → 核心余额 → 最紧窗口 → 重置 → 折叠配置）。
         // 配置区（凭据入口/类型切换/手动重置录入）按卡折叠，一次只开一张。
         const [advancedOpen, setAdvancedOpen] = useState(null)
+        const [quotaActionsOpen, setQuotaActionsOpen] = useState(null)
+        const quotaActionsRef = useRef(null)
+        useEffect(() => {
+          if (quotaActionsOpen === null || typeof document === 'undefined') return undefined
+          const closeOutside = (event) => {
+            if (!quotaActionsRef.current?.contains(event.target)) setQuotaActionsOpen(null)
+          }
+          document.addEventListener('pointerdown', closeOutside, true)
+          return () => document.removeEventListener('pointerdown', closeOutside, true)
+        }, [quotaActionsOpen])
+        const [quotaDeleteTarget, setQuotaDeleteTarget] = useState(null)
+        const [quotaCardPending, setQuotaCardPending] = useState(null)
+        const [quotaCardError, setQuotaCardError] = useState(null)
         // v0.20 免次数：草稿只有到期时间与名称；添加成功后清空并保持打开，方便连续追加多条。
         const [cardDraft, setCardDraft] = useState({ expiresAt: '', label: '' })
         // 重置卡编辑器按 (provider, account) 定位：CLIProxyAPI 一行多账号，每个 codex 账号各自记事。
@@ -4411,7 +4424,7 @@
               return
             }
             closeCredEditor()
-            await refreshProvider(providerName)
+            await refreshAfterQuotaEdit(providerName)
           } catch (_) {
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           }
@@ -4424,7 +4437,7 @@
               setConfigError(credentialFailCopy(res))
               return
             }
-            await refreshProvider(providerName)
+            await refreshAfterQuotaEdit(providerName)
           } catch (_) {
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           }
@@ -4474,7 +4487,7 @@
                 setConfigError(translate('quota.refresh.cooldown', { time: formatClockTime(res.nextAllowedAt) }))
                 return
               }
-              setConfigError(code === 'unknown-provider' ? translate('quota.unknownProvider') : code === 'not-adapted' ? translate('quota.unadapted') : translate('quota.saveFailed', { error: code }))
+               setConfigError(code === 'unknown-provider' ? translate('quota.unknownProvider') : code === 'not-adapted' ? translate('quota.unadapted') : code === 'quota-paused' ? translate('quota.card.paused') : translate('quota.saveFailed', { error: code }))
               return
             }
             await fetchQuotaSnapshot({ scope: 'all' })
@@ -4495,10 +4508,35 @@
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           }
         }
+        const refreshAfterQuotaEdit = (provider) => providers.find((row) => row.provider === provider)?.enabled === false
+          ? fetchQuotaSnapshot({ providers: [] })
+          : refreshProvider(provider)
         // kind 传 null = 显式停用（宿主存 null，baseURL 可推断也不外呼）。
         const adaptProvider = (providerName, kind) => requestQuotaConfig({ provider: providerName, kind })
         // 删掉手动覆盖键，回退 baseURL 自动推断。
         const clearAdaptedKind = (providerName) => requestQuotaConfig({ provider: providerName, clear: true })
+        const updateQuotaCard = async (provider, change) => {
+          if (quotaCardPending !== null) return
+          setQuotaCardPending(provider)
+          setQuotaCardError(null)
+          try {
+            const res = await rpcCall('quota-config', { provider, ...change })
+            if (res?.ok !== true) {
+              setQuotaCardError({ provider, text: translate('quota.saveFailed', { error: String(res?.error ?? '') }) })
+              return
+            }
+            if (change.kind === null) {
+              setQuotaDeleteTarget(null)
+              setAdvancedOpen((current) => current === provider ? null : current)
+              if (credEditor?.provider === provider) closeCredEditor()
+              if (cardEditor?.provider === provider) setCardEditor(null)
+              if (realmCapDraft?.provider === provider) setRealmCapDraft(null)
+            }
+            await fetchQuotaSnapshot({ providers: change.enabled === true ? [provider] : [] })
+          } catch (_) {
+            setQuotaCardError({ provider, text: translate('quota.saveFailed', { error: 'network' }) })
+          } finally { setQuotaCardPending(null) }
+        }
         // 油表分母（每日模型量）在额度页配置：输入框按 M tokens 展示（用户口径「200M」），
         // 提交前乘 1e6 换成绝对值——宿主侧只认 tokens，不认单位字符串。
         const [realmCapDraft, setRealmCapDraft] = useState(null)
@@ -4540,7 +4578,7 @@
             }
             setRealmCapDraft(null)
             // 分母变了：宿主节流里缓存的是旧口径窗口，必须再打一次上游才会按新分母归一。
-            await refreshProvider(providerName)
+            await refreshAfterQuotaEdit(providerName)
           } catch (_) {
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           } finally {
@@ -4556,7 +4594,7 @@
               return
             }
             setRealmCapDraft(null)
-            await refreshProvider(providerName)
+            await refreshAfterQuotaEdit(providerName)
           } catch (_) {
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           }
@@ -4574,7 +4612,7 @@
           if (cardsSavedTipTimer.current !== null) cardsSavedTipTimer.current()
           cardsSavedTipTimer.current = null
         }, [])
-        // 卡片分区（v0.20）：只展示已适配供应商；未适配/已停用的不渲染灰行，统一收进底部「手动适配」行。
+        // 已适配的暂停卡仍保留；未适配或已删除的卡收进底部「手动适配」行。
         const adaptedRows = applyQuotaCardOrder(providers.filter((row) => row.adapted === true), cardOrder)
         const hiddenCardSet = new Set(cardHidden)
         const visibleCardRows = adaptedRows.filter((row) => !hiddenCardSet.has(row.provider))
@@ -4781,7 +4819,7 @@
               ? React.createElement('p', { 'data-testid': 'quota-cards-all-hidden', style: hint }, translate('quota.order.allHidden'))
               : React.createElement('div', { 'data-testid': 'quota-card-list', style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                 visibleCardRows.map((row, index) => {
-                  const nameNode = React.createElement('span', { style: { fontWeight: 600, fontSize: '12px', overflowWrap: 'anywhere' } },
+                   const nameNode = React.createElement('span', { style: { fontWeight: 600, fontSize: '12px', minWidth: 0, overflowWrap: 'anywhere' } },
                     // 渠道名前的厂家小图标：与对话框同源解析（mono mask / 彩色 background），
                     // 未命中渠道返回 null 不渲染、不占位；inline-block 参与行内排版，长名照常折行。
                     // 与对话框同受 modelProviderIcons 开关管辖（关闭即全量摘除，卡片不留半截装饰）。
@@ -5033,10 +5071,12 @@
                   const peakTimeline = peakSchedule !== null
                     ? React.createElement(QuotaPeakTimeline, { key: 'peak-timeline', showCaption: true, schedule: peakSchedule })
                     : null
-                  return React.createElement('div', { key: row.provider, 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)' } },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px' } },
+                   const enabled = row.enabled !== false
+                   const actionsOpen = quotaActionsOpen === row.provider
+                   return React.createElement('div', { key: row.provider, 'data-quota-card': '', 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)' } },
+                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' } },
                       nameNode,
-                      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px' } },
+                       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 } },
                         // 排序与显隐统一收进上方管理面板（形状照搬设置栏标签页），
                         // 卡片头部不再常驻 ↑↓，避免「平时就挂着小钮」。
                         // 手动刷新：SVG 图标按钮，点击强制该 provider 重拉上游；在途时置灰防重入。
@@ -5045,24 +5085,63 @@
                           'data-testid': `quota-refresh-${row.provider}`,
                           'aria-label': row.manualOnly === true ? translate('quota.refresh.manual') : translate('quota.refresh'),
                           title: row.manualOnly === true ? translate('quota.refresh.manual') : translate('quota.refresh'),
-                          disabled: row.refreshing === true,
+                           disabled: !enabled || row.refreshing === true || quotaCardPending === row.provider,
                           onClick: () => refreshProvider(row.provider),
                           style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px', border: 'none', background: 'transparent', color: row.refreshing === true ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)', cursor: row.refreshing === true ? 'default' : 'pointer', opacity: row.refreshing === true ? 0.45 : 1 },
                         }, React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true }, React.createElement('path', { d: 'M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.77L13 11h7V4l-2.35 2.35z' }))),
-                        typeof row.fetchedAt === 'number'
-                          ? React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.updated', { time: formatClockTime(row.fetchedAt) }))
-                          : null)),
-                    body,
-                    ...(peakTimeline !== null ? [peakTimeline] : []),
-                    // 配置折叠钮（凭据/类型切换/手录重置都收进折叠区）。
-                    React.createElement('div', { key: 'advanced-toggle-row', style: { display: 'flex', marginTop: '2px' } },
-                      React.createElement('button', {
-                        type: 'button',
-                        'data-testid': `quota-advanced-toggle-${row.provider}`,
-                        'aria-expanded': String(isAdvanced),
-                        onClick: () => setAdvancedOpen(isAdvanced ? null : row.provider),
-                        className: svcButtonClass('ghost', 'xs'),
-                      }, `${isAdvanced ? '▾' : '▸'} ${translate('quota.advanced')}`)),
+                         React.createElement(SvcSwitch, {
+                           testId: `quota-enabled-${row.provider}`, checked: enabled, disabled: quotaCardPending !== null,
+                           ariaLabel: `${translate('quota.card.queryEnabled')} · ${row.displayName || row.provider}`,
+                           title: translate(enabled ? 'quota.card.pause' : 'quota.card.resume'),
+                           onClick: () => updateQuotaCard(row.provider, { enabled: !enabled }),
+                         }),
+                         React.createElement('div', {
+                           ref: actionsOpen ? quotaActionsRef : undefined,
+                           style: { position: 'relative' },
+                           onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setQuotaActionsOpen(null) },
+                           onKeyDown: (event) => {
+                             if (!actionsOpen || event.key !== 'Escape') return
+                             event.stopPropagation(); setQuotaActionsOpen(null)
+                             event.currentTarget.querySelector('button')?.focus()
+                           },
+                         }, React.createElement('button', {
+                           type: 'button', 'data-quota-card-menu': '', 'data-testid': `quota-actions-${row.provider}`, 'aria-expanded': actionsOpen,
+                           'aria-label': `${translate('quota.card.actions')} · ${row.displayName || row.provider}`,
+                           title: translate('quota.card.actions'), className: svcButtonClass('ghost', 'xs'), style: { minWidth: '24px', minHeight: '24px' },
+                           onClick: () => setQuotaActionsOpen(actionsOpen ? null : row.provider),
+                         }, React.createElement('span', { style: { fontSize: '16px', lineHeight: 1 }, 'aria-hidden': true }, '⋯')), actionsOpen ? React.createElement('div', {
+                           role: 'group', 'aria-label': translate('quota.card.actions'),
+                           style: { position: 'absolute', top: 'calc(100% + 4px)', insetInlineEnd: 0, zIndex: 2, minWidth: '110px', display: 'grid', padding: '4px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-overlay)', boxShadow: '0 6px 18px var(--dsw-alias-bg-mask-drop)' },
+                         }, React.createElement('button', {
+                           type: 'button', 'data-testid': `quota-advanced-toggle-${row.provider}`, 'aria-expanded': isAdvanced,
+                           className: svcButtonClass('ghost', 'xs'), style: { minHeight: '24px', whiteSpace: 'nowrap', borderColor: 'transparent' }, onClick: (event) => {
+                             const trigger = event?.currentTarget?.parentElement?.previousElementSibling
+                             setAdvancedOpen(isAdvanced ? null : row.provider); setQuotaActionsOpen(null)
+                             if (isAdvanced) trigger?.focus()
+                             else if (trigger) Promise.resolve().then(() => {
+                               const config = trigger.closest('[data-quota-card]')?.querySelector('[data-quota-config-close]')
+                               config?.focus()
+                             })
+                           },
+                         }, translate(isAdvanced ? 'quota.card.closeConfig' : 'quota.advanced')), React.createElement('button', {
+                           type: 'button', 'data-testid': `quota-delete-${row.provider}`, disabled: quotaCardPending !== null,
+                           className: svcButtonClass('dangerGhost', 'xs'), style: { minHeight: '24px', borderColor: 'transparent' }, onClick: (event) => {
+                             event?.currentTarget?.parentElement?.previousElementSibling?.focus()
+                             setQuotaActionsOpen(null); setQuotaCardError(null); setQuotaDeleteTarget(row)
+                           },
+                         }, translate('quota.card.delete'))) : null))),
+                     enabled && typeof row.fetchedAt === 'number'
+                       ? React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.updated', { time: formatClockTime(row.fetchedAt) })) : null,
+                     enabled ? body : React.createElement(React.Fragment, null,
+                       React.createElement('span', { 'data-testid': `quota-paused-${row.provider}`, style: hint }, translate('quota.card.paused')),
+                       accountOnlyBody()),
+                     ...(enabled && peakTimeline !== null ? [peakTimeline] : []),
+                     quotaDeleteTarget?.provider !== row.provider && quotaCardError?.provider === row.provider
+                       ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, quotaCardError.text) : null,
+                     isAdvanced ? React.createElement('button', {
+                       type: 'button', 'data-quota-config-close': '', className: svcButtonClass('ghost', 'xs'), style: { alignSelf: 'flex-start' },
+                       onClick: (event) => { event.currentTarget.closest('[data-quota-card]')?.querySelector('[data-quota-card-menu]')?.focus(); setAdvancedOpen(null) },
+                     }, translate('quota.card.closeConfig')) : null,
                     ...(isAdvanced && Array.isArray(row.credentialHints) && row.credentialHints.length > 0
                       ? (() => {
                           const editingCred = credEditor !== null && credEditor.provider === row.provider
@@ -5124,15 +5203,13 @@
                         value: row.kind,
                         'aria-label': `${translate('quota.adapt')} · ${row.displayName || row.provider}`,
                         onChange: (event) => {
-                          if (event.target.value === '') adaptProvider(row.provider, null)
-                          else if (event.target.value === '__auto__') clearAdaptedKind(row.provider)
+                           if (event.target.value === '__auto__') clearAdaptedKind(row.provider)
                           else adaptProvider(row.provider, event.target.value)
                         },
                         style: quotaSelectStyle,
                       },
                       QUOTA_KIND_OPTIONS.map((kind) => React.createElement('option', { key: kind, value: kind }, translate(`quota.kind.${kind}`))),
-                      React.createElement('option', { value: '__auto__' }, translate('quota.followAuto')),
-                      React.createElement('option', { value: '' }, translate('quota.disable')))),
+                       React.createElement('option', { value: '__auto__' }, translate('quota.followAuto')))),
                     // 油表分母（每日模型量）：只有宿主下发 realmCaps 的渠道才有这块。
                     // 平时是一个入口按钮，点开后给每个区域一个 M tokens 输入框 + 保存/恢复默认。
                     ...(isAdvanced && QUOTA_REALM_CAP_EDITOR_VISIBLE && row.realmCaps !== null && typeof row.realmCaps === 'object'
@@ -5198,7 +5275,15 @@
                         style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
                       }, translate('quota.resetCard.edit')))] : []),
                     ] : []))
-                })),
+                 })),
+          quotaDeleteTarget !== null ? React.createElement(require('@deepseek-ai/dsh-client-ui-primitives').Modal, {
+            open: true, title: translate('quota.card.deleteTitle', { name: quotaDeleteTarget.displayName || quotaDeleteTarget.provider }),
+            closeLabel: translate('quota.resetCard.cancel'), onClose: () => { if (quotaCardPending === null) { setQuotaDeleteTarget(null); setQuotaCardError(null) } },
+            footer: React.createElement(React.Fragment, null,
+              React.createElement('button', { type: 'button', 'data-testid': 'quota-delete-cancel', 'data-modal-autofocus': '', disabled: quotaCardPending !== null, onClick: () => { setQuotaDeleteTarget(null); setQuotaCardError(null) }, className: svcButtonClass('ghost', 'sm') }, translate('quota.resetCard.cancel')),
+              React.createElement('button', { type: 'button', 'data-testid': 'quota-delete-confirm', disabled: quotaCardPending !== null, onClick: () => updateQuotaCard(quotaDeleteTarget.provider, { kind: null }), className: svcButtonClass('danger', 'sm') }, translate('quota.card.delete'))),
+          }, React.createElement('p', null, translate('quota.card.deleteBody')),
+          quotaCardError?.provider === quotaDeleteTarget.provider ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, quotaCardError.text) : null) : null,
           ...(candidateRows.length > 0 ? [React.createElement('div', { key: 'quota-add-adapt', 'data-testid': 'quota-add-adapt', style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginTop: adaptedRows.length > 0 ? '10px' : '4px', paddingTop: '10px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
             React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.addAdapt')),
             React.createElement('select', { 'data-testid': 'quota-add-provider', value: addProvider, onChange: (event) => setAddProvider(event.target.value), style: quotaSelectStyle },

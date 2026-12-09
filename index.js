@@ -1611,7 +1611,7 @@ async function saveUsageIndex(dshHome, index) {
 // ── 远端额度（v0.18）：kind 映射存取、方言解析、节流状态机 ─────────────
 
 function createEmptyQuotaConfig() {
-  return { version: QUOTA_CONFIG_VERSION, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {} }
+  return { version: QUOTA_CONFIG_VERSION, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} }
 }
 
 /** 钉住表主机名归一：小写、去尾点；拒绝 IP 字面量与非法形状。合法返回归一值，否则 undefined。 */
@@ -1667,6 +1667,22 @@ function normalizeQuotaRealmCaps(raw) {
     if (Object.keys(normalized).length === 0) continue
     out[provider] = normalized
     providerCount += 1
+  }
+  return out
+}
+
+// 暂停状态解析：provider 级「暂停额度查询」开关，独立于 kinds / allowedHosts / resetCards 存续，
+// 缺省 = 启用。只接受显式 true（非法值等同启用，绝不误暂停）；provider 键沿用其它区块的限长白名单。
+function normalizeQuotaPaused(raw) {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+  const out = {}
+  let count = 0
+  for (const [provider, value] of Object.entries(raw)) {
+    if (count >= MAX_QUOTA_PROVIDERS) break
+    if (typeof provider !== 'string' || provider.length === 0 || provider.length > MAX_QUOTA_PROVIDER_NAME) continue
+    if (value !== true) continue
+    out[provider] = true
+    count += 1
   }
   return out
 }
@@ -1839,7 +1855,7 @@ function parseQuotaConfigText(text) {
       kindCount += 1
     }
   }
-  return { version: QUOTA_CONFIG_VERSION, kinds, resetCards: normalizeResetCards(parsed.resetCards), allowedHosts: normalizeQuotaAllowedHosts(parsed.allowedHosts), realmCaps: normalizeQuotaRealmCaps(parsed.realmCaps) }
+  return { version: QUOTA_CONFIG_VERSION, kinds, resetCards: normalizeResetCards(parsed.resetCards), allowedHosts: normalizeQuotaAllowedHosts(parsed.allowedHosts), realmCaps: normalizeQuotaRealmCaps(parsed.realmCaps), paused: normalizeQuotaPaused(parsed.paused) }
 }
 
 async function loadQuotaConfig(dshHome) {
@@ -1880,6 +1896,7 @@ function copyQuotaConfig(config) {
     resetCards: Array.isArray(config?.resetCards) ? config.resetCards.map((card) => ({ ...card })) : [],
     allowedHosts,
     realmCaps,
+    paused: { ...(config?.paused ?? {}) },
   }
 }
 
@@ -1999,6 +2016,21 @@ function resolveQuotaKind(config, profile) {
   }
   const adapter = recognizeQuotaAdapter(QUOTA_ADAPTERS, profile)
   return adapter === undefined ? {} : { adapter, kind: adapter.kind, kindSource: 'auto' }
+}
+
+/** provider 级暂停开关：缺省启用；只有配置里显式写 true 才算暂停。与 kind 解析彼此独立。 */
+function quotaProviderPaused(config, providerName) {
+  return config?.paused?.[providerName] === true
+}
+
+/** 当前配置是否已让这次查询作废：暂停，或适配已删除/换成另一个 kind（排队期间被改配置）。
+ * 排队入口与落定两处共用——只在入口判一次，删除后排队的工作仍会出网；只在入口判，
+ * 在途请求落定还会把删除前的窗口/错误写回缓存。 */
+function quotaQuerySuperseded(config, profile, adapter) {
+  if (adapter === undefined) return true
+  if (quotaProviderPaused(config, profile.name)) return true
+  // 按 kind 比较而不是对象身份：Adapter 单例由 catalog 持有，但测试/兼容路径可能拿到等价实例。
+  return resolveQuotaKind(config, profile).kind !== adapter.kind
 }
 
 // 凭据线索与写入口策略（与发现链同序）：settings apiKeyEnv 在前、kind hints 殿后，去重。
@@ -2583,6 +2615,29 @@ function createQuotaThrottle(options = {}) {
       entry.lastSuccessAt = 0
       entry.manualOnly = false
       return { ok: true }
+    },
+    // 缓存作废：暂停/恢复查询或适配删除后，旧窗口与旧错误不得再下发——旧客户端与圆环只看这些
+    // 缓存字段，留着它们就会在暂停期间继续显示过期额度或错误。仍在途的请求保留 inflight 标志
+    // （不放开并发重入），只清数据与闸门；其落定后由调用方按暂停态再清一次。
+    forget(provider) {
+      const entry = entries.get(provider)
+      if (entry === undefined) return
+      if (entry.inflight === true) {
+        entry.windows = undefined
+        entry.fetchedAt = 0
+        entry.lastError = undefined
+        entry.lastErrorDetail = undefined
+        entry.lastErrorEndpoint = undefined
+        entry.lastErrorAccount = undefined
+        entry.failures = 0
+        entry.backoffUntil = 0
+        entry.lastManualAt = 0
+        entry.lastUpstreamAt = 0
+        entry.lastSuccessAt = 0
+        entry.manualOnly = false
+        return
+      }
+      entries.delete(provider)
     },
     prune(activeProviders) {
       const active = activeProviders instanceof Set ? activeProviders : new Set(activeProviders ?? [])
@@ -6237,6 +6292,14 @@ function apply(ctx, featureConfig) {
     runNextQuotaWork()
     return true
   }
+  // 暂停态下不得把窗口/错误写回缓存：即使请求在暂停前已发出，落定后也立即作废——
+  // 旧客户端与圆环只看节流表里的缓存字段，留着它们会继续显示过期额度或旧错误。
+  const settleQuotaOutcome = (profile, adapter, outcome) => {
+    quotaThrottle.settle(profile.name, outcome)
+    // 暂停 / 删除（kind:null）/ 换成另一个 kind 后的落定一律作废：在途请求可能带着删除前
+    // 的窗口或错误，写回缓存会让旧客户端、圆环与子代理额度闸继续读陈旧数据。
+    if (!quotaDisposed && quotaQuerySuperseded(quotaConfig, profile, adapter)) quotaThrottle.forget(profile.name)
+  }
   // 远端额度：后台补拉一次。index.js 只提供节流/生命周期/受控传输 context；所有方言、
   // 端点、凭据策略与编排都通过同一 Adapter interface 执行，不再区分 parser/fetcher 形状。
   // options.manual=true 只由 quota-refresh（手动重试/连接）传入：跳过手动模式与三道时间闸，
@@ -6245,6 +6308,12 @@ function apply(ctx, featureConfig) {
     const decision = quotaThrottle.attempt(profile.name, Date.now(), { manual: options.manual === true })
     if (!decision.ok) return
     const queued = enqueueQuotaWork(async () => {
+      // 排队期间用户可能刚暂停或删除：出网前再看一眼当前配置，作废的查询绝不发请求。
+      if (quotaQuerySuperseded(quotaConfig, profile, adapter)) {
+        quotaThrottle.settle(profile.name, { ok: false, code: 'cancelled' })
+        quotaThrottle.forget(profile.name)
+        return
+      }
       const controller = new AbortController()
       quotaAbortControllers.add(controller)
       const deadline = setTimeout(() => controller.abort(), QUOTA_PROVIDER_DEADLINE_MS)
@@ -6276,7 +6345,7 @@ function apply(ctx, featureConfig) {
         const payload = await adapter.fetchUsage(context)
         const normalized = adapter.normalize(payload)
         if (!Array.isArray(normalized?.windows)) throw new Error('bad-payload:shape')
-        if (!quotaDisposed) quotaThrottle.settle(profile.name, { ok: true, windows: normalized.windows })
+        if (!quotaDisposed) settleQuotaOutcome(profile, adapter, { ok: true, windows: normalized.windows })
       } catch (error) {
         if (!quotaDisposed) {
           // 统一失败信封：稳定错误码（http-status:401 带状态码后缀）+ 上游原话 + 渠道事实
@@ -6284,7 +6353,7 @@ function apply(ctx, featureConfig) {
           const detail = sanitizeQuotaErrorDetail(error?.detail)
           const endpoint = sanitizeQuotaErrorDetail(error?.endpoint)
           const account = sanitizeQuotaErrorDetail(error?.account)
-          quotaThrottle.settle(profile.name, {
+          settleQuotaOutcome(profile, adapter, {
             ok: false,
             code: quotaErrorCode(error),
             ...(detail !== undefined ? { detail } : {}),
@@ -6723,7 +6792,7 @@ function apply(ctx, featureConfig) {
     mainModelFallback.routes,
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsActiveControllers, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels, locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
-    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
+    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
     createModelConfigRoutes({
@@ -6830,6 +6899,7 @@ export {
   quotaEndpointFor,
   quotaErrorCode,
   quotaProviderUnusable,
+  quotaQuerySuperseded,
   readDshVersion,
   readLlmProviders,
   readLlmProvidersFromDescribe,
@@ -6971,6 +7041,7 @@ export default {
   quotaEndpointFor,
   quotaErrorCode,
   quotaProviderUnusable,
+  quotaQuerySuperseded,
   readDshVersion,
   readLlmProviders,
   readLlmProvidersFromDescribe,

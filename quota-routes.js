@@ -23,6 +23,7 @@ export function createQuotaRoutes({
   quotaCredentialConfigured,
   quotaCredentialEndpoint,
   quotaCredentialHintNames,
+  quotaProviderPaused,
   readQuotaProfiles,
   resolveQuotaKind,
   rpcTechnicalFailure,
@@ -44,6 +45,29 @@ export function createQuotaRoutes({
           ? new Set(payload.providers.filter((provider) => typeof provider === 'string' && provider.length <= MAX_QUOTA_PROVIDER_NAME))
           : null
         const refreshAll = payload?.scope === 'all' || requestedProviders === null
+        // 凭据窗口的数据源：**已适配行一律附带**候选线索名的配置状态，不再以「未配置」为门槛——
+        // 已保存的凭据（密钥轮换、换账号、填错想改）此前没有任何 GUI 修改入口（用户点名）。
+        // describe 只回配置与否/来源/可写，绝不带值，且是内存查询；凭据服务缺席时省略字段，
+        // 客户端随之隐藏入口、退回文案指引。
+        const describeCredentialHints = async (kind, profile) => {
+          const credentials = ctx.get('credentials')
+          if (credentials === undefined || typeof credentials.describe !== 'function') return undefined
+          const described = []
+          for (const name of quotaCredentialHintNames(kind, profile)) {
+            try {
+              const info = await Promise.resolve(credentials.describe(name))
+              described.push({
+                name,
+                configured: info?.configured === true,
+                ...(typeof info?.source === 'string' ? { source: info.source } : {}),
+                ...(info?.writable === false ? { writable: false } : {}),
+              })
+            } catch (_) {
+              described.push({ name, configured: false })
+            }
+          }
+          return described
+        }
         const rows = []
         for (const profile of providers) {
           // kind 解析优先序：配置显式 kind > 配置 null（手动停用，永不外呼）> baseURL 自动推断。
@@ -56,8 +80,36 @@ export function createQuotaRoutes({
           // 某些自动识别 Adapter 在凭据未配置时应整行静默隐藏；可见性属于 Adapter 凭据策略，
           // index.js 只消费统一 policy，不再按 kind 写特例。显式适配仍照常显示填写入口。
           const credentialPolicy = adapter.credentialPolicy(profile)
-          if (kindSource === 'auto' && credentialPolicy.autoVisibility === 'credential-gated'
+          const paused = quotaProviderPaused(config, profile.name)
+          // 暂停行豁免自动凭据门：暂停后凭据若失效，行被隐藏就再也点不到「恢复」或改凭据，
+          // 只能手改配置文件——暂停状态本身必须保持可见、可配置。
+          if (!paused && kindSource === 'auto' && credentialPolicy.autoVisibility === 'credential-gated'
             && !(await quotaCredentialConfigured(ctx, kind, profile))) continue
+          const providerResetCards = resetCardsByProvider.get(profile.name) ?? []
+          const credentialHints = await describeCredentialHints(kind, profile)
+          // 暂停：保留适配与全部配置（安全 pin/分母/重置卡/凭据入口），但不下发任何窗口或错误——
+          // 旧客户端与圆环没有 enabled 概念，只能靠「没有窗口/错误」避免继续展示旧数据；
+          // 同时不再 kick，暂停期间零上游请求。恢复后由下一次快照重新拉取（暂停时缓存已作废）。
+          if (paused) {
+            rows.push({
+              provider: profile.name,
+              displayName: profile.displayName,
+              adapted: true,
+              enabled: false,
+              kind,
+              ...(kindSource !== undefined ? { kindSource } : {}),
+              status: 'ok',
+              ...(providerResetCards.length > 0 ? { resetCards: providerResetCards } : {}),
+              ...(credentialHints !== undefined ? { credentialHints } : {}),
+              credentialEntryKey: credentialPolicy.entryKey,
+              ...(typeof quotaAdapterUsageUrl(adapter) === 'string' && quotaAdapterUsageUrl(adapter) !== '' ? { usageUrl: quotaAdapterUsageUrl(adapter) } : {}),
+              ...(() => {
+                const caps = quotaAdapterRealmCaps(adapter, config?.realmCaps?.[profile.name])
+                return caps === undefined ? {} : { realmCaps: caps }
+              })(),
+            })
+            continue
+          }
           if (refreshAll || requestedProviders.has(profile.name)) kickQuotaRefresh(profile, adapter, config)
           const view = quotaThrottle.view(profile.name)
           const windows = Array.isArray(view.windows) ? view.windows : []
@@ -65,36 +117,11 @@ export function createQuotaRoutes({
           // credential-rejected（v0.29 修复）：Cookie/key 被上游拒绝时恰恰最需要重新填入——
           // 漏掉它会把卡片锁死在错误态，用户找不到任何入口（GUI 反馈「失效后无法再次填入」）。
           const credentialClass = view.lastError === 'credential-missing' || view.lastError === 'no-base-url' || view.lastError === 'credentials-unavailable' || view.lastError === 'credential-rejected'
-          const providerResetCards = resetCardsByProvider.get(profile.name) ?? []
-          // 凭据窗口的数据源：**已适配行一律附带**候选线索名的配置状态，不再以「未配置」为门槛——
-          // 已保存的凭据（密钥轮换、换账号、填错想改）此前没有任何 GUI 修改入口（用户点名）。
-          // describe 只回配置与否/来源/可写，绝不带值，且是内存查询；凭据服务缺席时省略字段，
-          // 客户端随之隐藏入口、退回文案指引。
-          let credentialHints
-          {
-            const credentials = ctx.get('credentials')
-            if (credentials !== undefined && typeof credentials.describe === 'function') {
-              const described = []
-              for (const name of quotaCredentialHintNames(kind, profile)) {
-                try {
-                  const info = await Promise.resolve(credentials.describe(name))
-                  described.push({
-                    name,
-                    configured: info?.configured === true,
-                    ...(typeof info?.source === 'string' ? { source: info.source } : {}),
-                    ...(info?.writable === false ? { writable: false } : {}),
-                  })
-                } catch (_) {
-                  described.push({ name, configured: false })
-                }
-              }
-              credentialHints = described
-            }
-          }
           rows.push({
             provider: profile.name,
             displayName: profile.displayName,
             adapted: true,
+            enabled: true,
             kind,
             ...(kindSource !== undefined ? { kindSource } : {}),
             refreshing: view.refreshing,
@@ -139,6 +166,9 @@ export function createQuotaRoutes({
         const config = await refreshQuotaConfigCache()
         const { adapter } = resolveQuotaKind(config, profile)
         if (adapter === undefined) return { ok: false, error: 'not-adapted' }
+        // 暂停即不出网：手动连接也不例外（恢复查询后按钮才可用）。放在 force 之前，
+        // 不消耗手动冷却，避免用户恢复后立刻点刷新却被「刚刚」拦住。
+        if (quotaProviderPaused(config, providerName)) return { ok: false, error: 'quota-paused' }
         const forced = quotaThrottle.force(providerName)
         if (!forced.ok) {
           if (forced.reason === 'inflight') return { ok: true }
@@ -158,6 +188,26 @@ export function createQuotaRoutes({
         // {clear:true} 删掉覆盖键回退自动推断；{kind:null} 存显式停用（baseURL 可推断也不外呼）；{kind:<name>} 指定适配。
         const profileForProvider = readQuotaProfiles(ctx.get('settings'), ctx.get('llm')).find((candidate) => candidate.name === providerName)
         if (profileForProvider === undefined) return { ok: false, error: 'unknown-provider' }
+        // 暂停开关是独立字段：{provider, enabled:boolean}，与改适配（kind/clear）互斥——
+        // 同一请求里混用无法判定「保留 adapter 但暂停」的语义，直接拒绝。严格布尔，
+        // 只接受宿主清单里**已适配**的渠道（未适配行没有可暂停的查询）。
+        const hasEnabled = payload !== null && typeof payload === 'object' && Object.prototype.hasOwnProperty.call(payload, 'enabled')
+        if (hasEnabled) {
+          if (Object.prototype.hasOwnProperty.call(payload, 'kind') || Object.prototype.hasOwnProperty.call(payload, 'clear')) {
+            return { ok: false, error: 'conflicting-fields' }
+          }
+          if (typeof payload.enabled !== 'boolean') return { ok: false, error: 'invalid-enabled' }
+          const enabled = payload.enabled
+          return await serializeQuotaConfigWrite(async (config) => {
+            const { adapter } = resolveQuotaKind(config, profileForProvider)
+            if (adapter === undefined) return { save: false, value: { ok: false, error: 'not-adapted' } }
+            if (enabled) delete config.paused[providerName]
+            else config.paused[providerName] = true
+            // 切换暂停态即作废旧窗口/旧错误：旧客户端与圆环只看缓存字段，不清就会显示过期数据。
+            quotaThrottle.forget(providerName)
+            return { value: { ok: true } }
+          })
+        }
         return await serializeQuotaConfigWrite(async (config) => {
           if (payload?.clear === true) {
             delete config.kinds[providerName]
@@ -180,9 +230,14 @@ export function createQuotaRoutes({
               }
             }
             config.kinds[providerName] = kind
+            // 删除卡片（显式停用）同时清掉暂停状态：以后通过「手动适配」重新添加时默认启用。
+            if (kind === null) delete config.paused[providerName]
           }
           // 适配变更即清闸（v0.29 用户反馈：填完凭据/改完类型就该立刻重试，不继承旧失败的退避）。
-          quotaThrottle.resetGates(providerName)
+          // 删除（显式 null）还要作废旧窗口/旧错误：适配已不存在，缓存只会让旧客户端、圆环与
+          // 子代理额度闸继续展示/消费已删渠道的数据，故用 forget 而非 resetGates。
+          if (payload?.clear !== true && payload?.kind === null) quotaThrottle.forget(providerName)
+          else quotaThrottle.resetGates(providerName)
           return { value: { ok: true } }
         })
       } catch (error) {

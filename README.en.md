@@ -117,7 +117,7 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 
 ![Quota lookup](./screenshots/quota-lookup_en.png)
 
-- Provider cards keep the existing window presentation (label + percent / independent bar / reset countdown); **configuration** (credentials, kind switching, manual reset entries) is collapsed per card by default
+- The toggle at the top right of each provider card pauses or resumes quota checks without removing the card or its settings. The adjacent “⋯” menu opens **Configuration** (credentials, adapter type, manual reset entries) or lets you **delete the quota card** after confirmation. Deleting leaves the model provider and credentials intact; you can add the card again through manual setup.
 - Card **order and visibility**: "Reorder & visibility" on the quota page expands a management list where cards can be dragged or nudged with ↑/↓, and a toggle hides cards you rarely need (hiding only affects display, not querying); the config shares one backend with the Settings Nav tabs, stored in the `quotaCards` section of the unified server-side config `$DSH_HOME/dsh-service-config.json` (cross-device sync with a local-cache fallback, sections never affect each other)
 - A **quota ring** in the conversation composer follows the current session's model provider and shows the tightest budget window (<80% green, ≥80% amber); clicking opens a detail panel that becomes a centered overlay on narrow screens
 - Built-in adaptations:

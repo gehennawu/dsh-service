@@ -18,8 +18,9 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import fsPromises from 'node:fs/promises'
 
 import pluginDefault from '../index.js'
+import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -4270,12 +4271,12 @@ test('opencode-go parser maps percent-only windows and tolerates missing fields'
 })
 
 test('quota config parsing falls back safely on corruption and drops unknown kinds', () => {
-  assert.deepEqual(parseQuotaConfigText('not json'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":99,"kinds":{"p":"opencode-go"}}'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":"mystery","q":"opencode-go"}}'), { version: 1, kinds: { q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":[] }'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {} })
+  assert.deepEqual(parseQuotaConfigText('not json'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
+  assert.deepEqual(parseQuotaConfigText('{"version":99,"kinds":{"p":"opencode-go"}}'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":"mystery","q":"opencode-go"}}'), { version: 1, kinds: { q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":[] }'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
   // null = 显式停用，必须原样保留。
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":null,"q":"opencode-go"}}'), { version: 1, kinds: { p: null, q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {} })
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":null,"q":"opencode-go"}}'), { version: 1, kinds: { p: null, q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
   // resetCards（v0.20 免次数）：provider 必填，label/expiresAt 可选，remaining 不再保留；id 缺失按原始位置合成。
   // realmCaps（油表分母覆盖）：合法条目保留、非法条目整条丢弃，且不影响其它区块。
   const withRealmCaps = parseQuotaConfigText(JSON.stringify({
@@ -4303,6 +4304,14 @@ test('quota config parsing falls back safely on corruption and drops unknown kin
     { id: 'legacy-1', provider: 'zai-coding-cn' },
     { id: 'legacy-3', provider: 'x' },
   ])
+  // paused（暂停额度查询）：只收显式 true；缺省/非法值等同启用，非法 provider 键整条丢弃。
+  const withPaused = parseQuotaConfigText(JSON.stringify({
+    version: 1,
+    kinds: { p: 'opencode-go' },
+    paused: { p: true, q: 'yes', r: 1, s: false, '': true, ['x'.repeat(129)]: true },
+  }))
+  assert.deepEqual(withPaused.paused, { p: true })
+  assert.deepEqual(parseQuotaConfigText(JSON.stringify({ version: 1, kinds: {}, paused: [true] })).paused, {})
 })
 
 test('reset card expiry interprets the wall-clock string in the client timezone, not the host one', () => {
@@ -4719,6 +4728,33 @@ function quotaHostOverrides(dshHome, providers, credentialValue) {
   }
 }
 
+// 额度上游 https.get 桩：记录请求并按指定状态码/JSON 载荷应答；测试结束自动还原。
+function stubQuotaUpstream(t, { status = 200, payload = OPENCODE_FIXTURE } = {}) {
+  const originalGet = https.get
+  const requests = []
+  https.get = (url, options, callback) => {
+    requests.push({ url: String(url), auth: options.headers?.Authorization })
+    const response = new EventEmitter()
+    response.statusCode = status
+    response.setEncoding = () => {}
+    response.resume = () => {}
+    const request = new EventEmitter()
+    request.destroy = () => {}
+    process.nextTick(() => {
+      callback(response)
+      response.emit('data', JSON.stringify(payload))
+      response.emit('end')
+    })
+    return request
+  }
+  t.after(() => { https.get = originalGet })
+  return requests
+}
+
+async function settleQuotaHostWork(count = 8) {
+  for (let index = 0; index < count; index += 1) await new Promise((resolve) => setImmediate(resolve))
+}
+
 const QUOTA_PROVIDERS = {
   'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1/', apiKeyEnv: 'OPENCODE_GO_API_KEY' },
   'zai-coding-cn': { baseURL: 'https://open.bigmodel.cn/api/coding/paas/v4', apiKeyEnv: 'ZAI_CODING_CN_API_KEY' },
@@ -5013,6 +5049,316 @@ test('quota-config validates provider and kind against host-side whitelists befo
   assert.equal(disabledRow.kindSource, undefined)
   assert.equal((await host.handler('quota-config', { provider: 'relay-unknown', clear: true })).ok, true)
   assert.equal(parseQuotaConfigText(await readFile(storedPath, 'utf8')).kinds['relay-unknown'], undefined)
+})
+
+test('quota-config pause persists independently, hides cached windows, and stops all upstream traffic', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-pause-home-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const storedPath = join(dshHome, 'dsh-service-quota.json')
+  const storedCards = [{ id: 'card-keep', provider: 'opencode-go', label: '保留卡', expiresAt: '2099-01-01' }]
+  await writeFile(storedPath, JSON.stringify({
+    version: 1,
+    kinds: { 'opencode-go': 'opencode-go' },
+    resetCards: storedCards,
+    realmCaps: { 'opencode-go': { weekly: 100 } },
+  }))
+  const requests = stubQuotaUpstream(t)
+  // 只留一个已适配渠道：zai 在该 fixture 里会按 baseURL 自动识别，会让「暂停零请求」的计数
+  // 被另一个（未暂停的）渠道的合法刷新干扰。
+  const pauseProviders = { 'opencode-go': QUOTA_PROVIDERS['opencode-go'], 'relay-unknown': QUOTA_PROVIDERS['relay-unknown'] }
+  const host = createHost(quotaHostOverrides(dshHome, pauseProviders, 'k-123'))
+
+  const first = await host.handler('quota', { providers: ['opencode-go'] })
+  assert.equal(first.value.providers.find((row) => row.provider === 'opencode-go').enabled, true)
+  await waitFor(() => requests.length >= 1, 'initial upstream call')
+  await settleQuotaHostWork()
+  const warm = (await host.handler('quota', {})).value.providers.find((row) => row.provider === 'opencode-go')
+  assert.equal(warm.status, 'ok')
+  assert.equal(warm.windows.length, 3)
+  const requestsBeforePause = requests.length
+
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: false }), { ok: true })
+  const pausedFile = JSON.parse(await readFile(storedPath, 'utf8'))
+  // 暂停是独立状态：适配保留（kinds），安全配置/重置卡/分母原样。
+  assert.deepEqual(pausedFile.paused, { 'opencode-go': true })
+  assert.equal(pausedFile.kinds['opencode-go'], 'opencode-go')
+  assert.deepEqual(pausedFile.resetCards, storedCards)
+  assert.deepEqual(pausedFile.realmCaps, { 'opencode-go': { weekly: 100 } })
+
+  // 暂停行不得带任何窗口/错误/重试时刻：旧客户端与圆环没有 enabled 概念，只会按字段在场渲染，
+  // 字段缺席才能保证它们不展示旧数据。
+  for (const scope of [{}, { scope: 'all' }, { providers: ['opencode-go'] }]) {
+    const snapshot = await host.handler('quota', scope)
+    const row = snapshot.value.providers.find((entry) => entry.provider === 'opencode-go')
+    assert.equal(row.adapted, true)
+    assert.equal(row.enabled, false)
+    assert.equal(row.kind, 'opencode-go')
+    assert.equal(row.status, 'ok')
+    assert.equal(row.windows, undefined)
+    assert.equal(row.fetchedAt, undefined)
+    assert.equal(row.errorCode, undefined)
+    assert.equal(row.errorDetail, undefined)
+    assert.equal(row.nextAllowedAt, undefined)
+    assert.deepEqual(row.resetCards, storedCards)
+  }
+  await settleQuotaHostWork()
+  assert.equal(requests.length, requestsBeforePause, 'paused snapshots perform zero upstream requests')
+
+  // 手动刷新被拒且不消耗手动冷却（放在 force 之前判定）。
+  assert.deepEqual(await host.handler('quota-refresh', { provider: 'opencode-go' }), { ok: false, error: 'quota-paused' })
+  await settleQuotaHostWork()
+  assert.equal(requests.length, requestsBeforePause)
+
+  // 持久化：同一 dshHome 的新宿主实例从磁盘读到暂停态，仍然零上游请求。
+  const restarted = createHost(quotaHostOverrides(dshHome, pauseProviders, 'k-123'))
+  const restartedRow = (await restarted.handler('quota', { scope: 'all' })).value.providers.find((entry) => entry.provider === 'opencode-go')
+  assert.equal(restartedRow.enabled, false)
+  assert.equal(restartedRow.windows, undefined)
+  await settleQuotaHostWork()
+  assert.equal(requests.length, requestsBeforePause)
+
+  // 恢复：暂停键消失、旧缓存已作废，下一次快照真的重新出网。
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: true }), { ok: true })
+  const resumedFile = JSON.parse(await readFile(storedPath, 'utf8'))
+  assert.equal(resumedFile.paused['opencode-go'], undefined)
+  const resumed = await host.handler('quota', { providers: ['opencode-go'] })
+  assert.equal(resumed.value.providers.find((entry) => entry.provider === 'opencode-go').enabled, true)
+  await waitFor(() => requests.length > requestsBeforePause, 'resumed upstream call')
+  await settleQuotaHostWork()
+  const resumedRow = (await host.handler('quota', {})).value.providers.find((entry) => entry.provider === 'opencode-go')
+  assert.equal(resumedRow.windows.length, 3)
+})
+
+test('pausing drops a cached upstream error so existing clients stop rendering it', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-pause-error-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
+  const requests = stubQuotaUpstream(t, { status: 401, payload: { error: { message: 'invalid key' } } })
+  const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'bad-key'))
+
+  await host.handler('quota', {})
+  await waitFor(() => requests.length >= 1, 'failing upstream call')
+  await settleQuotaHostWork()
+  const failing = (await host.handler('quota', {})).value.providers.find((row) => row.provider === 'opencode-go')
+  assert.equal(failing.enabled, true)
+  assert.equal(typeof failing.errorCode, 'string')
+  assert.notEqual(failing.errorCode, '')
+  const requestsBeforePause = requests.length
+
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: false }), { ok: true })
+  const paused = (await host.handler('quota', {})).value.providers.find((row) => row.provider === 'opencode-go')
+  assert.equal(paused.enabled, false)
+  assert.equal(paused.errorCode, undefined)
+  assert.equal(paused.errorDetail, undefined)
+  assert.equal(paused.windows, undefined)
+  assert.equal(paused.status, 'ok')
+  await settleQuotaHostWork()
+  assert.equal(requests.length, requestsBeforePause)
+})
+
+test('quota-config pause keeps auto-adapted rows visible after the credential disappears', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-pause-cred-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const providers = { 'ds-key': { baseURL: 'https://api.deepseek.com/v1', apiKeyEnv: 'DEEPSEEK_API_KEY' } }
+  stubQuotaUpstream(t, { status: 401, payload: { error: { message: 'invalid key' } } })
+  const host = createHost({ env: { DSH_HOME: dshHome }, services: { settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined) } } })
+  // 无凭据时 deepseek 是自动识别行：默认被凭据门整行隐藏。
+  const hidden = (await host.handler('quota', { scope: 'all' })).value.providers
+  assert.equal(hidden.some((row) => row.provider === 'ds-key'), false)
+  // 先配好凭据 → 行可见并可暂停。
+  host.provideService('credentials', { resolve: async () => ({ value: 'sk-key' }), describe: async () => ({ configured: true, writable: true }) })
+  const visible = (await host.handler('quota', {})).value.providers.find((row) => row.provider === 'ds-key')
+  assert.equal(visible.adapted, true)
+  assert.equal(visible.enabled, true)
+  await settleQuotaHostWork()
+  assert.deepEqual(await host.handler('quota-config', { provider: 'ds-key', enabled: false }), { ok: true })
+  // 凭据消失（服务返回 undefined）：暂停行仍必须可见，否则用户既恢复不了查询也改不了凭据。
+  host.provideService('credentials', { resolve: async () => undefined, describe: async () => ({ configured: false, writable: true }) })
+  const paused = (await host.handler('quota', {})).value.providers.find((row) => row.provider === 'ds-key')
+  assert.ok(paused !== undefined, 'paused auto-adapted row stays visible without credentials')
+  assert.equal(paused.enabled, false)
+  assert.deepEqual(paused.credentialHints, [{ name: 'DEEPSEEK_API_KEY', configured: false }])
+})
+
+test('quota-config enabled rejects unadapted providers, non-booleans, and mixed kind/clear payloads', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-enabled-validation-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const storedPath = join(dshHome, 'dsh-service-quota.json')
+  const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+
+  assert.deepEqual(await host.handler('quota-config', { provider: 'nope', enabled: true }), { ok: false, error: 'unknown-provider' })
+  assert.deepEqual(await host.handler('quota-config', { provider: 'relay-unknown', enabled: false }), { ok: false, error: 'not-adapted' })
+
+  assert.equal((await host.handler('quota-config', { provider: 'opencode-go', kind: 'opencode-go' })).ok, true)
+  for (const enabled of ['false', 'true', 0, 1, null]) {
+    assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled }), { ok: false, error: 'invalid-enabled' })
+  }
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: true, kind: 'opencode-go' }), { ok: false, error: 'conflicting-fields' })
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: false, kind: null }), { ok: false, error: 'conflicting-fields' })
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: true, clear: true }), { ok: false, error: 'conflicting-fields' })
+
+  // 拒绝的请求一律不落盘：适配与暂停状态都保持原样。
+  let stored = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
+  assert.deepEqual(stored.kinds, { 'opencode-go': 'opencode-go' })
+  assert.deepEqual(stored.paused, {})
+  // 旧宿主对未知 kind 的安全拒绝路径不变。
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', kind: 'mystery' }), { ok: false, error: 'unknown-kind' })
+
+  // 自动识别的已适配行同样可以暂停（enabled 只看宿主当前是否已适配，不区分适配来源）。
+  assert.deepEqual(await host.handler('quota-config', { provider: 'zai-coding-cn', enabled: false }), { ok: true })
+  stored = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
+  assert.deepEqual(stored.paused, { 'zai-coding-cn': true })
+
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: false }), { ok: true })
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: true }), { ok: true })
+  stored = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
+  assert.equal(stored.paused['opencode-go'], undefined)
+  assert.equal(stored.kinds['opencode-go'], 'opencode-go')
+})
+
+test('deleting a quota card (kind:null) clears pause and cached data while preserving model, credentials, cards, and caps', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-delete-home-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const storedPath = join(dshHome, 'dsh-service-quota.json')
+  const providers = { cpa: { baseURL: 'https://pin.example.org/base', apiKeyEnv: 'CLIPROXY_API_KEY' } }
+  const providersSnapshot = JSON.parse(JSON.stringify(providers))
+  const storedCards = [{ id: 'cpa-card', provider: 'cpa', label: '保留卡', expiresAt: '2099-01-01' }]
+  const storedCaps = { cpa: { daily: 500 } }
+  await writeFile(storedPath, JSON.stringify({ version: 1, kinds: {}, resetCards: storedCards, realmCaps: storedCaps }))
+  const requests = stubQuotaUpstream(t, { status: 500, payload: { message: 'boom' } })
+  let credentialWrites = 0
+  const credentials = {
+    resolve: async () => ({ value: 'mgmt-secret' }),
+    describe: async () => ({ configured: true, writable: true }),
+    set: async () => { credentialWrites += 1 },
+    delete: async () => { credentialWrites += 1 },
+  }
+  const host = createHost({
+    env: { DSH_HOME: dshHome },
+    services: {
+      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined) },
+      credentials,
+    },
+  })
+
+  // 适配：pin 由宿主从 settings baseURL 派生（浏览器零输入）；随后暂停。
+  assert.equal((await host.handler('quota-config', { provider: 'cpa', kind: 'cliproxy' })).ok, true)
+  let config = JSON.parse(await readFile(storedPath, 'utf8'))
+  assert.deepEqual(config.allowedHosts.cpa, ['pin.example.org'])
+  assert.deepEqual(await host.handler('quota-config', { provider: 'cpa', enabled: false }), { ok: true })
+  config = JSON.parse(await readFile(storedPath, 'utf8'))
+  assert.deepEqual(config.paused, { cpa: true })
+  assert.deepEqual(config.allowedHosts.cpa, ['pin.example.org'], 'pausing keeps the pinned host')
+
+  // 删除（kind:null）：回未适配候选；清暂停、清 pin、丢弃缓存；模型/凭据/重置卡/分母原样。
+  assert.deepEqual(await host.handler('quota-config', { provider: 'cpa', kind: null }), { ok: true })
+  config = JSON.parse(await readFile(storedPath, 'utf8'))
+  assert.equal(config.kinds.cpa, null)
+  assert.equal(config.allowedHosts.cpa, undefined)
+  assert.equal(config.paused.cpa, undefined)
+  assert.deepEqual(config.resetCards, storedCards)
+  assert.deepEqual(config.realmCaps, storedCaps)
+  assert.deepEqual(providers, providersSnapshot, 'model channel configuration is untouched')
+  assert.equal(credentialWrites, 0, 'delete never writes credentials')
+  const removed = (await host.handler('quota', { scope: 'all' })).value.providers.find((row) => row.provider === 'cpa')
+  assert.equal(removed.adapted, false)
+  assert.equal(removed.enabled, undefined)
+  await settleQuotaHostWork()
+  assert.equal(requests.length, 0, 'a deleted card performs no upstream requests')
+
+  // 再添加：暂停状态不被继承（默认启用），pin 重新派生，其余配置仍原样。
+  assert.equal((await host.handler('quota-config', { provider: 'cpa', kind: 'cliproxy' })).ok, true)
+  config = JSON.parse(await readFile(storedPath, 'utf8'))
+  assert.deepEqual(config.paused, {})
+  assert.deepEqual(config.allowedHosts.cpa, ['pin.example.org'])
+  assert.deepEqual(config.resetCards, storedCards)
+  assert.deepEqual(config.realmCaps, storedCaps)
+  assert.deepEqual(providers, providersSnapshot)
+  assert.equal(credentialWrites, 0)
+  const added = (await host.handler('quota', { scope: 'all' })).value.providers.find((row) => row.provider === 'cpa')
+  assert.equal(added.adapted, true)
+  assert.equal(added.enabled, true)
+  await settleQuotaHostWork()
+})
+
+test('quotaQuerySuperseded cancels queued work after pause, delete, or kind change', () => {
+  const adapters = createQuotaAdapterCatalog()
+  const opencode = adapters.find((adapter) => adapter.kind === 'opencode-go')
+  const openrouter = adapters.find((adapter) => adapter.kind === 'openrouter')
+  const profile = { name: 'p', baseURL: '', apiKeyEnv: '' }
+  // 正常适配：不取消。
+  assert.equal(quotaQuerySuperseded({ kinds: { p: 'opencode-go' }, paused: {} }, profile, opencode), false)
+  // 暂停。
+  assert.equal(quotaQuerySuperseded({ kinds: { p: 'opencode-go' }, paused: { p: true } }, profile, opencode), true)
+  // 删除卡片写 kind:null（显式停用）。
+  assert.equal(quotaQuerySuperseded({ kinds: { p: null }, paused: {} }, profile, opencode), true)
+  // 排队期间换了适配类型：旧 adapter 的查询必须作废。
+  assert.equal(quotaQuerySuperseded({ kinds: { p: 'openrouter' }, paused: {} }, profile, opencode), true)
+  assert.equal(quotaQuerySuperseded({ kinds: { p: 'openrouter' }, paused: {} }, profile, openrouter), false)
+  // 自动识别行没有显式 kinds 键，仍算有效适配。
+  const autoProfile = { name: 'q', baseURL: 'https://opencode.ai/zen/go/v1', apiKeyEnv: '' }
+  assert.equal(quotaQuerySuperseded({ kinds: {}, paused: {} }, autoProfile, opencode), false)
+})
+
+test('pausing while a quota request is in flight discards its late result', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-pause-inflight-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
+  const originalGet = https.get
+  const requests = []
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  https.get = (url, options, callback) => {
+    requests.push(String(url))
+    const response = new EventEmitter()
+    response.statusCode = 200
+    response.setEncoding = () => {}
+    const request = new EventEmitter()
+    request.destroy = () => {}
+    process.nextTick(async () => {
+      await gate
+      callback(response)
+      response.emit('data', JSON.stringify(OPENCODE_FIXTURE))
+      response.emit('end')
+    })
+    return request
+  }
+  t.after(() => { https.get = originalGet })
+  const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+
+  await host.handler('quota', {})
+  await waitFor(() => requests.length >= 1, 'in-flight upstream request')
+  assert.deepEqual(await host.handler('quota-config', { provider: 'opencode-go', enabled: false }), { ok: true })
+  release()
+  await settleQuotaHostWork(12)
+
+  const row = (await host.handler('quota', {})).value.providers.find((entry) => entry.provider === 'opencode-go')
+  assert.equal(row.enabled, false)
+  assert.equal(row.windows, undefined, 'late in-flight result must not refill the cache while paused')
+  assert.equal(row.errorCode, undefined)
+})
+
+test('quota throttle forget drops cached windows and errors without opening a concurrent slot', () => {
+  const throttle = createQuotaThrottle({ successTtlMs: 60_000, minIntervalMs: 15_000, backoffBaseMs: 30_000, backoffMaxMs: 60_000 })
+  const now = 1_000_000
+  assert.equal(throttle.attempt('p', now).ok, true)
+  throttle.settle('p', { ok: true, windows: [{ id: 'weekly', percent: 14 }] }, now + 1)
+  assert.deepEqual(throttle.view('p', now + 2).windows, [{ id: 'weekly', percent: 14 }])
+
+  throttle.forget('p')
+  const cleared = throttle.view('p', now + 2)
+  assert.equal(cleared.windows, undefined)
+  assert.equal(cleared.lastError, undefined)
+  // 缓存作废同时清掉 TTL/退避：立即允许重新拉取（暂停恢复后不能干等旧 TTL）。
+  assert.equal(throttle.attempt('p', now + 2).ok, true)
+  throttle.forget('p')
+  const inflight = throttle.view('p', now + 3)
+  assert.equal(inflight.refreshing, true, 'forget must not clear the in-flight single-flight flag')
+  assert.equal(inflight.windows, undefined)
+  assert.equal(throttle.attempt('p', now + 3).reason, 'inflight')
+  throttle.settle('p', { ok: true, windows: [{ id: 'weekly', percent: 15 }] }, now + 4)
+  assert.deepEqual(throttle.view('p', now + 5).windows, [{ id: 'weekly', percent: 15 }])
+  throttle.forget('missing')
 })
 
 // ── v0.19 zai-coding-cn（智谱 GLM Coding Plan）────────────────────────────────

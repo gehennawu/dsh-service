@@ -6395,11 +6395,8 @@ test('xiaomi token plan card shows console buckets with absolute figures and the
   const resetLine = renderer.findByTestId('quota-card-reset-mimo-total_token')
   assert.match(String(resetLine.children[0]), /^重置于 /)
   // v0.39：凭据入口收进折叠的「配置」，先展开 mimo2 卡。
-  const advancedToggle = renderer.findByTestId('quota-advanced-toggle-mimo2')
-  // 折叠钮文案就是「配置」（不再叫「高级配置」）。
-  assert.equal(String(advancedToggle.children[0]).endsWith('配置'), true)
-  advancedToggle.props.onClick()
-  await renderer.flush()
+  assert.equal(renderer.hasTest('quota-advanced-toggle-mimo2'), false)
+  await openQuotaCardConfig(renderer, 'mimo2')
   // 未配置行的凭据入口文案按 kind 分流为 Cookie 版。
   assert.ok(renderer.hasTest('quota-cred-edit-mimo2'))
   assert.match(renderer.text('settings.section'), /填写控制台 Cookie（网页登录态）/)
@@ -6473,7 +6470,7 @@ test('stepfun cards show money text windows and the credit-pool plan windows wit
   assert.match(text, /加油包 Credit/)
   assert.match(text, /1%/)
   // v0.39：凭据入口在折叠的「配置」区，先展开 sfplan2 卡。
-  renderer.findByTestId('quota-advanced-toggle-sfplan2').props.onClick()
+  await openQuotaCardConfig(renderer, 'sfplan2')
   await renderer.flush()
   // 未配置订阅行的凭据入口分流为「控制台令牌（Oasis-Token）」版。
   assert.ok(renderer.hasTest('quota-cred-edit-sfplan2'))
@@ -6550,7 +6547,7 @@ test('command-goat card shows the account balance, period spend, plan and usage 
   // 适配来源标签：baseURL 自动识别。
   assert.match(text, /自动识别/)
   // 错 key 行的凭据入口文案是经典「填写 API 密钥」（额度面与推理面同 key），不是 Cookie/管理密钥版。
-  renderer.findByTestId('quota-advanced-toggle-goat-relay').props.onClick()
+  await openQuotaCardConfig(renderer, 'goat-relay')
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /凭据被上游拒绝/)
   assert.match(renderer.text('settings.section'), /Invalid 'Authorization' header or token/)
@@ -6638,6 +6635,80 @@ test('quota ring renders nothing when the modelDirectories service is absent', a
   })
   await renderer.load()
   assert.equal(renderer.hasTest('quota-ring-trigger'), false)
+})
+
+async function openQuotaCardConfig(renderer, provider) {
+  renderer.findByTestId('quota-actions-' + provider).props.onClick()
+  await renderer.flush()
+  const config = renderer.findByTestId('quota-advanced-toggle-' + provider)
+  assert.equal(nodeText(config), '配置')
+  config.props.onClick()
+  await renderer.flush()
+}
+
+test('quota card switch pauses in place and deletion requires confirmation', async () => {
+  let adapted = true
+  let enabled = true
+  let rejectDelete = false
+  const writes = []
+  const refreshes = []
+  const credentialWrites = []
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint === 'quota') return { ok: true, value: { providers: [{ provider: 'opencode-go', displayName: 'OpenCode', adapted, enabled, kind: 'opencode-go', windows: [{ id: 'weekly', kindKey: 'weekly', percent: 10 }], credentialHints: [{ name: 'OPENCODE_API_KEY', configured: false }] }] } }
+    if (endpoint === 'quota-credential-set') { credentialWrites.push(payload); return { ok: true } }
+    if (endpoint === 'quota-refresh') { refreshes.push(payload); return rpcError('quota-paused') }
+    if (endpoint === 'quota-config') {
+      writes.push(payload)
+      if (payload.kind === null) {
+        if (rejectDelete) return rpcError('conflict')
+        adapted = false
+      } else enabled = payload.enabled
+      return { ok: true }
+    }
+    if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    return rpcError('unknown-endpoint')
+  })
+  await renderer.load()
+  renderer.findButton('额度查询').props.onClick()
+  await settle(renderer)
+  const click = async (id) => { await deepFindId(renderer, id).props.onClick(); await settle(renderer) }
+  const checked = () => renderer.findByTestId('quota-enabled-opencode-go').props['aria-checked']
+  assert.equal(checked(), 'true')
+  assert.equal(renderer.hasTest('quota-delete-opencode-go'), false)
+  await click('quota-enabled-opencode-go')
+  assert.equal(checked(), 'false')
+  assert.equal(renderer.hasTest('quota-provider-card-opencode-go'), true)
+  assert.equal(renderer.hasTest('quota-paused-opencode-go'), true)
+  assert.equal(renderer.hasTest('quota-card-bar-opencode-go-weekly'), false)
+  assert.equal(renderer.findByTestId('quota-refresh-opencode-go').props.disabled, true)
+  await openQuotaCardConfig(renderer, 'opencode-go')
+  assert.equal(renderer.hasTest('quota-kind-select-opencode-go'), true)
+  await click('quota-cred-edit-opencode-go')
+  renderer.findByTestId('quota-cred-input-value').props.onChange({ target: { value: 'fixture-key' } })
+  await settle(renderer)
+  await click('quota-cred-save')
+  assert.equal(credentialWrites.length, 1)
+  assert.deepEqual(refreshes, [], 'editing a paused card does not force an upstream refresh')
+  await click('quota-enabled-opencode-go')
+  assert.equal(checked(), 'true')
+  await click('quota-actions-opencode-go')
+  await click('quota-delete-opencode-go')
+  assert.match(deepText(renderer), /模型渠道、凭据和重置卡记录不会删除/)
+  assert.equal(writes.length, 2)
+  await click('quota-delete-cancel')
+  assert.equal(writes.length, 2)
+  await click('quota-actions-opencode-go')
+  await click('quota-delete-opencode-go')
+  rejectDelete = true
+  await click('quota-delete-confirm')
+  assert.match(deepText(renderer), /conflict/)
+  assert.equal(renderer.hasTest('quota-provider-card-opencode-go'), true)
+  rejectDelete = false
+  await click('quota-delete-confirm')
+  assert.deepEqual(writes, [{ provider: 'opencode-go', enabled: false }, { provider: 'opencode-go', enabled: true }, { provider: 'opencode-go', kind: null }, { provider: 'opencode-go', kind: null }])
+  assert.equal(renderer.hasTest('quota-provider-card-opencode-go'), false)
+  assert.equal(renderer.hasTest('quota-add-provider'), true)
 })
 
 test('remote quota card lists providers, saves kind via whitelist RPC, and persists the poll choice', async () => {
@@ -6736,7 +6807,7 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   // 「配置」未展开时重置卡行不挂「移除」钮；展开后才出现（平时不出现破坏性按钮）。
   assert.equal(renderer.hasTest('quota-remove-openrouter-or-1'), false)
   // v0.39：类型切换在折叠的「配置」区，先展开 openrouter 卡。
-  renderer.findByTestId('quota-advanced-toggle-openrouter').props.onClick()
+  await openQuotaCardConfig(renderer, 'openrouter')
   await renderer.flush()
   assert.ok(renderer.hasTest('quota-remove-openrouter-or-1'), 'expanding 配置 reveals the per-card remove button')
   // 已适配卡片脚部下拉预选当前 kind。
@@ -6843,7 +6914,7 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   await renderer.flush()
   assert.ok(renderer.hasTest('quota-provider-card-zai-coding-cn'))
   // v0.39：手录重置入口在折叠的「配置」区，先展开 zai 卡。
-  renderer.findByTestId('quota-advanced-toggle-zai-coding-cn').props.onClick()
+  await openQuotaCardConfig(renderer, 'zai-coding-cn')
   await renderer.flush()
   const addCardTrigger = renderer.findByTestId('quota-card-edit-zai-coding-cn')
   assert.match(String(addCardTrigger.children[0]), /添加重置卡/)
@@ -6904,10 +6975,13 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   assert.ok(renderer.hasTest('quota-provider-card-zai-coding-cn'))
   assert.ok(renderer.hasTest('quota-auto-tag-zai-coding-cn'))
 
-  // 「停用查询」：发 kind:null，卡片消失且回到手动适配候选（解决「选错了怎么改回」）。
-  renderer.findByTestId('quota-kind-select-zai-coding-cn').props.onChange({ target: { value: '' } })
-  await renderer.flush()
-  await renderer.flush()
+  // 删除：二次确认后发 kind:null，卡片消失并回到手动适配候选。
+  renderer.findByTestId('quota-actions-zai-coding-cn').props.onClick()
+  await settle(renderer)
+  renderer.findByTestId('quota-delete-zai-coding-cn').props.onClick()
+  await settle(renderer)
+  await deepFindId(renderer, 'quota-delete-confirm').props.onClick()
+  await settle(renderer)
   assert.deepEqual(configCalls[configCalls.length - 1], { provider: 'zai-coding-cn', kind: null })
   assert.equal(renderer.hasTest('quota-provider-card-zai-coding-cn'), false)
   const backCandidates = renderer.findByTestId('quota-add-provider').children.flat(Infinity).map((option) => option.props.value)
@@ -7413,7 +7487,9 @@ test('quota card header has a refresh icon that forces per-provider refresh', as
   assert.equal(rightCluster.children[0].props['data-testid'], 'quota-refresh-zai-coding-cn')
   assert.equal(rightCluster.children[0].props['aria-label'], '刷新')
   assert.equal(rightCluster.children[0].props.disabled, false)
-  assert.match(String(rightCluster.children[1].children), /更新于/)
+  assert.equal(rightCluster.children[1].props['data-testid'], 'quota-enabled-zai-coding-cn')
+  assert.equal(rightCluster.children[2].children[0].props['data-testid'], 'quota-actions-zai-coding-cn')
+  assert.match(nodeText(cardRoot.children[1]), /更新于/)
   assert.equal(renderer.hasTest('quota-move-up-zai-coding-cn'), false)
 
   // 点击：发起 quota-refresh 并立即补拉快照；在途期间图标置灰防重入。
@@ -8478,7 +8554,7 @@ test('CLIProxyAPI codex accounts each get their own reset-card block with an add
 
   // 「添加重置卡」与 zai 同款：平时不出现，展开「配置」后每个账号各一个。
   assert.equal(renderer.hasTest('quota-card-edit-cpa-codex-a-example-com'), false)
-  renderer.findByTestId('quota-advanced-toggle-cpa').props.onClick()
+  await openQuotaCardConfig(renderer, 'cpa')
   await renderer.flush()
   const addA = renderer.findByTestId('quota-card-edit-cpa-codex-a-example-com')
   const addB = renderer.findByTestId('quota-card-edit-cpa-codex-b-example-com')
@@ -8713,7 +8789,7 @@ test('unconfigured quota rows offer an inline credential form that writes via th
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
   // v0.39：凭据入口在折叠的「配置」区，先展开 cpa 卡。
-  renderer.findByTestId('quota-advanced-toggle-cpa').props.onClick()
+  await openQuotaCardConfig(renderer, 'cpa')
   await renderer.flush()
   // 未配置行：错误文案旁出现表单入口；cliproxy 行的按钮文案是「管理密钥」而非「API 密钥」
   // ——那是 CPA 网页登录的 remote-management key，写错标签会诱导用户填代理 key 撞封禁。
@@ -8759,7 +8835,7 @@ test('credential form defaults to the configured alias and marks the primary nam
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
   // v0.39：凭据入口在折叠的「配置」区，先展开 cpa 卡。
-  renderer.findByTestId('quota-advanced-toggle-cpa').props.onClick()
+  await openQuotaCardConfig(renderer, 'cpa')
   await renderer.flush()
   renderer.findByTestId('quota-cred-edit-cpa').props.onClick()
   await renderer.flush()
@@ -8790,7 +8866,7 @@ test('classic-kind credential rows keep the API-key label while cliproxy uses th
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
   // v0.39：凭据入口在折叠的「配置」区，先展开 or 卡。
-  renderer.findByTestId('quota-advanced-toggle-or').props.onClick()
+  await openQuotaCardConfig(renderer, 'or')
   await renderer.flush()
   // 经典 kind 的凭据确实是 API key，文案保持「填写 API 密钥」。
   assert.equal(renderer.findByTestId('quota-cred-edit-or').children.join(''), '填写 API 密钥')
@@ -8822,7 +8898,7 @@ test('clearing a stored credential requires a second confirming click', async ()
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
   // v0.39：凭据入口在折叠的「配置」区，先展开 cpa 卡。
-  renderer.findByTestId('quota-advanced-toggle-cpa').props.onClick()
+  await openQuotaCardConfig(renderer, 'cpa')
   await renderer.flush()
   renderer.findByTestId('quota-cred-edit-cpa').props.onClick()
   await renderer.flush()
@@ -8867,7 +8943,7 @@ test('a configured row keeps the credential entry so the stored secret can be ro
   await renderer.load()
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
-  renderer.findByTestId('quota-advanced-toggle-cpa').props.onClick()
+  await openQuotaCardConfig(renderer, 'cpa')
   await renderer.flush()
   // 已配置行不再隐藏入口：文案换成「修改凭据（已配置）」，进去能覆盖也能清除。
   assert.equal(renderer.findByTestId('quota-cred-edit-cpa').children.join(''), '修改凭据（已配置）')
@@ -20341,7 +20417,7 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     const reorderBtn = renderer.findByTestId('quota-reorder-toggle')
     assert.match(reorderBtn.props.className, /dshsvc-btn--ghost/)
     assert.equal(reorderBtn.props.style?.borderRadius, undefined)
-    const advBtn = renderer.findByTestId('quota-advanced-toggle-prov-a')
+    const advBtn = renderer.findByTestId('quota-actions-prov-a')
     assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
     assert.equal(advBtn.props.style?.borderRadius, undefined)
     const quotaSurface = renderer.findByTestId('quota-surface-region')
