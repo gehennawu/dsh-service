@@ -5803,11 +5803,16 @@ test('the ring panel shows only each account\'s nearest reset card and collapses
   assert.equal(resetTitle.props['aria-expanded'], 'false')
   assert.equal(renderer.hasTest('quota-panel-reset-owner-0'), false, 'the section starts collapsed')
   assert.equal(renderer.hasTest('quota-panel-reset-card-0-0'), false, 'no card rows while collapsed')
+  // 折叠态也默认露出全局最近一张卡的时间（用户点名），并带账号归属。
+  const nearestRow = renderer.findByTestId('quota-panel-reset-nearest')
+  assert.ok(String(nearestRow.children[1].children).includes('gehenna8888@gmail.com'))
+  assert.ok(String(nearestRow.children[1].children).includes(gCard1.shown), 'the collapsed section still shows the nearest card expiry')
   resetTitle.props.onClick()
   await renderer.flush()
 
   // 展开后：每组只显示最近那一张（gehenna=最快到期、relient=各自最快到期），其余折叠。
   assert.equal(renderer.findByTestId('quota-panel-reset-title').props['aria-expanded'], 'true')
+  assert.equal(renderer.hasTest('quota-panel-reset-nearest'), false, 'the collapsed summary row yields to the grouped rendering')
   assert.equal(String(renderer.findByTestId('quota-panel-reset-owner-0').children), 'gehenna8888@gmail.com')
   assert.equal(String(renderer.findByTestId('quota-panel-reset-owner-1').children), 'relient8888@gmail.com')
   assert.ok(String(renderer.findByTestId('quota-panel-reset-card-0-0').children[1].children).includes(gCard1.shown), 'gehenna shows its nearest card')
@@ -5839,6 +5844,7 @@ test('the ring panel shows only each account\'s nearest reset card and collapses
   assert.equal(renderer.findByTestId('quota-panel-reset-title').props['aria-expanded'], 'false')
   assert.equal(renderer.hasTest('quota-panel-reset-owner-0'), false)
   assert.equal(renderer.hasTest('quota-panel-reset-card-0-0'), false)
+  assert.ok(renderer.hasTest('quota-panel-reset-nearest'), 'collapsing again restores the nearest-card summary')
 })
 
 test('a provider-level reset card (no account) is grouped separately from account cards', async () => {
@@ -6644,6 +6650,9 @@ async function openQuotaCardConfig(renderer, provider) {
   assert.equal(nodeText(config), '配置')
   config.props.onClick()
   await renderer.flush()
+  const close = deepFind(renderer, (node) => node.props?.['data-quota-config-close'] !== undefined)
+  assert.equal(nodeText(close), '收起配置')
+  return close
 }
 
 test('quota card switch pauses in place and deletion requires confirmation', async () => {
@@ -6674,6 +6683,7 @@ test('quota card switch pauses in place and deletion requires confirmation', asy
   await settle(renderer)
   const click = async (id) => { await deepFindId(renderer, id).props.onClick(); await settle(renderer) }
   const checked = () => renderer.findByTestId('quota-enabled-opencode-go').props['aria-checked']
+  assert.equal(renderer.findByTestId('quota-actions-opencode-go').props.style.border, 'none', 'the actions trigger is a borderless icon button')
   assert.equal(checked(), 'true')
   assert.equal(renderer.hasTest('quota-delete-opencode-go'), false)
   await click('quota-enabled-opencode-go')
@@ -6690,6 +6700,13 @@ test('quota card switch pauses in place and deletion requires confirmation', asy
   await click('quota-cred-save')
   assert.equal(credentialWrites.length, 1)
   assert.deepEqual(refreshes, [], 'editing a paused card does not force an upstream refresh')
+  await deepFindId(renderer, 'quota-actions-opencode-go').props.onClick()
+  await settle(renderer)
+  await deepFind(renderer, (node) => node.props?.['data-quota-config-close'] !== undefined).props.onClick()
+  await settle(renderer)
+  assert.throws(() => deepFind(renderer, (node) => node.props?.['data-quota-config-close'] !== undefined), /was not rendered/, 'closing from the header removes the config header')
+  // 测试替身不派发 blur：菜单仍处于展开态，补一次触发器点击恢复收起态。
+  await click('quota-actions-opencode-go')
   await click('quota-enabled-opencode-go')
   assert.equal(checked(), 'true')
   await click('quota-actions-opencode-go')

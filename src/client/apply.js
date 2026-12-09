@@ -1476,6 +1476,16 @@
             // 其余折叠在「另有 N 张」后面（多账号下既分得清归属，也不会一屏铺满旧卡）。
             const groups = groupResetCards(row.resetCards)
             if (groups.length === 0) return []
+            // 折叠态也要让用户看到最近一张卡的时间（用户点名）：全局取「最近要到期」的那张，
+    // 带账号前缀标明归属；展开后由分组渲染接管，此行不再出现。
+            const collapsedNearest = row?.kind === 'cliproxy' && !panelResetOpen
+              ? (() => {
+                  const card = orderResetCardsByNearest(row.resetCards)[0]
+                  if (card === undefined) return null
+                  const owner = groups.find((group) => group.cards.includes(card))?.account ?? ''
+                  return { owner, content: resetCardContent(card, translate) }
+                })()
+              : null
             return [React.createElement('div', {
               key: 'panel-reset-cards',
               'data-testid': 'panel-reset-cards',
@@ -1495,6 +1505,15 @@
                   style: { display: 'flex', alignItems: 'center', alignSelf: 'flex-start', fontSize: '11px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' },
                 }, `${panelResetOpen ? '▾' : '▸'} ${translate('quota.resetCard.codexTitle')}`)
               : null,
+            collapsedNearest !== null ? React.createElement('div', {
+              'data-testid': 'quota-panel-reset-nearest',
+              style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', lineHeight: '16px', color: collapsedNearest.content.textColor },
+            },
+            React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: collapsedNearest.content.iconColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { flexShrink: 0 } },
+              React.createElement('rect', { x: 2, y: 5, width: 20, height: 14, rx: 2 }),
+              React.createElement('line', { x1: 2, y1: 10, x2: 22, y2: 10 })),
+            React.createElement('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              `${collapsedNearest.owner !== '' ? `${collapsedNearest.owner} · ` : ''}${collapsedNearest.content.expiry !== '' ? `${collapsedNearest.content.title} · ${collapsedNearest.content.expiry}` : collapsedNearest.content.title}`)) : null,
             ...(row?.kind === 'cliproxy' && !panelResetOpen ? [] : groups.map((group, groupIndex) => {
               const expanded = expandedResetGroups.has(`panel:${groupIndex}`)
               const shown = expanded ? group.cards : group.cards.slice(0, 1)
@@ -5107,7 +5126,7 @@
                          }, React.createElement('button', {
                            type: 'button', 'data-quota-card-menu': '', 'data-testid': `quota-actions-${row.provider}`, 'aria-expanded': actionsOpen,
                            'aria-label': `${translate('quota.card.actions')} · ${row.displayName || row.provider}`,
-                           title: translate('quota.card.actions'), className: svcButtonClass('ghost', 'xs'), style: { minWidth: '24px', minHeight: '24px' },
+                           title: translate('quota.card.actions'), className: svcButtonClass('ghost', 'xs'), style: { minWidth: '24px', minHeight: '24px', border: 'none', color: 'var(--dsw-alias-label-secondary)' },
                            onClick: () => setQuotaActionsOpen(actionsOpen ? null : row.provider),
                          }, React.createElement('span', { style: { fontSize: '16px', lineHeight: 1 }, 'aria-hidden': true }, '⋯')), actionsOpen ? React.createElement('div', {
                            role: 'group', 'aria-label': translate('quota.card.actions'),
@@ -5138,10 +5157,12 @@
                      ...(enabled && peakTimeline !== null ? [peakTimeline] : []),
                      quotaDeleteTarget?.provider !== row.provider && quotaCardError?.provider === row.provider
                        ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, quotaCardError.text) : null,
-                     isAdvanced ? React.createElement('button', {
-                       type: 'button', 'data-quota-config-close': '', className: svcButtonClass('ghost', 'xs'), style: { alignSelf: 'flex-start' },
-                       onClick: (event) => { event.currentTarget.closest('[data-quota-card]')?.querySelector('[data-quota-card-menu]')?.focus(); setAdvancedOpen(null) },
-                     }, translate('quota.card.closeConfig')) : null,
+                     isAdvanced ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '2px' } },
+                       React.createElement('span', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' } }, translate('quota.advanced')),
+                       React.createElement('button', {
+                         type: 'button', 'data-quota-config-close': '', className: svcButtonClass('ghost', 'xs'), style: { borderColor: 'transparent', whiteSpace: 'nowrap' },
+                         onClick: (event) => { event?.currentTarget?.closest('[data-quota-card]')?.querySelector('[data-quota-card-menu]')?.focus(); setAdvancedOpen(null) },
+                       }, translate('quota.card.closeConfig'))) : null,
                     ...(isAdvanced && Array.isArray(row.credentialHints) && row.credentialHints.length > 0
                       ? (() => {
                           const editingCred = credEditor !== null && credEditor.provider === row.provider
