@@ -207,7 +207,7 @@
       // 当前生效界面语言（显式设置 > 浏览器语言 > en 兜底，locale 快照已折算）：'zh' | 'en'。
       // 供 AI 补全等宿主侧语言相关动作取用；宿主只收枚举，不收自由文本。
       const currentUiLocale = () => ((ctx.locale?.getSnapshot?.()?.active) === 'zh' ? 'zh' : 'en')
-      /** 十进制数量缩写共用实现：模型统计沿用 K/M，额度绝对数可额外启用 B；非法值由调用方指定兜底。 */
+      /** 十进制数量缩写共用实现，可启用 B；非法值由调用方指定兜底。 */
       const formatCompactCount = (value, options = {}) => {
         const number = Number(value)
         if (!Number.isFinite(number)) return options.invalid ?? ''
@@ -6290,7 +6290,7 @@
          const usageValue = (totals, metricName) => metricName === 'cacheTokens'
           ? totals.cacheReadTokens + totals.cacheWriteTokens
           : totals[metricName] || 0
-        const formatTokenValue = (value) => formatCompactCount(value, { invalid: '0' })
+        const formatTokenValue = (value) => formatCompactCount(value, { billions: true, invalid: '0' })
         const formatUsageValue = (value, metricName) => metricName === 'cacheHitRate'
           ? (Number(value) * 100).toFixed(1) + '%'
           : metricName === 'steps'

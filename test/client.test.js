@@ -1579,6 +1579,16 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   assertActiveRange('7')
   assert.equal(bars().length, 7)
   assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5K/)
+
+  // 单位按每个原始数值选择：未达十亿仍用 M，恰好十亿用 B。
+  usage.days = { [dayKey(0)]: dayBucket(1_000_000_000), [dayKey(1)]: dayBucket(999_900_000) }
+  await renderer.findByTestId('usage-refresh').props.onClick()
+  await renderer.flush()
+  const axisLabels = renderer.findByTestId('usage-y-axis').children[0].map((tick) => tick.children[0])
+  assert.deepEqual(axisLabels, ['1B', '750M', '500M', '250M', '0'])
+  assert.match(rangeCardText(), /token 总量\s*2B/)
+  assert.equal(renderer.findByTestId(`usage-segment-${dayKey(1)}-inputTokens`).props['data-value'], 999_900_000)
+  assert.equal(renderer.findNode((node) => node.props?.['aria-label'] === `${dayLabel(1)} 总用量 999.9M token`)?.node.type, 'div')
 })
 
 test('usage partial failures stay visible globally, explain stale rows in zh/en, and clear after recovery', async () => {
