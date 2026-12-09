@@ -1484,7 +1484,7 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   // 相对当天铺 5 个稀疏日桶：今天/6 天前在 7 天窗内，13 天前只在 14 天窗内，20 天前只在 30 天窗内，
   // 40 天前只有累计看得见——四档窗口各有独占日，档位串窗即红。
   const dayTotals = (input) => ({ steps: input, inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 })
-  const dayBucket = (input) => ({ totals: dayTotals(input), projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: dayTotals(input), models: [] }] })
+  const dayBucket = (input) => ({ totals: dayTotals(input), projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: dayTotals(input), models: [{ id: 'provider/model', totals: dayTotals(input) }] }] })
   const usage = {
     updatedAt: Date.now(),
     indexedSessions: 1,
@@ -1501,7 +1501,7 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: usage }
-    if (endpoint === 'usage-refresh') return { ok: true, value: usage }
+    if (endpoint === 'usage-refresh') return { ok: true, value: { ...usage, updatedAt: ++usage.updatedAt } }
     throw new Error(`unexpected endpoint ${endpoint}`)
   })
 
@@ -1522,6 +1522,7 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   const assertActiveRange = (activeId) => {
     for (const rangeId of ['7', '14', '30', 'all']) {
       const tab = renderer.findByTestId(`usage-range-${rangeId}`)
+      assert.equal(tab.props['aria-pressed'], rangeId === activeId)
       if (rangeId === activeId) assert.equal(tab.props.style.color, 'var(--dsw-alias-brand-primary)')
       else assert.notEqual(tab.props.style.color, 'var(--dsw-alias-brand-primary)')
     }
@@ -1561,10 +1562,17 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   assertActiveRange('all')
   assert.equal(bars().length, 41)
   assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(40)}`)
-  assert.equal(xLabels().filter(Boolean).length, 9, 'all-time labels thin to about ten ticks')
-  assert.equal(xLabels()[0], dayLabel(40))
+  assert.equal(xLabels().filter(Boolean).length, 7, 'all-time labels thin to at most eight ticks')
+  assert.equal(xLabels().at(-1), dayLabel(0))
   assert.match(rangeCardText(), /累计.*token 总量\s*4\.2K/)
   assert.equal(renderer.findByTestId('usage-chart-summary').children[0], '索引内累计用量 4.2K token')
+
+  // 刷新使模型聚合缓存重算；主图保持累计时，明细的近 7 天仍只取固定周窗口。
+  await renderer.findByTestId('usage-model-scope-week').props.onClick()
+  await renderer.findByTestId('usage-refresh').props.onClick()
+  await renderer.flush()
+  assertActiveRange('all')
+  assert.equal(renderer.findByTestId('usage-model-bar-provider/model').props['data-value'], 1500)
 
   // 切回近 7 天：双向覆盖，回到默认视图。
   await switchRange('7')

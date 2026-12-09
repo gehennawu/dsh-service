@@ -6240,25 +6240,30 @@
           if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null
           const [year, month, day] = key.split('-').map(Number)
           const date = new Date(year, month - 1, day)
-          return Number.isFinite(date.getTime()) ? date : null
+          return dateKey(date) === key ? date : null
+        }
+        const usageToday = new Date()
+        usageToday.setHours(0, 0, 0, 0)
+        const todayDayKey = dateKey(usageToday)
+        const recentUsageDay = (offset) => {
+          const date = new Date(usageToday)
+          date.setDate(date.getDate() - offset)
+          return date
         }
         const usageDays = []
         if (usageRange === 'all') {
           // 累计：从宿主索引内最早日期键起逐日铺到今天（中间无用量的日子照常占位，与固定窗口同一视觉语言）。
           // 索引无任何合法日期键时只画今天；脏数据里的未来日期按今天钳制，绝不画未来。
-          const today = new Date()
-          today.setHours(0, 0, 0, 0)
-          const allDates = Object.keys(usage?.days || {}).map(parseLocalDayKey).filter(Boolean)
-          const earliest = allDates.length > 0 ? allDates.reduce((min, date) => (date < min ? date : min)) : today
-          if (earliest > today) earliest.setTime(today.getTime())
-          for (const cursor = new Date(earliest); cursor <= today; cursor.setDate(cursor.getDate() + 1)) {
+          const earliest = Object.keys(usage?.days || {}).reduce((min, key) => {
+            const date = parseLocalDayKey(key)
+            return date && date < min ? date : min
+          }, usageToday)
+          for (const cursor = new Date(earliest); dateKey(cursor) <= todayDayKey; cursor.setDate(cursor.getDate() + 1)) {
             usageDays.push({ key: dateKey(cursor), label: `${cursor.getMonth() + 1}/${cursor.getDate()}` })
           }
         } else {
           for (let offset = Number(usageRange) - 1; offset >= 0; offset -= 1) {
-            const date = new Date()
-            date.setHours(0, 0, 0, 0)
-            date.setDate(date.getDate() - offset)
+            const date = recentUsageDay(offset)
             usageDays.push({ key: dateKey(date), label: `${date.getMonth() + 1}/${date.getDate()}` })
           }
         }
@@ -6293,12 +6298,12 @@
             : formatTokenValue(value)
         const chartTotals = usageDays.map((day) => usageTotalsFor(day.key))
         const chartValues = chartTotals.map((totals) => usageSegments.reduce((sum, [metricName]) => sum + usageValue(totals, metricName), 0))
-        const chartMax = Math.max(1, ...chartValues)
+        const chartMax = chartValues.reduce((max, value) => Math.max(max, value), 1)
         const chartTicks = [chartMax, chartMax * 0.75, chartMax * 0.5, chartMax * 0.25, 0]
         // 宽窗口的列距与日期标签步长：柱列与日期轴共用 plotGap；标签锚定右端（今天必标）按步长抽稀。
-        const plotGap = usageDays.length <= 7 ? '8px' : usageDays.length <= 14 ? '3px' : '2px'
-        const rangeLabelStride = usageRange === 'all' ? Math.max(1, Math.ceil(usageDays.length / 10)) : (usageRange === '14' ? 2 : usageRange === '30' ? 5 : 1)
-        const todayTotals = usageTotalsFor(usageDays[usageDays.length - 1].key)
+        const plotGap = usageDays.length <= 7 ? '8px' : usageDays.length <= 14 ? '3px' : usageDays.length <= 30 ? '2px' : `min(2px, ${35 / (usageDays.length - 1)}%)`
+        const rangeLabelStride = usageRange === 'all' ? Math.max(1, Math.ceil(usageDays.length / 8)) : (usageRange === '14' ? 2 : usageRange === '30' ? 5 : 1)
+        const todayTotals = usageTotalsFor(todayDayKey)
         const rangeTotals = usageDays.reduce((total, day) => {
           const source = usageTotalsFor(day.key)
           total.steps += source.steps || 0
@@ -6311,8 +6316,7 @@
         const rangeDenominator = rangeTotals.inputTokens + rangeTotals.cacheReadTokens + rangeTotals.cacheWriteTokens
         rangeTotals.cacheHitRate = rangeDenominator === 0 ? 0 : rangeTotals.cacheReadTokens / rangeDenominator
         // ── 日用量热力日历（卡片最下方）：GitHub 贡献图式，覆盖宿主索引内**全部**日期键 ──
-        // 数据面零改动：`usage.days` 本就按「索引内每个有记录的本地日」下发（宿主 publicUsage 折小时桶
-        // 而成），主图只取最后 7 天——累计口径下其余日期一直是随载荷白下发的。
+        // `usage.days` 由宿主按本地日折叠；热力图的显示范围独立于主图切换。
         // 维度选择：格 = 一个自然日（本地日，与宿主分桶口径一致），强度 = 当日 token 总量。
         // 格边长 20px + 间距 4px：单格明显变大，7 行格网高 164px（原 15px 时为 123px），整块也更舒展。
         // 上限 **20 周**：本块与图表/模型列表同为 `usage-statistics-region` 的子块，内容宽实测 484px
@@ -6418,8 +6422,7 @@
           const modelTodayTotals = new Map()
           const modelWeekTotals = new Map()
           const modelAllTotals = new Map()
-          const weekDayKeys = new Set(usageDays.map((day) => day.key))
-          const todayDayKey = usageDays[usageDays.length - 1].key
+          const weekDayKeys = new Set(Array.from({ length: 7 }, (_, offset) => dateKey(recentUsageDay(offset))))
           // 累计口径遍历宿主下发的全部日期键（可早于 7 天窗口）；周/今日按窗口命中累积。
           for (const [dayKey, source] of Object.entries(usage?.days || {})) {
             const targets = [modelAllTotals]
@@ -6714,7 +6717,11 @@
                         type: 'button',
                         'data-testid': `usage-range-${rangeId}`,
                         style: Object.assign({}, compactTab, usageRange === rangeId ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }),
-                        onClick: () => setUsageRange(rangeId),
+                        'aria-pressed': usageRange === rangeId,
+                        onClick: () => {
+                          setHoveredUsageSegment(null)
+                          setUsageRange(rangeId)
+                        },
                       }, translate(`usage.range.tab.${rangeId}`)))),
                     React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
                 React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', height: '180px', padding: '12px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
@@ -6744,7 +6751,7 @@
                           }))))),
                     React.createElement('div', { 'data-testid': 'usage-x-axis', style: { position: 'absolute', left: 0, right: 0, bottom: '0', height: '20px', display: 'flex', gap: plotGap, alignItems: 'end' } },
                       // 标签锚定右端抽稀：今天必标，向左每 stride 列标一次（7 天逐日、14 天隔 2 天、30 天每 5 天、
-                      // 累计按「最多约 10 个标签」动态取步长）；空槽仍占位，flex:1 列宽与柱列一一对齐不跑位。
+                      // 累计最多显示 8 个标签）；空槽仍占位，日期轴与柱列逐列对齐。
                       usageDays.map((day, index) => React.createElement('div', { key: day.key, style: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } }, (usageDays.length - 1 - index) % rangeLabelStride === 0 ? day.label : ''))))),
 
                 // 可访问的文本图表摘要：视觉上不可见，屏幕阅读器可见（v0.39 确认规格）。
