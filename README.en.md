@@ -105,7 +105,7 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 
 ![Model statistics](./screenshots/model-usage_en.png)
 
-- Seven-day input / output / cache token trends, filtered by project. Hover for totals, successful model steps and cache hit rates.
+- Input / output / cache token trends switch between 7-day, 14-day, 30-day and all-time windows (default: last 7 days; all time covers everything since the index was built), filtered by project. Hover for totals, successful model steps and cache hit rates.
 - Per-model breakdowns switch between Today, Last 7 days and All time.
 - A **daily usage heatmap** covers up to 20 weeks, with a weekday × hour view; both follow the project filter.
 - **Indexed history is permanent**: deleting sessions or projects never subtracts usage. Deleted projects leave the filter but remain in overall totals.

@@ -1408,8 +1408,8 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(text, /近 7 天.*输入 tok.*输出 tok.*缓存 tok.*成功模型步骤.*缓存命中率/)
   assert.match(text, /token 总量.*4\.3K/)
   assert.equal(renderer.findAllByTestIdPrefix('usage-summary-today-').length, 6)
-  assert.equal(renderer.findAllByTestIdPrefix('usage-summary-seven-').length, 6)
-  for (const id of ['usage-period-today', 'usage-period-seven']) {
+  assert.equal(renderer.findAllByTestIdPrefix('usage-summary-range-').length, 6)
+  for (const id of ['usage-period-today', 'usage-period-range']) {
     const periodCard = renderer.findByTestId(id)
     assert.equal(periodCard.props.style.background, 'var(--dsh-svc-raised-bg)')
     assert.equal(periodCard.props.style.border, '1px solid var(--dsw-alias-border-l1)')
@@ -1474,6 +1474,103 @@ test('service panel puts versions first and renders switchable provider-prefixed
   await renderer.findButton('刷新统计').props.onClick()
   await renderer.flush()
   assert.equal(refreshes, beforeManualRefresh + 1, 'the manual click issues exactly one extra fold')
+})
+
+test('usage chart window switch redraws bars, summary card, and axis labels across 7/14/30/all', async () => {
+  const pad = (value) => String(value).padStart(2, '0')
+  const dayAt = (offset) => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date }
+  const dayKey = (offset) => { const date = dayAt(offset); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` }
+  const dayLabel = (offset) => { const date = dayAt(offset); return `${date.getMonth() + 1}/${date.getDate()}` }
+  // 相对当天铺 5 个稀疏日桶：今天/6 天前在 7 天窗内，13 天前只在 14 天窗内，20 天前只在 30 天窗内，
+  // 40 天前只有累计看得见——四档窗口各有独占日，档位串窗即红。
+  const dayTotals = (input) => ({ steps: input, inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 })
+  const dayBucket = (input) => ({ totals: dayTotals(input), projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: dayTotals(input), models: [] }] })
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 1,
+    totals: dayTotals(4200),
+    projects: [{ id: 'p1', title: 'P1', path: '/p1' }],
+    errors: { models: [], tools: [] },
+    days: Object.fromEntries([[0, 1000], [6, 500], [13, 700], [20, 900], [40, 1100]].map(([offset, input]) => [dayKey(offset), dayBucket(input)])),
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'usage-range' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: usage }
+    if (endpoint === 'usage-refresh') return { ok: true, value: usage }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+
+  const bars = () => renderer.findAllByTestIdPrefix('usage-bar-')
+  // 渲染替身的 text() 只认槽名；对单个节点递归收集字符串子树。
+  const textOfNode = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return typeof node === 'string' ? node : ''
+    if (Array.isArray(node)) return node.map(textOfNode).join('')
+    return textOfNode(node.children)
+  }
+  const rangeCardText = () => textOfNode(renderer.findByTestId('usage-period-range').children)
+  // 渲染替身把 map 结果作为单子节点嵌套一层：children[0] 才是逐日标签槽数组。
+  const xLabels = () => renderer.findByTestId('usage-x-axis').children[0].map((child) => (child.children.length > 0 ? child.children[0] : ''))
+  const assertActiveRange = (activeId) => {
+    for (const rangeId of ['7', '14', '30', 'all']) {
+      const tab = renderer.findByTestId(`usage-range-${rangeId}`)
+      if (rangeId === activeId) assert.equal(tab.props.style.color, 'var(--dsw-alias-brand-primary)')
+      else assert.notEqual(tab.props.style.color, 'var(--dsw-alias-brand-primary)')
+    }
+  }
+  const switchRange = async (rangeId) => {
+    await renderer.findByTestId(`usage-range-${rangeId}`).props.onClick()
+    await renderer.flush()
+  }
+
+  // 默认近 7 天：视图与旧版完全一致（7 根柱、逐日标签、窗口卡只含今天+6 天前）。
+  assertActiveRange('7')
+  assert.equal(bars().length, 7)
+  assert.deepEqual(xLabels(), [dayLabel(6), dayLabel(5), dayLabel(4), dayLabel(3), dayLabel(2), dayLabel(1), dayLabel(0)])
+  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5K/)
+  assert.doesNotMatch(rangeCardText(), /2\.2K/)
+
+  await switchRange('14')
+  assertActiveRange('14')
+  assert.equal(bars().length, 14)
+  assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(13)}`)
+  // 标签锚定右端隔 2 天：今天必标（末槽），向左每 2 槽一标，空槽占位。
+  assert.deepEqual(xLabels(), ['', dayLabel(12), '', dayLabel(10), '', dayLabel(8), '', dayLabel(6), '', dayLabel(4), '', dayLabel(2), '', dayLabel(0)])
+  assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, '3px')
+  assert.match(rangeCardText(), /近 14 天.*token 总量\s*2\.2K/)
+  assert.doesNotMatch(rangeCardText(), /3\.1K/)
+
+  await switchRange('30')
+  assertActiveRange('30')
+  assert.equal(bars().length, 30)
+  assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(29)}`)
+  assert.deepEqual(xLabels(), ['', '', '', '', dayLabel(25), '', '', '', '', dayLabel(20), '', '', '', '', dayLabel(15), '', '', '', '', dayLabel(10), '', '', '', '', dayLabel(5), '', '', '', '', dayLabel(0)])
+  assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, '2px')
+  assert.match(rangeCardText(), /近 30 天.*token 总量\s*3\.1K/)
+
+  // 累计：从索引最早日期铺到今天（含中间空日共 41 根柱），40 天前的独占日进图。
+  await switchRange('all')
+  assertActiveRange('all')
+  assert.equal(bars().length, 41)
+  assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(40)}`)
+  assert.equal(xLabels().filter(Boolean).length, 9, 'all-time labels thin to about ten ticks')
+  assert.equal(xLabels()[0], dayLabel(40))
+  assert.match(rangeCardText(), /累计.*token 总量\s*4\.2K/)
+  assert.equal(renderer.findByTestId('usage-chart-summary').children[0], '索引内累计用量 4.2K token')
+
+  // 切回近 7 天：双向覆盖，回到默认视图。
+  await switchRange('7')
+  assertActiveRange('7')
+  assert.equal(bars().length, 7)
+  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5K/)
 })
 
 test('usage partial failures stay visible globally, explain stale rows in zh/en, and clear after recovery', async () => {

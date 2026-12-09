@@ -5432,6 +5432,9 @@
         const [modelsOpen, setModelsOpen] = useState(false)
         // 模型列表口径：today=仅今日（默认，v0.31 用户点名）/ week=近 7 天 / all=宿主索引内全部日期累计。
         const [modelScope, setModelScope] = useState('today')
+        // 主图窗口：'7'=近 7 天（默认，保持既有视图）/ '14' / '30' / 'all'=宿主索引内最早日期铺到今天（含中间空日）。
+        // 纯客户端口径：usage.days 本就全量下发窗口外日期，切窗零 RPC 变化；与 modelScope（模型明细口径）互相独立。
+        const [usageRange, setUsageRange] = useState('7')
         const [activeTab, setActiveTab] = useState('overview')
         // 「本次更新内容」：GitHub 的 release 页面对 iframe 一律 `x-frame-options: deny`，
         // 官方右栏浏览器 tab 载不出来；正文由宿主取回、客户端就地渲染。两个版本面共用一条
@@ -6232,12 +6235,32 @@
           const digits = (value) => String(value).padStart(2, '0')
           return `${date.getFullYear()}-${digits(date.getMonth() + 1)}-${digits(date.getDate())}`
         }
+        // 'YYYY-MM-DD' → 本地零点 Date；形状或取值非法时返回 null（与热力块同一条口径，避免两处解析漂移）。
+        const parseLocalDayKey = (key) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null
+          const [year, month, day] = key.split('-').map(Number)
+          const date = new Date(year, month - 1, day)
+          return Number.isFinite(date.getTime()) ? date : null
+        }
         const usageDays = []
-        for (let offset = 6; offset >= 0; offset -= 1) {
-          const date = new Date()
-          date.setHours(0, 0, 0, 0)
-          date.setDate(date.getDate() - offset)
-          usageDays.push({ key: dateKey(date), label: `${date.getMonth() + 1}/${date.getDate()}` })
+        if (usageRange === 'all') {
+          // 累计：从宿主索引内最早日期键起逐日铺到今天（中间无用量的日子照常占位，与固定窗口同一视觉语言）。
+          // 索引无任何合法日期键时只画今天；脏数据里的未来日期按今天钳制，绝不画未来。
+          const today = new Date()
+          today.setHours(0, 0, 0, 0)
+          const allDates = Object.keys(usage?.days || {}).map(parseLocalDayKey).filter(Boolean)
+          const earliest = allDates.length > 0 ? allDates.reduce((min, date) => (date < min ? date : min)) : today
+          if (earliest > today) earliest.setTime(today.getTime())
+          for (const cursor = new Date(earliest); cursor <= today; cursor.setDate(cursor.getDate() + 1)) {
+            usageDays.push({ key: dateKey(cursor), label: `${cursor.getMonth() + 1}/${cursor.getDate()}` })
+          }
+        } else {
+          for (let offset = Number(usageRange) - 1; offset >= 0; offset -= 1) {
+            const date = new Date()
+            date.setHours(0, 0, 0, 0)
+            date.setDate(date.getDate() - offset)
+            usageDays.push({ key: dateKey(date), label: `${date.getMonth() + 1}/${date.getDate()}` })
+          }
         }
         const usageSegments = [
           ['inputTokens', 'usage.input', '#79aaf7'],
@@ -6272,8 +6295,11 @@
         const chartValues = chartTotals.map((totals) => usageSegments.reduce((sum, [metricName]) => sum + usageValue(totals, metricName), 0))
         const chartMax = Math.max(1, ...chartValues)
         const chartTicks = [chartMax, chartMax * 0.75, chartMax * 0.5, chartMax * 0.25, 0]
-        const todayTotals = usageTotalsFor(usageDays[6].key)
-        const sevenTotals = usageDays.reduce((total, day) => {
+        // 宽窗口的列距与日期标签步长：柱列与日期轴共用 plotGap；标签锚定右端（今天必标）按步长抽稀。
+        const plotGap = usageDays.length <= 7 ? '8px' : usageDays.length <= 14 ? '3px' : '2px'
+        const rangeLabelStride = usageRange === 'all' ? Math.max(1, Math.ceil(usageDays.length / 10)) : (usageRange === '14' ? 2 : usageRange === '30' ? 5 : 1)
+        const todayTotals = usageTotalsFor(usageDays[usageDays.length - 1].key)
+        const rangeTotals = usageDays.reduce((total, day) => {
           const source = usageTotalsFor(day.key)
           total.steps += source.steps || 0
           total.inputTokens += source.inputTokens || 0
@@ -6282,8 +6308,8 @@
           total.cacheWriteTokens += source.cacheWriteTokens || 0
           return total
         }, { steps: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
-        const sevenDenominator = sevenTotals.inputTokens + sevenTotals.cacheReadTokens + sevenTotals.cacheWriteTokens
-        sevenTotals.cacheHitRate = sevenDenominator === 0 ? 0 : sevenTotals.cacheReadTokens / sevenDenominator
+        const rangeDenominator = rangeTotals.inputTokens + rangeTotals.cacheReadTokens + rangeTotals.cacheWriteTokens
+        rangeTotals.cacheHitRate = rangeDenominator === 0 ? 0 : rangeTotals.cacheReadTokens / rangeDenominator
         // ── 日用量热力日历（卡片最下方）：GitHub 贡献图式，覆盖宿主索引内**全部**日期键 ──
         // 数据面零改动：`usage.days` 本就按「索引内每个有记录的本地日」下发（宿主 publicUsage 折小时桶
         // 而成），主图只取最后 7 天——累计口径下其余日期一直是随载荷白下发的。
@@ -6301,12 +6327,11 @@
         const PUNCH_CELL = 16
         // 文案走词典，星期/月份名走 Intl（与仓库既有 toLocaleString 用法同源），避免 19 个一次性死键。
         const heatLocale = currentUiLocale() === 'zh' ? 'zh-CN' : 'en-US'
-        const heatParseDay = (key) => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day) }
         const heatFormatDate = (date) => date.toLocaleDateString(heatLocale, { month: 'short', day: 'numeric' })
         const heatFormatMonth = (date) => date.toLocaleDateString(heatLocale, { month: 'short' })
         const usageCacheKey = `${usage?.updatedAt || 0}:${usageProject}:${heatLocale}:${dateKey(new Date())}`
         if (!usageDataCacheRef.current || usageDataCacheRef.current.key !== usageCacheKey) {
-          const heatDayKeys = Object.keys(usage?.days || {}).filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key) && Number.isFinite(heatParseDay(key).getTime()))
+          const heatDayKeys = Object.keys(usage?.days || {}).filter((key) => parseLocalDayKey(key) !== null)
           const heatTotalsByDay = new Map()
           for (const key of heatDayKeys) {
             const totals = usageTotalsFor(key)
@@ -6316,7 +6341,7 @@
           const heatToday = new Date()
           heatToday.setHours(0, 0, 0, 0)
           if (heatDayKeys.length > 0) {
-            const earliest = heatDayKeys.map(heatParseDay).reduce((min, date) => (date < min ? date : min))
+            const earliest = heatDayKeys.map(parseLocalDayKey).reduce((min, date) => (date < min ? date : min))
             const thisMonday = new Date(heatToday)
             thisMonday.setDate(thisMonday.getDate() - ((thisMonday.getDay() + 6) % 7))
             const floor = new Date(thisMonday)
@@ -6674,17 +6699,31 @@
           usage && usage.indexedSessions > 0
             ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: Object.assign({}, displaySurface, { padding: '12px', borderRadius: '9px' }) },
                 // v0.39 头部行统一：图例（输入/输出/缓存）+ 刷新钮收进统计区头部，不再散落图下与列表尾。
+                // 头部行右侧 = 主图窗口切换 + 刷新钮：窗口标签用 compactTab 短文案（zh 最宽 3 字、en 最宽「30 days」），
+                // 宽度预算按最坏情况核对（统计区内容宽 484px：图例 ≈210px + 四标签 ≈130px + 刷新钮 ≈76px + 间距），
+                // 单行仍放得下；窄视口由 flexWrap 兜底换行，刷新钮不被挤失。
                 React.createElement('div', { 'data-testid': 'usage-region-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
                   React.createElement('div', { style: { display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '11px' } },
                     usageSegments.map(([, label, color]) => React.createElement('span', { key: label, style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
                       React.createElement('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: color } }),
                       translate(label)))),
-                  React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'))),
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+                    React.createElement('div', { 'data-testid': 'usage-range-tabs', style: { display: 'flex', gap: '2px' } },
+                      ['7', '14', '30', 'all'].map((rangeId) => React.createElement('button', {
+                        key: rangeId,
+                        type: 'button',
+                        'data-testid': `usage-range-${rangeId}`,
+                        style: Object.assign({}, compactTab, usageRange === rangeId ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }),
+                        onClick: () => setUsageRange(rangeId),
+                      }, translate(`usage.range.tab.${rangeId}`)))),
+                    React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
                 React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', height: '180px', padding: '12px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                   React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                     chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
                   React.createElement('div', { 'data-testid': 'usage-plot', style: { position: 'relative', height: '164px' } },
-                    React.createElement('div', { style: { position: 'absolute', inset: '0 0 20px', display: 'flex', alignItems: 'end', gap: '8px', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
+                    // 宽窗口压缩列距：7 天沿用 8px；14 天 3px；30 天/累计 2px（484px 内容宽 ÷ 30 列 ≈ 13px/列，2px 间距仍有柱形可读）。
+                    // 柱列与日期轴必须用同一 gap，flex:1 列宽才能逐列对齐。
+                    React.createElement('div', { style: { position: 'absolute', inset: '0 0 20px', display: 'flex', alignItems: 'end', gap: plotGap, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                       chartTicks.map((_, index) => React.createElement('div', { key: index, 'data-testid': `usage-grid-${index}`, style: { position: 'absolute', left: 0, right: 0, top: `${index * 25}%`, borderTop: '1px solid var(--dsw-alias-border-l1)', pointerEvents: 'none' } })),
                       usageDays.map((day, index) => React.createElement('div', { key: day.key, 'aria-label': translate('usage.barDay', { day: day.label, total: formatTokenValue(chartValues[index]) }), style: { position: 'relative', zIndex: 1, flex: 1, minWidth: 0, alignSelf: 'end' } },
                         React.createElement('div', { 'data-testid': `usage-bar-${day.key}`, style: { height: `${Math.max(2, chartValues[index] / chartMax * 144)}px`, display: 'flex', flexDirection: 'column-reverse', justifyContent: 'flex-start', borderRadius: '4px 4px 0 0', overflow: 'hidden' } },
@@ -6703,12 +6742,14 @@
                               style: { height: `${segmentHeight}%`, minHeight: value > 0 ? '2px' : 0, background: color, opacity: hoveredUsageSegment && !active ? 0.42 : 1, cursor: value > 0 ? 'pointer' : 'default', transition: 'opacity 120ms ease' },
                             })
                           }))))),
-                    React.createElement('div', { 'data-testid': 'usage-x-axis', style: { position: 'absolute', left: 0, right: 0, bottom: '0', height: '20px', display: 'flex', gap: '8px', alignItems: 'end' } },
-                      usageDays.map((day) => React.createElement('div', { key: day.key, style: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } }, day.label))))),
+                    React.createElement('div', { 'data-testid': 'usage-x-axis', style: { position: 'absolute', left: 0, right: 0, bottom: '0', height: '20px', display: 'flex', gap: plotGap, alignItems: 'end' } },
+                      // 标签锚定右端抽稀：今天必标，向左每 stride 列标一次（7 天逐日、14 天隔 2 天、30 天每 5 天、
+                      // 累计按「最多约 10 个标签」动态取步长）；空槽仍占位，flex:1 列宽与柱列一一对齐不跑位。
+                      usageDays.map((day, index) => React.createElement('div', { key: day.key, style: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } }, (usageDays.length - 1 - index) % rangeLabelStride === 0 ? day.label : ''))))),
 
                 // 可访问的文本图表摘要：视觉上不可见，屏幕阅读器可见（v0.39 确认规格）。
                 React.createElement('div', { 'data-testid': 'usage-chart-summary', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } },
-                  translate('usage.chartSummary', { total: formatTokenValue(chartValues.reduce((a, b) => a + b, 0)) })),
+                  translate(`usage.chartSummary.${usageRange}`, { total: formatTokenValue(chartValues.reduce((a, b) => a + b, 0)) })),
                 // 提示框追加三行汇总：token 总量 / 成功模型步骤 / 缓存命中率。
                 // 命中率取宿主已按当日桶加权的 cacheHitRate（比率不可跨桶相加，见知识库同名条目）；
                 // 旧宿主缺该字段时按同一加权式 ΣcacheRead ÷ Σ(input+cacheRead+cacheWrite) 回算。
@@ -6723,7 +6764,7 @@
                 })()) : null,
                 React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '10px' } },
                   summaryBlock('today', 'usage.today', todayTotals),
-                  summaryBlock('seven', 'usage.sevenDays', sevenTotals)),
+                  summaryBlock('range', `usage.range.${usageRange}`, rangeTotals)),
                 React.createElement('div', { 'data-testid': 'usage-model-list', style: { marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' } },
                     React.createElement('div', { 'data-testid': 'usage-model-sort-hint', style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } }, translate(`usage.modelSortHint.${modelScope}`)),
