@@ -468,6 +468,9 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
 
   const labelStyle = { flex: '1', minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }
   const stateStyle = { ...labelStyle, flex: '0 1 auto', maxWidth: '50%', color: 'var(--dsw-alias-label-tertiary)' }
+  // 摘要与推理等级行以卡片呈现（用户点名）：背景用官方主题令牌，独立模型页与对话菜单两个
+  // 渲染上下文都有定义，明暗主题自适应；选择列表行保持透明不跟卡片。
+  const cardRowStyle = { ...optionStyle(), background: 'var(--dsw-alias-bg-layer-2)' }
 
   function MainModelFallbackOption(props) {
     const translate = useTranslation()
@@ -817,7 +820,7 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
         'data-testid': 'main-model-fallback-model-summary', disabled: busy,
         onClick: () => { setQuery(''); setPicker(!global || !picker) },
         'aria-expanded': global ? picker : undefined,
-        style: { ...optionStyle(busy), height: 'auto', minHeight: global ? '62px' : '42px', paddingBlock: global ? '12px' : '4px' },
+        style: { ...cardRowStyle, opacity: busy === true ? 0.5 : 1, cursor: busy === true ? 'default' : 'pointer', height: 'auto', minHeight: global ? '62px' : '42px', paddingBlock: global ? '12px' : '4px' },
         title: hasSelection ? `${selectedName} · ${channelName}` : title,
       }, h('span', { style: { ...labelStyle, whiteSpace: 'normal' } },
         h('span', { style: hintStyle }, title),
@@ -839,7 +842,7 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
         body.push(h('div', { key: 'effort', 'data-testid': 'main-model-fallback-effort-section', 'data-model-id': snapshot.model },
           h('button', {
             ref: effortToggleRef, type: 'button', role: 'menuitem', [ROW_ATTR]: '', disabled: locked, 'aria-disabled': saving || undefined, 'aria-expanded': expanded,
-            'data-testid': 'main-model-fallback-effort-toggle', onClick: () => { if (!busy) setExpanded(!expanded) }, style: optionStyle(busy),
+            'data-testid': 'main-model-fallback-effort-toggle', onClick: () => { if (!busy) setExpanded(!expanded) }, style: { ...cardRowStyle, opacity: busy === true ? 0.5 : 1, cursor: busy === true ? 'default' : 'pointer' },
           }, h('span', { style: labelStyle }, translate(global ? 'mainModelFallback.global.effort' : 'mainModelFallback.effort.label')),
           h('span', { style: { ...labelStyle, flex: '0 1 auto', color: 'var(--dsw-alias-label-secondary)' }, title: effortLabel }, effortLabel),
           h('span', { style: { display: 'flex', transform: `rotate(${expanded ? -90 : 90}deg)` } }, h(Chevron))),

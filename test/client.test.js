@@ -19818,6 +19818,7 @@ test('main model fallback keeps a standalone switch, lists searchable provider g
 
   const summary = () => renderer.findByTestId('main-model-fallback-model-summary')
   assert.equal(renderer.hasTest('main-model-fallback-search'), false)
+  assert.equal(summary().props.style.background, 'var(--dsw-alias-bg-layer-2)', 'the summary renders as a card')
   summary().props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('main-model-fallback-pane').children[0].props.className, 'dshsvc-fallback-search')
@@ -19930,6 +19931,7 @@ test('main model fallback effort follows the target model metadata, defaults on 
   await renderer.flush()
 
   const effortRows = () => renderer.findAllByTestIdPrefix('main-model-fallback-effort-option')
+  assert.equal(renderer.findByTestId('main-model-fallback-effort-toggle').props.style.background, 'var(--dsw-alias-bg-layer-2)', 'the effort row renders as a card')
   const rowFor = (id) => effortRows().find((row) => row.props['data-effort-id'] === id)
   const expand = async () => {
     renderer.findByTestId('main-model-fallback-effort-toggle').props.onClick()
