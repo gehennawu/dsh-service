@@ -915,6 +915,13 @@
         return groups
       }
 
+      const quotaAccountName = (value) => typeof value === 'string' ? value.trim() : ''
+      const quotaResetGroupKey = (provider, account) => JSON.stringify([provider, account])
+
+      function localCalendarDate(date) {
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+      }
+
       // ─── 大号精细带指针油表（展开面板用，#todo-77）─────────────────
       function QuotaBigFuelGauge(props) {
         const { balanceInfo, gaugeState, onCalibrate, translate } = props
@@ -4359,7 +4366,7 @@
           return () => releaseQuotaLoop({ all: true })
         }, [])
         // 重置卡分区的展开态（v1.9.1）：默认收起，每个账号只显示最近要到期的那张。
-        // 键为 `card:<provider>:<slug>`，与圆环弹窗的展开态互不影响。
+        // 按渠道和真实账号名定位，与圆环弹窗的展开态互不影响。
         const [expandedResetGroups, setExpandedResetGroups] = useState(new Set())
         const toggleResetGroup = (key) => setExpandedResetGroups((current) => {
           const next = new Set(current)
@@ -4381,7 +4388,7 @@
         const providers = quota.providers || []
         const [cardEditor, setCardEditor] = useState(null)
         // v0.39 卡片分区（确认规格：身份 → 核心余额 → 最紧窗口 → 重置 → 折叠配置）。
-        // 配置区（凭据入口/类型切换/手动重置录入）按卡折叠，一次只开一张。
+        // 配置区（凭据入口/类型切换等）按卡折叠，一次只开一张。
         const [advancedOpen, setAdvancedOpen] = useState(null)
         const [quotaActionsOpen, setQuotaActionsOpen] = useState(null)
         const quotaActionsRef = useRef(null)
@@ -4396,14 +4403,27 @@
         const [quotaDeleteTarget, setQuotaDeleteTarget] = useState(null)
         const [quotaCardPending, setQuotaCardPending] = useState(null)
         const [quotaCardError, setQuotaCardError] = useState(null)
-        // v0.20 免次数：草稿只有到期时间与名称；添加成功后清空并保持打开，方便连续追加多条。
-        const [cardDraft, setCardDraft] = useState({ expiresAt: '', label: '' })
-        // 重置卡编辑器按 (provider, account) 定位：CLIProxyAPI 一行多账号，每个 codex 账号各自记事。
-        // account 为 '' 表示 provider 级（zai-coding-cn 等既有渠道，行为与加 account 前一致）。
-        const openCardEditor = (row, account = '') => {
-          setCardEditor({ provider: row.provider, account })
-          setCardDraft({ expiresAt: '', label: '' })
+        const [cardDraft, setCardDraft] = useState({ accountChoice: '', manualAccount: '', date: '', time: '', label: '' })
+        const [resetCardError, setResetCardError] = useState('')
+        const [resetCardSaving, setResetCardSaving] = useState(false)
+        const resetCardInFlight = useRef(false)
+        const openCardEditor = (row) => {
+          const codex = row.kind === 'cliproxy'
+          const accounts = codex ? [...new Set([
+            ...(row.windows ?? []).filter((window) => windowFamily(window) === 'codex').map((window) => quotaAccountName(window.label)),
+            ...(row.resetCards ?? []).map((card) => quotaAccountName(card.account)),
+          ].filter(Boolean))] : []
+          setCardDraft({ accountChoice: '', manualAccount: '', date: localCalendarDate(new Date()), time: '', label: '' })
+          setResetCardError('')
+          setCardEditor({ provider: row.provider, name: row.displayName || row.provider, codex, accounts })
         }
+        const closeCardEditor = () => { if (!resetCardInFlight.current) setCardEditor(null) }
+        const resetAccount = cardEditor?.codex
+          ? cardEditor.accounts.length === 0 || cardDraft.accountChoice === 'manual'
+            ? quotaAccountName(cardDraft.manualAccount)
+            : cardEditor.accounts.find((account) => `account:${account}` === cardDraft.accountChoice) ?? ''
+          : ''
+        const resetAccountValid = !cardEditor?.codex || (resetAccount !== '' && resetAccount.length <= 128)
         // 凭据填写窗口（v0.24）：未配置行的「填写 API 密钥」内联表单；宿主写入凭据库后立即强制
         // 重拉该 provider（清退避闸），密钥值只随保存请求发出、绝不回显。
         const [credEditor, setCredEditor] = useState(null)
@@ -4423,7 +4443,6 @@
         const openCredEditor = (row) => {
           const hints = Array.isArray(row.credentialHints) ? row.credentialHints : []
           // 默认选中「已配置」的那个槽位（别名链里可能已有生效值）；全空才落回主名。
-          setCardEditor(null)
           setCredEditor({ provider: row.provider })
           setCredDraft({ name: (hints.find((hint) => hint.configured === true) ?? hints[0])?.name ?? '', value: '' })
           setCredClearArmed(false)
@@ -4462,24 +4481,38 @@
           }
         }
         const saveResetCard = async () => {
-          if (cardEditor === null) return
-          setConfigError('')
+          if (cardEditor === null || !resetAccountValid || resetCardInFlight.current) return
+          const expiresAt = cardDraft.date === '' || cardDraft.time === '' ? cardDraft.date : `${cardDraft.date}T${cardDraft.time}`
+          const expiry = resetCardExpiryMs(expiresAt)
+          if (expiry !== null && expiry < Date.now()) {
+            setResetCardError(translate('quota.resetCard.expiryInPast'))
+            return
+          }
+          resetCardInFlight.current = true
+          setResetCardSaving(true)
+          setResetCardError('')
           try {
             const payload = { provider: cardEditor.provider }
-            if (typeof cardEditor.account === 'string' && cardEditor.account !== '') payload.account = cardEditor.account
-            if (cardDraft.expiresAt !== '') payload.expiresAt = cardDraft.expiresAt
-            if (cardDraft.label !== '') payload.label = cardDraft.label
+            if (cardEditor.codex) payload.account = resetAccount
+            if (expiresAt !== '') payload.expiresAt = expiresAt
+            if (cardDraft.label.trim() !== '') payload.label = cardDraft.label.trim()
             const res = await rpcCall('quota-reset-card', payload)
             if (res?.ok !== true) {
-              setConfigError(translate('quota.saveFailed', { error: String(res?.error ?? '') }))
+              setResetCardError(res?.error === 'too-many-cards'
+                ? translate('quota.resetCard.limit')
+                : translate('quota.saveFailed', { error: String(res?.error ?? '') }))
               return
             }
-            setCardDraft({ expiresAt: '', label: '' })
-            await fetchQuotaSnapshot({ scope: 'all' })
+            if (cardEditor.codex) setExpandedResetGroups((current) => new Set([...current, quotaResetGroupKey(cardEditor.provider, resetAccount)]))
+            setCardEditor(null)
+            // 只重读快照以显示新记录；新增重置卡不需要查询上游，暂停状态也不变。
+            void fetchQuotaSnapshot({ providers: [] })
           } catch (error) {
-            // 不再一律吞成 Network：透出真实错误（unknown endpoint 等），network 仅作兜底。
             const detail = error instanceof Error && typeof error.message === 'string' && error.message.trim() !== '' ? error.message.trim() : 'network'
-            setConfigError(translate('quota.saveFailed', { error: detail }))
+            setResetCardError(translate('quota.saveFailed', { error: detail }))
+          } finally {
+            resetCardInFlight.current = false
+            setResetCardSaving(false)
           }
         }
         // 逐条移除：provider + 宿主下发的卡片 id 定位，不再依赖「每 provider 一张」的旧约束。
@@ -4681,6 +4714,18 @@
         // 手动适配行（未适配/已停用的候选供应商）的选择状态；拆成两个独立 state 避免对象草稿接力更新。
         const [addProvider, setAddProvider] = useState('')
         const [addKind, setAddKind] = useState('')
+        const resetInputStyle = { ...quotaSelectStyle, width: '100%', minWidth: 0, boxSizing: 'border-box' }
+        const resetField = (label, control) => React.createElement('label', {
+          style: { display: 'grid', gap: '4px', minWidth: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+        }, translate(`quota.resetCard.${label}`), control)
+        const resetChange = (key) => (event) => {
+          const value = event.target.value
+          setCardDraft((draft) => ({ ...draft, [key]: value }))
+        }
+        const resetInput = (key, label, type, props = {}) => resetField(label, React.createElement('input', {
+          type, 'data-testid': `quota-reset-input-${key}`, value: cardDraft[key], onChange: resetChange(key),
+          style: resetInputStyle, disabled: resetCardSaving, ...props,
+        }))
         // 顶层页块用工厂级 `svcCardStyle()`（同为设置页左列快捷入口的 `RestartSection` 一致）：
         // 上内边距让标题贴住 tab-panel 内容顶，页内首块不再各自写 marginTop。
         // 注意 `RemoteQuotaCard` 还被设置页左列快捷入口直接复用（`renderContent` 原样挂进
@@ -4872,7 +4917,7 @@
                   // 行首卡片图标 + 标题/到期两段；「移除」只在展开「配置」区后出现（平时不挂删除钮）。
                   // 账号级（v1.9.1）：CLIProxyAPI 一行多账号，card.account 标明归属；缺省 = provider 级。
                   const resetCardsAll = Array.isArray(row.resetCards) ? row.resetCards : []
-                  const providerLevelResetCards = resetCardsAll.filter((card) => typeof card.account !== 'string' || card.account === '')
+                  const providerLevelResetCards = resetCardsAll.filter((card) => quotaAccountName(card.account) === '')
                   const renderResetCardRow = (card, cardIndex) => {
                     const content = resetCardContent(card, translate)
                     const cardId = typeof card.id === 'string' && card.id !== '' ? card.id : `idx-${cardIndex}`
@@ -4909,21 +4954,19 @@
                   // 账号级卡按账号归集：账号块的成员是「窗口里的账号」∪「已有卡的账号」——
                   // 只看窗口会让刚保存（行回到 refreshing、暂无窗口）或查询失败的账号卡无处可挂，
                   // 表现为「添加成功但卡片不显示」。
-                  const accountScopedCards = resetCardsAll.filter((card) => typeof card.account === 'string' && card.account !== '')
-                  const accountCardKeys = []
                   const accountCardsByKey = new Map()
-                  for (const card of accountScopedCards) {
-                    if (!accountCardsByKey.has(card.account)) {
-                      accountCardsByKey.set(card.account, [])
-                      accountCardKeys.push(card.account)
-                    }
-                    accountCardsByKey.get(card.account).push(card)
+                  for (const card of resetCardsAll) {
+                    const account = quotaAccountName(card.account)
+                    if (account === '') continue
+                    if (!accountCardsByKey.has(account)) accountCardsByKey.set(account, [])
+                    accountCardsByKey.get(account).push(card)
                   }
+                  const accountCardKeys = [...accountCardsByKey.keys()]
                   // 账号块里的重置卡：**默认只显示最近要到期的那张**，其余折叠在「另有 N 张」后面
                   // （与圆环弹窗同款规则，避免多账号下每张卡的旧卡铺满页面）。
                   const accountResetCardNodes = (account, slug) => {
                     const cards = orderResetCardsByNearest(accountCardsByKey.get(account) ?? [])
-                    const key = `card:${row.provider}:${slug}`
+                    const key = quotaResetGroupKey(row.provider, account)
                     const expanded = expandedResetGroups.has(key)
                     const shown = expanded ? cards : cards.slice(0, 1)
                     const hidden = cards.length - shown.length
@@ -4949,52 +4992,17 @@
                         : null,
                     ]
                   }
-                  // 单个账号块的渲染：窗口行（可空）→ 该账号的重置卡 → 「添加重置卡」入口。
+                  // 单个账号块的渲染：窗口行（可空）→ 该账号的重置卡。
                   const renderAccountBlock = (account, slug, windowNodes) => React.createElement('div', {
-                    key: `codex-account-${slug}`,
+                    key: account,
                     'data-testid': `quota-cpa-account-${row.provider}-${slug}`,
                     style: { display: 'flex', flexDirection: 'column', gap: '10px' },
                   },
                   windowNodes.length > 0
                     ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, windowNodes)
                     : null,
-                  ...accountResetCardNodes(account, slug),
-                  // 「添加重置卡」与 zai 同款：只在「配置」展开时出现，卡行本身常驻可见。
-                  isAdvanced
-                    ? React.createElement('div', { key: 'reset-add-row', style: { display: 'flex' } },
-                        React.createElement('button', {
-                          type: 'button',
-                          'data-testid': `quota-card-edit-${row.provider}-${slug}`,
-                          onClick: () => openCardEditor(row, account),
-                          className: svcButtonClass('ghost', 'sm'),
-                          style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
-                        }, translate('quota.resetCard.edit')))
-                    : null,
-                  resetEditorFor(account, slug))
+                  ...accountResetCardNodes(account, slug))
                   const inputStyle = { fontSize: '12px', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '130px' }
-                  const resetField = (labelText, testId, type, keyName) => React.createElement('label', { style: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
-                    labelText,
-                    React.createElement('input', {
-                      type,
-                      'data-testid': testId,
-                      value: cardDraft[keyName],
-                      onChange: (event) => setCardDraft({ ...cardDraft, [keyName]: event.target.value }),
-                      style: inputStyle,
-                    }))
-                  // 录入表单：按 (provider, account) 归属渲染——账号级卡的表单要出现在该账号块内，
-                  // 而不是整张卡底部（否则多账号下分不清正在给谁加卡）。testid 带账号 slug 后缀区分。
-                  const resetEditorFor = (account, slug) => {
-                    const target = typeof account === 'string' ? account : ''
-                    if (!isAdvanced || cardEditor === null || cardEditor.provider !== row.provider) return null
-                    if ((typeof cardEditor.account === 'string' ? cardEditor.account : '') !== target) return null
-                    const suffix = slug === undefined ? '' : `-${slug}`
-                    return React.createElement('div', { key: `reset-editor${suffix}`, 'data-testid': `quota-reset-editor-${row.provider}${suffix}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
-                      resetField(translate('quota.resetCard.dateLabel'), 'quota-reset-input-date', 'datetime-local', 'expiresAt'),
-                      resetField(translate('quota.resetCard.nameLabel'), 'quota-reset-input-name', 'text', 'label'),
-                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-card-save', onClick: saveResetCard, className: svcButtonClass('primary', 'sm') }, translate('quota.resetCard.add')),
-                      React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-cancel', onClick: () => setCardEditor(null), className: svcButtonClass('row') }, translate('quota.resetCard.cancel')),
-                    )
-                  }
 
                   let body
                   // 无窗口可渲染时的兜底：账号级卡不能因为没有窗口就消失（刚保存的行会短暂处于
@@ -5014,13 +5022,12 @@
                         quotaErrorLine(row, translate)),
                       accountOnlyBody())
                   } else if (windows.length > 0) {
-                    // CLIProxyAPI 的 codex 分区按账号切块：块内先列该账号窗口，再列它的重置卡与
-                    // 「添加重置卡」入口。已有卡但当前没有窗口的账号（刚保存 / 查询失败）也要成块。
+                    // CLIProxyAPI 的 Codex 分区按账号切块；已有卡但没有窗口的账号也要成块。
                     const accountBlockFor = (group) => {
                       const byAccount = []
                       const indexByAccount = new Map()
                       for (const window of group.windows) {
-                        const account = typeof window.label === 'string' ? window.label.trim() : ''
+                        const account = quotaAccountName(window.label)
                         let slot = indexByAccount.get(account)
                         if (slot === undefined) {
                           slot = byAccount.length
@@ -5042,6 +5049,9 @@
                       ))
                     }
                     const cpaGroups = row.kind === 'cliproxy' ? groupWindowsByFamily(windows) : null
+                    if (cpaGroups && accountCardKeys.length > 0 && !cpaGroups.some(({ family }) => family === 'codex')) {
+                      cpaGroups.push({ family: 'codex', windows: [] })
+                    }
                     if (cpaGroups && cpaGroups.length > 0) {
                       body = React.createElement('div', {
                         'data-testid': `quota-card-families-${row.provider}`,
@@ -5082,7 +5092,9 @@
                       body = React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, windowBlocks)
                     }
                   } else {
-                    body = React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.empty'))
+                    body = React.createElement(React.Fragment, null,
+                      React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.empty')),
+                      accountOnlyBody())
                   }
                   // 峰谷提示块（deepseek / zai-coding-cn，时段表见 QUOTA_PEAK_SCHEDULES）：
                   // 状态徽标 + 换挡倒计时 + 两段色带 + 规则说明行。
@@ -5142,7 +5154,16 @@
                                config?.focus()
                              })
                            },
-                         }, translate(isAdvanced ? 'quota.card.closeConfig' : 'quota.advanced')), React.createElement('button', {
+                          }, translate(isAdvanced ? 'quota.card.closeConfig' : 'quota.advanced')),
+                          row.kind === 'zai-coding-cn' || row.kind === 'cliproxy' ? React.createElement('button', {
+                            type: 'button', 'data-testid': `quota-reset-menu-${row.provider}`, disabled: quotaCardPending !== null,
+                            className: svcButtonClass('ghost', 'xs'), style: { minHeight: '24px', whiteSpace: 'nowrap', borderColor: 'transparent' }, onClick: (event) => {
+                              event?.currentTarget?.parentElement?.previousElementSibling?.focus()
+                              setQuotaActionsOpen(null)
+                              openCardEditor(row)
+                            },
+                          }, `${translate('quota.resetCard.edit')}…`) : null,
+                          React.createElement('button', {
                            type: 'button', 'data-testid': `quota-delete-${row.provider}`, disabled: quotaCardPending !== null,
                            className: svcButtonClass('dangerGhost', 'xs'), style: { minHeight: '24px', borderColor: 'transparent' }, onClick: (event) => {
                              event?.currentTarget?.parentElement?.previousElementSibling?.focus()
@@ -5215,8 +5236,7 @@
                         })()
                       : []),
                     ...resetCardNodes,
-                    resetEditorFor(''),
-                    // 卡片脚部（配置区）：类型下拉（当前选中 / 跟随自动识别 / 停用查询）+ 重置卡录入入口。
+                     // 卡片脚部（配置区）：类型下拉（当前选中 / 跟随自动识别）。
                     ...(isAdvanced ? [
                       React.createElement('div', { key: 'advanced-footer', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                       React.createElement('select', {
@@ -5285,18 +5305,33 @@
                           React.createElement('div', { style: { flexBasis: '100%', fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.realmCap.hint')))]
                         })()
                       : []),
-                    // provider 级重置卡录入仅智谱（zai-coding-cn）保留；CLIProxyAPI 的卡按账号走
-                    // codex 账号块内的「添加重置卡」，故这里不再给它一个语义不清的整体入口。
-                    ...(row.kind === 'zai-coding-cn' ? [React.createElement('div', { key: 'reset-add-row', style: { display: 'flex' } },
-                      React.createElement('button', {
-                        type: 'button',
-                        'data-testid': `quota-card-edit-${row.provider}`,
-                        onClick: () => openCardEditor(row),
-                        className: svcButtonClass('ghost', 'sm'),
-                        style: { flex: '0 0 auto', whiteSpace: 'nowrap' },
-                      }, translate('quota.resetCard.edit')))] : []),
-                    ] : []))
+                     ] : []))
                  })),
+          cardEditor !== null ? React.createElement(require('@deepseek-ai/dsh-client-ui-primitives').Modal, {
+            open: true, title: translate('quota.resetCard.edit'), closeLabel: translate('quota.resetCard.cancel'), onClose: closeCardEditor,
+          }, React.createElement('form', {
+            'data-testid': 'quota-reset-dialog', 'aria-busy': resetCardSaving,
+            onSubmit: (event) => { event.preventDefault(); void saveResetCard() },
+            style: { display: 'grid', gap: '12px', minWidth: 0 },
+          },
+            React.createElement('p', { 'data-testid': 'quota-reset-channel', style: { margin: 0, overflowWrap: 'anywhere' } },
+              translate('quota.resetCard.channel', { name: cardEditor.name })),
+            cardEditor.codex && cardEditor.accounts.length > 0 ? resetField('accountLabel', React.createElement('select', {
+              'data-testid': 'quota-reset-account-select', 'data-modal-autofocus': '', value: cardDraft.accountChoice,
+              onChange: resetChange('accountChoice'), disabled: resetCardSaving, required: true, style: resetInputStyle,
+            }, React.createElement('option', { value: '', disabled: true }, translate('quota.resetCard.pickAccount')),
+            cardEditor.accounts.map((account) => React.createElement('option', { key: account, value: `account:${account}` }, account)),
+            React.createElement('option', { value: 'manual' }, translate('quota.resetCard.manualAccount')))) : null,
+            cardEditor.codex && (cardEditor.accounts.length === 0 || cardDraft.accountChoice === 'manual')
+              ? resetInput('manualAccount', 'accountLabel', 'text', { required: true, 'data-modal-autofocus': cardEditor.accounts.length === 0 ? '' : undefined }) : null,
+            resetAccount.length > 128 ? React.createElement('p', { role: 'alert', style: { ...hint, margin: 0, color: 'var(--dsw-alias-state-error-primary)' } }, translate('quota.resetCard.accountTooLong')) : null,
+            resetInput('date', 'dateLabel', 'date', { 'data-modal-autofocus': cardEditor.codex ? undefined : '' }),
+            resetInput('time', 'timeLabel', 'time', { disabled: resetCardSaving || cardDraft.date === '' }),
+            resetInput('label', 'nameLabel', 'text', { maxLength: 40, 'data-testid': 'quota-reset-input-name' }),
+            resetCardError !== '' ? React.createElement('p', { role: 'alert', 'data-testid': 'quota-reset-error', style: { ...hint, margin: 0, color: 'var(--dsw-alias-state-error-primary)', overflowWrap: 'anywhere' } }, resetCardError) : null,
+            React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+              React.createElement('button', { type: 'button', 'data-testid': 'quota-reset-cancel', disabled: resetCardSaving, onClick: closeCardEditor, className: svcButtonClass('ghost', 'sm') }, translate('quota.resetCard.cancel')),
+              React.createElement('button', { type: 'submit', 'data-testid': 'quota-reset-card-save', disabled: resetCardSaving || !resetAccountValid, className: svcButtonClass('primary', 'sm') }, translate(resetCardSaving ? 'quota.resetCard.saving' : 'quota.resetCard.add'))))) : null,
           quotaDeleteTarget !== null ? React.createElement(require('@deepseek-ai/dsh-client-ui-primitives').Modal, {
             open: true, title: translate('quota.card.deleteTitle', { name: quotaDeleteTarget.displayName || quotaDeleteTarget.provider }),
             closeLabel: translate('quota.resetCard.cancel'), onClose: () => { if (quotaCardPending === null) { setQuotaDeleteTarget(null); setQuotaCardError(null) } },

@@ -7030,10 +7030,12 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   await renderer.flush()
   assert.equal(renderer.registrations()['settings.section'].some((entry) => entry.id === 'dsh-service-quota'), false)
 
-  // 重置卡内联表单仅 zai-coding-cn 行提供；openrouter（kind 非 zai）无入口。
+  // 添加入口仅支持智谱与 CLIProxyAPI；其他渠道菜单没有此入口。
   await renderer.findButton('额度查询').props.onClick()
   await renderer.flush()
-  assert.equal(renderer.hasTest('quota-card-edit-openrouter'), false)
+  renderer.findByTestId('quota-actions-opencode-go').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('quota-reset-menu-opencode-go'), false)
 
   // 放行后经手动适配行选择 zai-coding-cn：出现「添加重置卡」入口（完整文字独占一行）。
   allowZaiConfig = true
@@ -7045,40 +7047,41 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   await renderer.flush()
   await renderer.flush()
   assert.ok(renderer.hasTest('quota-provider-card-zai-coding-cn'))
-  // v0.39：手录重置入口在折叠的「配置」区，先展开 zai 卡。
-  await openQuotaCardConfig(renderer, 'zai-coding-cn')
-  await renderer.flush()
-  const addCardTrigger = renderer.findByTestId('quota-card-edit-zai-coding-cn')
-  assert.match(String(addCardTrigger.children[0]), /添加重置卡/)
+  const openReset = async () => {
+    renderer.findByTestId('quota-actions-zai-coding-cn').props.onClick()
+    await settle(renderer)
+    const trigger = renderer.findByTestId('quota-reset-menu-zai-coding-cn')
+    assert.match(String(trigger.children[0]), /添加重置卡/)
+    trigger.props.onClick()
+    await settle(renderer)
+  }
+  const field = (name) => deepFindId(renderer, `quota-reset-input-${name}`)
+  const submit = () => deepFindId(renderer, 'quota-reset-dialog').props.onSubmit({ preventDefault() {} })
   assert.deepEqual(cardCalls, [])
 
-  // 打开表单：只有到期日期与名称两个字段，无次数输入；空表单也可直接添加。
-  addCardTrigger.props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.hasTest('quota-reset-input-count'), false)
-  assert.equal(renderer.findByTestId('quota-reset-input-date').props.type, 'datetime-local')
-  assert.equal(renderer.findByTestId('quota-reset-input-date').props.value, '')
-  assert.equal(renderer.findByTestId('quota-reset-input-name').props.value, '')
-  renderer.findByTestId('quota-reset-input-date').props.onChange({ target: { value: '2099-06-30T08:00' } })
-  await renderer.flush()
-  renderer.findByTestId('quota-reset-input-name').props.onChange({ target: { value: '周额度重置卡' } })
-  await renderer.flush()
-  renderer.findByTestId('quota-reset-card-save').props.onClick()
-  await renderer.flush()
-  // 载荷免次数；成功后表单清空但保持打开，方便连续追加。
+  await openReset()
+  assert.doesNotThrow(() => deepFindId(renderer, 'quota-reset-channel'))
+  assert.equal(field('date').props.type, 'date')
+  assert.equal(field('time').props.value, '')
+  assert.equal(field('name').props.value, '')
+  field('date').props.onChange({ target: { value: '2099-06-30' } })
+  field('time').props.onChange({ target: { value: '08:00' } })
+  field('name').props.onChange({ target: { value: '周额度重置卡' } })
+  await settle(renderer)
+  submit()
+  await settle(renderer)
   assert.deepEqual(cardCalls, [{ provider: 'zai-coding-cn', expiresAt: '2099-06-30T08:00:00.000Z', label: '周额度重置卡', timezoneOffsetMinutes: 0, timeZone: 'UTC' }])
-  assert.ok(renderer.hasTest('quota-reset-editor-zai-coding-cn'))
-  assert.equal(renderer.findByTestId('quota-reset-editor-zai-coding-cn').props.style.background, 'var(--dsh-svc-card-bg)')
-  assert.equal(renderer.findByTestId('quota-reset-editor-zai-coding-cn').props.style.border, '1px solid var(--dsw-alias-border-l1)')
-  assert.equal(renderer.findByTestId('quota-reset-input-date').props.value, '')
-  assert.equal(renderer.findByTestId('quota-reset-input-name').props.value, '')
+  assert.throws(() => deepFindId(renderer, 'quota-reset-dialog'))
   assert.ok(renderer.hasTest('quota-reset-card-zai-coding-cn-rc-1'))
 
-  // 第二条只填到期时间：一行一张，可重复添加。
-  renderer.findByTestId('quota-reset-input-date').props.onChange({ target: { value: '2099-01-01' } })
-  await renderer.flush()
-  renderer.findByTestId('quota-reset-card-save').props.onClick()
-  await renderer.flush()
+  // 第二条只填到期日期；重新打开不会沿用上次的名称或时刻。
+  await openReset()
+  assert.equal(field('time').props.value, '')
+  assert.equal(field('name').props.value, '')
+  field('date').props.onChange({ target: { value: '2099-01-01' } })
+  await settle(renderer)
+  submit()
+  await settle(renderer)
   assert.deepEqual(cardCalls[1], { provider: 'zai-coding-cn', expiresAt: '2099-01-01', timezoneOffsetMinutes: 0, timeZone: 'UTC' })
   assert.ok(renderer.hasTest('quota-reset-card-zai-coding-cn-rc-1'))
   assert.ok(renderer.hasTest('quota-reset-card-zai-coding-cn-rc-2'))
@@ -7088,11 +7091,13 @@ test('remote quota card lists providers, saves kind via whitelist RPC, and persi
   assert.equal(String(secondLineTexts[1].children[1].children), '2099-06-30 08:00 到期')
 
   // 取消关闭表单。
-  renderer.findByTestId('quota-reset-cancel').props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.hasTest('quota-reset-editor-zai-coding-cn'), false)
+  await openReset()
+  deepFindId(renderer, 'quota-reset-cancel').props.onClick()
+  await settle(renderer)
+  assert.throws(() => deepFindId(renderer, 'quota-reset-dialog'))
 
   // 逐条移除：按宿主下发 id 只删那一条。
+  await openQuotaCardConfig(renderer, 'zai-coding-cn')
   renderer.findByTestId('quota-remove-zai-coding-cn-rc-1').props.onClick()
   await renderer.flush()
   assert.deepEqual(cardCalls[2], { provider: 'zai-coding-cn', remove: true, id: 'rc-1', timezoneOffsetMinutes: 0, timeZone: 'UTC' })
@@ -8618,14 +8623,21 @@ test('cliproxy windows render as「账号 · 本地化窗口名」and management
   assert.equal(renderer.findByTestId('quota-card-family-title-cpa-codex').children.join(''), 'Codex')
 })
 
-test('CLIProxyAPI codex accounts each get their own reset-card block with an add entry', async () => {
+test('CLIProxyAPI adds reset cards from one dialog with explicit Codex account ownership', async (t) => {
   const usageFixture = { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] }
   const cardCalls = []
+  const quotaCalls = []
+  let paused = false
+  let onlyGemini = false
+  let noAccounts = false
+  let finishWrite
+  let failWrite = false
   // 假宿主持有卡状态：新增卡片后 quota RPC 要把新卡回传给客户端（复现真实往返，
   // 否则「保存成功但卡片没出现在对应账号下」这类 bug 会被静态 fixture 掩盖）。
   let savedCards = [
     { id: 'rc-a', provider: 'cpa', account: 'codex-a@example.com', label: 'A 号周卡', expiresAt: '2099-01-01' },
     { id: 'rc-b', provider: 'cpa', account: 'codex-b@example.com', label: 'B 号周卡', expiresAt: '2099-02-01' },
+    { id: 'rc-old', provider: 'cpa', account: 'Old+Account@example.com', expiresAt: '2099-02-01' },
   ]
   const renderer = createRenderer(async (channel, endpoint, payload) => {
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
@@ -8634,28 +8646,38 @@ test('CLIProxyAPI codex accounts each get their own reset-card block with an add
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: usageFixture }
+    if (endpoint === 'quota-config') {
+      paused = payload.enabled === false
+      return { ok: true }
+    }
     if (endpoint === 'quota-reset-card') {
       cardCalls.push(payload)
+      if (failWrite) return new Promise((resolve) => { finishWrite = resolve })
       if (payload?.remove === true) savedCards = savedCards.filter((card) => card.id !== payload.id)
       else savedCards = [...savedCards, { id: `rc-new-${savedCards.length}`, ...payload }]
       return { ok: true }
     }
     if (endpoint === 'quota') {
+      quotaCalls.push(payload)
       return {
         ok: true,
         value: {
           serverTime: Date.now(),
           providers: [{
             provider: 'cpa', displayName: 'CPA', adapted: true, kind: 'cliproxy', kindSource: 'config',
-            refreshing: false, status: 'ok', fetchedAt: Date.now(),
+            enabled: !paused, refreshing: false, status: 'ok', fetchedAt: Date.now(),
             // 两个 codex 账号（同 provider 内）+ 一个 gemini 账号；账号级重置卡按 account 归属。
             windows: [
+              ...(!paused && !onlyGemini ? [
               { id: 'a-0-codex-5h', kindKey: 'codex-5h', label: 'codex-a@example.com', percent: 43 },
               { id: 'a-0-codex-week', kindKey: 'codex-week', label: 'codex-a@example.com', percent: 7 },
               { id: 'b-1-codex-5h', kindKey: 'codex-5h', label: 'codex-b@example.com', percent: 12 },
+              { id: 'c-1-codex-5h', kindKey: 'codex-5h', label: 'window-only', percent: 12 },
+              { id: 'd-1-codex-5h', kindKey: 'codex-5h', label: '  ', percent: 12 },
+              ] : []),
               { id: 'gm-2-gemini-pro', kindKey: 'gemini-2.5-pro', label: 'gm@gmail.com', percent: 10 },
             ],
-            resetCards: savedCards,
+            resetCards: noAccounts ? [] : savedCards,
           }],
         },
       }
@@ -8679,40 +8701,49 @@ test('CLIProxyAPI codex accounts each get their own reset-card block with an add
   assert.match(flatText(blockB), /B 号周卡/)
   assert.doesNotMatch(flatText(blockB), /A 号周卡/)
   // 追加时带 account 归属（否则两张卡都会挂到 provider 级）。
-  assert.deepEqual(renderer.findAllByTestIdPrefix('quota-reset-card-cpa-rc-').length, 2)
+  assert.equal(renderer.findAllByTestIdPrefix('quota-reset-card-cpa-rc-').length, 3)
   // 卡行自带账号名：账号被 CPA 禁用（额度用尽）后没有窗口，块里只剩卡也要认得出归属。
   assert.match(String(renderer.findByTestId('quota-reset-card-cpa-rc-a').children[1].children[0].children), /codex-a@example\.com/)
   assert.match(String(renderer.findByTestId('quota-reset-card-cpa-rc-b').children[1].children[0].children), /codex-b@example\.com/)
 
-  // 「添加重置卡」与 zai 同款：平时不出现，展开「配置」后每个账号各一个。
-  assert.equal(renderer.hasTest('quota-card-edit-cpa-codex-a-example-com'), false)
-  await openQuotaCardConfig(renderer, 'cpa')
-  await renderer.flush()
-  const addA = renderer.findByTestId('quota-card-edit-cpa-codex-a-example-com')
-  const addB = renderer.findByTestId('quota-card-edit-cpa-codex-b-example-com')
-  assert.match(String(addA.children[0]), /添加重置卡/)
-  assert.match(String(addB.children[0]), /添加重置卡/)
-
-  // 点 A 账号的入口 → 表单出现在 A 块内，保存载荷带 account=codex-a。
-  addA.props.onClick()
-  await renderer.flush()
-  assert.ok(renderer.hasTest('quota-reset-editor-cpa-codex-a-example-com'))
-  assert.equal(renderer.findByTestId('quota-reset-input-name').props.value, '')
-  renderer.findByTestId('quota-reset-input-date').props.onChange({ target: { value: '2099-03-01T00:00' } })
-  await renderer.flush()
-  renderer.findByTestId('quota-reset-card-save').props.onClick()
-  await renderer.flush()
-  await renderer.flush()
+  const openReset = async () => {
+    renderer.findByTestId('quota-actions-cpa').props.onClick()
+    await settle(renderer)
+    assert.equal(renderer.findAllByTestIdPrefix('quota-reset-menu-').length, 1)
+    renderer.findByTestId('quota-reset-menu-cpa').props.onClick()
+    await settle(renderer)
+  }
+  const dialog = (name) => deepFindId(renderer, `quota-reset-${name}`)
+  const change = (name, value) => dialog(name).props.onChange({ target: { value } })
+  const submit = () => dialog('dialog').props.onSubmit({ preventDefault() {} })
+  await openReset()
+  const options = dialog('account-select').children.flat(Infinity).map(({ props }) => props.value)
+  assert.deepEqual(options, ['', 'account:codex-a@example.com', 'account:codex-b@example.com', 'account:window-only', 'account:Old+Account@example.com', 'manual'])
+  assert.equal(dialog('card-save').props.disabled, true)
+  submit()
+  assert.deepEqual(cardCalls, [])
+  change('account-select', 'account:codex-a@example.com')
+  change('input-date', '2099-03-01')
+  change('input-time', '00:00')
+  await settle(renderer)
+  submit()
+  await settle(renderer)
   assert.deepEqual(cardCalls, [{ provider: 'cpa', account: 'codex-a@example.com', expiresAt: '2099-03-01T00:00:00.000Z', timezoneOffsetMinutes: 0, timeZone: 'UTC' }])
+  assert.throws(() => dialog('dialog'))
+  assert.match(flatText(renderer.findByTestId('quota-cpa-account-cpa-codex-a-example-com')), /rc-new-3/)
+  assert.doesNotMatch(flatText(renderer.findByTestId('quota-cpa-account-cpa-codex-b-example-com')), /rc-new-3/)
   // 真正经过浏览器保存路径：当前偏移不论冬夏，目标日期都必须按纽约规则固化。
   const previousTZ = process.env.TZ
   try {
     process.env.TZ = 'America/New_York'
-    for (const [wall, iso] of [['2099-12-01T08:00', '2099-12-01T13:00:00.000Z'], ['2099-07-01T08:00', '2099-07-01T12:00:00.000Z']]) {
-      renderer.findByTestId('quota-reset-input-date').props.onChange({ target: { value: wall } })
-      await renderer.flush()
-      renderer.findByTestId('quota-reset-card-save').props.onClick()
-      await renderer.flush()
+    for (const [date, iso] of [['2099-12-01', '2099-12-01T13:00:00.000Z'], ['2099-07-01', '2099-07-01T12:00:00.000Z']]) {
+      await openReset()
+      change('account-select', 'account:codex-a@example.com')
+      change('input-date', date)
+      change('input-time', '08:00')
+      await settle(renderer)
+      submit()
+      await settle(renderer)
       assert.equal(cardCalls.at(-1).expiresAt, iso)
       assert.equal(cardCalls.at(-1).timeZone, 'America/New_York')
     }
@@ -8720,14 +8751,77 @@ test('CLIProxyAPI codex accounts each get their own reset-card block with an add
     if (previousTZ === undefined) delete process.env.TZ
     else process.env.TZ = previousTZ
   }
-  // 真实往返：新卡归属 A 账号（B 账号的块里不能出现它）。A 账号已有两张卡，
-  // 默认只展开最近那张，新的 2099-03-01 不是最近 → 落在折叠里，展开后可见。
-  const blockB2 = renderer.findByTestId('quota-cpa-account-cpa-codex-b-example-com')
-  assert.doesNotMatch(flatText(blockB2), /rc-new-2/, 'the new card must never land under another account')
-  renderer.findByTestId('quota-reset-more-cpa-codex-a-example-com').props.onClick()
-  await renderer.flush()
-  const blockA2 = renderer.findByTestId('quota-cpa-account-cpa-codex-a-example-com')
-  assert.match(flatText(blockA2), /rc-new-2/, 'the new card must render inside its own account block')
+  const toggleEnabled = async () => {
+    await renderer.findByTestId('quota-enabled-cpa').props.onClick()
+    await settle(renderer)
+  }
+  await toggleEnabled()
+  await openReset()
+  assert.ok(dialog('account-select').children.flat(Infinity).some(({ props }) => props.value === 'account:Old+Account@example.com'))
+  change('account-select', 'manual')
+  await settle(renderer)
+  change('input-manualAccount', '   ')
+  await settle(renderer)
+  assert.equal(dialog('card-save').props.disabled, true)
+  change('input-manualAccount', '  New+Account@example.com ')
+  change('input-date', '2099-05-01')
+  await settle(renderer)
+  failWrite = true
+  const countBefore = cardCalls.length
+  const readsBefore = quotaCalls.length
+  submit()
+  submit()
+  await settle(renderer)
+  assert.equal(cardCalls.length, countBefore + 1, 'rapid submits share one write')
+  assert.equal(dialog('card-save').props.disabled, true)
+  finishWrite(rpcError('too-many-cards'))
+  await settle(renderer)
+  assert.match(dialog('error').children.join(''), /数量已达上限/)
+  assert.equal(dialog('input-manualAccount').props.value, '  New+Account@example.com ')
+  assert.equal(dialog('input-date').props.value, '2099-05-01')
+  assert.equal(quotaCalls.length, readsBefore)
+  failWrite = false
+  submit()
+  await settle(renderer)
+  assert.equal(cardCalls.at(-1).account, 'New+Account@example.com')
+  assert.equal(cardCalls.at(-1).expiresAt, '2099-05-01')
+  assert.deepEqual(quotaCalls.slice(readsBefore).map(({ providers, scope }) => ({ providers, scope })), [{ providers: [], scope: undefined }])
+  assert.ok(renderer.hasTest('quota-paused-cpa'))
+  assert.ok(renderer.hasTest('quota-reset-card-cpa-rc-new-6'))
+  assert.throws(() => dialog('dialog'))
+
+  onlyGemini = true
+  await toggleEnabled()
+  assert.ok(renderer.hasTest('quota-card-family-cpa-gemini'))
+  assert.ok(renderer.hasTest('quota-card-family-cpa-codex'))
+  assert.match(flatText(renderer.findByTestId('quota-cpa-account-cpa-new-account-example-com')), /rc-new-6/)
+  assert.equal(renderer.findAllByTestIdPrefix('quota-card-edit-').length, 0)
+
+  // 无任何候选时直接提供手填；UTC 日期还是前一天时，日期仍按浏览器本地今天预填。
+  noAccounts = true
+  await toggleEnabled()
+  try {
+    process.env.TZ = 'Asia/Shanghai'
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-08T17:00:00Z') })
+    await openReset()
+    assert.throws(() => dialog('account-select'))
+    assert.equal(dialog('input-manualAccount').props.value, '')
+    assert.equal(dialog('input-date').props.value, '2026-12-09')
+    assert.equal(dialog('card-save').props.disabled, true)
+    const writesBefore = cardCalls.length
+    change('input-manualAccount', 'new-account')
+    change('input-time', '00:30')
+    await settle(renderer)
+    submit()
+    await settle(renderer)
+    assert.equal(cardCalls.length, writesBefore)
+    assert.match(dialog('error').children.join(''), /到期时间已过/)
+    assert.equal(dialog('input-time').props.value, '00:30')
+  } finally {
+    t.mock.timers.reset()
+    if (previousTZ === undefined) delete process.env.TZ
+    else process.env.TZ = previousTZ
+  }
 })
 
 test('an account-scoped reset card stays visible while the row has no windows yet', async () => {
