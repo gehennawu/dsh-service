@@ -1533,6 +1533,16 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   }
 
   // 默认近 7 天：视图与旧版完全一致（7 根柱、逐日标签、窗口卡只含今天+6 天前）。
+  const header = renderer.findByTestId('usage-region-header')
+  assert.equal(header.props.className, 'dshsvc-usage-header')
+  assert.ok(!renderer.findByTestId('usage-statistics-region').props.className?.includes('dshsvc-usage-header'), 'chart tooltips stay outside the query container')
+  const rangeTabs = renderer.findByTestId('usage-range-tabs')
+  const refreshButton = renderer.findByTestId('usage-refresh')
+  const actions = renderer.findNode((node) => node.props?.className === 'dshsvc-usage-actions').node
+  assert.ok(header.children.includes(actions))
+  assert.deepEqual(actions.children, [rangeTabs, refreshButton], 'range buttons precede refresh in the same action row')
+  assert.equal(rangeTabs.props.className, 'dshsvc-usage-ranges')
+  assert.match(refreshButton.props.className, /\bdshsvc-usage-refresh\b/)
   assertActiveRange('7')
   assert.equal(bars().length, 7)
   assert.deepEqual(xLabels(), [dayLabel(6), dayLabel(5), dayLabel(4), dayLabel(3), dayLabel(2), dayLabel(1), dayLabel(0)])

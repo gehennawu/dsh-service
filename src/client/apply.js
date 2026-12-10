@@ -145,6 +145,20 @@
           '[data-dshsvc-root] .dshsvc-version-identity>button{flex:none;margin-left:auto}',
           '[data-dshsvc-root] .dshsvc-version-status{grid-column:auto !important;justify-self:stretch !important;flex-basis:100%;justify-content:flex-start !important}',
           '}',
+          // 只约束头部，图表与热力图的 fixed 提示框仍相对视口定位。
+          '[data-dshsvc-root] .dshsvc-usage-header{container-name:dshsvc-usage;container-type:inline-size}',
+          '[data-dshsvc-root] .dshsvc-usage-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}',
+          '[data-dshsvc-root] .dshsvc-usage-ranges{display:flex;gap:2px;flex-wrap:wrap;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{white-space:nowrap}',
+          // 窄面板的操作行与图表同宽；刷新位置不随文案或忙碌状态跳动。
+          '@container dshsvc-usage (max-width:560px){',
+          '[data-dshsvc-root] .dshsvc-usage-actions{flex-basis:100%}',
+          '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-usage-refresh{margin-inline-start:auto;min-inline-size:min(100%,104px)}',
+          '}',
+          '@media (pointer:coarse){',
+          '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '}',
           // 搜索命中定位闪烁（jumpScrollToHit）。
           '@keyframes dshsv-locate-flash{0%,100%{background-color:rgba(198,128,0,0.10)}30%,70%{background-color:rgba(198,128,0,0.45)}}.dshsv-locate-flash{animation:dshsv-locate-flash 2s ease}',
           // 会话累计行独占 dock 行的下一行（v1.8.x 布局修订）：官方 dock 行（uV2eYG_dock，
@@ -6736,17 +6750,13 @@
           usageFailureWarning,
           usage && usage.indexedSessions > 0
             ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: Object.assign({}, displaySurface, { padding: '12px', borderRadius: '9px' }) },
-                // v0.39 头部行统一：图例（输入/输出/缓存）+ 刷新钮收进统计区头部，不再散落图下与列表尾。
-                // 头部行右侧 = 主图窗口切换 + 刷新钮：窗口标签用 compactTab 短文案（zh 最宽 3 字、en 最宽「30 days」），
-                // 宽度预算按最坏情况核对（统计区内容宽 484px：图例 ≈210px + 四标签 ≈130px + 刷新钮 ≈76px + 间距），
-                // 单行仍放得下；窄视口由 flexWrap 兜底换行，刷新钮不被挤失。
-                React.createElement('div', { 'data-testid': 'usage-region-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
+                React.createElement('div', { 'data-testid': 'usage-region-header', className: 'dshsvc-usage-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
                   React.createElement('div', { style: { display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '11px' } },
                     usageSegments.map(([, label, color]) => React.createElement('span', { key: label, style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
                       React.createElement('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: color } }),
                       translate(label)))),
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-                    React.createElement('div', { 'data-testid': 'usage-range-tabs', style: { display: 'flex', gap: '2px' } },
+                  React.createElement('div', { className: 'dshsvc-usage-actions' },
+                    React.createElement('div', { 'data-testid': 'usage-range-tabs', className: 'dshsvc-usage-ranges' },
                       ['7', '14', '30', 'all'].map((rangeId) => React.createElement('button', {
                         key: rangeId,
                         type: 'button',
@@ -6758,7 +6768,7 @@
                           setUsageRange(rangeId)
                         },
                       }, translate(`usage.range.tab.${rangeId}`)))),
-                    React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
+                    React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: `${svcButtonClass('neutral', 'sm')} dshsvc-usage-refresh`, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
                 React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', height: '180px', padding: '12px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                   React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                     chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
