@@ -133,3 +133,17 @@ test('model routes: a shared home target refuses legacy route writes instead of 
   assert.equal(host.writes.length, 0)
   assert.equal(host.raw.providers.relay.models[0].contextWindow, undefined)
 })
+
+test('model routes: a prepared plan refuses an identical home override added before commit', async () => {
+  const host = modernHost({ profiles: profiles() })
+  const before = structuredClone(host.raw.providers.relay)
+  const models = before.models.map((model) => (model.id === 'one' ? { ...model, contextWindow: 128000 } : model))
+  const prepared = await host.routes['models2-edit-prepare'].handle({ route: 'relay', models })
+  assert.equal(prepared.ok, true, prepared.error)
+  // The home override repeats the current config, so the content fingerprint still matches.
+  host.fixture.writeHome([{ id: 'my-models', config: structuredClone(host.raw) }])
+  const committed = await host.routes['models2-commit'].handle({ planId: prepared.value.planId })
+  assert.equal(committed.error, 'model-config-write-scope-changed')
+  assert.deepEqual(host.raw.providers.relay, before)
+  assert.equal(host.writes.length, 0)
+})

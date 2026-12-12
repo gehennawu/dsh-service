@@ -11,7 +11,7 @@
 // The helper owns one temp root per fixture and removes every created root on
 // process exit, so a failed test never leaves a directory behind.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,16 +25,6 @@ process.once('exit', () => {
     try { rmSync(root, { recursive: true, force: true }) } catch (_) { /* best effort */ }
   }
 })
-
-/**
- * Rich, order-insensitive handler for the installed Loader contract.
- *
- * @param {string} installAnchor - absolute `package.json` of the running DSH.
- * @returns {boolean} whether the write-scope guard can resolve its packages.
- */
-export function scopeGuardAvailable(installAnchor = INSTALL_ANCHOR) {
-  return existsSync(installAnchor)
-}
 
 /**
  * Patch objects are valid YAML scalars/maps and JSON is a YAML subset, so the

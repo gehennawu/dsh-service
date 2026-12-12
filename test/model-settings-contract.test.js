@@ -15,9 +15,12 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  MODEL_WRITE_SCOPES,
   SENSITIVE_MASK,
+  isWriteScopeError,
   modelSettingsFor,
   redactSensitive,
+  sameWriteScope,
 } from '../model-workbench-settings.js'
 import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
 
@@ -319,6 +322,69 @@ test('contract: a layer change after capture refuses the write instead of writin
   // The live scope is re-read synchronously before the write lock is entered.
   assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-write-scope-changed' })
   assert.equal(host.writes.length, 0)
+})
+
+test('contract: identical config moved to another layer still refuses as changed', async () => {
+  const host = modernHost({ raw: { providers: { relay: { models: [] } } } })
+  const access = modelSettingsFor(host.ctx)
+  const fingerprint = access.fingerprint()
+  const revision = host.state.revision
+  // The home override repeats the current config, so no content check can tell the layers apart.
+  host.fixture.writeHome([{ id: 'tenant-models', config: structuredClone(host.state.raw) }])
+  const moved = modelSettingsFor(host.ctx)
+  assert.equal(moved.fingerprint(), fingerprint, 'content and revision are unchanged')
+  assert.equal(moved.revision, revision)
+  assert.equal(moved.writeScope, 'shared-home')
+  // The live layer is re-read before the write lock, so the refusal is synchronous.
+  assert.throws(
+    () => access.mutate(NS, [{ op: 'set', path: ['providers', 'relay', 'displayName'], value: 'lost' }]),
+    { code: 'model-config-write-scope-changed' },
+  )
+  assert.equal(host.writes.length, 0)
+})
+
+test('contract: MODEL_WRITE_SCOPES is the one frozen write-layer rule', () => {
+  assert.deepEqual(Object.keys(MODEL_WRITE_SCOPES).sort(), ['legacy', 'overlay', 'profile', 'shared-home', 'unknown'])
+  assert.equal(Object.isFrozen(MODEL_WRITE_SCOPES), true)
+  for (const [scope, writable] of Object.entries(MODEL_WRITE_SCOPES)) assert.equal(typeof writable, 'boolean', scope)
+  assert.deepEqual(
+    Object.entries(MODEL_WRITE_SCOPES).filter(([, writable]) => writable).map(([scope]) => scope).sort(),
+    ['legacy', 'profile'],
+    'only the entry\'s own profile patch and the pre-0.1.7 namespace are writable',
+  )
+})
+
+test('contract: every reported scope agrees with MODEL_WRITE_SCOPES and pins its session', () => {
+  const cases = [
+    ['profile', {}],
+    ['shared-home', { home: [{ id: 'tenant-models', config: { providers: {} } }] }],
+    ['overlay', { overlays: [[{ id: 'tenant-models', config: { providers: {} } }]] }],
+    ['unknown', { withProfileContext: false }],
+  ]
+  for (const [scope, options] of cases) {
+    const access = modelSettingsFor(modernHost({ raw: { providers: {} }, ...options }).ctx)
+    assert.equal(access.writeScope, scope, JSON.stringify(options))
+    assert.equal(access.readOnly, !MODEL_WRITE_SCOPES[scope], `${scope} read-only matches the rule`)
+    assert.equal(sameWriteScope(scope, access), true, `${scope} matches its own pin`)
+    assert.equal(sameWriteScope('other', access), false, `${scope} refuses another pin`)
+    assert.equal(sameWriteScope(undefined, access), false, 'an unpinned session never matches')
+  }
+  const legacy = modelSettingsFor(legacyHost({ section: { providers: {} } }).ctx)
+  assert.equal(legacy.writeScope, 'legacy')
+  assert.equal(legacy.readOnly, !MODEL_WRITE_SCOPES.legacy)
+})
+
+test('contract: write-scope refusals form one recognisable family', () => {
+  for (const scope of Object.keys(MODEL_WRITE_SCOPES)) {
+    const error = Object.assign(new Error(`model-config-write-scope-${scope}`), { code: `model-config-write-scope-${scope}` })
+    assert.equal(isWriteScopeError(error), true, scope)
+  }
+  const changed = Object.assign(new Error('model-config-write-scope-changed'), { code: 'model-config-write-scope-changed' })
+  assert.equal(isWriteScopeError(changed), true)
+  assert.equal(isWriteScopeError(Object.assign(new Error('x'), { code: 'SETTINGS_CONFLICT' })), false)
+  assert.equal(isWriteScopeError(Object.assign(new Error('x'), { code: 'model-config-write-scope-bogus' })), false)
+  assert.equal(isWriteScopeError(new Error('model-config-write-scope-changed')), false, 'the code, not the message, is authoritative')
+  assert.equal(isWriteScopeError(undefined), false)
 })
 
 test('contract: a symlinked profile patch, an unreadable profile patch and a shared directory are never writable', () => {

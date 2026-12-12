@@ -55,6 +55,46 @@ function fail(code) {
   return error
 }
 
+const WRITE_SCOPE_PREFIX = 'model-config-write-scope-'
+
+/** The refusal that tells a caller its pinned layer moved; clients re-read the opened state on it. */
+export const WRITE_SCOPE_CHANGED = `${WRITE_SCOPE_PREFIX}changed`
+
+/**
+ * Every layer a captured access can report, mapped to whether a save may land there.
+ * Only the entry's own Profile patch (`profile`) and the pre-0.1.7 fixed namespace
+ * (`legacy`) are writable: `shared-home` patches are shared by every Profile, `overlay`
+ * files belong to the launching command line, and `unknown` means the layer could not
+ * be verified. This object is the single source of that rule.
+ */
+export const MODEL_WRITE_SCOPES = Object.freeze({
+  profile: true,
+  legacy: true,
+  'shared-home': false,
+  overlay: false,
+  unknown: false,
+})
+
+/** Whether a layer accepts a save; an unlisted layer is never writable. */
+function writableScope(scope) { return MODEL_WRITE_SCOPES[scope] === true }
+
+/** True for every refusal produced by the write-scope guard, including a moved layer. */
+export function isWriteScopeError(failure) {
+  const code = failure?.code
+  if (typeof code !== 'string' || !code.startsWith(WRITE_SCOPE_PREFIX)) return false
+  const scope = code.slice(WRITE_SCOPE_PREFIX.length)
+  return code === WRITE_SCOPE_CHANGED || Object.hasOwn(MODEL_WRITE_SCOPES, scope)
+}
+
+/**
+ * A session or in-flight plan may only write while the live layer still equals the one it
+ * pinned. The layer is not part of the content fingerprint, so an identical config moved to
+ * another layer would pass every other check and be written to the wrong target.
+ */
+export function sameWriteScope(pinned, access) {
+  return typeof pinned === 'string' && access?.writeScope === pinned
+}
+
 // Ask the same public Loader index used by ConfigEditor to resolve the owner of
 // each entry/key. Config equality cannot distinguish a profile and home override.
 function modernWriteScope(profile, editor, entry) {
@@ -74,19 +114,23 @@ function modernWriteScope(profile, editor, entry) {
     const { id, name } = entry.options
     // A group override may introduce a nested owner that the synthetic index
     // cannot see without the lower group. Do not guess when that happens.
-    const hasComplexPatch = (patches) => patches.some((patch) => !object(patch) || Array.isArray(patch.config) || patch.insert?.some((row) => patch.id && row?.id === id || row?.group && Array.isArray(row.config)))
+    const hasComplexPatch = (patches) => patches.some((patch) =>
+      !object(patch) || Array.isArray(patch.config) ||
+      patch.insert?.some((row) => (Boolean(patch.id) && row?.id === id) || (Boolean(row?.group) && Array.isArray(row.config))))
     if (hasComplexPatch(home) || hasComplexPatch(overlays)) return 'unknown'
     const { index } = applyEntryPatches([], clone([{ insert: [{ id, name }] }, ...home, ...overlays]))
     const declaration = index.entry(id)
     const config = index.key(id, 'config')
     if (declaration.type !== 'embedded') return 'unknown'
-    if (declaration.index >= 1 + home.length || config.type === 'patch' && config.index >= 1 + home.length) return 'overlay'
-    if (declaration.index >= 1 || config.type === 'patch' && config.index >= 1) return 'shared-home'
+    // Synthetic index layers: 0 is the seeded live owner, [1, 1 + home.length) come from
+    // the home patch, and everything after that from command-line overlays.
+    const overlayStart = 1 + home.length
+    const positions = [declaration.index, config.type === 'patch' ? config.index : -1]
+    if (positions.some((position) => position >= overlayStart)) return 'overlay'
+    if (positions.some((position) => position >= 1)) return 'shared-home'
     return typeof editor.edit === 'function' ? 'profile' : 'unknown'
   } catch (_) { return 'unknown' }
 }
-
-function writableScope(scope) { return scope === 'profile' || scope === 'legacy' }
 
 // This editor owns only pi-ai's volatile `providers` dictionary. Existing
 // routes validate field values; retain raw unrelated fields and inherited unset
@@ -339,8 +383,8 @@ function facade({
   const scope = writeScope()
   const assertWritable = () => {
     const current = writeScope()
-    if (!writableScope(scope)) throw fail(`model-config-write-scope-${scope}`)
-    if (current !== scope) throw fail('model-config-write-scope-changed')
+    if (!writableScope(scope)) throw fail(`${WRITE_SCOPE_PREFIX}${scope}`)
+    if (current !== scope) throw fail(WRITE_SCOPE_CHANGED)
   }
   const access = {
     namespace: ns,

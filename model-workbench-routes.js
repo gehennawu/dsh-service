@@ -19,7 +19,7 @@
 // 客户端无法伪造取值——`models2-prepare` 只回放服务端自己的建议清单，`applySuggestions`
 // 对未知 sid 整体拒绝。计划携带 baseFingerprint，提交前复检，任何漂移返回 `conflict`。
 
-import { modelSettingsFor } from './model-workbench-settings.js'
+import { WRITE_SCOPE_CHANGED, modelSettingsFor, sameWriteScope } from './model-workbench-settings.js'
 import {
   MAX_MODEL_ID_LENGTH,
   MAX_MODELS_KEY_LENGTH,
@@ -455,7 +455,8 @@ export function createModelWorkbenchRoutes({
         const inspection = takeHandle(inspections, inspectId)
         if (inspection === undefined) return fail('unknown-inspection')
         if (Date.now() > inspection.expires) return fail('plan-expired')
-        const profile = profileFor(inspection.route, modelSettingsFor(ctx))
+        const access = modelSettingsFor(ctx)
+        const profile = profileFor(inspection.route, access)
         if (profile === undefined) return fail('route-gone')
         const sids = Array.isArray(payload?.sids) ? payload.sids.filter((sid) => typeof sid === 'string') : []
         // 零输入拼接：客户端只能回传 sid，取值全部来自服务端仲裁清单重放。
@@ -464,7 +465,7 @@ export function createModelWorkbenchRoutes({
         if (!checked.ok) return fail('schema-invalid', checked.errors.join(';'))
         const planId = planIdFor(`${inspection.route}:${randomUUID()}`)
         const expires = Date.now() + WORKBENCH_PLAN_TTL_MS
-        rememberHandle(plans, planId, { route: inspection.route, nextModels, sids, baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(modelSettingsFor(ctx)), expires })
+        rememberHandle(plans, planId, { route: inspection.route, nextModels, sids, baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(access), writeScope: access.writeScope, expires })
         return { ok: true, value: { planId, route: inspection.route, expires, diff: diffModelLists(profile.models, nextModels), selected: sids.length } }
       } catch (error) {
         return { ok: false, error: error?.message || String(error) }
@@ -478,9 +479,11 @@ export function createModelWorkbenchRoutes({
         const plan = takeHandle(plans, planId)
         if (plan === undefined) return fail('unknown-plan')
         if (Date.now() > plan.expires) return fail('plan-expired')
-         const settingsService = modelSettingsFor(ctx)
-         settingsService.assertWritable()
-         const profile = profileFor(plan.route, settingsService)
+        const settingsService = modelSettingsFor(ctx)
+        // The plan pinned its layer: identical config moved to another layer is drift, not a save.
+        if (!sameWriteScope(plan.writeScope, settingsService)) return fail(WRITE_SCOPE_CHANGED)
+        settingsService.assertWritable()
+        const profile = profileFor(plan.route, settingsService)
         if (profile === undefined) return fail('route-gone')
         // 补偿未恢复的阻断态：恢复前禁止对该路由的任何自动写入。
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[plan.route] !== undefined) return fail('recovery-pending')
@@ -522,9 +525,9 @@ export function createModelWorkbenchRoutes({
         const route = typeof payload?.route === 'string' ? payload.route : ''
         const modelId = typeof payload?.modelId === 'string' ? payload.modelId.trim() : ''
         if (modelId === '' || modelId.length > MAX_MODEL_ID_LENGTH || !MODEL_ID_RE.test(modelId)) return fail('bad-model-id')
-         const settingsService = modelSettingsFor(ctx)
-         settingsService.assertWritable()
-         const profile = profileFor(route, settingsService)
+        const settingsService = modelSettingsFor(ctx)
+        settingsService.assertWritable()
+        const profile = profileFor(route, settingsService)
         if (profile === undefined) return fail('route-gone')
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[route] !== undefined) return fail('recovery-pending')
         const index = profile.models.findIndex((model) => model?.id === modelId)
@@ -1193,7 +1196,8 @@ export function createModelWorkbenchRoutes({
     'models2-edit-prepare': { feature: 'modelCatalog', handle: async (payload) => {
       try {
         const route = typeof payload?.route === 'string' ? payload.route : ''
-        const profile = profileFor(route, modelSettingsFor(ctx))
+        const access = modelSettingsFor(ctx)
+        const profile = profileFor(route, access)
         if (profile === undefined) return fail('route-gone')
         if (!Array.isArray(payload?.models)) return fail('bad-models')
         const nextModels = payload.models.map((model) => (model !== null && typeof model === 'object' ? { ...model } : model))
@@ -1204,7 +1208,7 @@ export function createModelWorkbenchRoutes({
         const planId = planIdFor(`${route}:edit:${randomUUID()}`)
         const expires = Date.now() + WORKBENCH_PLAN_TTL_MS
         const appliedCount = diff.changes.length + diff.added.length + diff.removed.length
-        rememberHandle(plans, planId, { route, nextModels, sids: [], baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(modelSettingsFor(ctx)), appliedCount, expires })
+        rememberHandle(plans, planId, { route, nextModels, sids: [], baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(access), writeScope: access.writeScope, appliedCount, expires })
         return { ok: true, value: { planId, route, expires, diff, appliedCount } }
       } catch (error) {
         return { ok: false, error: error?.message || String(error) }
@@ -1416,7 +1420,8 @@ export function createModelWorkbenchRoutes({
     'models2-model-prepare': { feature: 'modelCatalog', handle: async (payload) => {
       try {
         const route = typeof payload?.route === 'string' ? payload.route : ''
-        const profile = profileFor(route, modelSettingsFor(ctx))
+        const access = modelSettingsFor(ctx)
+        const profile = profileFor(route, access)
         if (profile === undefined) return fail('route-gone')
         const additions = Array.isArray(payload?.additions) ? payload.additions : []
         // 手填 ID 也必须算作「有东西要加」：只看 additions 会让「纯手填」提交被 no-models 挡死，
@@ -1491,7 +1496,7 @@ export function createModelWorkbenchRoutes({
         if (!checked.ok) return fail('schema-invalid', checked.errors.join(';'))
         const planId = planIdFor(`simple:${route}:${randomUUID()}`)
         const expires = Date.now() + WORKBENCH_PLAN_TTL_MS
-        rememberHandle(modelPlans, planId, { route, nextModels, sources, baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(modelSettingsFor(ctx)), expires })
+        rememberHandle(modelPlans, planId, { route, nextModels, sources, baseFingerprint: profileFingerprint(profile), baseRevision: settingsRevisionOf(access), writeScope: access.writeScope, expires })
         return {
           ok: true,
           value: {
@@ -1515,6 +1520,7 @@ export function createModelWorkbenchRoutes({
         if (plan === undefined) return fail('unknown-plan')
         if (Date.now() > plan.expires) return fail('plan-expired')
         const settingsService = modelSettingsFor(ctx)
+        if (!sameWriteScope(plan.writeScope, settingsService)) return fail(WRITE_SCOPE_CHANGED)
         const profile = profileFor(plan.route, settingsService)
         if (profile === undefined) return fail('route-gone')
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[plan.route] !== undefined) return fail('recovery-pending')
@@ -1595,7 +1601,8 @@ export function createModelWorkbenchRoutes({
     'models2-remove-plan': { feature: 'modelCatalog', handle: async (payload) => {
       try {
         const route = typeof payload?.route === 'string' ? payload.route : ''
-        const profile = profileFor(route, modelSettingsFor(ctx))
+        const access = modelSettingsFor(ctx)
+        const profile = profileFor(route, access)
         if (profile === undefined) return fail('route-gone')
         const removeIds = Array.isArray(payload?.removeIds)
           ? payload.removeIds.filter((id) => typeof id === 'string').map((id) => id.slice(0, MAX_MODEL_ID_LENGTH))
@@ -1630,7 +1637,8 @@ export function createModelWorkbenchRoutes({
           removeIds,
           originalModels: profile.models.map((model) => (model !== null && typeof model === 'object' ? { ...model } : model)),
           baseFingerprint: profileFingerprint(profile),
-          baseRevision: settingsRevisionOf(modelSettingsFor(ctx)),
+          baseRevision: settingsRevisionOf(access),
+          writeScope: access.writeScope,
           appliedCount: removeIds.length,
           ...(normalizedMigration !== undefined ? { migrateTo: normalizedMigration } : {}),
           expires,
@@ -1658,6 +1666,7 @@ export function createModelWorkbenchRoutes({
         if (plan === undefined || plan.kind !== 'remove') return fail('unknown-plan')
         if (Date.now() > plan.expires) return fail('plan-expired')
         const settingsService = modelSettingsFor(ctx)
+        if (!sameWriteScope(plan.writeScope, settingsService)) return fail(WRITE_SCOPE_CHANGED)
         const profile = profileFor(plan.route, settingsService)
         if (profile === undefined) return fail('route-gone')
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[plan.route] !== undefined) return fail('recovery-pending')

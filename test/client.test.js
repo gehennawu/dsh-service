@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { MODEL_WRITE_SCOPES } from '../model-workbench-settings.js'
 
 // 与真实宿主 createRpcDispatcher 的 strict envelope 同形：{code:'internal', message, details:{}}。
 // 客户端 rpcCall 会经 normalizeRpcResult 把 message 拍平成字符串再交给消费方。
@@ -17351,20 +17352,27 @@ test('models page create view searches on-demand discovered candidates', async (
   assert.deepEqual(models3Calls(calls, 'models3-create-preview')[0].payload.profile.models, [{ id: 'disc-07' }])
 })
 
-test('model settings keeps shared and unknown write scopes inspectable but not writable', async () => {
-  for (const writeScope of ['shared-home', 'overlay', 'unknown']) {
+test('model settings honors every host write scope and falls back to a localized unknown reason', async () => {
+  for (const [writeScope, writable] of [...Object.entries(MODEL_WRITE_SCOPES), ['future-layer', false], [undefined, false]]) {
+    const access = { writeScope, readOnly: writeScope === undefined }
     const { calls, rpc } = models3Fixture({
-      'models3-snapshot': { ok: true, value: { ...MODELS3_SNAPSHOT, writeScope } },
-      'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, writeScope, readOnly: true } },
+      'models3-snapshot': { ok: true, value: { ...MODELS3_SNAPSHOT, ...access } },
+      'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, ...access } },
+      'models3-fill': { ok: true, value: { mode: 'on', groups: [{ key: 'name', field: 'name', path: ['name'], candidates: [{ id: 'n1', value: 'Suggested', source: 'modelparams' }] }], sources: [], readonly: [] } },
     })
     const renderer = createRenderer(rpc)
     await renderer.load()
     await openModelsPage(renderer)
-    assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], writeScope)
-    assert.equal(renderer.findByTestId('model-route-create').props.disabled, true)
+    assert.equal(!!renderer.findByTestId('model-route-create').props.disabled, !writable)
+    const reason = Object.hasOwn(MODEL_WRITE_SCOPES, writeScope) ? writeScope : 'unknown'
+    if (!writable) {
+      assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], reason)
+      assert.doesNotMatch(renderer.findByTestId('model-route-create').props.title, /models\.smart\./)
+    }
     renderer.findByTestId('model-route-open-cpa').props.onClick(); await settle(renderer)
-    assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], writeScope)
-    assert.equal(renderer.hasTest('model-route-save'), false)
+    assert.equal(renderer.hasTest('model-route-save'), writable)
+    if (writable) continue
+    assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], reason)
     // 只读页不能再改出永远存不掉的草稿：字段、新建与重命名入口都停用。
     assert.equal(renderer.findByTestId('model-field-baseURL').props.readOnly, true)
     assert.equal(renderer.findByTestId('model-add').props.disabled, true)
@@ -17375,27 +17383,74 @@ test('model settings keeps shared and unknown write scopes inspectable but not w
     assert.equal(renderer.findByTestId('model-detail-save').props.disabled, true)
     assert.equal(renderer.findByTestId('model-field-name').props.readOnly, true)
     assert.equal(renderer.findByTestId('model-field-contextWindow').props.readOnly, true)
+    const toggle = renderer.findByTestId('model-smart-toggle')
+    assert.ok(!toggle.props.disabled)
+    toggle.props.onClick(); await settle(renderer)
+    assert.equal(models3Calls(calls, 'models3-fill').length, 1)
+    assert.equal(renderer.hasTest('model-suggestion-name'), true)
+    assert.equal(renderer.findByTestId('model-smart-auto-fill').props.disabled, true)
     renderer.findByTestId('model-detail-save').props.onClick(); await settle(renderer)
     assert.equal(models3Calls(calls, 'models3-save-model').length, 0)
   }
 })
 
-test('model settings reloads the write scope after a layer change is refused', async () => {
+test('model settings denies discovery selections in read-only mode', async () => {
+  const { rpc } = models3Fixture({
+    'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, writeScope: 'overlay' } },
+    'models3-discover': { ok: true, value: { candidates: [{ id: 'm3', name: 'Third' }] } },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  renderer.findByTestId('model-discover').props.onClick(); await settle(renderer)
+  assert.equal(deepLabelCheckbox(renderer, 'm3').props.disabled, true)
+  assert.equal(deepButton(renderer, '选择所有未添加项').props.disabled, true)
+})
+
+for (const refusal of ['changed', 'shared-home', 'overlay', 'unknown']) test(`model settings keeps route drafts but releases leave guard after scope refusal: ${refusal}`, async () => {
   let opens = 0
+  const schema = { ...MODELS3_OPEN_CPA.schema, routeCompatKeys: ['requiresToolsWithToolHistory'] }
   const { calls, rpc } = models3Fixture({
-    'models3-open': () => { opens += 1; return { ok: true, value: opens === 1 ? { ...MODELS3_OPEN_CPA, writeScope: 'profile' } : { ...MODELS3_OPEN_CPA, writeScope: 'shared-home', readOnly: true } } },
-    'models3-save-route': { ok: false, error: 'model-config-write-scope-changed' },
+    'models3-open': () => ({ ok: true, value: { ...MODELS3_OPEN_CPA, schema, sessionId: `scope-${++opens}`, writeScope: opens === 1 ? 'profile' : 'shared-home', readOnly: opens > 1 } }),
+    'models3-save-route': { ok: false, error: `model-config-write-scope-${refusal}` },
   })
   const renderer = createRenderer(rpc)
   await renderer.load()
   await openModelsRoute(renderer, 'cpa')
   assert.equal(renderer.hasTest('model-write-scope'), false)
+  renderer.findByTestId('route-compat-requiresToolsWithToolHistory').props.onChange({ target: { value: 'true' } }); await settle(renderer)
   renderer.findByTestId('model-field-baseURL').props.onChange({ target: { value: 'https://changed.example/v1' } }); await settle(renderer)
   renderer.findByTestId('model-route-save').props.onClick(); await settle(renderer, 3)
   assert.equal(opens, 2, 'a refused layer change re-reads the opened scope')
   assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], 'shared-home')
   assert.equal(renderer.hasTest('model-route-save'), false)
+  assert.equal(renderer.findByTestId('model-field-baseURL').props.value, 'https://changed.example/v1')
+  assert.equal(renderer.findByTestId('route-compat-requiresToolsWithToolHistory').props.value, 'true')
+  assert.equal(renderer.findByTestId('model-route-create').props.disabled, true)
   assert.equal(models3Calls(calls, 'models3-save-route').length, 1)
+  renderer.findByTestId('model-route-open-cpa').props.onClick(); await settle(renderer)
+  assert.equal(renderer.hasTest('model-route-detail'), false)
+})
+
+test('model settings uses refreshed read-only session for tests without replacing the model draft', async () => {
+  let opens = 0
+  const { calls, rpc } = models3Fixture({
+    'models3-open': () => ({ ok: true, value: { ...MODELS3_OPEN_CPA, sessionId: `session-${++opens}`, writeScope: opens === 1 ? 'profile' : 'overlay' } }),
+    'models3-save-model': rpcError('model-config-write-scope-changed'),
+    'models3-test-preview': { ok: false, error: 'test-unavailable' },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  await openModelsModel(renderer, 'm1')
+  renderer.findByTestId('model-field-name').props.onChange({ target: { value: 'Draft' } }); await settle(renderer)
+  renderer.findByTestId('model-detail-save').props.onClick(); await settle(renderer, 3)
+  assert.equal(renderer.findByTestId('model-field-name').props.value, 'Draft')
+  assert.equal(renderer.findByTestId('model-field-name').props.readOnly, true)
+  renderer.findByTestId('model-detail-test').props.onClick(); await settle(renderer)
+  assert.equal(models3Calls(calls, 'models3-test-preview')[0].payload.sessionId, 'session-2')
+  renderer.findByTestId('model-detail-back').props.onClick(); await settle(renderer)
+  assert.equal(renderer.findByTestId('model-add').props.disabled, true)
 })
 
 test('model advanced compatibility only sends a host-confirmed named edit', async () => {

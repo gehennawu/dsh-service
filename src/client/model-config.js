@@ -24,17 +24,31 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   // 渠道地址与模型列表固化进共享层；命令行 --patch 覆盖层则无法从本页写回。两者都只停写、
   // 不停读：查看、快照、测试与诊断照常。旧宿主不带 writeScope 字段，本来就只写 profile
   // patch，因此缺字段保持原有可写行为。
-  const WRITABLE_WRITE_SCOPES = ['profile', 'legacy']
-  const writeScopeOf = (value) => {
-    const scope = value?.writeScope
-    return typeof scope === 'string' && scope !== '' ? scope : 'profile'
-  }
+  const writeScopes = { profile: true, legacy: true, 'shared-home': false, overlay: false, unknown: false }
   const writeBlockedKind = (value) => {
-    const scope = writeScopeOf(value)
-    if (WRITABLE_WRITE_SCOPES.includes(scope)) return null
-    return scope === 'shared-home' || scope === 'overlay' ? scope : 'unknown'
+    const scope = value?.writeScope === undefined ? 'legacy' : value.writeScope
+    if (typeof scope !== 'string' || !Object.hasOwn(writeScopes, scope)) return 'unknown'
+    if (!writeScopes[scope]) return scope
+    return value?.readOnly === true ? 'unknown' : null
   }
-  const writeAllowed = (value) => value?.readOnly !== true && writeBlockedKind(value) === null
+  const writeAllowed = (value) => writeBlockedKind(value) === null
+  const writeScopeTitle = (tr, value) => {
+    const kind = writeBlockedKind(value)
+    return kind === null ? undefined : tr(`models.smart.writeScope.${kind}.title`)
+  }
+  // 权限刷新不是冲突合并。只读查询使用新会话，不能用新写入基线覆盖并发修改。
+  async function refreshWriteScope(error, onScope, route) {
+    if (typeof error !== 'string' || !error.startsWith('model-config-write-scope-')) return
+    let scope = { writeScope: 'unknown', readOnly: true }
+    try {
+      const res = route === undefined ? await rpcCall('models3-snapshot', {}) : await rpcCall('models3-open', { route })
+      if (res.ok && res.value && typeof res.value.writeScope === 'string') {
+        scope = { writeScope: res.value.writeScope, readOnly: !writeAllowed(res.value) }
+        if (scope.readOnly && res.value.sessionId) scope.sessionId = res.value.sessionId
+      }
+    } catch (_) { /* 无法复核时保持只读，保留原拒绝原因。 */ }
+    onScope(scope)
+  }
   function WriteScopeNotice({ value }) {
     const tr = useTranslation()
     const kind = writeBlockedKind(value)
@@ -45,7 +59,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       'data-write-scope': kind,
       style: { padding: '10px 12px', margin: '0 0 12px', border: '1px solid var(--dsw-alias-state-warn-primary)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere' },
     },
-      el('strong', { style: { display: 'block', fontSize: '13px', marginBottom: '4px' } }, tr('models.smart.writeScope.' + kind + '.title')),
+      el('strong', { style: { display: 'block', fontSize: '13px', marginBottom: '4px' } }, writeScopeTitle(tr, value)),
       el('span', null, tr('models.smart.writeScope.' + kind + '.body')))
   }
 
@@ -291,7 +305,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     }, el('input', { type: 'checkbox', 'aria-label': title, checked, disabled, onChange: onClick, style: { margin: 0, width: '16px', height: '16px', accentColor: 'var(--dsw-alias-button-primary-fill)' } }), text)
   }
 
-  function ModelDetail({ opened, model, isNew = false, onBack, onSaved }) {
+  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope }) {
     const tr = useTranslation()
     const baseline = model
     const pageRef = useRef(null)
@@ -411,6 +425,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       return () => { alive = false; sequence.current++ }
     }, [enabled, modelId, opened.route, resolvedApi, queryRound])
 
+    const reportFailure = (error) => {
+      setError(error)
+      return refreshWriteScope(error, (scope) => {
+        setRebased((current) => current && { ...current, ...scope })
+        onScope(scope)
+      }, opened.route)
+    }
     const save = async () => {
       if (!currentWritable) return
       if (!modelId.trim()) { setError('bad-model-id'); return }
@@ -418,11 +439,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       try {
         let patch; try { patch = parseDraft(draft, currentBaseline, modelFields) } catch (_) { setError('schema-invalid'); return }
         const res = await rpcCall('models3-save-model', { sessionId: currentOpened.sessionId, modelId: modelId.trim(), ...(!isNew ? { originalModelId: currentBaseline.id } : {}), patch: patch.patch, unset: patch.unset, add: isNew, ...compatPayload(compatEdits) })
-        if (!res.ok) {
-          setError(res.error)
-          // 写入层在打开后变了：立刻重取一次状态，让横幅与控件跟上，而不是只留一句提示。
-          if (res.error === 'model-config-write-scope-changed') await refreshScope()
-        } else onSaved()
+        if (!res.ok) await reportFailure(res.error); else onSaved()
       } catch (_) {
         // 传输层失败（宿主重启 / 断连 / 超时）必须复位并保留草稿，否则按钮永久不可用。
         setError('operation-failed')
@@ -431,16 +448,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       }
     }
 
-    const refreshScope = async () => {
-      const res = await rpcCall('models3-open', { route: opened.route })
-      if (res.ok) setRebased(res.value)
-    }
-
     const test = async () => {
       setError(''); setNotice('')
       try {
         const res = await rpcCall('models3-test-preview', { sessionId: currentOpened.sessionId, modelId: model.id })
-        if (!res.ok) setError(res.error)
+        if (!res.ok) await reportFailure(res.error)
         else setTestPlan(res.value)
       } catch (_) { setError('operation-failed') }
     }
@@ -522,7 +534,6 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           testId: 'model-smart-toggle',
           ariaLabel: tr('models.smart.title'),
           ariaDescribedBy: smartHelp ? 'model-smart-help' : undefined,
-          disabled: !currentWritable,
           onMouseEnter: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setSmartHelp({ x: rect.left, y: rect.bottom }) },
           onMouseLeave: () => setSmartHelp(null),
           onFocus: (event) => { const rect = event.currentTarget.getBoundingClientRect(); setSmartHelp({ x: rect.left, y: rect.bottom }) },
@@ -713,7 +724,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             try {
               const res = await rpcCall('models3-test-commit', { planId: testPlan.planId })
               setTestPlan(null)
-              if (!res.ok) setError(res.error)
+              if (!res.ok) await reportFailure(res.error)
               else if (res.value.ok) setNotice(tr('models.smart.testPassed'))
               else setError(testFailureText(tr, res.value))
             } catch (_) { setTestPlan(null); setError('operation-failed') } finally { setBusy(false) }
@@ -726,7 +737,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         dirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
         // 测试只针对已保存状态；草稿未保存时给出明确原因而不是静默失败。
         el(Button, { id: 'model-detail-test', disabled: busy || dirty, title: dirty ? tr('models.smart.testNeedsSaved') : tr('models.smart.test'), onClick: () => void test() }, tr('models.smart.test')),
-        el(Button, { id: 'model-detail-save', disabled: busy || !dirty || !currentWritable, title: currentWritable ? undefined : tr('models.smart.writeScope.' + writeBlockedKind(currentOpened) + '.title'), onClick: () => { if (!currentWritable) return; void save() }, variant: dirty ? 'primary' : 'neutral' }, tr('models.smart.save')))
+        el(Button, { id: 'model-detail-save', disabled: busy || !dirty || !currentWritable, title: writeScopeTitle(tr, currentOpened), onClick: () => void save(), variant: dirty ? 'primary' : 'neutral' }, tr('models.smart.save')))
     )
   }
 
@@ -738,7 +749,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         el('path', { d: 'M12 3 21 8v10l-9 5-9-5V8l9-5Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5' }))
   }
 
-  function RouteDetail({ row, onBack, reload, onModelsChanged }) {
+  function RouteDetail({ row, onBack, reload, onModelsChanged, onScope }) {
     const tr = useTranslation()
     const [opened, setOpened] = useState(null)
     const [draft, setDraft] = useState(null)
@@ -771,45 +782,45 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [plan, setPlan] = useState(null)
     const [key, setKey] = useState('')
     const [compatEdits, setCompatEdits] = useState({})
-    useEffect(() => { setCompatEdits({}) }, [opened?.sessionId])
-    const routeDirty = draft !== null && opened !== null && (!equal(draft, initialTexts(opened.profile, routeFields)) || Object.keys(compatEdits).length > 0)
-    const dirty = routeDirty || key !== '' || manual !== '' || picked.length > 0
+    // 只有明确加载保存结果时才清空兼容性草稿；权限复核也会签发新会话。
+    const writable = opened !== null && writeAllowed(opened)
+    const routeDirty = writable && draft !== null && (!equal(draft, initialTexts(opened.profile, routeFields)) || Object.keys(compatEdits).length > 0)
+    const dirty = writable && (routeDirty || key !== '' || manual !== '' || picked.length > 0)
     useLeaveGuard(model === null && dirty, tr)
 
     const load = async () => {
       const res = await rpcCall('models3-open', { route: row.route })
       if (!res.ok) { setError(res.error); return }
-      setOpened(res.value); setError('')
+      setOpened(res.value); setError(''); setCompatEdits({})
       setDraft(initialTexts(res.value.profile, routeFields))
     }
-    // 写入层在打开后变了：只刷新打开的元数据，不覆盖用户已经写了一半的草稿。
-    const refreshScope = async () => {
-      const res = await rpcCall('models3-open', { route: row.route })
-      if (res.ok) setOpened(res.value)
+    const updateScope = (scope) => {
+      setOpened((current) => ({ ...current, ...scope }))
+      onScope(scope)
+    }
+    const reportFailure = (error, report = setError) => {
+      report(error)
+      return refreshWriteScope(error, updateScope, row.route)
     }
     useEffect(() => { let alive = true; rpcCall('models3-open', { route: row.route }).then((res) => { if (!alive) return; if (!res.ok) { setError(res.error); return }; setOpened(res.value); setDraft(initialTexts(res.value.profile, routeFields)) }); return () => { alive = false } }, [row.route])
     const saved = () => { setModel(null); setDiscovered(null); setPicked([]); setManual(''); setKey(''); setError(''); void load(); reload() }
 
-    if (model && opened) return el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved })
+    if (model && opened) return el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope })
     if (!opened || !draft) return el('div', { style: card }, el(ErrorText, { error }), tr('models.smart.loading'))
     const fields = routeFields
-    const writable = writeAllowed(opened)
-    const blockedTitle = writable ? undefined : tr('models.smart.writeScope.' + writeBlockedKind(opened) + '.title')
+    const blockedTitle = writeScopeTitle(tr, opened)
     const prepare = async (endpoint, payload, kind) => {
       setError('')
       const report = kind === 'remove' ? setActionError : setError
       try {
         const res = await rpcCall(endpoint, payload)
-        if (!res.ok) {
-          report(res.error)
-          if (res.error === 'model-config-write-scope-changed') void refreshScope()
-        }
+        if (!res.ok) await reportFailure(res.error, report)
         else setPlan({ ...res.value, kind })
       } catch (_) { report('operation-failed') }
     }
     const commitAvailability = async (preview) => {
       const result = await rpcCall('models3-enabled-commit', { planId: preview.planId })
-      if (!result.ok) { setActionError(result.error); return }
+      if (!result.ok) return reportFailure(result.error, setActionError)
       if (preview.modelId !== undefined) {
         setOpened((current) => ({ ...current, modelAvailability: [...(current.modelAvailability ?? []).filter((model) => model.id !== preview.modelId), { id: preview.modelId, enabled: preview.enabled }] }))
       }
@@ -820,7 +831,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       setEnabledHelp(null); setBusy(true); setError('')
       try {
         const preview = await rpcCall('models3-enabled-preview', { sessionId: opened.sessionId, enabled, ...(modelId === undefined ? {} : { modelId }) })
-        if (!preview.ok) { setActionError(preview.error); return }
+        if (!preview.ok) { await reportFailure(preview.error, setActionError); return }
         // A host running the older endpoint ignores modelId and returns a provider-wide plan.
         if (preview.value.modelId !== modelId) { setActionError('model-availability-preview-unsupported'); return }
         if (!enabled && preview.value.references?.length) { setPlan({ ...preview.value, kind: 'availability' }); return }
@@ -897,7 +908,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
               setDiscovering(true); setError('')
               try {
                 const res = await rpcCall('models3-discover', { sessionId: opened.sessionId })
-                if (!res.ok) setError(res.error)
+                if (!res.ok) await reportFailure(res.error)
                 // 重新发现不清空已有勾选：新列表之外的选择会以「筛选外」摘要显式呈现。
                 else { setDiscoverySearch(''); setDiscovered(res.value.candidates) }
               } catch (_) { setError('operation-failed') } finally { setDiscovering(false) }
@@ -923,7 +934,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                 setBusy(true); setError('')
                 try {
                   const res = await rpcCall('models3-add-models', { sessionId: opened.sessionId, modelIds: picked })
-                  if (!res.ok) setError(res.error); else saved()
+                  if (!res.ok) await reportFailure(res.error); else saved()
                 } catch (_) { setError('operation-failed') } finally { setBusy(false) }
               } }, tr('models.smart.add'))
             ),
@@ -931,7 +942,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             el('input', { type: 'search', style: { ...inputStyle, marginBottom: '8px' }, 'aria-label': tr('models.smart.search'), value: discoverySearch, placeholder: tr('models.smart.search'), onChange: (e) => setDiscoverySearch(e.target.value) }),
             el('div', { style: { ...actions, marginBottom: '8px' } },
               // 全选只并集当前可见且未添加的候选，不会丢弃搜索前已勾选的项。
-              el(Button, { compact: true, disabled: busy, onClick: () => setPicked([...new Set([...picked, ...pickable])]) }, tr('models.smart.selectAll')),
+              el(Button, { compact: true, disabled: busy || !writable, onClick: () => setPicked([...new Set([...picked, ...pickable])]) }, tr('models.smart.selectAll')),
               el(Button, { compact: true, disabled: busy, onClick: () => setPicked([]) }, tr('models.smart.clear'))
             ),
             picked.length > 0 ? el('div', { 'data-testid': 'model-discovery-selected', style: { ...muted, marginBottom: '8px', lineHeight: '18px' } },
@@ -942,7 +953,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             el('div', { style: { maxHeight: 'min(360px, 45dvh)', overflowY: 'auto' } },
               visible.length === 0 ? el('p', { 'data-testid': 'model-discovery-no-match', role: 'status', style: { ...muted, margin: '2px 0' } }, tr('models.smart.noSearchMatch')) : null,
               ...visible.map((x) => el('label', { key: x.id, style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 4px', fontSize: '13px', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
-                el('input', { type: 'checkbox', checked: picked.includes(x.id), disabled: busy || models.some((m) => m.id === x.id), onChange: (e) => setPicked(e.target.checked ? [...picked, x.id] : picked.filter((id) => id !== x.id)) }),
+                el('input', { type: 'checkbox', checked: picked.includes(x.id), disabled: busy || !writable || models.some((m) => m.id === x.id), onChange: (e) => setPicked(e.target.checked ? [...picked, x.id] : picked.filter((id) => id !== x.id)) }),
                 el('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, x.id), models.some((m) => m.id === x.id) ? el('span', { style: svcBadgeStyle('neutral') }, tr('models.smart.added')) : null
               ))
             ),
@@ -996,10 +1007,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           setBusy(true)
           try {
             const res = await rpcCall('models3-save-route', { sessionId: opened.sessionId, ...patch, ...compatPayload(compatEdits) })
-            if (!res.ok) {
-              setError(res.error)
-              if (res.error === 'model-config-write-scope-changed') await refreshScope()
-            } else saved()
+            if (!res.ok) await reportFailure(res.error); else saved()
           } catch (_) { setError('operation-failed') } finally { setBusy(false) }
         } }, tr('models.smart.saveRoute')) : null,
       ),
@@ -1015,7 +1023,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
              setBusy(true); setError('')
             try {
               const res = await rpcCall('models3-remove-commit', { planId: plan.planId })
-               if (!res.ok) { setActionError(res.error); setPlan(null) }
+               if (!res.ok) { setPlan(null); await reportFailure(res.error, setActionError) }
               else if (plan.removeRoute) { setPlan(null); reload(); onBack() }
                else { setPlan(null); await load(); if (onModelsChanged) onModelsChanged(row); else reload() }
              } catch (_) { setActionError('operation-failed'); setPlan(null) } finally { setBusy(false) }
@@ -1063,7 +1071,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             try {
                const res = await rpcCall('models3-' + (kind === 'test' ? 'test' : kind === 'credential' ? 'credential' : 'restore') + '-commit', { planId: plan.planId, ...(kind === 'credential' ? { key } : {}) })
               setPlan(null)
-              if (!res.ok) setError(res.error)
+              if (!res.ok) await reportFailure(res.error)
               else if (res.value.configurationFailed) { setKey(''); setNotice(tr('models.smart.keyPartial')) }
               else if (kind === 'test') { if (res.value.ok) setNotice(tr('models.smart.testPassed')); else setError(testFailureText(tr, res.value)) }
                else saved()
@@ -1093,8 +1101,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     )
   }
 
-  function CreateRoute({ onBack, onCreated, templates = [], protocols = ['openai-completions', 'openai-responses', 'anthropic-messages'], writeScope = 'profile' }) {
-    const writable = writeBlockedKind({ writeScope }) === null
+  function CreateRoute({ onBack, onCreated, templates = [], protocols = ['openai-completions', 'openai-responses', 'anthropic-messages'], snapshot, onScope }) {
+    const writable = writeAllowed(snapshot)
     const tr = useTranslation()
     const [template, setTemplate] = useState('')
     const [id, setId] = useState('')
@@ -1118,7 +1126,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const routeIdError = !routeId && (id || error === 'route-id-required') ? 'models.smart.routeIdRequired'
       : (id && !routeIdValid) || error === 'bad-route' ? 'models.smart.routeIdInvalid' : null
     const routeIdErrorId = 'dshsvc-model-create-id-error'
-    const dirty = !!(id || name || url || key || ids || picked.length > 0 || api !== 'openai-completions')
+    const dirty = writable && !!(id || name || url || key || ids || picked.length > 0 || api !== 'openai-completions')
     useLeaveGuard(dirty, tr)
 
     const changed = (fn) => (e) => { fn(e.target.value); setError('') }
@@ -1168,12 +1176,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const hiddenPicked = picked.filter((id) => !availableModels.some((m) => m.id === id))
 
     return el('article', { style: card, 'data-testid': 'model-create-route' },
-      el(WriteScopeNotice, { value: { writeScope } }),
+      el(WriteScopeNotice, { value: snapshot }),
       el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' } },
         el(Button, { onClick: () => { if (canLeave()) onBack() } }, tr('models.smart.back')),
         el('h3', { style: { margin: 0, fontSize: '14px', fontWeight: 700 } }, tr('models.smart.createRoute'))
       ),
 
+      el('fieldset', { disabled: !writable, style: { border: 0, margin: 0, padding: 0, minWidth: 0 } },
       // Template Selector
       templates.length > 0 ? el('div', { style: { marginBottom: '12px' } },
         el('label', { style: labelStyle }, tr('models.smart.template')),
@@ -1261,8 +1270,9 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         el('textarea', { style: { ...inputStyle, minHeight: '60px' }, value: ids, 'aria-label': tr('models.smart.manualIds'), placeholder: 'gpt-4o, claude-3-5-sonnet...', onChange: changed(setIds) })
       ),
 
+      ),
       dirty ? el('p', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-      el(Button, { id: 'model-create-save', disabled: !writable || !dirty || saving || !!routeIdError, title: writable ? undefined : tr('models.smart.writeScope.' + writeBlockedKind({ writeScope }) + '.title'), variant: dirty ? 'primary' : 'neutral', onClick: async () => {
+      el(Button, { id: 'model-create-save', disabled: !writable || !dirty || saving || !!routeIdError, title: writeScopeTitle(tr, snapshot), variant: dirty ? 'primary' : 'neutral', onClick: async () => {
         if (!writable) return
         if (!routeIdValid) { if (!routeId) setError('route-id-required'); return }
         if (!protocols.includes(api)) { setError('protocol-unsupported'); return }
@@ -1278,9 +1288,9 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             ...(key.trim() ? { key: key.trim() } : {}),
           }
           const prepared = await rpcCall('models3-create-preview', payload)
-          if (!prepared.ok) { setError(prepared.error); return }
+          if (!prepared.ok) { setError(prepared.error); await refreshWriteScope(prepared.error, onScope); return }
           const res = await rpcCall('models3-create-commit', { planId: prepared.value.planId })
-          if (!res.ok) setError(res.error)
+          if (!res.ok) { setError(res.error); await refreshWriteScope(res.error, onScope) }
           else onCreated(routeId)
         } catch (_) { setError('operation-failed') } finally { setSaving(false) }
       } }, tr('models.smart.save')),
@@ -1291,6 +1301,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   function Providers() {
     const tr = useTranslation()
     const [snapshot, setSnapshot] = useState(null)
+    const onScope = ({ writeScope, readOnly }) => setSnapshot((current) => ({ ...current, writeScope, readOnly }))
     const [error, setError] = useState('')
     const [selected, setSelected] = useState(null)
     const [creating, setCreating] = useState(false)
@@ -1314,7 +1325,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       try {
         const res = await rpcCall('models3-restore-preview', { route: row.route })
         if (token !== selection.current) return
-        if (!res.ok) setError(res.error); else setRestore(res.value)
+        if (!res.ok) { setError(res.error); await refreshWriteScope(res.error, onScope) } else setRestore(res.value)
       } catch (_) { if (token === selection.current) setError('operation-failed') }
     }
     const startForget = async (row) => {
@@ -1346,10 +1357,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       } catch (_) { setForget(null); setError('operation-failed') } finally { setForgetBusy(false) }
     }
 
-    if (creating) return el(CreateRoute, { onBack: () => setCreating(false), onCreated: (route) => { setCreating(false); setSelected({ route, displayName: route }); void reload() }, templates: snapshot?.templates ?? [], protocols: snapshot?.protocols, writeScope: writeScopeOf(snapshot) })
+    if (creating) return el(CreateRoute, { onBack: () => setCreating(false), onCreated: (route) => { setCreating(false); setSelected({ route, displayName: route }); void reload() }, templates: snapshot?.templates ?? [], protocols: snapshot?.protocols, snapshot, onScope })
     const routes = snapshot?.routes ?? []
-    const snapshotWritable = writeAllowed(snapshot)
-    const snapshotBlockedTitle = snapshotWritable ? undefined : tr('models.smart.writeScope.' + writeBlockedKind(snapshot) + '.title')
+    const snapshotWritable = snapshot !== null && writeAllowed(snapshot)
+    const snapshotBlockedTitle = writeScopeTitle(tr, snapshot)
     const active = selected ? routes.find((row) => row.route === selected.route) ?? selected : null
     const select = (row) => { if (canLeave()) setSelected(row.route === active?.route ? null : row) }
 
@@ -1401,7 +1412,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                   el('span', { title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), 'aria-label': tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', ...fullRound('50%'), flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
                   el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { flexShrink: 0, transition: 'transform 150ms', transform: active?.route === row.route ? 'rotate(180deg)' : 'none' } }, el('path', { d: 'm6 9 6 6 6-6' }))
                 ),
-                active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
+                active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, onScope, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
               ))) : null
           })
         )
@@ -1427,7 +1438,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           restore ? el(Button, { id: 'model-restore-confirm', variant: 'primary', disabled: forgetBusy || !snapshotWritable, title: snapshotBlockedTitle, onClick: async () => {
             if (!snapshotWritable) return
             const res = await rpcCall('models3-restore-commit', { planId: restore.planId })
-            if (!res.ok) setError(res.error)
+            if (!res.ok) { setError(res.error); await refreshWriteScope(res.error, onScope) }
             else { selection.current += 1; setRestore(null); setRecord(null); void reload() }
           } }, tr('models.smart.confirm')) : null,
           el(Button, { id: 'model-forget-open', danger: true, disabled: forgetBusy, onClick: () => void startForget(record) }, tr('models.smart.forgetRecordOpen')),

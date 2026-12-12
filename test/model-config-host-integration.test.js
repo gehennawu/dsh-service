@@ -36,6 +36,8 @@ function profileFixture(t, { homePatch = [], overlay, onEdit } = {}) {
   const setHome = (value) => writeFileSync(homePath, JSON.stringify(value))
   setHome(homePatch)
   const host = makeHost({ profileContext: { home, dir, patchPath, overlayPaths: overlay === undefined ? [] : [overlayPath], installAnchor } })
+  // A test can move the live layer after a session or plan was captured.
+  host.setHome = setHome
   if (onEdit) {
     const edit = host.editor.edit
     host.editor.edit = (target, change) => edit(target, (current, base) => { onEdit(setHome, current); return change(current, base) })
@@ -105,6 +107,58 @@ test('model workbench rejects an equal home override added after the write lock 
   const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Not written' } })
   assert.equal(saved.error, 'model-config-write-scope-changed')
   assert.equal(host.count(), 0)
+  assert.deepEqual(host.state.providers, {})
+})
+test('model workbench treats an identical config on a new layer as a moved session target', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = profileFixture(t)
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  assert.equal(opened.value.writeScope, 'profile')
+  // Same content, different layer: no content fingerprint can distinguish these targets.
+  host.setHome([{ id: 'pi-profile', config: clone(host.raw) }])
+  // Diagnostics stay on the live config; only the write is refused.
+  const test = await host.routes['models3-test-preview'].handle({ sessionId: opened.value.sessionId, modelId: 'one' })
+  assert.equal(test.ok, true, test.error)
+  for (const endpoint of ['models3-enabled-preview', 'models3-remove-preview', 'models3-credential-preview']) {
+    const result = await host.routes[endpoint].handle({ sessionId: opened.value.sessionId, enabled: false })
+    assert.equal(result.error, 'model-config-write-scope-changed', endpoint)
+  }
+  const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Not written' } })
+  assert.equal(saved.error, 'model-config-write-scope-changed')
+  assert.equal(host.count(), 0)
+  assert.deepEqual(host.state.providers, {})
+  assert.equal(host.raw.providers.relay.displayName, undefined)
+})
+test('model workbench reports scope drift before a simultaneous content conflict', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = profileFixture(t)
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  host.raw.providers.relay.displayName = 'Concurrent change'
+  host.setHome([{ id: 'pi-profile', config: clone(host.raw) }])
+  const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Draft' } })
+  assert.equal(saved.error, 'model-config-write-scope-changed')
+  assert.equal(host.count(), 0)
+})
+test('model workbench refuses a create plan whose pinned layer moved under identical config', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = profileFixture(t)
+  const profile = { api: 'openai-completions', baseURL: 'https://fresh.example/v1', models: [{ id: 'fresh-model' }] }
+  const preview = await host.routes['models3-create-preview'].handle({ route: 'fresh', profile })
+  assert.equal(preview.ok, true, preview.error)
+  host.setHome([{ id: 'pi-profile', config: clone(host.raw) }])
+  const committed = await host.routes['models3-create-commit'].handle({ planId: preview.value.planId })
+  assert.equal(committed.error, 'model-config-write-scope-changed')
+  assert.equal(host.count(), 0)
+  assert.equal(host.raw.providers.fresh, undefined)
+  assert.deepEqual(host.state.providers, {})
+})
+test('model workbench refuses a remove plan whose pinned layer moved under identical config', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = profileFixture(t)
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  const preview = await host.routes['models3-remove-preview'].handle({ sessionId: opened.value.sessionId, modelIds: ['two'] })
+  assert.equal(preview.ok, true, preview.error)
+  host.setHome([{ id: 'pi-profile', config: clone(host.raw) }])
+  const committed = await host.routes['models3-remove-commit'].handle({ planId: preview.value.planId })
+  assert.equal(committed.error, 'model-config-write-scope-changed')
+  assert.equal(host.count(), 0)
+  assert.equal(host.raw.providers.relay.models.length, 2)
   assert.deepEqual(host.state.providers, {})
 })
 test('installed schema exposes Gemini capability and guarded creation requires a key', { skip: !SettingsForms || !Config }, async () => {
