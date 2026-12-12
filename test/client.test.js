@@ -17365,11 +17365,37 @@ test('model settings keeps shared and unknown write scopes inspectable but not w
     renderer.findByTestId('model-route-open-cpa').props.onClick(); await settle(renderer)
     assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], writeScope)
     assert.equal(renderer.hasTest('model-route-save'), false)
+    // 只读页不能再改出永远存不掉的草稿：字段、新建与重命名入口都停用。
+    assert.equal(renderer.findByTestId('model-field-baseURL').props.readOnly, true)
+    assert.equal(renderer.findByTestId('model-add').props.disabled, true)
+    renderer.findByTestId('model-route-menu').props.onClick(); await settle(renderer)
+    assert.equal(renderer.findByTestId('model-route-rename').props.disabled, true)
+    renderer.findByTestId('model-route-menu').props.onClick(); await settle(renderer)
     await openModelsModel(renderer, 'm1')
     assert.equal(renderer.findByTestId('model-detail-save').props.disabled, true)
+    assert.equal(renderer.findByTestId('model-field-name').props.readOnly, true)
+    assert.equal(renderer.findByTestId('model-field-contextWindow').props.readOnly, true)
     renderer.findByTestId('model-detail-save').props.onClick(); await settle(renderer)
     assert.equal(models3Calls(calls, 'models3-save-model').length, 0)
   }
+})
+
+test('model settings reloads the write scope after a layer change is refused', async () => {
+  let opens = 0
+  const { calls, rpc } = models3Fixture({
+    'models3-open': () => { opens += 1; return { ok: true, value: opens === 1 ? { ...MODELS3_OPEN_CPA, writeScope: 'profile' } : { ...MODELS3_OPEN_CPA, writeScope: 'shared-home', readOnly: true } } },
+    'models3-save-route': { ok: false, error: 'model-config-write-scope-changed' },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  assert.equal(renderer.hasTest('model-write-scope'), false)
+  renderer.findByTestId('model-field-baseURL').props.onChange({ target: { value: 'https://changed.example/v1' } }); await settle(renderer)
+  renderer.findByTestId('model-route-save').props.onClick(); await settle(renderer, 3)
+  assert.equal(opens, 2, 'a refused layer change re-reads the opened scope')
+  assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], 'shared-home')
+  assert.equal(renderer.hasTest('model-route-save'), false)
+  assert.equal(models3Calls(calls, 'models3-save-route').length, 1)
 })
 
 test('model advanced compatibility only sends a host-confirmed named edit', async () => {
