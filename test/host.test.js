@@ -3168,6 +3168,9 @@ test('restart is blocked by active work unless force is explicit', async () => {
 test('update RPC checks DSH and plugin versions once and reuses the successful cache', async (t) => {
   const originalGet = https.get
   const requests = []
+  // Keep the mock ahead of the installed version even after the test host is upgraded.
+  const nextMajor = installedDshVersion.match(/^(\d+)\./)?.[1] ?? '0'
+  const dshTags = { latest: '0.1.0-rc.7', next: '0.2.0-rc.1', alpha: `${BigInt(nextMajor) + 1n}.0.0-alpha.1` }
   https.get = (url, options, callback) => {
     requests.push(String(url))
     const response = new EventEmitter()
@@ -3178,7 +3181,7 @@ test('update RPC checks DSH and plugin versions once and reuses the successful c
     process.nextTick(() => {
       callback(response)
       const isDsh = String(url).includes('%40deepseek-ai%2Fdsh')
-      const tags = isDsh ? { latest: '0.1.0-rc.7', next: '0.2.0-rc.1', alpha: '0.3.0-alpha.1' } : { latest: '0.10.1', next: '0.11.0', alpha: '0.12.0-alpha.1' }
+      const tags = isDsh ? dshTags : { latest: '0.10.1', next: '0.11.0', alpha: '0.12.0-alpha.1' }
       // dist-tags 路由直接回 tag 表；packument 兜底把同一份数据放在 `dist-tags` 键下。
       response.emit('data', JSON.stringify(String(url).includes('/-/package/') ? tags : { 'dist-tags': tags }))
       response.emit('end')
@@ -3191,8 +3194,8 @@ test('update RPC checks DSH and plugin versions once and reuses the successful c
   const second = await host.handler('check-update', {})
   assert.equal(first.ok, true)
   assert.equal(first.value.dsh.current, installedDshVersion)
-  assert.equal(first.value.dsh.latest, '0.3.0-alpha.1')
-  assert.deepEqual(first.value.dsh.tags, { latest: '0.1.0-rc.7', next: '0.2.0-rc.1', alpha: '0.3.0-alpha.1' })
+  assert.equal(first.value.dsh.latest, dshTags.alpha)
+  assert.deepEqual(first.value.dsh.tags, dshTags)
   assert.equal(first.value.dsh.upToDate, false)
   assert.equal(first.value.plugin.current, pluginVersion)
   assert.equal(first.value.plugin.latest, '0.12.0-alpha.1')
@@ -3201,6 +3204,14 @@ test('update RPC checks DSH and plugin versions once and reuses the successful c
   assert.equal(first.value.cached, false)
   assert.equal(second.value.cached, true)
   assert.equal(requests.length, 2)
+
+  if (installedDshVersion !== 'unknown') {
+    dshTags.latest = dshTags.next = dshTags.alpha = installedDshVersion
+    const sameVersion = await createHost().handler('check-update', {})
+    assert.equal(sameVersion.ok, true)
+    assert.equal(sameVersion.value.dsh.latest, installedDshVersion)
+    assert.equal(sameVersion.value.dsh.upToDate, true)
+  }
 })
 
 test('update RPC preserves the DSH result when the unpublished plugin package returns 404', async (t) => {

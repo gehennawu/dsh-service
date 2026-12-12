@@ -38,12 +38,13 @@ const additionalCompat = {
   'openai-responses': ['promptCacheKeyMode'],
   'azure-openai-responses': ['promptCacheKeyMode'],
   'openai-codex-responses': ['promptCacheKeyMode'],
-  'anthropic-messages': ['supportsMessageThreads'],
+  'anthropic-messages': ['supportsMessageThreads', 'supportsMidConvoSystemMessages', 'supportsMidConvoToolChanges'],
   'mistral-conversations': ['supportsStrictMode'],
   'google-generative-ai': ['supportsStrictMode'],
   'google-vertex': ['supportsStrictMode'],
 }
 const cacheModes = ['auto', 'enabled', 'disabled']
+export const COMPAT_CAPABILITY_BOOLEANS = [...new Set(Object.values(additionalCompat).flat())].filter((key) => key !== 'promptCacheKeyMode')
 export function additionalCompatFor(api, capabilities) {
   return (Object.hasOwn(additionalCompat, api) ? additionalCompat[api] : []).filter((key) =>
     key === 'promptCacheKeyMode' ? capabilities?.cacheModes?.length > 0
@@ -53,7 +54,7 @@ export function additionalCompatFor(api, capabilities) {
 }
 export function compatCapabilitiesFromFields(fields) {
   return {
-    booleans: ['requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'supportsMessageThreads', 'supportsStrictMode'].filter((key) => fields[key] === true),
+    booleans: COMPAT_CAPABILITY_BOOLEANS.filter((key) => fields[key] === true),
     cacheModes: cacheModes.filter((value) => fields.promptCacheKeyMode?.includes(value)),
   }
 }

@@ -27,7 +27,7 @@
 // identity so a baseline can be re-checked after asynchronous work.
 
 import { createHash } from 'node:crypto'
-import { compatCapabilitiesFromFields } from './model-config-schema.js'
+import { COMPAT_CAPABILITY_BOOLEANS, compatCapabilitiesFromFields } from './model-config-schema.js'
 
 const PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
 const NS = 'llm-pi-ai'
@@ -252,7 +252,7 @@ export function modelCompatCapabilities(schema, scope) {
   const owner = scope === 'model' && array?.type === 'array' ? node(array.inner) : scope === 'route' ? profile : undefined
   const compat = node(owner?.dict?.compat)
   if (providers?.type === 'dict' && owner?.type === 'object' && compat?.type === 'object') {
-    for (const key of ['requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'supportsMessageThreads', 'supportsStrictMode']) {
+    for (const key of COMPAT_CAPABILITY_BOOLEANS) {
       fields[key] = node(compat.dict?.[key])?.type === 'boolean'
     }
     const cache = node(compat.dict?.promptCacheKeyMode)

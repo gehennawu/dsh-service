@@ -65,5 +65,6 @@ test('model configuration protocol gates never offer withheld installed compat k
   }
   const anthropic = /const ANTHROPIC_COMPAT_GATE = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? /"anthropic-messages": \{([\s\S]*?)\n\s*\}/.exec(source)?.[1]
   assert.ok(anthropic)
-  assert.deepEqual(offer('anthropic-messages', 'model'), [...anthropic.matchAll(/([A-Za-z][A-Za-z0-9]*): "offer"/g)].map((x) => x[1]).sort())
+  const offered = [...anthropic.matchAll(/([A-Za-z][A-Za-z0-9]*): "offer"/g)].map((x) => x[1]).sort()
+  for (const scope of ['route', 'model']) assert.deepEqual(offer('anthropic-messages', scope), offered)
 })
