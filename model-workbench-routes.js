@@ -478,8 +478,9 @@ export function createModelWorkbenchRoutes({
         const plan = takeHandle(plans, planId)
         if (plan === undefined) return fail('unknown-plan')
         if (Date.now() > plan.expires) return fail('plan-expired')
-        const settingsService = modelSettingsFor(ctx)
-        const profile = profileFor(plan.route, settingsService)
+         const settingsService = modelSettingsFor(ctx)
+         settingsService.assertWritable()
+         const profile = profileFor(plan.route, settingsService)
         if (profile === undefined) return fail('route-gone')
         // 补偿未恢复的阻断态：恢复前禁止对该路由的任何自动写入。
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[plan.route] !== undefined) return fail('recovery-pending')
@@ -521,8 +522,9 @@ export function createModelWorkbenchRoutes({
         const route = typeof payload?.route === 'string' ? payload.route : ''
         const modelId = typeof payload?.modelId === 'string' ? payload.modelId.trim() : ''
         if (modelId === '' || modelId.length > MAX_MODEL_ID_LENGTH || !MODEL_ID_RE.test(modelId)) return fail('bad-model-id')
-        const settingsService = modelSettingsFor(ctx)
-        const profile = profileFor(route, settingsService)
+         const settingsService = modelSettingsFor(ctx)
+         settingsService.assertWritable()
+         const profile = profileFor(route, settingsService)
         if (profile === undefined) return fail('route-gone')
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[route] !== undefined) return fail('recovery-pending')
         const index = profile.models.findIndex((model) => model?.id === modelId)
@@ -620,6 +622,7 @@ export function createModelWorkbenchRoutes({
       try {
         const route = typeof payload?.route === 'string' ? payload.route : ''
         const settingsService = modelSettingsFor(ctx)
+        settingsService.assertWritable()
         const profile = profileFor(route, settingsService)
         if (profile === undefined) return fail('route-gone')
         if (workbenchStore !== undefined && (await workbenchStore.load()).recovery?.[route] !== undefined) return fail('recovery-pending')
@@ -992,6 +995,7 @@ export function createModelWorkbenchRoutes({
         const checked = selfCheckModelsPatch(models)
         if (!checked.ok) return fail('schema-invalid', checked.errors.join(';'))
         const settingsService = modelSettingsFor(ctx)
+        settingsService.assertWritable()
         if (readLlmProfiles(settingsService).some((profile) => profile.route === draft.routeId)) return fail('route-taken')
         const keyRef = deriveKeyRefFor(draft.routeId)
         let credentialStored = false

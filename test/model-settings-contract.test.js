@@ -19,6 +19,7 @@ import {
   modelSettingsFor,
   redactSensitive,
 } from '../model-workbench-settings.js'
+import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
 
 const PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
 const NS = 'llm-pi-ai'
@@ -34,14 +35,26 @@ function modernHost({
   fiberState = 2,
   loaderEntries,
   describe,
+  home,
+  overlays,
+  withProfileContext = true,
+  symlinkProfilePatch = false,
+  malformedProfilePatch = false,
+  homeInsideProfile = false,
 } = {}) {
+  // The write-scope guard resolves the real installed Loader packages and reads
+  // profile/home/overlay patch files, so every modern host owns a real layout.
+  const fixture = createWriteScopeFixture({ home, overlays, symlinkProfilePatch, malformedProfilePatch, homeInsideProfile })
   const state = {
     revision,
     raw: structuredClone(raw),
     entry: undefined,
     rows: undefined,
   }
-  state.entry = { options: { id: ns, name: PACKAGE, config: state.raw }, fiber: { state: fiberState } }
+  state.entry = {
+    options: { id: ns, name: PACKAGE, config: state.raw },
+    fiber: { state: fiberState, runtime: { Config: { toJSON: () => volatileProviderSchema() } } },
+  }
   const row = { entry: state.entry, override: structuredClone(explicit), inherited: structuredClone(inherited) }
   state.rows = [row]
   const writes = []
@@ -67,11 +80,32 @@ function modernHost({
       state.revision += 1
     },
   }
-  const editor = { configuration: () => state.rows }
+  const editor = {
+    documentPath: fixture.documentPath,
+    configuration: () => state.rows,
+    // Mirror ConfigEditor.edit: run the guarded callback, then persist what it
+    // returned in place so `state.raw` stays the object the tests observe.
+    edit: async (target, change) => {
+      assert.equal(target, state.entry)
+      const before = structuredClone(state.raw)
+      const next = change(structuredClone(state.raw), structuredClone(row.inherited))
+      for (const key of Object.keys(state.raw)) delete state.raw[key]
+      Object.assign(state.raw, next)
+      writes.push({ target: ns, expected: state.revision, before, after: structuredClone(next) })
+      state.revision += 1
+    },
+  }
   const loader = loaderEntries === undefined ? undefined : { entries: () => loaderEntries() }
-  const ctx = { get: (key) => ({ settings, configEditor: editor, loader })[key] }
+  const ctx = {
+    get: (key) => ({
+      settings,
+      configEditor: editor,
+      loader,
+      ...(withProfileContext ? { profileContext: fixture.profileContext } : {}),
+    })[key],
+  }
   return {
-    ctx, state, row, writes, settings, editor,
+    ctx, state, row, writes, settings, editor, fixture,
     setRows: (rows) => { state.rows = rows },
     replaceOwner: (entry, layers = {}) => {
       state.rows = [{ entry, override: layers.override ?? {}, inherited: layers.inherited ?? {} }]
@@ -205,7 +239,9 @@ test('contract: a replaced Profile entry (same id) invalidates the captured base
   await Promise.resolve()
   host.replaceOwner(newEntry('tenant-models', { providers: { other: {} } }))
   assert.throws(() => access.assertOwner(), { code: 'model-config-owner-changed' })
-  assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-owner-changed' })
+  // The guarded modern write re-checks the owner inside the host write lock, so
+  // the rejection surfaces from the returned promise instead of synchronously.
+  await assert.rejects(access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-owner-changed' })
   assert.equal(host.writes.length, 0)
 })
 
@@ -214,7 +250,7 @@ test('contract: a re-addressed entry id invalidates the captured baseline', asyn
   const access = modelSettingsFor(host.ctx)
   host.replaceOwner(newEntry('renamed-models', { providers: {} }))
   assert.throws(() => access.assertOwner(), { code: 'model-config-owner-changed' })
-  assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-owner-changed' })
+  await assert.rejects(access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-owner-changed' })
 })
 
 test('contract: an owner that goes inactive invalidates the captured baseline', () => {
@@ -222,6 +258,86 @@ test('contract: an owner that goes inactive invalidates the captured baseline', 
   const access = modelSettingsFor(host.ctx)
   host.state.entry.fiber.state = 1
   assert.throws(() => access.assertOwner(), { code: 'model-config-inactive' })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Write target: only the profile's own patch is writable
+// ─────────────────────────────────────────────────────────────────────────────
+
+test('contract: a profile-owned entry is the writable target and reports its scope', async () => {
+  const host = modernHost({ raw: { providers: { relay: { models: [] } } } })
+  const access = modelSettingsFor(host.ctx)
+  assert.equal(access.writeScope, 'profile')
+  assert.equal(access.readOnly, false)
+  await access.mutate(NS, [{ op: 'set', path: ['providers', 'relay', 'displayName'], value: 'Profile' }])
+  assert.equal(host.writes.length, 1)
+  assert.equal(host.state.raw.providers.relay.displayName, 'Profile')
+})
+
+test('contract: a shared home override is read-only instead of silently writing every profile', () => {
+  const host = modernHost({
+    raw: { providers: { relay: { models: [] } } },
+    home: [{ id: 'tenant-models', config: { providers: { relay: { displayName: 'Home' } } } }],
+  })
+  const access = modelSettingsFor(host.ctx)
+  assert.equal(access.writeScope, 'shared-home')
+  assert.equal(access.readOnly, true)
+  assert.throws(
+    () => access.mutate(NS, [{ op: 'set', path: ['providers', 'relay', 'displayName'], value: 'Mine' }]),
+    { code: 'model-config-write-scope-shared-home' },
+  )
+  assert.equal(host.writes.length, 0)
+})
+
+test('contract: a command-line overlay target is read-only', () => {
+  const host = modernHost({
+    raw: { providers: {} },
+    overlays: [[{ id: 'tenant-models', config: { providers: { overlay: {} } } }]],
+  })
+  const access = modelSettingsFor(host.ctx)
+  assert.equal(access.writeScope, 'overlay')
+  assert.equal(access.readOnly, true)
+  assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-write-scope-overlay' })
+  assert.equal(host.writes.length, 0)
+})
+
+test('contract: an unknowable write target is read-only and never guesses the profile', () => {
+  const host = modernHost({ raw: { providers: {} }, withProfileContext: false })
+  const access = modelSettingsFor(host.ctx)
+  assert.equal(access.writeScope, 'unknown')
+  assert.equal(access.readOnly, true)
+  assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-write-scope-unknown' })
+  assert.equal(host.writes.length, 0)
+})
+
+test('contract: a layer change after capture refuses the write instead of writing the old target', async () => {
+  const host = modernHost({ raw: { providers: {} } })
+  const access = modelSettingsFor(host.ctx)
+  assert.equal(access.writeScope, 'profile')
+  // A concurrent home-patch edit moves the live target to the shared layer.
+  host.fixture.writeHome([{ id: 'tenant-models', config: { providers: { fromHome: {} } } }])
+  // The live scope is re-read synchronously before the write lock is entered.
+  assert.throws(() => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]), { code: 'model-config-write-scope-changed' })
+  assert.equal(host.writes.length, 0)
+})
+
+test('contract: a symlinked profile patch, an unreadable profile patch and a shared directory are never writable', () => {
+  for (const options of [
+    { symlinkProfilePatch: true },
+    { malformedProfilePatch: true },
+    { homeInsideProfile: true },
+  ]) {
+    const host = modernHost({ raw: { providers: {} }, ...options })
+    const access = modelSettingsFor(host.ctx)
+    assert.equal(access.writeScope, 'unknown', JSON.stringify(options))
+    assert.equal(access.readOnly, true, JSON.stringify(options))
+    assert.throws(
+      () => access.mutate(NS, [{ op: 'set', path: ['providers', 'x'], value: {} }]),
+      { code: 'model-config-write-scope-unknown' },
+      JSON.stringify(options),
+    )
+    assert.equal(host.writes.length, 0)
+  }
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

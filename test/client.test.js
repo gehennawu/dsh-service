@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 // 与真实宿主 createRpcDispatcher 的 strict envelope 同形：{code:'internal', message, details:{}}。
@@ -80,6 +81,8 @@ function createRenderer(rpcCall, options = {}) {
   const mountedSlots = new Set()
   const renderedComponents = new Map()
   const hookState = new Map()
+  // 已接线过的宿主元素 ref（options.wireRefs）：同一 ref 函数只调一次，等同真实 React 的挂载语义。
+  const wiredRefs = new WeakSet()
   const effectState = new Map()
   const effectCleanups = new Map()
   const timers = []
@@ -302,7 +305,19 @@ function createRenderer(rpcCall, options = {}) {
       hookCursor = previousCursor
       return evaluate(output)
     }
-    return { ...node, children: node.children.map(evaluate) }
+    const output = { ...node, children: node.children.map(evaluate) }
+    // opt-in 的 ref 接线（options.wireRefs）：替身默认不调用宿主元素的 ref，需要断言
+    // 「滚动/测量」这类直接操作 DOM 节点的行为时打开它。真实 React 只在挂载时对同一
+    // ref 函数调一次，这里用 WeakSet 复刻同一语义；options.refElement 可给出每次新对象。
+    const hostRef = node.props?.ref
+    const refIsObject = hostRef !== null && typeof hostRef === 'object' && 'current' in hostRef
+    if (options.wireRefs === true && (typeof hostRef === 'function' || refIsObject) && !wiredRefs.has(hostRef)) {
+      wiredRefs.add(hostRef)
+      const element = typeof options.refElement === 'function' ? options.refElement(output) : {}
+      if (typeof hostRef === 'function') hostRef(element)
+      else hostRef.current = element
+    }
+    return output
   }
 
   function renderAll() {
@@ -14615,6 +14630,146 @@ test('right-Sidebar editor also offers an official tab-menu entry that never mat
   }
 })
 
+// ── 预览行号带入编辑（2026-12-12）：同一标签页的公开导航参数 → textarea 滚动 ────────
+// 行号只来自官方文档正文槽的标准 prop `useTabInfo().tab.navigation.params.line`（1-based，
+// 每次带行打开即更新）；不读 CodeMirror 实例、不按 scrollTop 反推、不动草稿、不重读。
+async function loadEditorLineFragment() {
+  const source = await readFile(new URL('../src/client/editor-lines.js', import.meta.url), 'utf8')
+  return new Function(source + '\nreturn { editorLineCount, editorLineTarget, editorLineScrollTop, scrollEditorToLine }')()
+}
+
+test('editor line helpers clamp the 1-based line and keep every scroll target inside the viewport', async () => {
+  const { editorLineCount, editorLineTarget, editorLineScrollTop, scrollEditorToLine } = await loadEditorLineFragment()
+
+  // 行数：空文本没有行；`\n` 计数 + 1（尾换行产生一条空行，照常计入）。
+  assert.equal(editorLineCount(''), 0)
+  assert.equal(editorLineCount('a'), 1)
+  assert.equal(editorLineCount('a\nb'), 2)
+  assert.equal(editorLineCount('a\n'), 2)
+  assert.equal(editorLineCount(undefined), 0)
+
+  // 目标行：只接受安全整数且 ≥ 1；越界钳到末行，非法值一律「没有行可跳」。
+  assert.equal(editorLineTarget(1, 10), 1)
+  assert.equal(editorLineTarget(10, 10), 10)
+  assert.equal(editorLineTarget(99, 10), 10)
+  assert.equal(editorLineTarget(0, 10), null)
+  assert.equal(editorLineTarget(-3, 10), null)
+  assert.equal(editorLineTarget(2.5, 10), null)
+  assert.equal(editorLineTarget('2', 10), null)
+  assert.equal(editorLineTarget(3, 0), null)
+
+  // 落点：第 1 行在顶部；末行贴住滚动上限；折行/不折行都不得越界。
+  const base = { totalLines: 200, scrollHeight: 4000, clientHeight: 400 }
+  assert.equal(editorLineScrollTop({ ...base, line: 1, wrap: true }), 0)
+  assert.equal(editorLineScrollTop({ ...base, line: 1, wrap: false }), 0)
+  assert.equal(editorLineScrollTop({ ...base, line: 200, wrap: true }), 3600)
+  assert.equal(editorLineScrollTop({ ...base, line: 200, wrap: false }), 3600)
+  assert.equal(editorLineScrollTop({ ...base, line: 999, wrap: true }), 3600)
+  // 中段折行：按整篇高度等比（长行把内容撑高），上方留 20% 视口。
+  assert.equal(editorLineScrollTop({ ...base, line: 100, wrap: true }), Math.round((99 / 199) * 4000 - 400 * 0.2))
+  // 不折行：行高等距，上方留两行上下文。
+  assert.equal(editorLineScrollTop({ ...base, line: 100, wrap: false }), 99 * 20 - 40)
+  // 内容比视口还短：没有可滚范围。
+  assert.equal(editorLineScrollTop({ totalLines: 3, scrollHeight: 40, clientHeight: 400, line: 3, wrap: true }), 0)
+  // 空文本/非法行 → 不产生落点。
+  assert.equal(editorLineScrollTop({ ...base, line: 0, wrap: true }), null)
+
+  // 元素侧：只写 scrollTop，不碰其他字段。
+  const node = { scrollHeight: 4000, clientHeight: 400, scrollTop: 0 }
+  assert.equal(scrollEditorToLine(node, { line: 200, text: Array.from({ length: 200 }, () => 'x').join('\n'), wrap: true }), 3600)
+  assert.equal(node.scrollTop, 3600)
+  assert.equal(scrollEditorToLine(null, { line: 3, text: 'a\nb\nc', wrap: true }), null)
+  assert.equal(scrollEditorToLine(node, { line: 3, text: '', wrap: true }), null)
+  assert.equal(node.scrollTop, 3600, 'no valid line must not touch scrollTop')
+})
+
+test('right-Sidebar editor reuses the line of the same tab navigation, once per revision, without re-reading', async () => {
+  const text = Array.from({ length: 200 }, (value, index) => `line ${index + 1}`).join('\n')
+  const scrollWrites = []
+  const makeNode = () => {
+    const node = { scrollHeight: 4000, clientHeight: 400 }
+    let top = 0
+    Object.defineProperty(node, 'scrollTop', { get: () => top, set: (value) => { top = value; scrollWrites.push(value) } })
+    return node
+  }
+  let reads = 0
+  const nav = { line: undefined, revision: undefined }
+  const slotProps = {
+    'sidebar.right.tab.document': {
+      resourceAddress: FILE_EDITOR_ADDRESS,
+      content: { kind: 'text', text, pages: [], eof: true },
+      wrap: true,
+      // 与真实槽一致：owner 通过标准 prop 注入 useTabInfo，读本标签页的最近一次导航。
+      useTabInfo: () => ({ tab: { navigation: { params: nav.line === undefined ? undefined : { line: nav.line }, revision: nav.revision } } }),
+    },
+  }
+  const { renderer } = createFileEditorRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    assert.equal(endpoint, 'file-read')
+    reads += 1
+    return { ok: true, value: { text, version: 'v1', path: '/ws/long.ts', bytes: text.length } }
+  }, { slotProps, wireRefs: true, refElement: makeNode })
+
+  await renderer.load()
+  await renderer.flush()
+  // 没有带行打开：不滚（textarea 存在且已就绪）。
+  assert.ok(renderer.findByTestId('file-editor-textarea'))
+  assert.deepEqual(scrollWrites, [])
+
+  // 带 `#L120` 打开后切到「编辑」：滚到第 120 行（折行按整篇等比，上方留 20% 视口）。
+  nav.line = 120
+  nav.revision = 1
+  await renderer.setFeature('fileEditor', true)
+  const line120 = Math.round((119 / 199) * 4000 - 400 * 0.2)
+  assert.deepEqual(scrollWrites, [line120])
+
+  // 同一 revision 的重渲染（无关开关、状态变化）不把用户拽回目标行。
+  await renderer.setFeature('fileEditor', true)
+  assert.deepEqual(scrollWrites, [line120])
+
+  // 有未保存草稿时再次带行打开：只滚动，草稿与读取次数都不变。
+  renderer.findByTestId('file-editor-textarea').props.onChange({ target: { value: 'draft only' } })
+  await renderer.flush()
+  nav.line = 200
+  nav.revision = 2
+  await renderer.setFeature('fileEditor', true)
+  assert.equal(renderer.findByTestId('file-editor-textarea').props.value, 'draft only')
+  assert.deepEqual(scrollWrites, [line120, 0], 'draft 只有一行：目标行 200 钳到该行')
+  assert.equal(reads, 1, '行定位绝不重新读取文件')
+
+  // 非法行（0 / 非整数）当作没有行：不滚、不抛错。
+  const invalidWrites = []
+  const invalidNode = () => {
+    const node = { scrollHeight: 4000, clientHeight: 400 }
+    let top = 0
+    Object.defineProperty(node, 'scrollTop', { get: () => top, set: (value) => { top = value; invalidWrites.push(value) } })
+    return node
+  }
+  const { renderer: invalid } = createFileEditorRenderer(async () => ({ ok: true, value: { text, version: 'v1', path: '/ws/long.ts', bytes: text.length } }), {
+    slotProps: {
+      'sidebar.right.tab.document': {
+        resourceAddress: FILE_EDITOR_ADDRESS,
+        content: { kind: 'text', text, pages: [], eof: true },
+        wrap: true,
+        useTabInfo: () => ({ tab: { navigation: { params: { line: 0 }, revision: 4 } } }),
+      },
+    },
+    wireRefs: true,
+    refElement: invalidNode,
+  })
+  await invalid.load()
+  await invalid.flush()
+  assert.deepEqual(invalidWrites, [])
+
+  // 老外壳没有该 hook：编辑正文照常渲染，不报错。
+  const { renderer: noHook } = createFileEditorRenderer(async () => ({ ok: true, value: { text: 'hello\n', version: 'v1', path: '/ws/note.md', bytes: 6 } }), {
+    slotProps: { 'sidebar.right.tab.document': { resourceAddress: FILE_EDITOR_ADDRESS, content: { kind: 'text', text: 'hello\n', pages: [], eof: true }, wrap: true } },
+  })
+  await noHook.load()
+  await noHook.flush()
+  assert.ok(noHook.findByTestId('file-editor-textarea'))
+})
+
 const testSettingsNavRpc = async (channel, endpoint) => {
   if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
   if (endpoint === 'check-update') return { ok: false, error: 'offline' }
@@ -17194,6 +17349,27 @@ test('models page create view searches on-demand discovered candidates', async (
   renderer.findByTestId('model-create-save').props.onClick()
   await settle(renderer)
   assert.deepEqual(models3Calls(calls, 'models3-create-preview')[0].payload.profile.models, [{ id: 'disc-07' }])
+})
+
+test('model settings keeps shared and unknown write scopes inspectable but not writable', async () => {
+  for (const writeScope of ['shared-home', 'overlay', 'unknown']) {
+    const { calls, rpc } = models3Fixture({
+      'models3-snapshot': { ok: true, value: { ...MODELS3_SNAPSHOT, writeScope } },
+      'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, writeScope, readOnly: true } },
+    })
+    const renderer = createRenderer(rpc)
+    await renderer.load()
+    await openModelsPage(renderer)
+    assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], writeScope)
+    assert.equal(renderer.findByTestId('model-route-create').props.disabled, true)
+    renderer.findByTestId('model-route-open-cpa').props.onClick(); await settle(renderer)
+    assert.equal(renderer.findByTestId('model-write-scope').props['data-write-scope'], writeScope)
+    assert.equal(renderer.hasTest('model-route-save'), false)
+    await openModelsModel(renderer, 'm1')
+    assert.equal(renderer.findByTestId('model-detail-save').props.disabled, true)
+    renderer.findByTestId('model-detail-save').props.onClick(); await settle(renderer)
+    assert.equal(models3Calls(calls, 'models3-save-model').length, 0)
+  }
 })
 
 test('model advanced compatibility only sends a host-confirmed named edit', async () => {

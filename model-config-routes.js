@@ -8,6 +8,7 @@ const clone = (value) => structuredClone(value)
 const has = (value, key) => object(value) && Object.hasOwn(value, key)
 const error = (code) => { throw new Error(code) }
 const conflict = (failure) => failure?.code === 'SETTINGS_CONFLICT' || failure?.name === 'SettingsConflictError'
+const scopeFailure = (failure) => /^model-config-write-scope-(shared-home|overlay|unknown|changed)$/.test(failure?.code ?? '')
 const builtin = (catalog, route) => catalog.channelIds.has(route)
 const fingerprint = (access) => profileFingerprint({ baseline: access.fingerprint?.() ?? access.get('llm-pi-ai'), namespace: access.namespace, revision: access.revision })
 const validRoute = (route) => typeof route === 'string' && route.length > 0 && route.length <= 128 && !/[\p{Cc}]/u.test(route) && !['__proto__', 'constructor', 'prototype'].includes(route)
@@ -149,6 +150,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
   }
   const apply = async (session, next, { ops, deletedIds, renamedModelId, remove = false } = {}) => serialize(async () => {
     const access = latest(session)
+    access.assertWritable()
     if (access.revisionTracked !== true) error('model-config-revision-unavailable')
     const before = routeRaw(access, session.route)
     if (next?.api !== before?.api) requireProtocol(access, next?.api)
@@ -165,6 +167,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     } catch (failure) {
       try { await rollbackSnapshot(session.route, backup) } catch (_) {}
       if (conflict(failure)) error('conflict')
+      if (scopeFailure(failure)) throw failure
       // Host errors may embed configuration; return only a stable non-sensitive code.
       error('configuration-rejected')
     }
@@ -358,6 +361,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       })
       return {
         routes,
+        writeScope: access.writeScope,
         protocols: protocolsFor(access),
         templates,
         removedRoutes: Object.entries(state.removed ?? {}).filter(([, v]) => v.kind === 'removed' && v.before).map(([id, v]) => ({ route: id, displayName: v.before.displayName ?? id, at: v.at, taken: has(providers, id) })),
@@ -375,7 +379,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         baseURL: defaultEntry?.baseUrl ?? '',
         models: [],
       }
-      const sessionId = remember(sessions, { route: id, baseline: fingerprint(access), readOnly: false, ownerEntry: access.namespace })
+      const sessionId = remember(sessions, { route: id, baseline: fingerprint(access), readOnly: access.readOnly, ownerEntry: access.namespace })
       const dto = sessionDTO(access, id, effectiveRaw, raw?.api ?? uniqueCatalogApi(catalog, id))
       dto.builtin = builtin(catalog, id)
       dto.resolvedApi = effectiveRaw.api ?? defaultEntry?.api ?? [...catalog.byModelId.values()].flat().find((entry) => entry.channel === id && entry.api)?.api ?? ''
@@ -409,11 +413,12 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       if (providerAvailability) await providerAvailability.loading
       const modelAvailability = (effectiveRaw.models ?? []).map((model) => ({ id: model.id, enabled: providerAvailability ? providerAvailability.modelEnabled(id, model.id) : true }))
-      return { ...dto, modelAvailability, sessionId, readOnly: false, inheritedRoute: access.inheritedRoute(id), fingerprint: fingerprint(access) }
+      return { ...dto, modelAvailability, sessionId, readOnly: access.readOnly, writeScope: access.writeScope, inheritedRoute: access.inheritedRoute(id), fingerprint: fingerprint(access) }
     }),
     'models3-save-model': route(async (payload) => {
       const session = get(sessions, payload.sessionId)
       const access = latest(session)
+      access.assertWritable()
       const catalog = await ensurePiCatalog()
       const defaultEntry = catalog.channels?.find((c) => c.id === session.route) || [...catalog.byModelId.values()].flat().find((x) => x.channel === session.route)
       const raw = routeRaw(access, session.route) ?? {
@@ -468,6 +473,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     'models3-save-route': route(async (payload) => {
       const session = get(sessions, payload.sessionId)
       const access = latest(session)
+      access.assertWritable()
       const catalog = await ensurePiCatalog()
       const defaultEntry = catalog.channels?.find((c) => c.id === session.route) || [...catalog.byModelId.values()].flat().find((x) => x.channel === session.route)
       const raw = routeRaw(access, session.route) ?? {
@@ -623,6 +629,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const plan = get(plans, planId)
       if (plan.kind !== 'create') error('unknown-plan')
       const access = latest(plan)
+      access.assertWritable()
       requireProtocol(access, plan.next.api)
       validateField('compat', plan.next.compat, { api: plan.next.api, compat: access.compat.route })
       for (const row of plan.next.models) validateField('compat', row.compat, { api: plan.next.api, compat: access.compat.model })
@@ -697,6 +704,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (plan.kind !== 'credential' || !plan.credentialRef) error('unknown-plan')
       if (typeof key !== 'string' || !key.trim() || key.length > 4096) error('bad-key')
       let access = latest(plan)
+      access.assertWritable()
       if (access.revisionTracked !== true) error('model-config-revision-unavailable')
       if (own((await storeLoad()).recovery, plan.route)) error('recovery-pending')
       const service = ctx.get('credentials')
@@ -706,7 +714,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const raw = routeRaw(access, plan.route)
       const next = { ...raw, apiKeyEnv: plan.credentialRef }
       const backup = await persistBefore(plan.route, raw, next, plan.baseline)
-      try { access = latest(plan); access.assertOwner?.() } catch (failure) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; throw failure }
+      try { access = latest(plan); access.assertWritable(); access.assertOwner?.() } catch (failure) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; throw failure }
       try { await service.set(plan.credentialRef, key) } catch (_) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; error('credential-rejected') }
       plans.delete(planId)
       try { await access.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', plan.route, 'apiKeyEnv'], value: plan.credentialRef }], access.revision) } catch (_) {

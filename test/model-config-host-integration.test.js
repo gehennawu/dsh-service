@@ -7,6 +7,9 @@ import { createProviderAvailability } from '../provider-availability.js'
 import { pathToFileURL } from 'node:url'
 import https from 'node:https'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { modelsProbeLookup } from '../model-workbench.js'
 import { modelCompatCapabilities } from '../model-workbench-settings.js'
 const root = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/'
@@ -16,6 +19,29 @@ try {
   ;({ Config } = await import(pathToFileURL(root + 'dsh-llm-pi-ai/lib/index.js')))
 } catch (_) {}
 const clone = (value) => structuredClone(value)
+const installAnchor = join(dirname(dirname(root.slice(0, -1))), 'package.json')
+const isolatedHome = mkdtempSync(join(tmpdir(), 'dsh-model-contract-'))
+test.after(() => rmSync(isolatedHome, { recursive: true, force: true }))
+const isolatedDir = join(isolatedHome, 'profiles', 'web')
+mkdirSync(isolatedDir, { recursive: true })
+const isolatedProfile = { home: isolatedHome, dir: isolatedDir, patchPath: join(isolatedDir, 'cordis.patch.yml'), overlayPaths: [], installAnchor }
+function profileFixture(t, { homePatch = [], overlay, onEdit } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-scope-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const dir = join(home, 'profiles', 'web'); mkdirSync(dir, { recursive: true })
+  const patchPath = join(dir, 'cordis.patch.yml')
+  const overlayPath = join(home, 'overlay.yml')
+  if (overlay !== undefined) writeFileSync(overlayPath, JSON.stringify(overlay))
+  const homePath = join(home, 'cordis.patch.yml')
+  const setHome = (value) => writeFileSync(homePath, JSON.stringify(value))
+  setHome(homePatch)
+  const host = makeHost({ profileContext: { home, dir, patchPath, overlayPaths: overlay === undefined ? [] : [overlayPath], installAnchor } })
+  if (onEdit) {
+    const edit = host.editor.edit
+    host.editor.edit = (target, change) => edit(target, (current, base) => { onEdit(setHome, current); return change(current, base) })
+  }
+  return host
+}
 function makeHost(services = {}, loadSubagentRoute) {
   const raw = { ordinary: { survives: true }, providers: { relay: { api: 'openai-completions', baseURL: 'http://localhost/v1', models: [{ id: 'one', name: 'Inherited Name', unknown: { untouched: true } }, { id: 'two' }], unknown: 4 } } }
   const inherited = { providers: { relay: { displayName: 'Inherited Provider', defaultContextWindow: 64000 } } }
@@ -24,6 +50,7 @@ function makeHost(services = {}, loadSubagentRoute) {
   reconcile()
   let lock = Promise.resolve(); let swaps = 0
   const editor = {
+    documentPath: (services.profileContext ?? isolatedProfile).patchPath,
     entries: () => [entry],
     configuration: () => [{ entry, inherited: clone(inherited), override: clone(raw) }],
     edit: async (target, change) => {
@@ -37,9 +64,49 @@ function makeHost(services = {}, loadSubagentRoute) {
   const state = { providers: {}, removed: {}, bindings: {}, validations: {}, recovery: {} }
   const workbenchStore = { load: async () => clone(state), mutate: async (fn) => { const next = clone(state); fn(next); Object.assign(state, next) } }
   const providerAvailability = createProviderAvailability(workbenchStore)
-  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, ...services })[key] }, workbenchStore, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
+  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, profileContext: isolatedProfile, ...services })[key] }, workbenchStore, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
   return { raw, entry, editor, settings, state, routes, count: () => swaps }
 }
+test('model workbench opens an unknown write scope read-only and rejects saving without side effects', { skip: !SettingsForms || !Config }, async () => {
+  const host = makeHost({ profileContext: { home: '/missing-context' } })
+  const before = clone(host.raw)
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  assert.equal(opened.ok, true, opened.error)
+  assert.equal(opened.value.writeScope, 'unknown')
+  assert.equal(opened.value.readOnly, true)
+  const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Not written' } })
+  assert.equal(saved.error, 'model-config-write-scope-unknown')
+  assert.equal(host.count(), 0)
+  assert.deepEqual(host.raw, before)
+  assert.deepEqual(host.state.providers, {})
+})
+test('model workbench refuses shared or overlay writes and allows a verified profile save', { skip: !SettingsForms || !Config }, async (t) => {
+  const patch = [{ id: 'pi-profile', config: { providers: {} } }]
+  for (const [scope, options] of [['shared-home', { homePatch: patch }], ['overlay', { overlay: patch }], ['profile', {}]]) {
+    const host = profileFixture(t, options)
+    const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+    assert.equal(opened.value.writeScope, scope)
+    assert.equal(opened.value.readOnly, scope !== 'profile')
+    const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Changed' } })
+    if (scope === 'profile') {
+      assert.equal(saved.ok, true, saved.error)
+      assert.equal(host.raw.providers.relay.displayName, 'Changed')
+    } else {
+      assert.equal(saved.error, `model-config-write-scope-${scope}`)
+      assert.equal(host.count(), 0)
+      assert.deepEqual(host.state.providers, {})
+    }
+  }
+})
+test('model workbench rejects an equal home override added after the write lock begins', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = profileFixture(t, { onEdit: (setHome, current) => setHome([{ id: 'pi-profile', config: current }]) })
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  assert.equal(opened.value.writeScope, 'profile')
+  const saved = await host.routes['models3-save-route'].handle({ sessionId: opened.value.sessionId, patch: { displayName: 'Not written' } })
+  assert.equal(saved.error, 'model-config-write-scope-changed')
+  assert.equal(host.count(), 0)
+  assert.deepEqual(host.state.providers, {})
+})
 test('installed schema exposes Gemini capability and guarded creation requires a key', { skip: !SettingsForms || !Config }, async () => {
   const host = makeHost()
   const snapshot = await host.routes['models3-snapshot'].handle({})

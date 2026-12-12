@@ -27,6 +27,10 @@
 // identity so a baseline can be re-checked after asynchronous work.
 
 import { createHash } from 'node:crypto'
+import { lstatSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { isAbsolute, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { COMPAT_CAPABILITY_BOOLEANS, compatCapabilitiesFromFields } from './model-config-schema.js'
 
 const PACKAGE = '@deepseek-ai/dsh-llm-pi-ai'
@@ -49,6 +53,62 @@ function fail(code) {
   const error = new Error(code)
   error.code = code
   return error
+}
+
+// Ask the same public Loader index used by ConfigEditor to resolve the owner of
+// each entry/key. Config equality cannot distinguish a profile and home override.
+function modernWriteScope(profile, editor, entry) {
+  try {
+    if (!profile || ![profile.dir, profile.home, profile.patchPath, profile.installAnchor].every((path) => typeof path === 'string' && isAbsolute(path)) || editor.documentPath !== profile.patchPath) return 'unknown'
+    const load = createRequire(profile.installAnchor)
+    const boot = load('@deepseek-ai/dsh-app-boot')
+    const { applyEntryPatches } = load('@deepseek-ai/cordis-plugin-include')
+    const homePath = join(profile.home, boot.PROFILE_PATCH_FILENAME)
+    if (profile.patchPath !== join(profile.dir, boot.PROFILE_PATCH_FILENAME) || realpathSync(profile.dir) === realpathSync(profile.home) || lstatSync(profile.patchPath, { throwIfNoEntry: false })?.isSymbolicLink()) return 'unknown'
+    boot.loadOptionalPatches('dsh', profile.patchPath) // A malformed profile is not a verified write target.
+    const home = boot.loadOptionalPatches('dsh', homePath) ?? []
+    const overlays = Array.isArray(profile.overlayPaths) ? profile.overlayPaths.flatMap((path) => boot.loadOverlayPatches('dsh', path)) : profile.overlays
+    if (!Array.isArray(overlays)) return 'unknown'
+    // The live owner is already resolved. Seed it below the two upper layers
+    // to classify their effects without a profile loader that may rewrite files.
+    const { id, name } = entry.options
+    // A group override may introduce a nested owner that the synthetic index
+    // cannot see without the lower group. Do not guess when that happens.
+    const hasComplexPatch = (patches) => patches.some((patch) => !object(patch) || Array.isArray(patch.config) || patch.insert?.some((row) => patch.id && row?.id === id || row?.group && Array.isArray(row.config)))
+    if (hasComplexPatch(home) || hasComplexPatch(overlays)) return 'unknown'
+    const { index } = applyEntryPatches([], clone([{ insert: [{ id, name }] }, ...home, ...overlays]))
+    const declaration = index.entry(id)
+    const config = index.key(id, 'config')
+    if (declaration.type !== 'embedded') return 'unknown'
+    if (declaration.index >= 1 + home.length || config.type === 'patch' && config.index >= 1 + home.length) return 'overlay'
+    if (declaration.index >= 1 || config.type === 'patch' && config.index >= 1) return 'shared-home'
+    return typeof editor.edit === 'function' ? 'profile' : 'unknown'
+  } catch (_) { return 'unknown' }
+}
+
+function writableScope(scope) { return scope === 'profile' || scope === 'legacy' }
+
+// This editor owns only pi-ai's volatile `providers` dictionary. Existing
+// routes validate field values; retain raw unrelated fields and inherited unset
+// semantics before ConfigEditor performs its own validation and reconciliation.
+function applyProviderOps(current, base, ops) {
+  const next = cloneConfig(current)
+  const member = (value, key) => object(value) && Object.hasOwn(value, key) ? value[key] : undefined
+  for (const { op, path, value } of ops) {
+    if (!Array.isArray(path) || path[0] !== 'providers' || path.length < 2 || !path.every((key) => typeof key === 'string' && key !== '' && !['__proto__', 'constructor', 'prototype', EXPRESSION_KEY].includes(key)) || !['set', 'unset'].includes(op)) throw fail('configuration-rejected')
+    const inherited = op === 'unset' ? path.reduce(member, base) : value
+    let cursor = next
+    for (const key of path.slice(0, -1)) {
+      const child = member(cursor, key)
+      if (child !== undefined && !object(child)) throw fail('configuration-rejected')
+      if (child === undefined) cursor[key] = {}
+      cursor = cursor[key]
+    }
+    if (inherited === undefined) delete cursor[path.at(-1)]
+    else cursor[path.at(-1)] = cloneConfig(inherited)
+  }
+  assertLiteral(next)
+  return next
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -270,14 +330,23 @@ export function modelCompatCapabilities(schema, scope) {
 
 function facade({
   settings, ns, mode, entryName, raw, explicit, inherited, effective, revision,
-  verifyOwner, schema,
+  verifyOwner, schema, writeScope = () => 'legacy', guardedEdit,
 }) {
   const revisionTracked = Number.isSafeInteger(revision)
   const identity = Object.freeze({ mode, package: PACKAGE, entryId: ns, entryName: entryName ?? null })
   const fingerprint = baselineFingerprint(identity, raw)
 
+  const scope = writeScope()
+  const assertWritable = () => {
+    const current = writeScope()
+    if (!writableScope(scope)) throw fail(`model-config-write-scope-${scope}`)
+    if (current !== scope) throw fail('model-config-write-scope-changed')
+  }
   const access = {
     namespace: ns,
+    writeScope: scope,
+    readOnly: !writableScope(scope),
+    assertWritable,
     protocols: modelProtocolCapabilities(schema),
     compat: { route: modelCompatCapabilities(schema, 'route'), model: modelCompatCapabilities(schema, 'model') },
     revision,
@@ -328,6 +397,8 @@ function facade({
      */
     mutate: (key, ops, expected = revision) => {
       if (key !== NS) throw fail('model-config-unavailable')
+      assertWritable()
+      if (guardedEdit !== undefined) return guardedEdit(ops, expected, assertWritable)
       if (typeof settings.mutate !== 'function') throw fail('model-config-unavailable')
       if (!revisionTracked) {
         // A host that advertises a revision parameter but exposes none cannot be written safely:
@@ -415,6 +486,8 @@ export function modelSettingsFor(ctx) {
   if (effective !== undefined) assertLiteral(effective)
 
   const captured = { entry, ns }
+  const verifyOwner = () => assertSameModernOwner(ctx, editor, captured)
+  const writeScope = () => modernWriteScope(ctx.get('profileContext'), editor, entry)
   return facade({
     settings,
     ns,
@@ -426,6 +499,21 @@ export function modelSettingsFor(ctx) {
     effective,
     revision: descriptor.revision,
     schema: descriptor.schema,
-    verifyOwner: () => assertSameModernOwner(ctx, editor, captured),
+    verifyOwner,
+    writeScope,
+    guardedEdit: async (ops, expected, assertWritable) => {
+      verifyOwner()
+      await editor.edit(entry, (current, base) => {
+        assertWritable()
+        verifyOwner()
+        const live = settings.describe().find((item) => item.ns === ns)
+        const sourceSchema = entry.fiber?.runtime?.Config?.toJSON?.()
+        const root = sourceSchema?.refs?.[sourceSchema.uid]
+        if (sourceSchema?.refs?.[root?.dict?.providers]?.meta?.volatile !== true) throw fail('configuration-rejected')
+        if (live?.revision !== expected || !isDeepStrictEqual(current, raw) || !isDeepStrictEqual(base, inherited)) throw fail('SETTINGS_CONFLICT')
+        return applyProviderOps(current, base, ops)
+      })
+      try { settings.describe() } catch (_) { /* A committed edit is not a failed save. */ }
+    },
   })
 }

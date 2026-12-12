@@ -8035,12 +8035,31 @@
         const undoRef = React.useRef(null)
         const rootRef = React.useRef(null)
         const textareaRef = React.useRef(null)
+        // 已经处理过的导航（revision + 行）：同一 revision 只滚一次，保存/静默重读的
+        // 重渲染不再把用户从当前阅读位置拽走。
+        const navigatedRef = React.useRef({ revision: undefined, line: null })
         const setDocValue = (value) => { docRef.current = value; setDoc(value) }
         const setDraftValue = (value) => { draftRef.current = value; setDraft(value) }
         const setBusyValue = (value) => { busyRef.current = value; setBusy(value) }
         const setUndoValue = (value) => { undoRef.current = value; setUndo(value) }
         const beginRequest = () => { requestRef.current += 1; return requestRef.current }
         const isCurrent = (id) => requestRef.current === id
+
+        // 行号只来自本标签页的公开导航参数（useTabInfo().tab.navigation）：
+        // 用户从对话里的 `path:12` / `#L12` 链接或右键「在侧栏打开」带行打开文件后，
+        // 切到「编辑」档位时沿用同一行。取不到（老外壳/无行/非法行）就没有行可跳。
+        // 绝不读 CodeMirror 私有实例，也不按 scrollTop 反推当前位置。
+        const tabInfo = (() => {
+          if (props === null || props === undefined || typeof props.useTabInfo !== 'function') return undefined
+          try { return props.useTabInfo() } catch (_) { return undefined }
+        })()
+        const navigation = tabInfo?.tab?.navigation
+        const navigationParams = navigation?.params
+        const rawLine = navigationParams !== null && typeof navigationParams === 'object' && Object.hasOwn(navigationParams, 'line')
+          ? navigationParams.line
+          : undefined
+        const lineTarget = Number.isSafeInteger(rawLine) && rawLine >= 1 ? rawLine : null
+        const lineRevision = navigation?.revision
 
         const load = () => {
           // 写盘在途时禁止重读：重读会作废在途保存回调，磁盘结果与界面从此对不上。
@@ -8153,6 +8172,20 @@
           if (latestDraft !== null && latestDraft !== docRef.current.text) return
           load()
         }, [officialContent])
+
+        // 行定位：正文就绪后把目标行滚进视野。只滚不读——不重发 file-read、不动草稿、
+        // 不换 key 重挂；有未保存草稿时同样只滚（行号是同一份文档的坐标）。
+        React.useEffect(() => {
+          if (lineTarget === null) return
+          if (doc.phase !== 'ready') return
+          const seen = navigatedRef.current
+          if (seen.revision === lineRevision && seen.line === lineTarget) return
+          const latestDraft = draftRef.current
+          const text = latestDraft !== null ? latestDraft : docRef.current.text
+          const scrolled = scrollEditorToLine(textareaRef.current, { line: lineTarget, text, wrap })
+          if (scrolled === null) return
+          navigatedRef.current = { revision: lineRevision, line: lineTarget }
+        }, [lineTarget, lineRevision, doc.phase])
 
         const dirty = draft !== null && draft !== doc.text
         const code = doc.phase === 'error' ? doc.error : ''

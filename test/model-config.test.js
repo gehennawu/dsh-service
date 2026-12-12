@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createModelConfigRoutes } from '../model-config-routes.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, ROUTE_READONLY_FIELDS, COMPAT_GATES, displayProfile, containsSensitive, sensitiveHeader, validateField, patchFields } from '../model-config-schema.js'
+import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
 
 test('built-in provider accepts and persists models outside its installed catalog', async () => {
   const env = host({ profiles: { builtin: { models: [{ id: 'existing' }] } } })
@@ -60,11 +61,17 @@ test('smart fill matches model identity without requiring a built-in provider pr
 })
 
 const clone = (x) => structuredClone(x)
-function host({ profiles, inherited = {}, schema, providerAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
+function host({ profiles, inherited = {}, schema, providerAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
+  // Modern writes are classified by the real installed Loader packages reading
+  // real patch files, so each host builds its own profile/home layout.
+  const fixture = createWriteScopeFixture({ home, overlays })
   const raw = { providers: clone(profiles ?? { relay: { api: 'openai-completions', baseURL: 'http://127.0.0.1/v1', models: [{ id: 'one', unknown: { keep: 3 } }, { id: 'two' }], vendorExtra: true } }) }
   let revision = 1
   const calls = []
-  const entry = { options: { id: 'renamed-owner', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw }, fiber: { state: 2, uid: 'test-owner' } }
+  const entry = {
+    options: { id: 'renamed-owner', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw },
+    fiber: { state: 2, uid: 'test-owner', runtime: { Config: { toJSON: () => volatileProviderSchema() } } },
+  }
   const settings = { describe: () => [{ ns: entry.options.id, revision, schema, value: { providers: raw.providers } }], mutate: async (ns, ops, expected) => {
     if (expected !== revision) { const err = new Error('stale'); err.code = 'SETTINGS_CONFLICT'; throw err }
     if (failSave) throw new Error('schema error includes NEVER_PRINT_SECRET')
@@ -82,7 +89,26 @@ function host({ profiles, inherited = {}, schema, providerAvailability, secret =
   const store = { load: async () => clone(state), mutate: async (fn) => { if (failSnapshot) throw new Error('disk'); const next = clone(state); await fn(next); if (storeMutate) await storeMutate(next, state, { raw, bump: () => revision++ }); Object.assign(state, next) } }
   const keys = clone(secret); const credentialCalls = []
   const credentials = { describe: async (id) => ({ configured: Object.hasOwn(keys, id), writable: true }), set: async (id, key) => { credentialCalls.push({ id }); keys[id] = key }, resolve: async (id) => ({ value: keys[id] }), unset: async () => { throw new Error('must never delete') } }
-  const services = { settings, configEditor: { configuration: () => [{ entry, inherited, override: raw }] }, credentials }
+  const editor = {
+    documentPath: fixture.documentPath,
+    configuration: () => [{ entry, inherited, override: raw }],
+    edit: async (target, change) => {
+      if (failSave) throw new Error('schema error includes NEVER_PRINT_SECRET')
+      if (target !== entry) throw new Error('owner replaced')
+      const before = clone(raw)
+      const next = change(clone(raw), clone(inherited))
+      for (const key of Object.keys(raw)) delete raw[key]
+      Object.assign(raw, next)
+      calls.push({ ns: entry.options.id, expected: revision, before, after: clone(next) })
+      revision++
+    },
+  }
+  const services = {
+    settings,
+    configEditor: editor,
+    credentials,
+    ...(withProfileContext ? { profileContext: fixture.profileContext } : {}),
+  }
   const ctx = new Proxy({ get: (id) => services[id] }, { get: (target, key) => { if (key !== 'get') throw new Error('undeclared service'); return target[key] } })
   let catalogCalls = 0
   const loadPiCatalog = async () => {
@@ -92,7 +118,7 @@ function host({ profiles, inherited = {}, schema, providerAvailability, secret =
   const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, smartFill, loadPiCatalog, loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
   const call = async (id, data) => routes[id].handle(data)
   const open = async () => (await call('models3-open', { route: 'relay' })).value
-  return { raw, state, calls, keys, credentialCalls, call, open, bump: () => revision++, services, catalogCalls: () => catalogCalls }
+  return { raw, state, calls, keys, credentialCalls, call, open, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
 }
 
 test('advanced compat is gated by exact host schema, protocol, scope and enum', async () => {
@@ -119,7 +145,9 @@ test('advanced compat is gated by exact host schema, protocol, scope and enum', 
   const reopened = await env.open()
   assert.equal((await env.call('models3-save-route', { sessionId: reopened.sessionId, compatEdits: { futureFlag: null } })).error, 'compat-not-offered')
   assert.equal((await env.call('models3-save-route', { sessionId: reopened.sessionId, compatEdits: { promptCacheKeyMode: null } })).ok, true)
-  assert.deepEqual(env.calls.at(-1).ops, [{ op: 'unset', path: ['providers', 'relay', 'compat', 'promptCacheKeyMode'] }])
+  // The guarded edit resolves an unset against the inherited layer, so the
+  // persisted compat block keeps the inherited prompt-cache mode.
+  assert.deepEqual(env.calls.at(-1).after.providers.relay.compat, { futureFlag: true, requiresToolsWithToolHistory: true, promptCacheKeyMode: 'auto' })
   assert.deepEqual(env.raw.providers.relay.compat, { futureFlag: true, requiresToolsWithToolHistory: true, promptCacheKeyMode: 'auto' })
   const old = host({ profiles })
   const oldOpened = await old.open()
@@ -209,7 +237,7 @@ test('new Profile editor: pi image budget fields pass through snapshots but reje
   assert.equal(saved.ok, true, saved.error)
   assert.equal(env.raw.providers.relay.requestImageBudgetCount, 12, 'ordinary edits pass the budget count through')
   assert.equal(env.raw.providers.relay.requestImageMaxDimension, 2000, 'ordinary edits pass the max dimension through')
-  assert.deepEqual(env.calls.at(-1).ops, [{ op: 'set', path: ['providers', 'relay', 'baseURL'], value: 'http://127.0.0.1/v2' }])
+  assert.equal(env.calls.at(-1).after.providers.relay.baseURL, 'http://127.0.0.1/v2')
 
   const unset = await env.call('models3-save-route', { sessionId: (await env.open()).sessionId, unset: ['requestImageMaxDimension'] })
   assert.equal(unset.ok, false, 'a client unset cannot delete the max dimension')
@@ -425,7 +453,7 @@ test('adding a model to an unconfigured built-in writes only the models key', as
   const saved = await env.call('models3-add-models', { sessionId: opened.value.sessionId, modelIds: ['extra'] })
   assert.equal(saved.ok, true, saved.error)
   assert.deepEqual(env.raw.providers.builtin, { models: [{ id: 'extra' }] })
-  assert.deepEqual(env.calls[0].ops, [{ op: 'set', path: ['providers', 'builtin', 'models'], value: [{ id: 'extra' }] }])
+  assert.deepEqual(env.calls[0].after, { providers: { builtin: { models: [{ id: 'extra' }] } } })
 })
 test('renaming a disabled model is refused rather than silently enabling the new ID', async () => {
   const policy = { loading: Promise.resolve(), modelEnabled: (_provider, model) => model !== 'one' }
@@ -597,4 +625,64 @@ test('new Profile editor: creation with key writes credentials atomically during
   assert.equal(env.credentialCalls.length, 1)
   assert.equal(env.raw.providers['with-key'].apiKeyEnv, env.credentialCalls[0].id)
   assert.equal(env.keys[env.raw.providers['with-key'].apiKeyEnv], 'secret-api-key')
+})
+
+// Write target: only the profile's own patch is editable. The Workbench never
+// guesses when the host would write a shared home patch or a command-line
+// overlay, because a full config override there pins the current profile's
+// providers into every profile.
+const scopeHome = (id = 'renamed-owner') => [{ id, config: { providers: { fromHome: { api: 'openai-completions' } } } }]
+
+test('write scope: a profile-owned entry is reported editable and saves normally', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } } })
+  const snapshot = await env.call('models3-snapshot')
+  assert.equal(snapshot.value.writeScope, 'profile')
+  const opened = await env.open()
+  assert.equal(opened.writeScope, 'profile')
+  assert.equal(opened.readOnly, false)
+  const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Relay' } })
+  assert.equal(saved.ok, true, saved.error)
+})
+
+test('write scope: a shared home override is read-only and every write is refused before side effects', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } }, home: scopeHome() })
+  const opened = await env.open()
+  assert.equal(opened.writeScope, 'shared-home')
+  assert.equal(opened.readOnly, true)
+  const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Mine' } })
+  assert.equal(saved.error, 'model-config-write-scope-shared-home')
+  assert.equal(env.calls.length, 0)
+  const model = await env.call('models3-save-model', { sessionId: opened.sessionId, modelId: 'one', patch: { name: 'Mine' } })
+  assert.equal(model.error, 'model-config-write-scope-shared-home')
+  assert.equal(env.raw.providers.relay.displayName, undefined)
+})
+
+test('write scope: a shared home target refuses credential writes before the credential service runs', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', apiKeyEnv: 'KEY', models: [{ id: 'one' }] } }, home: scopeHome() })
+  const opened = await env.open()
+  const preview = await env.call('models3-credential-preview', { sessionId: opened.sessionId })
+  const committed = await env.call('models3-credential-commit', { planId: preview.value.planId, key: 'new-secret' })
+  assert.equal(committed.error, 'model-config-write-scope-shared-home')
+  assert.equal(env.credentialCalls.length, 0, 'the guard precedes any credential write')
+  assert.equal(env.calls.length, 0)
+})
+
+test('write scope: a command-line overlay target is read-only', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } }, overlays: [scopeHome()] })
+  const opened = await env.open()
+  assert.equal(opened.writeScope, 'overlay')
+  assert.equal(opened.readOnly, true)
+  const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Mine' } })
+  assert.equal(saved.error, 'model-config-write-scope-overlay')
+  assert.equal(env.calls.length, 0)
+})
+
+test('write scope: an unknowable target is read-only and never falls back to the profile', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } }, withProfileContext: false })
+  const opened = await env.open()
+  assert.equal(opened.writeScope, 'unknown')
+  assert.equal(opened.readOnly, true)
+  const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Mine' } })
+  assert.equal(saved.error, 'model-config-write-scope-unknown')
+  assert.equal(env.calls.length, 0)
 })
