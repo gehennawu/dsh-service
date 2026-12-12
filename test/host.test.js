@@ -348,7 +348,8 @@ function createHost(overrides = {}) {
   }
 
   // 新版宿主把插件 Config 作为 apply 的第二实参传入（cordis 4 的 runtime.callback(ctx, config)）。
-  apply(ctx, settingsKind === 'forms' ? formsConfig : undefined)
+  const activate = overrides.activate ?? apply
+  activate(ctx, settingsKind === 'forms' ? formsConfig : undefined)
   for (const [key, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
@@ -2798,6 +2799,37 @@ test('diagnostics omits the usage-index check when the model usage feature is di
   assert.equal(result.value.checks.some((item) => item.id === 'usage-index'), false)
 })
 
+// Resolve the running version from an isolated launcher, not the CI machine's global DSH.
+async function launcherApply(t, version) {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-launcher-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version }))
+  const previous = process.argv[1]
+  try {
+    process.argv[1] = join(root, 'cli.js')
+    return (await import(`../index.js?launcher=${version}`)).apply
+  } finally { process.argv[1] = previous }
+}
+
+test('diagnostics on rc.1 and later skips plugin enumeration and refuses stale reloads', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-health-modern-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  for (const version of ['0.3.0-rc.1', '0.3.0', '0.4.0-alpha.1']) {
+    let scans = 0
+    const { handler } = createHost({
+      activate: await launcherApply(t, version), env: { DSH_HOME: home },
+      services: { loader: { entries() { scans++; return [] } } },
+    })
+    assert.equal((await handler('version', {})).value.current, version)
+    const { value } = await handler('diagnostics', {})
+    assert.ok(value.checks.some(check => check.id === 'node-version'))
+    assert.equal(value.checks.some(check => check.id === 'plugins'), false)
+    assert.equal(Object.hasOwn(value, 'pluginIssues'), false)
+    assert.deepEqual(await handler('plugin-restart', { entryId: 'broken' }), { ok: false, error: 'feature-disabled' })
+    assert.equal(scans, 0)
+  }
+})
+
 test('diagnostics degrades the plugins check to info when the loader service is absent', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-no-loader-'))
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-no-loader-workspace-'))
@@ -2805,6 +2837,7 @@ test('diagnostics degrades the plugins check to info when the loader service is 
   await chmod(dshHome, 0o755)
   await chmod(workspace, 0o755)
   const { handler } = createHost({
+    activate: await launcherApply(t, 'dev-1'),
     services: {
       sessionPersistence: { listSnapshots: async () => [] },
       workspaceRegistry: { list: () => [] },
@@ -2827,6 +2860,7 @@ test('diagnostics exposes disposed and unknown plugin states without leaking fai
   await chmod(workspace, 0o755)
   const secret = 'sk-live-abcdefghijklmnopqrstuvwxyz0123456789'
   const { handler } = createHost({
+    activate: await launcherApply(t, '0.2.3-alpha.4'),
     services: {
       sessionPersistence: { listSnapshots: async () => [] },
       workspaceRegistry: { list: () => [] },
@@ -2863,6 +2897,7 @@ test('diagnostics carries per-plugin rows and a failed plugin escalates the repo
   await chmod(dshHome, 0o755)
   await chmod(workspace, 0o755)
   const { handler } = createHost({
+    activate: await launcherApply(t, '0.3.0-alpha.1'),
     services: {
       sessionPersistence: { listSnapshots: async () => [] },
       workspaceRegistry: { list: () => [] },
@@ -2897,9 +2932,10 @@ test('diagnostics carries per-plugin rows and a failed plugin escalates the repo
   assert.equal(result.value.pluginIssues.some((issue) => issue.entryId === 'include:off'), false, 'disabled plugins are not listed')
 })
 
-test('plugin-restart endpoint reloads only failed fibers of listed entries', async () => {
+test('plugin-restart endpoint reloads only failed fibers of listed entries', async (t) => {
   const restarted = []
   const { handler, logs } = createHost({
+    activate: await launcherApply(t, '0.3.0-alpha.1'),
     featureSettings: {},
     services: {
       loader: {

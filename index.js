@@ -443,6 +443,8 @@ function readDshVersion(options = {}) {
 }
 
 let dshVersion = readDshVersion()
+// Older or unidentified launchers keep the original diagnostics and reload path.
+const legacyPluginHealth = !atLeastSemver(dshVersion, '0.3.0-rc.1')
 let pluginVersion = 'unknown'
 try { pluginVersion = require('./package.json').version } catch (_) {}
 
@@ -3543,16 +3545,18 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
   // v1.3 插件健康检查：只检查异常——loader 缺席降级为 info 检查项、不带异常行数组；
   // 停用条目（无论内置/自定义）一律不算异常，正常插件不下发（官方设置页已有完整清单与开关）。
   let pluginReport
-  try {
-    pluginReport = await collectPluginHealth(ctx)
-  } catch (error) {
-    pluginReport = { available: false, total: 0, issues: [] }
-  }
-  if (!pluginReport.available) add('plugins', 'info', 'unavailable')
-  else {
-    const pluginCheck = pluginCheckItem(pluginReport)
-    if (pluginCheck.status === 'info') pluginCheck.advisory = true
-    checks.push(pluginCheck)
+  if (legacyPluginHealth) {
+    try {
+      pluginReport = await collectPluginHealth(ctx)
+    } catch {
+      pluginReport = { available: false, total: 0, issues: [] }
+    }
+    if (!pluginReport.available) add('plugins', 'info', 'unavailable')
+    else {
+      const pluginCheck = pluginCheckItem(pluginReport)
+      if (pluginCheck.status === 'info') pluginCheck.advisory = true
+      checks.push(pluginCheck)
+    }
   }
 
   // 使用统计索引（工作区实现，未发布）：统计链路自身的健康度。单会话折读失败会让用量静默少算，
@@ -3584,7 +3588,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
     status,
     checkedAt: Date.now(),
     checks,
-    ...(pluginReport.available ? { pluginIssues: pluginReport.issues } : {}),
+    ...(pluginReport?.available ? { pluginIssues: pluginReport.issues } : {}),
   }
 }
 
@@ -6636,6 +6640,7 @@ function apply(ctx, featureConfig) {
 
     } },
     'plugin-restart': { feature: 'healthDiagnostics', audit: true, handle: async (payload, rpcEndpoint) => {
+      if (!legacyPluginHealth) return rpcFailure(new Error('feature-disabled'))
       try {
         const result = await restartPluginEntry(ctx, payload?.entryId)
         if (result.ok) return { ok: true, value: {} }
