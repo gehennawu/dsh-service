@@ -3912,7 +3912,8 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   const planFor = (target, manifest) => ({
     planId: `plan-${target}-${manifest}`,
     expiresAt: Date.now() + 300000,
-    notices: [{ code: 'target-path-length', detail: '300' }],
+    notices: [{ code: 'target-path-length', detail: '300' }, { code: 'legacy-agents', detail: target },
+      ...(manifest ? [{ code: 'cua-selected', detail: target }] : [])],
     targets: {
       config: { replace: [], remove: [] },
       profiles: { mapping: [{ source: 'web', target, manifest, patch: true }], upsert: manifest ? [target] : [], patches: [target] },
@@ -3944,7 +3945,9 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   await renderer.flush()
 
   // 跨平台提示按宿主下发的 code 渲染（计划版优先），并附 detail。
-  assert.equal(renderer.findByTestId('backup-restore-notices').children.length, 1)
+  assert.equal(renderer.findByTestId('backup-restore-notices').children.flat().length, 3)
+  assert.match(renderer.text('settings.section'), /目标 web 的补丁可能含旧版 agent-loop\.agents/)
+  assert.match(renderer.text('settings.section'), /目标 web 选用了旧版自动电脑操作/)
   assert.match(renderer.text('settings.section'), /目标路径最长将达 300 个字符/)
   // 目标 profile 选择器：候选=宿主清单 ∪ 源名，默认停在宿主确认过的映射上。
   const select = renderer.findByTestId('backup-mapping-target-web')

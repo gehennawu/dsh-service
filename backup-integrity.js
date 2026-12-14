@@ -138,6 +138,40 @@ function parseBackupMetadata(data) {
   return { dshVersion: version, createdAt, platform, arch }
 }
 
+// 只提示疑似旧配置，不解释 YAML 标签、别名或表达式，也不把配置值带回浏览器。
+function mayHaveLegacyAgents(data) {
+  const text = data.toString('utf8').replace(/^[ \t]*#[^\n]*/gm, '')
+  return text.split(/^-(?=[ \t\r\n])/m).some((row) =>
+    /(?:^|[\s,{])['"]?(?:id|name)['"]?[ \t]*:[ \t]*['"]?(?:agent-loop|@deepseek-ai\/dsh-agent-loop)['"]?(?=[\s,}]|$)/m.test(row) &&
+    /(?:^|[\s,{])['"]?agents['"]?[ \t]*:/m.test(row))
+}
+
+function restoreMigrationNotices(entries, mapping) {
+  const files = new Map(entries.filter(e => e.type === 'file' && e.path.startsWith('profiles/')).map(e => [e.path, e.data]))
+  const groups = new Map()
+  function add(code, target) {
+    if (!groups.has(code)) groups.set(code, [])
+    groups.get(code).push(target)
+  }
+  const retired = '@deepseek-ai/dsh-cua-bundle'
+  for (const { source, target, patch, manifest } of mapping) {
+    const base = `profiles/${source}/`
+    // 避免为超大归档再次创建大字符串或大量 YAML 分段；无法检查时明确提示。
+    const scanLimit = 1024 * 1024
+    const patchData = patch && files.get(base + 'cordis.patch.yml')
+    const manifestData = manifest && files.get(base + 'package.json')
+    if (patchData?.length > scanLimit || manifestData?.length > scanLimit) add('migration-unchecked', target)
+    if (patchData && patchData.length <= scanLimit && mayHaveLegacyAgents(patchData)) add('legacy-agents', target)
+    if (!manifestData || manifestData.length > scanLimit) continue
+    // validateEntry 已校验清单。只看实际覆盖的清单，不把跨名跳过的依赖当成将要迁移。
+    const pkg = JSON.parse(manifestData.toString('utf8'))
+    const bundles = pkg.dsh?.profile?.bundles
+    if (Array.isArray(bundles) && bundles.includes(retired)) add('cua-selected', target)
+    else if (Object.hasOwn(pkg.dependencies ?? {}, retired)) add('cua-dependency', target)
+  }
+  return Array.from(groups, ([code, targets]) => ({ code, detail: targets.join(', ') }))
+}
+
 // 跨设备/跨平台提示（纯函数，便于直接断言）：输入是**目标机上的落盘相对路径**，
 // 输出是稳定 code 的只读提示。三条口径：
 //   ① 来源平台已知且与目标不同 → 提示（信息级）；
@@ -925,6 +959,7 @@ export function createBackupIntegrity(options) {
     })
     const probeDetail = await probeSessionsWritable(dshHome)
     if (probeDetail !== null) notices.push({ code: 'target-sessions-unwritable', detail: probeDetail })
+    notices.push(...restoreMigrationNotices(inspected.parsed.entries, mapping))
     const preparedAt = now()
     const configPresent = new Set(inspected.report.sections.config.files.map((item) => item.name))
     const configRemove = []

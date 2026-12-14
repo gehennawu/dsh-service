@@ -1983,6 +1983,44 @@ test('restore preflight flags an unwritable sessions directory as a read-only no
   assert.equal(typeof probe.detail, 'string')
 })
 
+test('restore previews legacy agent and CUA migrations only for mapped writes, without rewriting backups', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-migrations-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await mkdir(join(dshHome, 'backups'))
+  await mkdir(join(dshHome, 'profiles', 'local'), { recursive: true })
+  await writeFile(join(dshHome, 'profiles', 'local', 'package.json'), '{}')
+  const retired = '@deepseek-ai/dsh-cua-bundle'
+  const selected = JSON.stringify({ dependencies: { [retired]: '*' }, dsh: { profile: { bundles: [retired] } } })
+  const patch = '- id: agent-loop\n  config:\n    agents: [private-name]\n'
+  const archive = tarArchive([
+    { name: 'sessions/', type: '5' }, { name: 'config/', type: '5' }, { name: 'profiles/', type: '5' },
+    { name: 'profiles/web/package.json', data: selected },
+    { name: 'profiles/web/cordis.patch.yml', data: patch },
+    { name: 'profiles/other/package.json', data: JSON.stringify({ dependencies: { [retired]: '*' } }) },
+    { name: 'profiles/large/cordis.patch.yml', data: '#'.repeat(1024 * 1024 + 1) },
+    { name: 'profiles/other/cordis.patch.yml', data: '- id: agent-loop\n  # agents: []\n- id: unrelated\n  config: { agents: [other] }\n' },
+  ])
+  await writeFile(join(dshHome, 'backups', 'dsh-backup-20250819-120000.tar.gz'), archive)
+  const { handler } = createHost({ env: { DSH_HOME: dshHome, DSH_SERVICE_RUNTIME_ENV: 'manual' } })
+  const id = (await handler('backup-list', {})).value.items[0].id
+  const prepare = (manifest) => handler('backup-restore-prepare', { id, profiles: [
+    { source: 'web', target: 'local', manifest }, { source: 'other', target: 'other' },
+    { source: 'large', target: 'large' },
+  ] })
+  const skipped = await prepare(false)
+  assert.equal(skipped.ok, true, JSON.stringify(skipped))
+  assert.deepEqual(skipped.value.notices, [
+    { code: 'legacy-agents', detail: 'local' }, { code: 'cua-dependency', detail: 'other' },
+    { code: 'migration-unchecked', detail: 'large' },
+  ])
+  const plan = await prepare(true)
+  assert.ok(plan.value.notices.some(n => n.code === 'cua-selected' && n.detail === 'local'))
+  assert.equal(JSON.stringify(plan).includes('private-name'), false)
+  assert.equal((await handler('backup-restore-commit', { planId: plan.value.planId })).ok, true)
+  assert.equal(await readFile(join(dshHome, 'profiles/local/cordis.patch.yml'), 'utf8'), patch)
+  assert.equal(await readFile(join(dshHome, 'profiles/local/package.json'), 'utf8'), selected)
+})
+
 test('backup-target-profiles lists local profiles and restore honours an explicit profile mapping', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-mapping-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
