@@ -3913,7 +3913,7 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
     planId: `plan-${target}-${manifest}`,
     expiresAt: Date.now() + 300000,
     notices: [{ code: 'target-path-length', detail: '300' }, { code: 'legacy-agents', detail: target },
-      ...(manifest ? [{ code: 'cua-selected', detail: target }] : [])],
+      ...(manifest ? [{ code: target === 'web' ? 'cua-selected' : 'cua-dependency', detail: target }] : [])],
     targets: {
       config: { replace: [], remove: [] },
       profiles: { mapping: [{ source: 'web', target, manifest, patch: true }], upsert: manifest ? [target] : [], patches: [target] },
@@ -3948,6 +3948,7 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   assert.equal(renderer.findByTestId('backup-restore-notices').children.flat().length, 3)
   assert.match(renderer.text('settings.section'), /目标 web 的补丁可能含旧版 agent-loop\.agents/)
   assert.match(renderer.text('settings.section'), /目标 web 选用了旧版自动电脑操作/)
+  assert.match(renderer.text('settings.section'), /0\.3\.0-rc\.3 起，macOS 和 Windows 默认开启自动电脑操作/)
   assert.match(renderer.text('settings.section'), /目标路径最长将达 300 个字符/)
   // 目标 profile 选择器：候选=宿主清单 ∪ 源名，默认停在宿主确认过的映射上。
   const select = renderer.findByTestId('backup-mapping-target-web')
@@ -3963,11 +3964,14 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   assert.equal(prepareCalls.length, 2)
   assert.deepEqual(prepareCalls[1].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: true }] })
   assert.equal(renderer.findByTestId('backup-mapping-target-web').props.value, 'desktop')
+  assert.match(renderer.text('settings.section'), /目标 desktop 仅安装了旧版自动电脑操作.*不代表功能已关闭/)
 
   renderer.findByTestId('backup-mapping-manifest-web').props.onChange({ target: { checked: false } })
   await renderer.flush()
   const afterManifest = calls.filter((call) => call.endpoint === 'backup-restore-prepare')
   assert.deepEqual(afterManifest[2].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: false }] })
+  assert.doesNotMatch(renderer.text('settings.section'), /仅安装了旧版自动电脑操作/)
+  assert.match(renderer.text('settings.section'), /ui-cua\.enabled 为 false/)
 
   // 提交仍然只回传宿主签发的一次性 planId。
   await renderer.findButton('确认恢复').props.onClick()
@@ -8079,6 +8083,7 @@ test('skills tab renders three groups with badges, filters, and double-confirm t
   await renderer.flush()
 
   assert.equal(renderer.hasTest('skills-section'), true)
+  assert.match(renderer.text('settings.section'), /只比较已扫描的同名技能文件.*运行时注册/)
   assert.equal(renderer.hasTest('skills-group-auto'), true)
   assert.equal(renderer.hasTest('skills-group-manual'), true)
   assert.equal(renderer.hasTest('skills-group-disabled'), true)

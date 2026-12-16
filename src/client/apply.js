@@ -2762,6 +2762,7 @@
             data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), className: svcButtonClass('ghost', 'sm'), ...(batchCardOpen ? { style: { borderColor: 'var(--dsw-alias-label-dimmed)' } } : {}) }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
           loading && data === null ? React.createElement('p', { style: hint }, '…') : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
+          data !== null ? React.createElement('p', { style: hint }, translate('skills.fileScope')) : null,
           batchCardOpen && data !== null && data.llmAvailable ? renderBatchCard() : null,
           renderGroups())
       }
@@ -7184,6 +7185,8 @@
                               ? React.createElement('ul', { 'data-testid': 'backup-restore-notices', style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px', color: 'var(--dsw-alias-state-warn-primary)' }) },
                                   (backupRestorePlan.notices?.length ? backupRestorePlan.notices : backupRestoreReport.notices).map((notice, index) => React.createElement('li', { key: `${notice.code}-${index}`, 'data-notice': notice.code }, translate(`backup.notice.${notice.code}`, { detail: notice.detail || '' }))))
                               : null,
+                            backupRestorePlan.targets?.profiles?.mapping?.some(entry => entry.patch || entry.manifest)
+                              ? React.createElement('p', { style: hint }, translate('backup.plan.cuaDefault')) : null,
                             // profile 映射（P1）：源 profile → 本机目标 profile。目标候选只有
                             // 「宿主清单」与「与源同名」两种；改动即让宿主按新映射重算计划。
                             (backupRestorePlan.targets?.profiles?.mapping?.length || 0) > 0
