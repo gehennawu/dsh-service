@@ -7555,12 +7555,20 @@ test('deepseek peak/off-peak treats Chinese public holidays as all-day off-peak 
     const beforeHoliday = await quarantine(Date.UTC(2026, 8, 30, 7, 0))
     assert.equal(beforeHoliday.findByTestId('quota-peak-state').props['data-in-peak'], 'true')
 
-    // ⑤ 数据未覆盖年份（2027-01-04 周一 11:00 北京 = UTC 03:00）：退回纯星期判定（高峰），
+    // ⑤ 2027 年数据已入表（上游 2026-11 发布）：春节假期中的周一（2027-02-08 11:00 北京）
+    //    应为空闲，且不出现降级提示；调休上班的周日（2027-02-14）仍为全天空闲。
+    const spring2027 = await quarantine(Date.UTC(2027, 1, 8, 3, 0))
+    assert.equal(spring2027.findByTestId('quota-peak-state').props['data-in-peak'], 'false')
+    assert.equal(spring2027.hasTest('quota-peak-caption-degraded'), false)
+    const makeupSunday2027 = await quarantine(Date.UTC(2027, 1, 14, 2, 0))
+    assert.equal(makeupSunday2027.findByTestId('quota-peak-state').props['data-in-peak'], 'false')
+
+    // ⑥ 数据未覆盖年份（2028-01-03 周一 11:00 北京 = UTC 03:00）：退回纯星期判定（高峰），
     //    并显示降级提示——绝不静默把「没数据」当成「没假期」。
-    const uncovered = await quarantine(Date.UTC(2027, 0, 4, 3, 0))
+    const uncovered = await quarantine(Date.UTC(2028, 0, 3, 3, 0))
     assert.equal(uncovered.findByTestId('quota-peak-state').props['data-in-peak'], 'true')
     const degraded = uncovered.findByTestId('quota-peak-caption-degraded')
-    assert.match(String(degraded.children[0]), /暂未收录 2027 年的中国法定节假日安排/)
+    assert.match(String(degraded.children[0]), /暂未收录 2028 年的中国法定节假日安排/)
     // 降级文案必须带处置指引：出现即 ≈ 用户插件过期，更新是唯一自助 remedy。
     assert.match(String(degraded.children[0]), /更新插件后即可自动收录当年安排/)
   } finally {
