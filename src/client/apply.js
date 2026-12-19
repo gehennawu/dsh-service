@@ -216,7 +216,7 @@
         document.head.appendChild(svcStyle)
       }
       ctx.effect(() => () => { if (svcStyle) svcStyle.remove() }, 'dsh-service theme styles')
-      ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-service dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh: { ...zh, ...USAGE_FORECAST_I18N.zh }, en: { ...en, ...USAGE_FORECAST_I18N.en } }), 'dsh-service dictionaries')
       const t = ctx.locale.bind(NS)
       // 当前生效界面语言（显式设置 > 浏览器语言 > en 兜底，locale 快照已折算）：'zh' | 'en'。
       // 供 AI 补全等宿主侧语言相关动作取用；宿主只收枚举，不收自由文本。
@@ -273,6 +273,7 @@
       // 之后（见「Svc 视觉基元」段前），避免按值传参的 TDZ；每次 apply 调用产出一份新缓存状态，
       // 与原 apply 作用域声明等命。
       const { SubagentModelsDock } = createSubagentDispatchRing({ ctx, rpcCall, useTranslation })
+      const { UsageForecast } = createUsageForecast({ useTranslation, currentUiLocale })
       // ── 导航纯函数（六页信息架构）────────────────────────────────
       // 可见性/顺序/回退全部收敛为纯函数（可独立测试）；ServicePanel 只持状态与业务块。
       // v1.10 模型配置工作台：插入在「额度查询」之后（与旧分支的信息架构一致）。
@@ -303,6 +304,7 @@
         { id: 'features', labelKey: 'tabs.features' },
         { id: 'notifications', labelKey: 'tabs.notifications' },
         { id: 'navOrder', labelKey: 'tabs.navOrder' },
+        { id: 'history', labelKey: 'tabs.history' },
       ]
       const getVisibleModelTabs = (features, hasFallback) => [
         ...(features.modelCatalog !== false ? [{ id: 'providers', labelKey: 'tabs.providers' }] : []),
@@ -1587,6 +1589,43 @@
         return React.createElement('span', { ref: rootRef, style: { position: 'relative', display: 'inline-flex' } },
           triggerNode,
           centered ? quotaCreatePortal(panelNode, document.body) : panelNode)
+      }
+
+      function ConfigHistory({ card, hint, sectionTitle }) {
+        const translate = useTranslation()
+        const [snapshot, setSnapshot] = useState(null)
+        const [revision, setRevision] = useState(0)
+        const [limit, setLimit] = useState(20)
+        useEffect(() => {
+          let active = true
+          setSnapshot(null)
+          void (async () => {
+            try {
+              const res = await rpcCall('config-history', {})
+              if (active) setSnapshot(res?.ok && Array.isArray(res.value?.items) ? res.value : false)
+            } catch (_) { if (active) setSnapshot(false) }
+          })()
+          return () => { active = false }
+        }, [revision])
+        const show = (value) => typeof value === 'string' ? translate('subagent.mode.' + value) : String(value)
+        const state = (enabled) => translate(enabled ? 'history.on' : 'history.off')
+        return React.createElement('div', { style: card, 'data-testid': 'config-history' },
+          React.createElement('div', { style: { ...sectionTitle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' } },
+            translate('tabs.history'),
+            React.createElement('button', { type: 'button', disabled: snapshot === null, className: svcButtonClass('neutral', 'sm'), onClick: () => setRevision((value) => value + 1) }, translate('history.refresh'))),
+          !snapshot ? React.createElement('p', { role: 'status', style: hint }, translate(snapshot === null ? 'history.loading' : 'history.failed')) : React.createElement('div', null,
+            React.createElement('p', { style: hint }, translate('history.hint', { limit: snapshot.limit })),
+            !snapshot.persistent ? React.createElement('p', { style: hint }, translate('history.memory')) : null,
+            snapshot.items.length === 0 ? React.createElement('p', { style: hint }, translate('history.empty')) : null,
+            snapshot.items.slice(0, limit).map((item, index) => React.createElement('div', { key: index, 'data-testid': 'history-item', style: { borderTop: '1px solid var(--dsh-svc-border)', padding: '10px 0', fontSize: '13px', overflowWrap: 'anywhere' } },
+              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 12px' } },
+                React.createElement('strong', null, translate(item.kind === 'feature' ? 'features.' + item.feature : 'history.' + item.kind)),
+                React.createElement('time', { style: { ...hint, margin: 0 } }, new Date(item.at).toLocaleString())),
+              typeof item.enabled === 'boolean' ? React.createElement('div', { style: hint }, item.kind === 'feature' ? state(!item.enabled) + ' → ' : '', state(item.enabled)) : null,
+              item.edited?.length ? React.createElement('code', { style: hint }, item.edited.join(', ')) : null,
+              item.changes?.map(({ field, before, after }) => React.createElement('div', { key: field, style: hint },
+                translate('history.' + (field === 'model' ? 'modelField' : field)), ' · ', before === undefined ? translate('history.changed') : show(before) + ' → ' + show(after))))),
+            snapshot.items.length > limit ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), onClick: () => setLimit((value) => value + 20) }, translate('history.more')) : null))
       }
 
       function FeatureSettingsCard() {
@@ -6810,6 +6849,7 @@
                 usage.projects.filter((project) => project.missing !== true).map((project) => React.createElement('button', { key: project.id, style: Object.assign({}, inlineTab, usageProject === project.id ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject(project.id) }, project.title)))
             : null,
           usageFailureWarning,
+          usage && usage.indexedSessions > 0 ? React.createElement(UsageForecast, { usage, project: usageProject }) : null,
           usage && usage.indexedSessions > 0
             ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: Object.assign({}, displaySurface, { padding: '12px', borderRadius: '9px' }) },
                 React.createElement('div', { 'data-testid': 'usage-region-header', className: 'dshsvc-usage-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
@@ -7668,6 +7708,8 @@
                           : visibleMaintenanceTab === 'subagent'
                             ? React.createElement(SubagentSection, null)
                             : React.createElement(SessionsSection, null))
+            : configTab === 'history'
+              ? React.createElement(ConfigHistory, { card, hint, sectionTitle })
             : configTab === 'notifications'
               ? React.createElement('div', { 'data-testid': 'config-notifications-page', style: Object.assign({}, card, features.taskNotifications === false ? { opacity: 0.55 } : {}) },
                   notificationBlock,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { classifyProviderFailure, providerHistoryFor, recordProviderAvailability, summarizeProviderHistory } from './provider-availability.js'
 import { createMetadataCache, createSourceFetcher, loadPiEvidenceFromDir, querySmartFill } from './model-smart-fill.js'
 import { WRITE_SCOPE_CHANGED, isWriteScopeError, modelSettingsFor, redactSensitive, sameWriteScope } from './model-workbench-settings.js'
 import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
@@ -347,6 +348,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         enabled: providerAvailability ? providerAvailability.enabled(id) : state.disabledProviders?.[id] !== true,
         runtimeLoaded: loaded.some((x) => x.id === id || x.provider === id),
         lastValidation: state.validations?.[id],
+        availability: summarizeProviderHistory(providerHistoryFor(state.availabilityHistory, id)),
         undoable: !!state.providers?.[id] && state.providers[id].kind === 'transaction',
       }))
       const templates = [...catalog.channelIds].filter((id) => !configuredIds.has(id)).map((id) => {
@@ -424,7 +426,9 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       if (providerAvailability) await providerAvailability.loading
       const modelAvailability = (effectiveRaw.models ?? []).map((model) => ({ id: model.id, enabled: providerAvailability ? providerAvailability.modelEnabled(id, model.id) : true }))
-      return { ...dto, modelAvailability, sessionId, readOnly: access.readOnly, writeScope: access.writeScope, inheritedRoute: access.inheritedRoute(id), fingerprint: fingerprint(access) }
+      let availability = summarizeProviderHistory([])
+      try { availability = summarizeProviderHistory(providerHistoryFor((await storeLoad()).availabilityHistory, id)) } catch (_) {}
+      return { ...dto, modelAvailability, availability, sessionId, readOnly: access.readOnly, writeScope: access.writeScope, inheritedRoute: access.inheritedRoute(id), fingerprint: fingerprint(access) }
     }),
     'models3-save-model': route(async (payload) => {
       const session = get(sessions, payload.sessionId)
@@ -790,8 +794,23 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (!completed) {
         try { ctx.logger?.warn?.('dsh-service: model test failed %s', JSON.stringify({ route: plan.route, ...result })) } catch (_) { /* Diagnostics cannot veto the test result. */ }
       }
-      try { await workbenchStore?.mutate((state) => { state.validations ??= {}; state.validations[plan.route] = result }) } catch (_) {}
-      return result
+      let availability
+      try {
+        await workbenchStore?.mutate((state) => {
+          state.validations ??= {}
+          state.validations[plan.route] = result
+          try {
+            availability = recordProviderAvailability(state, plan.route, {
+              kind: 'call',
+              ok: result.ok,
+              at: result.at,
+              durationMs: result.durationMs,
+              ...(result.ok ? {} : { category: classifyProviderFailure(result.failure) }),
+            })
+          } catch (_) { availability = undefined }
+        })
+      } catch (_) {}
+      return availability === undefined ? result : { ...result, availability }
     }),
   }
   return endpoints

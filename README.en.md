@@ -71,6 +71,7 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 - Maintenance groups Health diagnostics, Sessions, Skills, Backups and Restart, remembering the latest subpage.
 - Configuration groups feature switches, notifications and settings-navigation tabs, with drag / arrow ordering and visibility controls. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
+- **Configuration → Change history** lists the last 100 plugin configuration operations and switch changes in the current profile. Switches, subagent routing, settings navigation and quota cards show state, changed fields or list counts. Model and provider saves list only allowed field names; credential operations record only the action. No keys, raw requests or configuration text are stored. History is local to the profile, outside backup and restore, and falls back to memory if the directory is unknown or storage fails. It is not a complete system audit log or a rollback mechanism.
 
 ### Version and updates
 
@@ -104,6 +105,8 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 - Entry: Maintenance → Health diagnostics (the first subpage and the default landing); failures light the Maintenance tab ⚠ and the sub-tab ⚠.
 
 ### Model statistics
+
+**Usage trend and forecast** follows the project filter independently of the chart range. Input, output and cache read/write tokens are averaged over the seven complete calendar days ending yesterday. Missing days count as zero. With at least four active days, the average projects the seven days starting tomorrow. The preceding week must also have four active days to show a comparison. No extra requests are made, and no costs or remaining quota are inferred.
 
 ![Model statistics](./screenshots/model-usage_en.png)
 
@@ -176,6 +179,8 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 - ✨ Fill with AI: pick a model to draft a description (follows the UI language), saved to a plugin sidecar index — **SKILL.md is never modified**; one-click batch fill runs in the host background and can be cancelled. Already-annotated skills are listed separately in the plan and are only overwritten after a "Confirm forced refill" second confirmation (annotating no longer blocks future batch fills forever); completion-log timestamps use your local timezone
 
 ### Model configuration
+
+**Availability history** summarizes confirmed model call tests across models on each provider. It keeps up to 64 providers and 20 tests per provider. Details show the latest 10 results, success rate, latency, failure categories and the first success after a failure. No background checks run. Test success is not uptime, and manual tests may still incur charges.
 
 ![Model configuration](./screenshots/model-configuration_en.png)
 

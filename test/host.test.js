@@ -11284,6 +11284,31 @@ test('file-write guards the version, fenced by sandbox policy, and broadcasts th
   assert.equal(await readFile(join(readOnlyWorkspace, 'note.md'), 'utf8'), 'keep\n')
 })
 
+test('configuration history persists only completed changes, redacts names and ignores unchanged saves', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-history-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const options = { env: { DSH_HOME: dir }, services: { profileContext: { dir } }, settingsKind: 'forms', featureSettings: { modelUsage: true } }
+  const host = createHost(options)
+  t.after(host.dispose)
+  const list = async () => (await host.handler('config-history', {})).value.items
+  assert.deepEqual(await list(), [])
+  await host.handler('config-set', { section: 'unknown', value: 'PRIVATE' })
+  await host.pushVolatileConfig({ modelUsage: false })
+  const payload = { section: 'quotaCards', value: { order: ['PRIVATE'], hidden: [] } }
+  await Promise.all([host.handler('config-set', payload), host.handler('config-set', payload)])
+  assert.equal((await host.handler('subagent-route-save', { mode: 'follow' })).ok, true)
+  const items = await list()
+  assert.deepEqual(items.map((item) => item.kind), ['subagent', 'quotaCards', 'feature'])
+  assert.deepEqual(items[1].changes.find((item) => item.field === 'order'), { field: 'order', before: 0, after: 1 })
+  assert.equal(items[2].enabled, false)
+  const file = join(dir, 'dsh-service-config-history.json')
+  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  assert.doesNotMatch(await readFile(file, 'utf8'), /PRIVATE/)
+  const again = createHost(options)
+  t.after(again.dispose)
+  assert.deepEqual((await again.handler('config-history', {})).value.items, items)
+})
+
 test('unified config：统一配置文件读写、白名单校验与单功能隔离更新', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-unified-config-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))

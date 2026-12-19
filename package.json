@@ -22,6 +22,7 @@
     "index.js",
     "quota-adapters.js",
     "backup-integrity.js",
+    "config-history.js",
     "skill-routes.js",
     "session-routes.js",
     "quota-routes.js",

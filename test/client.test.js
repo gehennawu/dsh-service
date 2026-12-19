@@ -2172,6 +2172,31 @@ test('usage project tabs hide projects whose folder is gone while totals keep th
   assert.equal(renderer.findByTestId('usage-summary-today-0').children[1].children[0], '55')
 })
 
+test('usage forecast follows the selected project without new requests or counting today', async () => {
+  const calls = []
+  const totals = { steps: 1, inputTokens: 200, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 }
+  const usage = { updatedAt: Date.now(), indexedSessions: 1, totals, projects: [{ id: 'p', title: 'Sample' }], days: {}, hours: [], errors: { models: [], tools: [] } }
+  for (let i = 0; i < 5; i++) {
+    const day = new Date()
+    day.setDate(day.getDate() - i)
+    const key = [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-')
+    usage.days[key] = { totals, projects: i < 4 ? [{ id: 'p', totals, models: [] }] : [] }
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    calls.push(endpoint)
+    return endpoint === 'usage' ? { ok: true, value: usage } : { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('usage-forecast').props['data-status'], 'ready')
+  const count = calls.length
+  renderer.findButton('Sample').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('usage-forecast').props['data-status'], 'insufficient')
+  assert.equal(calls.length, count)
+})
+
 // 命中率兜底：旧宿主不传 cacheHitRate 时，客户端必须按同一加权式回算
 // ΣcacheRead ÷ Σ(input+cacheRead+cacheWrite)——比率不可跨桶相加，别退化成日值平均。
 test('usage tooltip derives the weighted cache hit rate when the host omits it', async () => {
@@ -2799,6 +2824,35 @@ test('quota windows at high usage no longer surface as overview attention items'
   assert.match(renderer.text('settings.section'), /所有系统运行正常/)
 })
 
+test('configuration history loads on demand, retries, shows safe changes and pages older entries', async () => {
+  let reads = 0
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint !== 'config-history') return { ok: false, error: 'offline' }
+    if (++reads === 1) throw new Error('offline')
+    const items = [{ at: 1000, kind: 'feature', feature: 'modelUsage', enabled: false },
+      { at: 999, kind: 'subagent', changes: [{ field: 'mode', before: 'inherit', after: 'follow' }] },
+      ...Array.from({ length: 19 }, () => ({ at: 900, kind: 'credential' }))]
+    return { ok: true, value: { items, persistent: false, limit: 100 } }
+  })
+  await renderer.load()
+  renderer.findButton('配置').props.onClick()
+  await renderer.flush()
+  assert.equal(reads, 0)
+  renderer.findByTestId('config-tab-history').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /无法读取记录/)
+  renderer.findButton('刷新记录').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /开启 → 关闭/)
+  assert.match(renderer.text(), /初始（不干预） → 跟随主模型/)
+  assert.match(renderer.text(), /仅保留本次运行/)
+  assert.equal(renderer.findAllByTestIdPrefix('history-item').length, 20)
+  renderer.findButton('显示更多').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('history-item').length, 21)
+  assert.equal(reads, 2)
+})
+
 test('configuration page aggregates features and notifications without subpage memory', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
@@ -2832,7 +2886,7 @@ test('configuration page aggregates features and notifications without subpage m
     return out
   }
   assert.match(flattenNode(header), /配置/)
-  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签管理。/)
+  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签，查看配置变更记录/)
   // 切到「通知」子页；任务通知功能关闭时页面保留并置灰标注。
   await renderer.findByTestId('config-tab-notifications').props.onClick()
   await renderer.flush()
@@ -18895,7 +18949,10 @@ test('models page live test requires an explicit confirmation with content, budg
   const intervals = []
   const { calls, rpc } = models3Fixture({
     'models3-test-preview': (payload) => ({ ok: true, value: { planId: 'plan-test-' + payload.modelId, text: 'ping', system: 'Reply with OK.', maxTokens: 30000, timeoutMs: 120000, mayCharge: true, scope: 'basic-text-call' } }),
-    'models3-test-commit': () => ({ ok: true, value: { ok: commitOk } }),
+    'models3-test-commit': () => ({ ok: true, value: { ok: commitOk, availability: {
+      total: commitOk ? 1 : 2, successes: 1, successRate: commitOk ? 100 : 50,
+      recent: [{ at: Date.now(), ok: commitOk, kind: 'call', durationMs: 150, category: 'timeout' }],
+    } } }),
   })
   const renderer = createRenderer(rpc)
   globalThis.window.setInterval = (callback) => { intervals.push(callback); return intervals.length }
@@ -18921,6 +18978,7 @@ test('models page live test requires an explicit confirmation with content, budg
     await settle(renderer)
     assert.deepEqual(models3Calls(calls, 'models3-test-commit')[0].payload, { planId: 'plan-test-m1' })
     assert.match(renderer.text('settings.section'), /基础文本调用成功/)
+    assert.match(nodeText(renderer.findByTestId('model-history-rate')), /100%/)
     // 失败结果必须显式报告为失败，不伪装成功。
     commitOk = false
     renderer.findByTestId('model-test-m1').props.onClick()
@@ -18928,6 +18986,9 @@ test('models page live test requires an explicit confirmation with content, budg
     renderer.findByTestId('model-plan-confirm').props.onClick()
     await settle(renderer)
     assert.equal(models3Calls(calls, 'models3-test-commit').length, 2)
+    assert.match(nodeText(renderer.findByTestId('model-history-rate')), /50%/)
+    assert.match(nodeText(renderer.findByTestId('model-route-history-cpa')), /50%/)
+    assert.match(nodeText(renderer.findByTestId('model-history-recent')), /150 ms.*超时/)
     assert.match(renderer.text('settings.section'), /基础文本调用失败或未完成/)
     // 窄行（只有 id）同样先确认；行测试按 item.id 发起。
     renderer.findByTestId('model-test-m2').props.onClick()

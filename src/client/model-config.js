@@ -80,6 +80,69 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const shown = (value) => value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   const initialTexts = (value, fields) => Object.fromEntries(fields.map((key) => [key, numbers.includes(key) ? value[key] === undefined ? '' : String(value[key]) : value[key] === undefined ? '' : value[key]]))
+  const formatHistoryTime = (tr, at) => {
+    if (!Number.isFinite(at) || at <= 0) return '—'
+    const minutes = Math.floor(Math.max(0, Date.now() - at) / 60000)
+    if (minutes < 1) return tr('models.time.justNow')
+    if (minutes < 60) return tr('models.time.minAgo').replace('{n}', String(minutes))
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return tr('models.time.hourAgo').replace('{n}', String(hours))
+    return new Date(at).toLocaleString()
+  }
+  function AvailabilityHistory({ history }) {
+    const tr = useTranslation()
+    const box = { padding: '12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-2)', marginBottom: '12px' }
+    const small = { ...muted, margin: '4px 0 0' }
+    const title = el('h4', { style: { margin: '0 0 4px', fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, tr('models.history.title'))
+    const note = el('p', { style: { ...small, margin: '0 0 8px' } }, tr('models.history.note'))
+    if (!history || !(history.total > 0)) {
+      return el('section', { 'data-testid': 'model-route-history', style: box }, [
+        el('div', { key: 'title' }, title),
+        el('div', { key: 'note' }, note),
+        el('p', { key: 'empty', 'data-testid': 'model-history-empty', style: { ...muted, margin: 0 } }, tr('models.history.empty')),
+      ])
+    }
+    const children = [el('div', { key: 'title' }, title), el('div', { key: 'note' }, note)]
+    children.push(el('p', { key: 'rate', 'data-testid': 'model-history-rate', style: { fontSize: '12px', margin: '0', fontWeight: 600 } },
+      tr('models.history.rate').replace('{rate}', String(history.successRate ?? '—')).replace('{success}', String(history.successes ?? 0)).replace('{total}', String(history.total ?? 0))))
+    if (history.live?.total > 0 && history.live.total !== history.total) {
+      children.push(el('p', { key: 'live', 'data-testid': 'model-history-live-rate', style: small },
+        tr('models.history.liveRate').replace('{rate}', String(history.live.successRate ?? '—')).replace('{success}', String(history.live.successes ?? 0)).replace('{total}', String(history.live.total ?? 0))))
+    }
+    if (typeof history.averageDurationMs === 'number') {
+      children.push(el('p', { key: 'duration', 'data-testid': 'model-history-duration', style: small },
+        tr('models.history.duration').replace('{average}', String(history.averageDurationMs)).replace('{latest}', String(history.lastDurationMs ?? history.averageDurationMs))))
+    }
+    const timeItems = []
+    if (history.lastSuccessAt) timeItems.push(tr('models.history.lastSuccess').replace('{time}', formatHistoryTime(tr, history.lastSuccessAt)))
+    if (history.lastFailureAt) timeItems.push(tr('models.history.lastFailure').replace('{time}', formatHistoryTime(tr, history.lastFailureAt)).replace('{category}', tr('models.history.category.' + (history.lastFailureCategory ?? 'unknown'))))
+    if (history.recoveredAt) timeItems.push(tr('models.history.recovered').replace('{time}', formatHistoryTime(tr, history.recoveredAt)))
+    if (timeItems.length > 0) {
+      children.push(el('div', { key: 'times', 'data-testid': 'model-history-times', style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '12px', marginTop: '6px', color: 'var(--dsh-svc-text-muted)' } },
+        ...timeItems.map((text, index) => el('span', { key: index }, text))))
+    }
+    const categories = Object.entries(history.categories ?? {}).filter(([, count]) => count > 0)
+    if (categories.length > 0) {
+      children.push(el('div', { key: 'categories', 'data-testid': 'model-history-categories', style: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' } },
+        el('span', { key: 'label', style: { ...muted } }, tr('models.history.categories') + ': '),
+        ...categories.map(([category, count]) => el('span', { key: category, style: { fontSize: '11px', padding: '1px 6px', borderRadius: '999px', border: '1px solid var(--dsw-alias-border-l2)', color: 'var(--dsw-alias-label-secondary)' } },
+          tr('models.history.category.' + category) + ' × ' + count))))
+    }
+    const recent = Array.isArray(history.recent) ? history.recent : []
+    if (recent.length > 0) {
+      children.push(el('div', { key: 'recent', style: { marginTop: '8px' } },
+        el('div', { style: { ...muted, fontWeight: 600, marginBottom: '4px' } }, tr('models.history.recent')),
+        el('ul', { 'data-testid': 'model-history-recent', style: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '4px' } },
+          ...recent.map((item, index) => el('li', { key: index, 'data-testid': 'model-history-item-' + index, style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px', fontSize: '12px' } }, [
+            el('span', { key: 'time', style: { color: 'var(--dsw-alias-label-secondary)' } }, formatHistoryTime(tr, item.at)),
+            el('span', { key: 'kind' }, tr('models.history.kind.' + (item.kind ?? 'validate'))),
+            el('span', { key: 'result', style: { color: item.ok === true ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' } }, tr(item.ok === true ? 'models.history.ok' : 'models.history.fail')),
+            typeof item.durationMs === 'number' ? el('span', { key: 'duration', style: { color: 'var(--dsw-alias-label-secondary)' } }, item.durationMs + ' ms') : null,
+            item.ok === true ? null : el('span', { key: 'category', style: { color: 'var(--dsw-alias-label-secondary)' } }, tr('models.history.category.' + (item.category ?? 'unknown'))),
+          ])))))
+    }
+    return el('section', { 'data-testid': 'model-route-history', style: box }, children)
+  }
   function AdvancedCompat({ schema, scope, value, onChange, disabled }) {
     const tr = useTranslation()
     const keys = schema?.[scope + 'CompatKeys']
@@ -305,7 +368,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     }, el('input', { type: 'checkbox', 'aria-label': title, checked, disabled, onChange: onClick, style: { margin: 0, width: '16px', height: '16px', accentColor: 'var(--dsw-alias-button-primary-fill)' } }), text)
   }
 
-  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope }) {
+  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope, onAvailability }) {
     const tr = useTranslation()
     const baseline = model
     const pageRef = useRef(null)
@@ -725,8 +788,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
               const res = await rpcCall('models3-test-commit', { planId: testPlan.planId })
               setTestPlan(null)
               if (!res.ok) await reportFailure(res.error)
-              else if (res.value.ok) setNotice(tr('models.smart.testPassed'))
-              else setError(testFailureText(tr, res.value))
+              else {
+                if (res.value?.availability !== undefined && typeof onAvailability === 'function') onAvailability(res.value.availability)
+                if (res.value.ok) setNotice(tr('models.smart.testPassed'))
+                else setError(testFailureText(tr, res.value))
+              }
             } catch (_) { setTestPlan(null); setError('operation-failed') } finally { setBusy(false) }
           } }, tr('models.smart.confirm')),
           el(Button, { onClick: () => setTestPlan(null) }, tr('models.smart.cancel'))
@@ -749,7 +815,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         el('path', { d: 'M12 3 21 8v10l-9 5-9-5V8l9-5Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5' }))
   }
 
-  function RouteDetail({ row, onBack, reload, onModelsChanged, onScope }) {
+  function RouteDetail({ row, onBack, reload, onModelsChanged, onScope, onHistory }) {
     const tr = useTranslation()
     const [opened, setOpened] = useState(null)
     const [draft, setDraft] = useState(null)
@@ -805,7 +871,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     useEffect(() => { let alive = true; rpcCall('models3-open', { route: row.route }).then((res) => { if (!alive) return; if (!res.ok) { setError(res.error); return }; setOpened(res.value); setDraft(initialTexts(res.value.profile, routeFields)) }); return () => { alive = false } }, [row.route])
     const saved = () => { setModel(null); setDiscovered(null); setPicked([]); setManual(''); setKey(''); setError(''); void load(); reload() }
 
-    if (model && opened) return el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope })
+    const updateHistory = (availability) => {
+      setOpened((current) => current === null ? current : { ...current, availability })
+      onHistory(row.route, availability)
+    }
+    if (model && opened) return el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope, onAvailability: updateHistory })
     if (!opened || !draft) return el('div', { style: card }, el(ErrorText, { error }), tr('models.smart.loading'))
     const fields = routeFields
     const blockedTitle = writeScopeTitle(tr, opened)
@@ -898,6 +968,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           )
         )
       ),
+
+      el(AvailabilityHistory, { history: opened.availability }),
 
       el('section', { style: { minWidth: 0, marginBottom: '16px' } },
         el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' } },
@@ -1073,7 +1145,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
               setPlan(null)
               if (!res.ok) await reportFailure(res.error)
               else if (res.value.configurationFailed) { setKey(''); setNotice(tr('models.smart.keyPartial')) }
-              else if (kind === 'test') { if (res.value.ok) setNotice(tr('models.smart.testPassed')); else setError(testFailureText(tr, res.value)) }
+              else if (kind === 'test') {
+                if (res.value?.availability !== undefined) updateHistory(res.value.availability)
+                if (res.value.ok) setNotice(tr('models.smart.testPassed')); else setError(testFailureText(tr, res.value))
+              }
                else saved()
             } catch (_) { setPlan(null); setError('operation-failed') } finally { setTestRunning(null); setBusy(false) }
           } }, tr('models.smart.confirm')),
@@ -1302,6 +1377,9 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const tr = useTranslation()
     const [snapshot, setSnapshot] = useState(null)
     const onScope = ({ writeScope, readOnly }) => setSnapshot((current) => ({ ...current, writeScope, readOnly }))
+    const onHistory = (route, availability) => setSnapshot((current) => current && ({ ...current,
+      routes: current.routes.map((item) => item.route === route ? { ...item, availability } : item),
+    }))
     const [error, setError] = useState('')
     const [selected, setSelected] = useState(null)
     const [creating, setCreating] = useState(false)
@@ -1409,10 +1487,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
                 },
                   el(ProviderIcon, { row }),
                   el('span', { style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: '14px', fontWeight: 600 } }, row.displayName),
+                  row.availability?.total > 0 ? el('span', { 'data-testid': 'model-route-history-' + row.route, style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', flexShrink: 0 } },
+                    tr('models.history.rowSummary').replace('{rate}', String(row.availability.successRate ?? '—')).replace('{count}', String(row.availability.total))) : null,
                   el('span', { title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), 'aria-label': tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', ...fullRound('50%'), flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
                   el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { flexShrink: 0, transition: 'transform 150ms', transform: active?.route === row.route ? 'rotate(180deg)' : 'none' } }, el('path', { d: 'm6 9 6 6 6-6' }))
                 ),
-                active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, onScope, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
+                active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, onScope, onHistory, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
               ))) : null
           })
         )

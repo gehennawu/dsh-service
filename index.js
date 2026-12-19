@@ -16,6 +16,7 @@ import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
 import z from '@deepseek-ai/schemastery'
 import { createBackupIntegrity } from './backup-integrity.js'
+import { createConfigHistory } from './config-history.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes } from './session-routes.js'
 import { createQuotaRoutes } from './quota-routes.js'
@@ -4825,7 +4826,7 @@ async function saveUnifiedConfig(dshHome, config) {
 // 统一配置写串行化（按 dshHome 分链）：读-改-写整个文件必须排队，否则两台设备
 // 同时首次迁移（并发 config-set）会在读旧快照后互相覆盖，丢失先写区块。
 const unifiedConfigWriteChains = new Map()
-function updateUnifiedConfigSection(dshHome, section, value) {
+function updateUnifiedConfigSection(dshHome, section, value, history) {
   const previous = unifiedConfigWriteChains.get(dshHome) ?? Promise.resolve()
   const result = previous.then(async () => {
     const current = await loadUnifiedConfig(dshHome)
@@ -4836,6 +4837,7 @@ function updateUnifiedConfigSection(dshHome, section, value) {
       updated[section] = value
     }
     await saveUnifiedConfig(dshHome, updated)
+    await history?.compare(section, current[section], updated[section])
     return updated
   })
   const tail = result.then(() => undefined, () => undefined)
@@ -5961,6 +5963,11 @@ function mountLoopbackRpc(ctx, dispatch) {
 
 function apply(ctx, featureConfig) {
   const dshHome = resolveDshHome()
+  const profileDir = ctx.get('profileContext')?.dir
+  const modelProfileDir = profileDir ?? process.env.DSH_PROFILE_DIR
+  // 历史只落到宿主明确提供的当前 Profile；无法确认归属时仅留内存。
+  const configHistory = createConfigHistory(typeof profileDir === 'string' && isAbsolute(profileDir) ? profileDir : null, DEFAULT_FEATURE_SETTINGS)
+  let observeFeatures = false
   let featureSettings = DEFAULT_FEATURE_SETTINGS
   const featureSettingsListeners = new Set()
   const publishFeatureSettings = () => {
@@ -5978,10 +5985,14 @@ function apply(ctx, featureConfig) {
   let configFeatureValue
   let fallbackGeneration = 0
   const refreshFeatureSettings = () => {
+    const previous = featureSettings
     const wasEnabled = featureSettings.mainModelFallback !== false
     const next = legacyFeatureValue ?? configFeatureValue
     featureSettings = next === undefined ? DEFAULT_FEATURE_SETTINGS : Object.assign({}, DEFAULT_FEATURE_SETTINGS, next)
     if (wasEnabled !== (featureSettings.mainModelFallback !== false)) fallbackGeneration++
+    if (observeFeatures) for (const key of Object.keys(DEFAULT_FEATURE_SETTINGS)) {
+      if (previous[key] !== featureSettings[key]) void configHistory.feature(key, featureSettings[key])
+    }
     publishFeatureSettings()
   }
   const readFeatureConfig = (config) => {
@@ -6039,6 +6050,7 @@ function apply(ctx, featureConfig) {
     adoptFeatureConfig(featureConfig)
     ctx.on('loader/volatile-update', () => adoptFeatureConfig(featureConfig))
   }
+  observeFeatures = true
   // 进程运行环境在生命周期内不变：挂载时探测一次，version RPC 与升级分支共用。
   const runtimeEnv = detectRuntimeEnv()
   const permissionPlans = new Map()
@@ -6097,7 +6109,6 @@ function apply(ctx, featureConfig) {
   const quotaThrottle = createQuotaThrottle()
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
-  const modelProfileDir = ctx.get('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
   const workbenchStore = createWorkbenchStore(typeof modelProfileDir === 'string' && modelProfileDir !== '' ? modelProfileDir : join(dshHome, 'dsh-service-model-config', 'legacy'))
   const providerAvailability = createProviderAvailability(workbenchStore)
   const notifyProviderAvailability = () => ctx.emit('llm/adapters-updated')
@@ -6178,7 +6189,9 @@ function apply(ctx, featureConfig) {
       const outcome = await work(current)
       if (outcome?.save === false) return outcome.value
       await saveSubagentRoute(dshHome, current)
+      const previous = subagentRouteRef.current
       subagentRouteRef.current = current
+      await configHistory.compare('subagent', previous, current)
       return outcome.value
     })
     subagentRouteWrites = result.then(() => undefined, () => undefined)
@@ -7067,6 +7080,7 @@ function apply(ctx, featureConfig) {
         return fileEditorFailure(fileEditorErrorCode(error))
       }
     } },
+    'config-history': { handle: async () => ({ ok: true, value: await configHistory.list() }) },
     'config-get': { handle: async (payload) => {
       try {
         const config = await loadUnifiedConfig(dshHome)
@@ -7097,7 +7111,7 @@ function apply(ctx, featureConfig) {
             return { ok: false, error: 'invalid-section-value' }
           }
         }
-        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized)
+        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized, configHistory)
         return { ok: true, value: updated[section] ?? null }
       } catch (error) {
         return rpcTechnicalFailure(error)
@@ -7147,9 +7161,11 @@ function apply(ctx, featureConfig) {
 
   const dispatchEndpoint = createRpcDispatcher({ endpoints: rpcEndpoints, featureEnabled, logger: ctx.logger })
   // 只接受额度时区端点的上下文；usage 的固定偏移不能覆盖额度的 IANA 时区规则。
-  const dispatchRpc = (endpoint, payload) => {
+  const dispatchRpc = async (endpoint, payload) => {
     if (endpoint === 'quota' || endpoint === 'quota-reset-card' || endpoint === 'health') rememberQuotaClientOffset(payload)
-    return dispatchEndpoint(endpoint, payload)
+    const result = await dispatchEndpoint(endpoint, payload)
+    if (result.ok) await configHistory.success(endpoint, result.value, payload)
+    return result
   }
   // Always bind HTTP routes to the WebServer dependency's lifetime, regardless of startup order.
   ctx.inject(['webServer'], (webCtx) => {
