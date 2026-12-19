@@ -4969,27 +4969,37 @@
                   // 账号级（v1.9.1）：CLIProxyAPI 一行多账号，card.account 标明归属；缺省 = provider 级。
                   const resetCardsAll = Array.isArray(row.resetCards) ? row.resetCards : []
                   const providerLevelResetCards = resetCardsAll.filter((card) => quotaAccountName(card.account) === '')
-                  const renderResetCardRow = (card, cardIndex) => {
+                  // 仅合并同一归属下的展示项。进入配置后恢复逐卡操作，保留原始 id。
+                  const resetBatches = (cards) => {
+                    const batches = new Map()
+                    cards.forEach((card, index) => {
+                      const key = isAdvanced ? index : JSON.stringify([card.label || '', card.expiresAt || ''])
+                      const batch = batches.get(key)
+                      if (batch) batch.count++
+                      else batches.set(key, { card, index, count: 1 })
+                    })
+                    return [...batches.values()]
+                  }
+                  const renderResetCards = (batches, showOwner = false) => batches.length === 0 ? null : React.createElement('div', {
+                    key: 'reset-cards', style: { display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: 0 },
+                  }, batches.map(({ card, index: cardIndex, count }) => {
                     const content = resetCardContent(card, translate)
                     const cardId = typeof card.id === 'string' && card.id !== '' ? card.id : `idx-${cardIndex}`
-                    // 账号归属直接标在卡行上：CPA 在 codex 账号额度用尽时会自动禁用账号，
-                    // 适配器随之跳过 disabled/unavailable 账号——该账号没有窗口，账号块里
-                    // 只剩卡、无从辨认是谁的。卡行自带账号名（纯数据），禁用期也认得出归属；
-                    // provider 级卡无 account，行文不变。账号在前、自定义名称殿后。
-                    const accountSuffix = typeof card.account === 'string' && card.account !== '' ? ` · ${card.account}` : ''
+                    const accountSuffix = (showOwner || isAdvanced) && card.account ? ` · ${card.account}` : ''
                     return React.createElement('div', {
                       key: cardId,
                       'data-testid': `quota-reset-card-${row.provider}-${cardId}`,
-                      style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', lineHeight: '16px', color: content.textColor },
+                      title: card.account || undefined,
+                      style: { display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', padding: '4px 8px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-2)', fontSize: '11px', lineHeight: '16px', color: content.textColor },
                     },
                     // 行首卡片图标：与「刷新」同为 12px stroke 线性图标；染色成绿色（类别锚点，
                     // 见 `resetCardContent`），过期时转警示色，与文字颜色解耦。
                     React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: content.iconColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { flexShrink: 0 } },
                       React.createElement('rect', { x: 2, y: 5, width: 20, height: 14, rx: 2 }),
                       React.createElement('line', { x1: 2, y1: 10, x2: 22, y2: 10 })),
-                    React.createElement('span', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-                      React.createElement('span', null, `${content.title}${accountSuffix}`),
-                      content.expiry !== '' ? React.createElement('span', null, content.expiry) : null),
+                    React.createElement('span', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 8px', minWidth: 0, overflowWrap: 'anywhere' } },
+                      React.createElement('span', { style: { fontWeight: 600, color: content.expired ? 'inherit' : 'var(--dsw-alias-label-primary)' } }, `${content.title}${count > 1 ? ` ×${count}` : ''}${accountSuffix}`),
+                      content.expiry !== '' ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, content.expiry) : null),
                     // 移除钮只在「配置」展开时渲染：平时卡片行是纯展示，避免常驻破坏性按钮。
                     isAdvanced
                       ? React.createElement('button', {
@@ -5000,8 +5010,8 @@
                           style: { flexShrink: 0, whiteSpace: 'nowrap' },
                         }, translate('quota.resetCard.remove'))
                       : null)
-                  }
-                  const resetCardNodes = providerLevelResetCards.map(renderResetCardRow)
+                  }))
+                  const resetCardNodes = renderResetCards(resetBatches(orderResetCardsByNearest(providerLevelResetCards)))
                   // 账号级卡按账号归集：账号块的成员是「窗口里的账号」∪「已有卡的账号」——
                   // 只看窗口会让刚保存（行回到 refreshing、暂无窗口）或查询失败的账号卡无处可挂，
                   // 表现为「添加成功但卡片不显示」。
@@ -5015,14 +5025,15 @@
                   const accountCardKeys = [...accountCardsByKey.keys()]
                   // 账号块里的重置卡：**默认只显示最近要到期的那张**，其余折叠在「另有 N 张」后面
                   // （与圆环弹窗同款规则，避免多账号下每张卡的旧卡铺满页面）。
-                  const accountResetCardNodes = (account, slug) => {
+                  const accountResetCardNodes = (account, slug, showOwner) => {
                     const cards = orderResetCardsByNearest(accountCardsByKey.get(account) ?? [])
                     const key = quotaResetGroupKey(row.provider, account)
                     const expanded = expandedResetGroups.has(key)
-                    const shown = expanded ? cards : cards.slice(0, 1)
-                    const hidden = cards.length - shown.length
+                    const batches = resetBatches(cards)
+                    const shown = expanded || isAdvanced ? batches : batches.slice(0, 1)
+                    const hidden = cards.length - shown.reduce((sum, batch) => sum + batch.count, 0)
                     return [
-                      ...shown.map(renderResetCardRow),
+                      renderResetCards(shown, showOwner),
                       hidden > 0
                         ? React.createElement('button', {
                             key: 'reset-more',
@@ -5032,7 +5043,7 @@
                             style: { alignSelf: 'flex-start', fontSize: '11px', color: 'var(--dsw-alias-brand-primary)', background: 'transparent', border: 'none', cursor: 'pointer', padding: '0 2px', textDecoration: 'underline' },
                           }, translate('quota.resetCard.more', { count: hidden }))
                         : null,
-                      expanded && cards.length > 1
+                      !isAdvanced && expanded && batches.length > 1
                         ? React.createElement('button', {
                             key: 'reset-less',
                             type: 'button',
@@ -5052,7 +5063,7 @@
                   windowNodes.length > 0
                     ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, windowNodes)
                     : null,
-                  ...accountResetCardNodes(account, slug))
+                  ...accountResetCardNodes(account, slug, windowNodes.length === 0))
                   const inputStyle = { fontSize: '12px', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '130px' }
 
                   let body
@@ -5286,7 +5297,7 @@
                                   : `quota.credential.${typeof row.credentialEntryKey === 'string' && row.credentialEntryKey !== '' ? row.credentialEntryKey : 'edit'}`)))]
                         })()
                       : []),
-                    ...resetCardNodes,
+                    resetCardNodes,
                      // 卡片脚部（配置区）：类型下拉（当前选中 / 跟随自动识别）。
                     ...(isAdvanced ? [
                       React.createElement('div', { key: 'advanced-footer', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },

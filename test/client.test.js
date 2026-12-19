@@ -9009,9 +9009,10 @@ test('CLIProxyAPI adds reset cards from one dialog with explicit Codex account o
   assert.doesNotMatch(flatText(blockB), /A 号周卡/)
   // 追加时带 account 归属（否则两张卡都会挂到 provider 级）。
   assert.equal(renderer.findAllByTestIdPrefix('quota-reset-card-cpa-rc-').length, 3)
-  // 卡行自带账号名：账号被 CPA 禁用（额度用尽）后没有窗口，块里只剩卡也要认得出归属。
-  assert.match(String(renderer.findByTestId('quota-reset-card-cpa-rc-a').children[1].children[0].children), /codex-a@example\.com/)
-  assert.match(String(renderer.findByTestId('quota-reset-card-cpa-rc-b').children[1].children[0].children), /codex-b@example\.com/)
+  // 有窗口时不重复邮箱；没有窗口的账号仍能直接识别。
+  assert.doesNotMatch(nodeText(renderer.findByTestId('quota-reset-card-cpa-rc-a')), /codex-a@example\.com/)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('quota-reset-card-cpa-rc-b')), /codex-b@example\.com/)
+  assert.match(nodeText(renderer.findByTestId('quota-reset-card-cpa-rc-old')), /Old\+Account@example\.com/)
 
   const openReset = async () => {
     renderer.findByTestId('quota-actions-cpa').props.onClick()
@@ -9129,6 +9130,24 @@ test('CLIProxyAPI adds reset cards from one dialog with explicit Codex account o
     if (previousTZ === undefined) delete process.env.TZ
     else process.env.TZ = previousTZ
   }
+})
+
+test('reset cards group by label and expiry only in display mode', async () => {
+  const provider = 'zai-coding-cn'
+  const resetCards = ['2099-02-01', '2099-01-01', '2099-01-01', '2099-01-01', '2099-01-01'].map((expiresAt, i) => ({ provider, id: `r${i}`, expiresAt, label: i === 4 ? 'VIP' : '' }))
+  const row = { provider, displayName: provider, kind: provider, adapted: true, status: 'ok', windows: [], resetCards }
+  const renderer = createRenderer(async (_, endpoint) => endpoint === 'quota' ? { ok: true, value: { providers: [row], serverTime: Date.now() } } : { ok: false, error: 'offline' })
+  await renderer.load()
+  renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  const cards = () => renderer.findAllByTestIdPrefix(`quota-reset-card-${provider}-`)
+  assert.equal(cards().length, 3)
+  assert.match(nodeText(cards()[0]), /重置卡 ×3.*2099-01-01/)
+  assert.match(nodeText(cards()[1]), /VIP/)
+  assert.match(nodeText(cards()[2]), /2099-02-01/)
+  await openQuotaCardConfig(renderer, provider)
+  assert.equal(cards().length, 5)
+  for (const card of resetCards) assert.ok(renderer.hasTest(`quota-remove-${provider}-${card.id}`))
 })
 
 test('an account-scoped reset card stays visible while the row has no windows yet', async () => {
