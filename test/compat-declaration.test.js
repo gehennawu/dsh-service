@@ -175,6 +175,7 @@ test('README compatibility text matches the declaration (zh + en)', () => {
 })
 
 test('READMEs record the verified baseline and the ceiling-free rationale', () => {
+  assert.ok(read('src/client/apply.js').includes(`const verifiedHost = '${VERIFIED}'`), 'overview must use the verified baseline')
   assert.ok(README_ZH.includes(`已验证至 \`${VERIFIED}\``), 'README.md must state the verified baseline')
   assert.ok(README_EN.includes(`verified through \`${VERIFIED}\``), 'README.en.md must state the verified baseline')
   for (const [name, text] of [['README.md', README_ZH], ['README.en.md', README_EN]]) {

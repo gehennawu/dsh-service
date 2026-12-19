@@ -19,6 +19,7 @@ export function createBackupRoutes({
   backupNameVersionSuffix,
   createBackup,
   deleteBackup,
+  estimateBackup,
   exportBackup,
   formatBackupTimestamp,
   importBackup,
@@ -40,6 +41,14 @@ export function createBackupRoutes({
     } },
     'backup-progress': { feature: 'backupMaintenance', handle: async (payload, rpcEndpoint) => {
       return { ok: true, value: { ...backupProgress } }
+
+    } },
+    'backup-estimate': { feature: 'backupMaintenance', handle: async (payload, rpcEndpoint) => {
+      try {
+        return { ok: true, value: await estimateBackup(ctx, dshHome, dshVersion) }
+      } catch (error) {
+        return rpcFailure(error)
+      }
 
     } },
     'backup-create': { feature: 'backupMaintenance', audit: true, handle: async (payload, rpcEndpoint) => {

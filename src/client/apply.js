@@ -5465,6 +5465,25 @@
         const [permissionDeep, setPermissionDeep] = useState(null)
         const [permissionDeepBusy, setPermissionDeepBusy] = useState(false)
         const [backups, setBackups] = useState({ items: [], totalBytes: 0 })
+        const [estimate, setEstimate] = useState(null)
+        const estimateGeneration = useRef(0)
+        useEffect(() => {
+          setEstimate(null)
+          return () => { estimateGeneration.current += 1 }
+        }, [features.backupMaintenance, backups])
+        const estimateBackup = async () => {
+          if (estimate === 'loading' || backupBusy || backupImportBusy) return
+          const generation = ++estimateGeneration.current
+          setEstimate('loading')
+          try {
+            const res = await rpcCall('backup-estimate', {})
+            if (generation !== estimateGeneration.current) return
+            setEstimate(res?.ok && res.value?.sections && res.value?.temporary ? res.value : 'failed')
+          } catch (_) {
+            if (generation === estimateGeneration.current) setEstimate('failed')
+          }
+        }
+        const [backupListReady, setBackupListReady] = useState(false)
         const [backupBusy, setBackupBusy] = useState(false)
         const [backupProgress, setBackupProgress] = useState(null)
         // v0.45.1 单调守卫：总进度只进不退（重试/异常快照不回退条幅）。
@@ -5825,6 +5844,7 @@
           }
         }, [features.modelUsage, activeTab])
         useEffect(() => {
+          setBackupListReady(false)
           if (!featureEnabled('backupMaintenance')) return () => {}
           let active = true
           rpcCall('backup-list', {}).then((res) => {
@@ -5832,6 +5852,7 @@
             if (!res || res.ok === false) setBackupError(translate('backup.error'))
             else {
               setBackups(res.value)
+              setBackupListReady(true)
               setRestoreCleanupPending(res.value?.restoreCleanupPending === true)
             }
           }).catch(() => {
@@ -6110,8 +6131,11 @@
           try {
             const inspected = await rpcCall('backup-inspect', { id })
             if (!inspected || inspected.ok === false) throw Object.assign(new Error('backup inspect failed'), { code: inspected?.error })
-            if (profiles === undefined) setBackupRestoreReport(inspected.value)
-            if (inspected.value.validForRestore !== true) return
+            setBackupRestoreReport(inspected.value)
+            if (inspected.value.validForRestore !== true) {
+              setBackupRestorePlan(null)
+              return
+            }
             const prepared = await rpcCall('backup-restore-prepare', profiles === undefined ? { id } : { id, profiles })
             if (!prepared || prepared.ok === false) throw Object.assign(new Error('backup prepare failed'), { code: prepared?.error })
             setBackupRestorePlan(prepared.value)
@@ -6129,6 +6153,8 @@
               }
             }
           } catch (error) {
+            // 重算失败后不能再用旧计划确认另一套映射。
+            if (profiles !== undefined) setBackupRestorePlan(null)
             setBackupError(mapBackupRestoreError(error?.code))
           } finally {
             setBackupBusy(false)
@@ -7086,6 +7112,47 @@
             ? `${formatSize(backupProgress.copiedBytes)} / ${formatSize(backupProgress.totalBytes)}`
             : (backupProgress.archiveBytes > 0 ? formatSize(backupProgress.archiveBytes) : '')
 
+        const previewStyle = { ...hint, padding: '10px 12px', margin: '6px 0 10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', overflowWrap: 'anywhere' }
+        const renderEstimate = () => {
+          if (estimate === 'failed') return React.createElement('p', { role: 'status', style: hint }, translate('backup.estimate.failed'))
+          if (!estimate?.sections) return null
+          const { sections, temporary, checkedAt } = estimate
+          const size = (bytes) => Number.isFinite(bytes) ? formatSize(bytes) : translate('backup.estimate.unknown')
+          const partial = !estimate.complete || !estimate.available || !Number.isFinite(temporary.availableBytes)
+          return React.createElement('div', { 'data-testid': 'backup-estimate-result', role: 'status', style: previewStyle },
+            ['sessions', 'config', 'profiles', 'meta'].map((key) => {
+              const section = sections[key]
+              if (!section) return null
+              return React.createElement('div', { key, style: { display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'space-between', padding: '3px 0' } },
+                React.createElement('span', null, translate('backup.estimate.' + key)),
+                React.createElement('span', null, Number.isFinite(section.files) ? translate('backup.estimate.files', { count: section.files }) + ' · ' : '', size(section.bytes)))
+            }),
+            React.createElement('div', { style: { fontWeight: 600, marginTop: '6px' } }, translate('backup.estimate.total', { total: size(estimate.totalBytes), required: size(temporary.requiredBytes), free: size(temporary.availableBytes) })),
+            React.createElement('div', null, translate('backup.estimate.note', { time: new Date(checkedAt).toLocaleString() })),
+            partial ? React.createElement('div', { style: { color: 'var(--dsh-svc-warning)' } }, translate('backup.estimate.partial')) : null,
+            temporary.sufficient === false ? React.createElement('div', { style: { color: 'var(--dsh-svc-danger)' } }, translate('backup.estimate.low')) : null)
+        }
+        const renderRestoreDiff = (diff) => {
+          if (diff?.version !== 1) return null
+          const row = (key, label, count, items) => count > 0 ? React.createElement('details', { key, style: { margin: '3px 0' } },
+            React.createElement('summary', { style: { cursor: 'pointer', color: key === 'removed' ? 'var(--dsh-svc-danger)' : 'inherit' } }, translate(label, { count })),
+            React.createElement('ul', { style: { paddingLeft: '18px', margin: '4px 0' } },
+              items.map((name) => React.createElement('li', { key: name }, React.createElement('bdi', null, name))),
+              count > items.length ? React.createElement('li', null, translate('backup.diff.more', { count: count - items.length })) : null)) : null
+          return React.createElement('div', { 'data-testid': 'backup-diff', style: previewStyle },
+            React.createElement('strong', null, translate('backup.diff.title')),
+            React.createElement('div', null, translate('backup.diff.hint')),
+            ['sessions', 'config', 'profiles'].map((key) => {
+              const group = diff[key]
+              const actions = ['removed', 'replaced', 'added', 'kept'].filter((action) => group?.counts?.[action] > 0)
+              if (!actions.length) return null
+              return React.createElement('div', { key, style: { marginTop: '8px' } },
+                React.createElement('strong', null, translate('backup.estimate.' + key)),
+                actions.map((action) => row(action, 'backup.diff.' + action, group.counts[action], group.items[action])))
+            }),
+            diff.profiles?.preservedProfilesKnown === false ? React.createElement('div', null, translate('backup.diff.unknown'))
+              : row('preserved', 'backup.diff.preserved', diff.profiles?.preservedProfilesCount, diff.profiles?.preservedProfiles))
+        }
         const backupBlock = React.createElement('div', { key: 'backup-section' },
           React.createElement('div', { style: sectionTitle }, translate('backup.title')),
           React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
@@ -7133,6 +7200,10 @@
                     React.createElement('line', { x1: '12', y1: '3', x2: '12', y2: '15' })),
                   translate(backupImportBusy ? 'backup.importing' : 'backup.import'),
                   React.createElement('input', { type: 'file', accept: '.tar.gz,application/gzip', disabled: backupImportBusy, onChange: importBackup, style: { display: 'none' } })))),
+            React.createElement('button', { type: 'button', 'data-testid': 'backup-estimate', className: svcButtonClass('neutral', 'sm'),
+              disabled: backupBusy || backupImportBusy || estimate === 'loading', onClick: estimateBackup },
+              translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action')),
+            renderEstimate(),
             backupBusy && backupProgress?.active === true
               ? React.createElement('div', { 'data-testid': 'backup-progress', style: { marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)' } },
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 } },
@@ -7239,7 +7310,7 @@
                                         'aria-label': translate('backup.plan.mappingHint'),
                                         value: choice.target,
                                         disabled: backupBusy,
-                                        onChange: (event) => change({ target: event.target.value, manifest: choice.manifest === true }),
+                                          onChange: (event) => change({ target: event.target.value, manifest: event.target.value === entry.source }),
                                         style: { fontSize: '11px', padding: '2px 4px' },
                                       }, candidates.map((candidate) => React.createElement('option', { key: candidate, value: candidate }, candidate))),
                                       React.createElement('label', { style: Object.assign({}, hint, { display: 'inline-flex', alignItems: 'center', gap: '4px' }) },
@@ -7256,13 +7327,14 @@
                             React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '0 0 6px' }) }, translate('backup.restoreHint')),
                             React.createElement('ul', { style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px' }) },
                               React.createElement('li', null, translate('backup.plan.sessions')),
-                              React.createElement('li', null, translate('backup.plan.config', { replace: backupRestorePlan.targets?.config?.replace?.length || 0, remove: backupRestorePlan.targets?.config?.remove?.length || 0 })),
-                              React.createElement('li', null, translate('backup.plan.profiles', { count: backupRestorePlan.targets?.profiles?.upsert?.length || 0 })),
+                              backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.config', { replace: backupRestorePlan.targets?.config?.replace?.length || 0, remove: backupRestorePlan.targets?.config?.remove?.length || 0 })),
+                              backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.profiles', { count: backupRestorePlan.targets?.profiles?.upsert?.length || 0 })),
                               // 补丁层单独一行：为 0 时用「旧归档不覆盖现有配置」的说明替代，不能让
                               // 用户以为 patch 也被回滚了（实际是刻意保留）。
                               React.createElement('li', { 'data-testid': 'backup-plan-profile-patches' }, (backupRestorePlan.targets?.profiles?.patches?.length || 0) > 0
                                 ? translate('backup.plan.profilePatches', { count: backupRestorePlan.targets.profiles.patches.length })
                                 : translate('backup.plan.profilePatchesAbsent'))),
+                            backupBusy ? null : renderRestoreDiff(backupRestorePlan.diff),
                             React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('backup.plan.expires', { time: new Date(backupRestorePlan.expiresAt).toLocaleTimeString() })),
                             React.createElement('div', { style: { display: 'flex', gap: '8px' } },
                               React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: commitBackupRestore }, translate('backup.restoreConfirm')),
@@ -7461,20 +7533,40 @@
         // 只在健康诊断检查项与重启/升级两段式确认里呈现（用户点名，2026-09-12）。
         const updateOutdated = updateInfo !== null && updateInfo !== undefined &&
           ((updateInfo.dsh && updateInfo.dsh.upToDate === false) || (updateInfo.plugin && updateInfo.plugin.upToDate === false))
-        const backupLoaded = backups !== null && !backupBusy && !backupError
+        const backupLoaded = features.backupMaintenance !== false && backupListReady && !backupBusy && !backupError
+        const verifiedHost = '0.3.0-rc.4'
         const failingChecks = (diagnostics?.checks || []).filter((check) => check.status === 'error' || (check.status === 'warning' && check.advisory !== true && check.id !== 'permissions'))
         const statusItems = []
-        if (healthError) statusItems.push({ level: 'error', text: healthError })
-        if (usageError) statusItems.push({ level: 'error', text: usageError })
-        if (backupError) statusItems.push({ level: 'error', text: backupError })
-        if (restartFlowState.error) statusItems.push({ level: 'error', text: String(restartFlowState.error) })
-        if (permissionError) statusItems.push({ level: 'error', text: permissionError })
+        if (healthError) statusItems.push({ level: 'error', text: healthError, page: 'diagnostics' })
+        if (usageError && features.modelUsage !== false) statusItems.push({ level: 'error', text: usageError, page: 'usage' })
+        if (backupError && features.backupMaintenance !== false) statusItems.push({ level: 'error', text: backupError, page: 'backup' })
+        if (restartFlowState.error) statusItems.push({ level: 'error', text: String(restartFlowState.error), page: 'restart' })
+        if (permissionError) statusItems.push({ level: 'error', text: permissionError, page: 'diagnostics' })
         for (const check of failingChecks) {
-          statusItems.push({ level: check.status === 'error' ? 'error' : 'warning', text: translate(`health.check.${check.id}`) + '：' + diagnosticDetail(check) })
+          statusItems.push({ level: check.status === 'error' ? 'error' : 'warning', text: translate(`health.check.${check.id}`) + '：' + diagnosticDetail(check), page: 'diagnostics' })
         }
-        if (permissionAbnormal > 0) statusItems.push({ level: 'warning', text: translate('permissions.summary.warning', { count: permissionAbnormal }) })
+        if (permissionAbnormal > 0) statusItems.push({ level: 'warning', text: translate('permissions.summary.warning', { count: permissionAbnormal }), page: 'diagnostics' })
+        if (features.backupMaintenance !== false && restoreCleanupPending) statusItems.push({ level: 'warning', text: translate('backup.cleanupPending'), page: 'backup' })
+        if (compareSemver(version, verifiedHost) === 1) statusItems.push({ level: 'info', text: translate('overview.newHost', { current: version, verified: verifiedHost }) })
         if (updateOutdated) statusItems.push({ level: 'info', text: translate('overview.updateAvailable') })
-        if (backupLoaded && backups.items.length === 0) statusItems.push({ level: 'info', text: translate('overview.backupEmpty') })
+        if (backupLoaded && backups.items.length === 0) statusItems.push({ level: 'info', text: translate('overview.backupEmpty'), page: 'backup' })
+        // createdAt 是备份文件 mtime，不是归档内的快照时间；缺失或无效日期不推断过期。
+        else if (backupLoaded && backups.items.every(({ createdAt }) => createdAt && new Date(createdAt).getTime() < Date.now() - 7 * 86400000)) {
+          statusItems.push({ level: 'info', text: translate('overview.backupOld'), page: 'backup' })
+        }
+        const reviewItem = (page) => {
+          if (!page || features[MAINTENANCE_TAB_FEATURES[page]] === false) return null
+          const primary = page === 'usage'
+          return React.createElement('button', {
+            type: 'button', className: svcButtonClass('ghost', 'sm'), style: { flex: 'none' },
+            'data-testid': 'overview-review-' + page,
+            onClick: () => {
+              if (!canLeaveModelConfig()) return
+              if (!primary) selectMaintenanceTab(page)
+              setActiveTab(primary ? page : 'maintenance')
+            },
+          }, translate('overview.review', { page: translate(primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]) }))
+        }
         // 重置卡到期不再进概览提示（整条去掉，用户裁决）：卡到期由宿主自动移除，
         // 界面只在额度页展示现存卡，这里不再产出 info 项。
         const statusLevel = statusItems.some((item) => item.level === 'error') ? 'error'
@@ -7491,7 +7583,8 @@
           : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, displaySurface, { marginTop: '10px', padding: '4px 10px' }) },
               statusItems.map((item, index) => React.createElement('div', { key: `${item.level}-${index}`, style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
                 React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
-                React.createElement('span', { style: { color: 'var(--dsh-svc-text)' } }, item.text))))
+                React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
+                reviewItem(item.page))))
         // 概览核心操作按钮（健康检查/额度查询/创建备份）已移除（2026-09-16）：
         // 三个动作在各自功能页内都有常驻入口，概览里重复摆放没有增量价值。
         // 近期错误只在非空时渲染（模型/工具报错默认折叠）。

@@ -38,6 +38,8 @@ const MAX_COMPRESSED_BYTES = 512 * 1024 * 1024
 const MAX_EXPANDED_BYTES = 1024 * 1024 * 1024
 const MAX_ARCHIVE_ENTRIES = 200000
 const MAX_ISSUES = 20
+const MAX_DIFF_ITEMS = 20
+const DIFF_ACTIONS = Object.freeze(['added', 'replaced', 'removed', 'kept'])
 const JOURNAL_FILE = 'dsh-service-restore-journal.json'
 const COMMITTED_RESTORE_PREFIX = '.dsh-service-restore-committed-'
 const RESTORE_PLAN_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
@@ -664,37 +666,38 @@ async function assertDirectoryOrMissing(path) {
   }
 }
 
-async function fingerprintNode(path, logical, hash, summary) {
+async function fingerprintNode(path, logical, hash, summary, visit) {
   let info
   try { info = await lstat(path) } catch (error) {
     if (error?.code === 'ENOENT') { hash.update(`M\0${logical}\0`); return }
     throw error
   }
   if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) throw domainError('restore-target-unsafe')
+  visit?.(logical, info.isDirectory() ? 'directory' : 'file')
   if (info.isDirectory()) {
     hash.update(`D\0${logical}\0`)
     const names = (await readdir(path)).sort()
-    for (const name of names) await fingerprintNode(join(path, name), `${logical}/${name}`, hash, summary)
+    for (const name of names) await fingerprintNode(join(path, name), `${logical}/${name}`, hash, summary, visit)
     return
   }
   summary.bytes += info.size
   hash.update(`F\0${logical}\0${info.size}\0${await hashFile(path)}\0`)
 }
 
-async function fingerprintTargets(dshHome, profileNames, platform) {
+async function fingerprintTargets(dshHome, profileNames, platform, visit) {
   try {
-    return await readTargetFingerprint(dshHome, profileNames)
+    return await readTargetFingerprint(dshHome, profileNames, visit)
   } catch (error) {
     if (restoreFailureCode(error, platform) === 'restore-files-locked') throw domainError('restore-files-locked')
     throw error
   }
 }
 
-async function readTargetFingerprint(dshHome, profileNames) {
+async function readTargetFingerprint(dshHome, profileNames, visit) {
   const hash = createHash('sha256')
   const summary = { bytes: 0 }
-  await fingerprintNode(join(dshHome, 'sessions'), 'sessions', hash, summary)
-  for (const name of CONFIG_FILES) await fingerprintNode(join(dshHome, name), `config/${name}`, hash, summary)
+  await fingerprintNode(join(dshHome, 'sessions'), 'sessions', hash, summary, visit)
+  for (const name of CONFIG_FILES) await fingerprintNode(join(dshHome, name), `config/${name}`, hash, summary, visit)
   const profilesRoot = join(dshHome, 'profiles')
   await assertDirectoryOrMissing(profilesRoot)
   for (const name of profileNames) {
@@ -702,7 +705,7 @@ async function readTargetFingerprint(dshHome, profileNames) {
     await assertDirectoryOrMissing(profileRoot)
     // 目标指纹覆盖白名单里的每个文件：漏掉补丁会让「恢复期间用户改了配置」检测不到
     // （指纹相同 → 覆盖写，用户的新改动被旧快照悄悄顶掉）。
-    for (const file of PROFILE_FILES) await fingerprintNode(join(profileRoot, file), `profiles/${name}/${file}`, hash, summary)
+    for (const file of PROFILE_FILES) await fingerprintNode(join(profileRoot, file), `profiles/${name}/${file}`, hash, summary, visit)
   }
   return { fingerprint: hash.digest('hex'), bytes: summary.bytes }
 }
@@ -811,6 +814,75 @@ async function retryCommittedRestoreCleanup(dshHome) {
   return pending
 }
 
+function emptyDiffGroup() {
+  const counts = {}
+  const items = {}
+  for (const action of DIFF_ACTIONS) {
+    counts[action] = 0
+    items[action] = []
+  }
+  return { counts, items, truncated: {} }
+}
+
+function addDiffItem(group, action, label) {
+  group.counts[action] += 1
+  if (group.items[action].length < MAX_DIFF_ITEMS) group.items[action].push(label)
+}
+
+function finishDiffGroup(group) {
+  for (const action of DIFF_ACTIONS) group.truncated[action] = group.counts[action] > group.items[action].length
+  return group
+}
+
+// 预检只描述目标映射后的落盘结果：只保留标识和计数，不复制任何归档或本机文件内容。
+// 会话按一级目录归组（整棵 sessions/ 会被替换）；配置文件逐项；profile 逐文件。
+// 覆盖按「实际写入目标」计，即使新旧字节相同也仍是覆盖；关掉 manifest 写入或缺补丁层时，
+// 本机已有文件归为保留，不能误报成移除。
+function buildRestoreDiff(archiveEntries, target, mapping, localProfiles) {
+  const archived = { sessions: new Set(), config: new Set(), profiles: new Set() }
+  for (const entry of archiveEntries) {
+    const parts = entry.path.split('/')
+    if (parts[0] === 'sessions' && parts.length >= 2) archived.sessions.add(parts[1])
+    if (parts[0] === 'config' && parts.length === 2) archived.config.add(parts[1])
+    if (parts[0] === 'profiles' && parts.length === 3 && entry.type === 'file') archived.profiles.add(`${parts[1]}/${parts[2]}`)
+  }
+  const diff = { version: 1, limit: MAX_DIFF_ITEMS }
+  for (const category of ['sessions', 'config']) {
+    const group = emptyDiffGroup()
+    const names = new Set([...target[category], ...archived[category]])
+    for (const name of [...names].sort()) {
+      const before = target[category].has(name)
+      const after = archived[category].has(name)
+      addDiffItem(group, before && after ? 'replaced' : after ? 'added' : 'removed', name)
+    }
+    diff[category] = finishDiffGroup(group)
+  }
+  const profiles = emptyDiffGroup()
+  for (const entry of mapping) {
+    const profile = target.profiles
+    for (const [file, enabled, source] of [
+      ['package.json', entry.manifest === true, entry.manifest === true ? `${entry.source}/package.json` : null],
+      ['cordis.patch.yml', entry.patch === true, entry.patch === true ? `${entry.source}/cordis.patch.yml` : null],
+    ]) {
+      const label = `${entry.target}/${file}`
+      const before = profile.has(label)
+      const write = enabled && source !== null && archived.profiles.has(source)
+      if (write) addDiffItem(profiles, before ? 'replaced' : 'added', label)
+      else if (before) addDiffItem(profiles, 'kept', label)
+    }
+  }
+  diff.profiles = finishDiffGroup(profiles)
+  const targets = new Set(mapping.map((entry) => entry.target))
+  const preserved = Array.isArray(localProfiles)
+    ? [...new Set(localProfiles.filter(isSafeProfileName))].filter((name) => !targets.has(name)).sort()
+    : []
+  diff.profiles.preservedProfilesKnown = Array.isArray(localProfiles)
+  diff.profiles.preservedProfilesCount = preserved.length
+  diff.profiles.preservedProfiles = preserved.slice(0, MAX_DIFF_ITEMS)
+  diff.profiles.preservedProfilesTruncated = preserved.length > MAX_DIFF_ITEMS
+  return diff
+}
+
 function publicPlan(plan) {
   return {
     planId: plan.planId,
@@ -819,6 +891,7 @@ function publicPlan(plan) {
     source: plan.source,
     reportSummary: plan.reportSummary,
     targets: plan.targets,
+    diff: plan.diff,
     consequences: plan.consequences,
     // 跨平台提示（计划阶段按映射后路径重算）：与报告同名同形，客户端优先用计划里的。
     notices: plan.notices ?? [],
@@ -926,7 +999,8 @@ export function createBackupIntegrity(options) {
     ])].sort()
     const manifestSources = new Set(inspected.report.sections.profiles.items.map((item) => item.name))
     const patchSources = new Set(inspected.report.sections.profiles.patchFiles.map((item) => item.name))
-    const localProfiles = await listProfiles().catch(() => [])
+    const listedProfiles = await listProfiles().catch(() => null)
+    const localProfiles = Array.isArray(listedProfiles) ? listedProfiles : []
     const normalized = normalizeProfileMapping(requestedProfiles, archivedNames, localProfiles)
     if (normalized.error !== undefined) throw domainError(normalized.error)
     // 「恢复什么」最终由归档决定：没带 manifest 的源不会有 manifest 操作，补丁同理。
@@ -947,7 +1021,13 @@ export function createBackupIntegrity(options) {
         await rm(existing.staging, { recursive: true, force: true })
       }
     }
-    const targetState = await fingerprintTargets(dshHome, targetProfiles, platform)
+    const targetView = { sessions: new Set(), config: new Set(), profiles: new Set() }
+    const targetState = await fingerprintTargets(dshHome, targetProfiles, platform, (logical) => {
+      const parts = logical.split('/')
+      if (parts[0] === 'sessions' && parts.length >= 2) targetView.sessions.add(parts[1])
+      if (parts[0] === 'config' && parts.length === 2) targetView.config.add(parts[1])
+      if (parts[0] === 'profiles' && parts.length === 3) targetView.profiles.add(`${parts[1]}/${parts[2]}`)
+    })
     const planId = randomUUID()
     const staging = join(dshHome, 'backups', `.restore-plan-${planId}`)
     await materialize(inspected.parsed, staging)
@@ -1001,6 +1081,7 @@ export function createBackupIntegrity(options) {
         // mapping 是恢复行为的唯一事实源；upsert/patches 是它的两个投影，供既有界面直接计数。
         profiles: { mapping, upsert: manifestsReplaced, patches: patchesReplaced, untouched: true, newBytes: inspected.report.sections.profiles.bytes },
       },
+      diff: buildRestoreDiff(inspected.parsed.entries, targetView, mapping, Array.isArray(listedProfiles) ? listedProfiles : null),
       // 旧归档（v1，不含补丁层）恢复时显式告知「哪些文件没带」，不判损坏、不阻断。
       consequences: [
         'sessions-replaced',

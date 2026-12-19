@@ -2548,7 +2548,8 @@ test('tab and top alerts identify health and backup failures without treating an
   assert.equal(renderer.hasTest('service-tab-restart'), false, 'restart is a maintenance subpage, not a primary tab')
   // 顶部提醒只列顶层页名：健康诊断故障并入「维护」。
   assert.match(text, /服务控制提醒.*维护/)
-  assert.doesNotMatch(text, /健康诊断/)
+  assert.doesNotMatch(text.split('概览')[0], /健康诊断/)
+  assert.equal(renderer.hasTest('overview-review-diagnostics'), true)
   // 维护页内：健康诊断子标签自带故障 ⚠。
   await renderer.findButton('维护').props.onClick()
   await renderer.flush()
@@ -2691,6 +2692,29 @@ test('overview status is informational when only update or empty-backup hints ex
   await clean.load()
   assert.equal(clean.hasTest('overview-actionables'), false, 'no actionable region when nothing needs attention')
   assert.match(clean.text('settings.section'), /所有系统运行正常/)
+})
+
+test('overview reviews stale backups only after loading and links to maintenance without creating a backup', async () => {
+  const calls = []
+  const gate = Promise.withResolvers()
+  const renderer = createRenderer(async (channel, endpoint) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '99.0.0', instanceId: 'host' } }
+    if (endpoint === 'backup-list') return gate.promise
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1 } }
+    return { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  assert.doesNotMatch(renderer.text(), /还没有备份|超过 7 天/)
+  assert.match(renderer.text(), /99\.0\.0 高于已验证版本/)
+  const item = { id: 'old', name: 'old.tar.gz', sizeBytes: 1024, createdAt: new Date(Date.now() - 8 * 86400000).toISOString() }
+  gate.resolve({ ok: true, value: { items: [item], totalBytes: 1024 } })
+  await renderer.flush()
+  assert.match(renderer.text(), /超过 7 天/)
+  renderer.findByTestId('overview-review-backup').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-list'), true)
+  assert.deepEqual(calls.filter((key) => key.startsWith('backup-')), ['backup-list'])
 })
 
 test('a soon-expiring reset card no longer produces an overview info item', async () => {
@@ -3838,6 +3862,44 @@ test('backup progress bar never regresses when a later snapshot reports a lower 
   assert.equal(renderer.pendingTimerDelays().includes(400), false)
 })
 
+test('backup estimate is on demand, retries on older hosts, distinguishes partial and low space, never writes', async () => {
+  const calls = []
+  let attempt = 0
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint.startsWith('backup-')) calls.push(endpoint)
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'backup-estimate') {
+      assert.deepEqual(payload, {})
+      if (++attempt === 1) return { ok: false, error: 'unknown-endpoint' }
+      return { ok: true, value: {
+        checkedAt: Date.now(), available: attempt > 2, complete: attempt > 2, totalBytes: 2048,
+        sections: { sessions: { files: 3, bytes: 1024 }, config: { files: 1, bytes: 512 }, profiles: { files: 2, bytes: 384 }, meta: { bytes: 128 } },
+        temporary: { requiredBytes: 4096, availableBytes: attempt > 2 ? 1024 : null, sufficient: attempt > 2 ? false : null },
+      } }
+    }
+    return { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  renderer.findByTestId('overview-review-backup').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(calls, ['backup-list'])
+  const estimate = async () => {
+    await renderer.findByTestId('backup-estimate').props.onClick()
+    await renderer.flush()
+  }
+  await estimate()
+  assert.match(renderer.text(), /暂时无法估算/)
+  await estimate()
+  assert.match(renderer.text(), /3 个文件 · 1 KB/)
+  assert.match(renderer.text(), /可用 未知/)
+  assert.match(renderer.text(), /空间信息不完整/)
+  assert.doesNotMatch(renderer.text(), /低于预计需求/)
+  await estimate()
+  assert.match(renderer.text(), /低于预计需求/)
+  assert.doesNotMatch(renderer.text(), /空间信息不完整/)
+  assert.deepEqual(calls, ['backup-list', 'backup-estimate', 'backup-estimate', 'backup-estimate'])
+})
+
 test('backup restore inspects, prepares, renders consequences, and commits only the host plan id', async () => {
   const calls = []
   const item = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
@@ -3911,6 +3973,11 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   }
   const planFor = (target, manifest) => ({
     planId: `plan-${target}-${manifest}`,
+    diff: { version: 1,
+      sessions: { counts: { removed: 21 }, items: { removed: ['session-old'] } },
+      config: { counts: { added: 1 }, items: { added: ['settings.yaml'] } },
+      profiles: { counts: { replaced: 1, kept: manifest ? 0 : 1 }, items: { replaced: [`${target}/cordis.patch.yml`], kept: [`${target}/package.json`] } },
+    },
     expiresAt: Date.now() + 300000,
     notices: [{ code: 'target-path-length', detail: '300' }, { code: 'legacy-agents', detail: target },
       ...(manifest ? [{ code: target === 'web' ? 'cua-selected' : 'cua-dependency', detail: target }] : [])],
@@ -3956,20 +4023,29 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   assert.deepEqual(options.map((option) => option.props.value), ['desktop', 'web'])
   assert.equal(select.props.value, 'web')
   assert.equal(renderer.findByTestId('backup-mapping-manifest-web').props.checked, true)
+  assert.match(renderer.text(), /移除 21.*session-old.*另有 20 项未列出/)
+  assert.match(renderer.text(), /新增 1.*settings.yaml/)
+  assert.match(renderer.text(), /web\/cordis.patch.yml/)
 
   // 改成 desktop：重跑 prepare 且带上显式映射；manifest 默认关闭后不再覆盖插件清单。
   select.props.onChange({ target: { value: 'desktop' } })
   await renderer.flush()
   const prepareCalls = calls.filter((call) => call.endpoint === 'backup-restore-prepare')
   assert.equal(prepareCalls.length, 2)
-  assert.deepEqual(prepareCalls[1].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: true }] })
+  assert.deepEqual(prepareCalls[1].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: false }] })
   assert.equal(renderer.findByTestId('backup-mapping-target-web').props.value, 'desktop')
+  assert.equal(renderer.findByTestId('backup-mapping-manifest-web').props.checked, false)
+  assert.match(renderer.text(), /保留 1.*desktop\/package.json/)
+  renderer.findByTestId('backup-mapping-manifest-web').props.onChange({ target: { checked: true } })
+  await renderer.flush()
   assert.match(renderer.text('settings.section'), /目标 desktop 仅安装了旧版自动电脑操作.*不代表功能已关闭/)
 
   renderer.findByTestId('backup-mapping-manifest-web').props.onChange({ target: { checked: false } })
   await renderer.flush()
   const afterManifest = calls.filter((call) => call.endpoint === 'backup-restore-prepare')
-  assert.deepEqual(afterManifest[2].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: false }] })
+  assert.deepEqual(afterManifest[3].payload, { id: item.id, profiles: [{ source: 'web', target: 'desktop', manifest: false }] })
+  assert.match(renderer.text(), /覆盖 1.*desktop\/cordis.patch.yml.*保留 1.*desktop\/package.json/)
+  assert.doesNotMatch(renderer.text(), /web\/cordis.patch.yml/)
   assert.doesNotMatch(renderer.text('settings.section'), /仅安装了旧版自动电脑操作/)
   assert.match(renderer.text('settings.section'), /ui-cua\.enabled 为 false/)
 
@@ -3979,6 +4055,31 @@ test('backup restore surfaces cross-platform notices and lets the user pick the 
   const commit = calls.filter((call) => call.endpoint === 'backup-restore-commit')
   assert.equal(commit.length, 1)
   assert.deepEqual(commit[0].payload, { planId: 'plan-desktop-false' })
+})
+
+test('backup restore drops the old confirmation if remapping fails', async () => {
+  const item = { id: 'backup', name: 'backup.tar.gz', sizeBytes: 123, createdAt: new Date().toISOString() }
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [item], totalBytes: 123 } }
+    if (endpoint === 'backup-inspect') return { ok: true, value: { validForRestore: true, archive: { entryCount: 1, logicalBytes: 123 }, sections: {} } }
+    if (endpoint === 'backup-target-profiles') return { ok: true, value: { profiles: [{ name: 'desktop' }] } }
+    if (endpoint === 'backup-restore-prepare' && !payload.profiles) return { ok: true, value: {
+      planId: 'original', expiresAt: Date.now() + 300000, targets: { profiles: { mapping: [{ source: 'web', target: 'web', manifest: true }] } },
+    } }
+    return { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('恢复').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /确认恢复/)
+  await renderer.findByTestId('backup-mapping-target-web').props.onChange({ target: { value: 'desktop' } })
+  await renderer.flush()
+  assert.doesNotMatch(renderer.text(), /确认恢复/)
+  assert.equal(renderer.hasTest('backup-mapping-target-web'), false)
 })
 
 test('backup restore maps a locked target to actionable guidance', async () => {
@@ -5245,7 +5346,8 @@ test('a failing usage index shows a readable diagnostics row as info and does no
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: false, error: 'unavailable' }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v22.14.0', liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
-    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b', sizeBytes: 1, createdAt: new Date(updatedAt).toISOString() }], totalBytes: 1 } }
+    // 诊断时间固定，但备份保持新鲜，避免混入独立的七天提醒。
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b', sizeBytes: 1, createdAt: new Date().toISOString() }], totalBytes: 1 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: { updatedAt: 0, indexedSessions: 0, totals: {}, projects: [], days: {} } }
     if (endpoint === 'diagnostics') return { ok: true, value: { status: 'ok', checkedAt: Date.now(), checks: [

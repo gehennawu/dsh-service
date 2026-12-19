@@ -4,10 +4,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
-import { access, chmod, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { access, chmod, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { BlockList } from 'node:net'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import https from 'node:https'
@@ -178,6 +178,10 @@ const MAX_RELEASE_NOTES_CHARS = 20000
 const RELEASE_TAG_VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/
 const MAX_BACKUP_TRANSFER_BYTES = 256 * 1024 * 1024
 const MAX_BACKUP_COMPRESSED_BYTES = 512 * 1024 * 1024
+const MAX_BACKUP_ESTIMATE_ENTRIES = 200000
+const BACKUP_ESTIMATE_TAR_ENTRY_OVERHEAD_BYTES = 2048
+const BACKUP_CONFIG_FILES = Object.freeze(['settings.yaml', 'cordis.patch.yml', 'AGENTS.md', 'dsh-service-config.json'])
+const BACKUP_PROFILE_FILES = Object.freeze(['package.json', 'cordis.patch.yml'])
 const instanceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 const backupIdSecret = randomBytes(32)
 // 归档命名：`dsh-backup-<UTC 时间戳>[-dsh<备份时的 DSH 版本>].tar.gz`。版本段是可选的，
@@ -1163,6 +1167,320 @@ async function sumBackupTree(path) {
   return total
 }
 
+// 备份空间预估的辅助：只做 lstat/readdir/statfs，不写盘、不跟随符号链接，也不把源路径回给客户端。
+function createBackupEstimateIssues() {
+  const entries = new Map()
+  return {
+    add(code, scope, count = 1) {
+      const key = `${scope}\u0000${code}`
+      const current = entries.get(key)
+      if (current !== undefined) current.count += count
+      else entries.set(key, { code, scope, count })
+    },
+    list() { return [...entries.values()] },
+  }
+}
+
+function estimateFsFailureCode(error) {
+  return error?.code === 'EACCES' || error?.code === 'EPERM' ? 'permission-denied' : 'backup-source-unreadable'
+}
+
+function safeEstimateSum(left, right) {
+  const sum = left + right
+  return Number.isSafeInteger(sum) && sum >= 0 ? sum : Number.MAX_SAFE_INTEGER
+}
+
+function isSessionPayloadName(name) {
+  return /^session(?:[.-].*)?\.(?:jsonl|jsonl\.zstd)$/.test(name)
+}
+
+// 持久化定位路径只允许在 sessions 根内逐级 lstat：根或中间目录是符号链接就不进入。
+async function lstatPersistenceEntry(root, entryPath) {
+  const rel = relative(root, entryPath)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return { unsafe: true }
+  const parts = rel.split(sep)
+  if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\'))) {
+    return { unsafe: true }
+  }
+  let current = root
+  let info = await lstat(current)
+  if (info.isSymbolicLink() || !info.isDirectory()) return { unsafe: true }
+  for (let index = 0; index < parts.length; index += 1) {
+    current = join(current, parts[index])
+    info = await lstat(current)
+    if (info.isSymbolicLink()) return { unsafe: true }
+    if (index === parts.length - 1) return info.isFile() ? { info } : { unsafe: true }
+    if (!info.isDirectory()) return { unsafe: true }
+  }
+  return { unsafe: true }
+}
+
+async function estimateBackupSessions(ctx, dshHome, issues) {
+  const result = { count: 0, files: 0, directories: 0, bytes: 0, complete: true, mode: 'filesystem' }
+  const mark = (code, count = 1) => {
+    issues.add(code, 'sessions', count)
+    result.complete = false
+  }
+  const root = join(dshHome, 'sessions')
+  const persistence = typeof ctx?.get === 'function' ? ctx.get('sessionPersistence') : undefined
+  const seam = persistence !== undefined && persistence.supportsRawArtifacts === true
+    && typeof persistence.listSnapshots === 'function' && typeof persistence.readRaw === 'function'
+    && typeof persistence.locate === 'function'
+  let persistedEntries
+  if (seam) {
+    try { persistedEntries = await locatePersistedSessions(persistence, root) } catch (_) { persistedEntries = undefined }
+  }
+  if (persistedEntries !== undefined) {
+    result.mode = 'persistence'
+    for (const entry of persistedEntries) {
+      let info
+      try {
+        const inspected = await lstatPersistenceEntry(root, entry.path)
+        if (inspected.unsafe) { mark('backup-source-unsafe'); continue }
+        info = inspected.info
+      } catch (error) {
+        mark(error?.code === 'ENOENT' ? 'backup-source-missing' : estimateFsFailureCode(error))
+        continue
+      }
+      result.count += 1
+      result.files += 1
+      result.bytes = safeEstimateSum(result.bytes, info.size)
+    }
+    return result
+  }
+  let rootInfo
+  try { rootInfo = await lstat(root) } catch (error) {
+    if (error?.code === 'ENOENT') return result
+    mark(estimateFsFailureCode(error))
+    return result
+  }
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) { mark('backup-source-unsafe'); return result }
+  const state = { entries: 0, truncated: false }
+  const walk = async (dir) => {
+    let entries
+    try { entries = await readdir(dir, { withFileTypes: true }) } catch (error) {
+      mark(estimateFsFailureCode(error))
+      return
+    }
+    for (const entry of entries) {
+      if (state.entries >= MAX_BACKUP_ESTIMATE_ENTRIES) {
+        if (!state.truncated) mark('backup-source-truncated')
+        state.truncated = true
+        return
+      }
+      state.entries += 1
+      const child = join(dir, entry.name)
+      let info
+      try { info = await lstat(child) } catch (error) {
+        mark(error?.code === 'ENOENT' ? 'backup-source-changed' : estimateFsFailureCode(error))
+        continue
+      }
+      if (info.isSymbolicLink()) { mark('backup-source-unsafe'); continue }
+      if (info.isDirectory()) {
+        result.directories += 1
+        await walk(child)
+        if (state.truncated) return
+      } else if (info.isFile()) {
+        result.files += 1
+        result.bytes = safeEstimateSum(result.bytes, info.size)
+        if (isSessionPayloadName(entry.name)) result.count += 1
+      } else mark('backup-source-unsafe')
+    }
+  }
+  await walk(root)
+  return result
+}
+
+async function estimateBackupConfig(dshHome, issues) {
+  const result = { files: 0, missing: 0, bytes: 0, complete: true }
+  for (const file of BACKUP_CONFIG_FILES) {
+    let info
+    try { info = await lstat(join(dshHome, file)) } catch (error) {
+      if (error?.code === 'ENOENT') { result.missing += 1; continue }
+      issues.add(estimateFsFailureCode(error), 'config')
+      result.complete = false
+      continue
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+      issues.add('backup-source-unsafe', 'config')
+      result.complete = false
+      continue
+    }
+    result.files += 1
+    result.bytes = safeEstimateSum(result.bytes, info.size)
+  }
+  return result
+}
+
+async function estimateBackupProfiles(dshHome, issues) {
+  const result = { profiles: 0, files: 0, bytes: 0, complete: true }
+  const root = join(dshHome, 'profiles')
+  let rootInfo
+  try { rootInfo = await lstat(root) } catch (error) {
+    if (error?.code === 'ENOENT') return result
+    issues.add(estimateFsFailureCode(error), 'profiles')
+    result.complete = false
+    return result
+  }
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+    issues.add('backup-source-unsafe', 'profiles')
+    result.complete = false
+    return result
+  }
+  let entries
+  try { entries = await readdir(root, { withFileTypes: true }) } catch (error) {
+    issues.add(estimateFsFailureCode(error), 'profiles')
+    result.complete = false
+    return result
+  }
+  for (const entry of entries) {
+    // 与 createBackupAttempt 同口径：仅排除非目录、`.`/`..` 与带路径分隔符的名字。
+    if (!entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.includes('/') || entry.name.includes('\\')) continue
+    const dir = join(root, entry.name)
+    let manifest
+    try { manifest = await lstat(join(dir, 'package.json')) } catch (error) {
+      if (error?.code === 'ENOENT') continue
+      issues.add(estimateFsFailureCode(error), 'profiles')
+      result.complete = false
+      continue
+    }
+    if (manifest.isSymbolicLink() || !manifest.isFile()) {
+      issues.add('backup-source-unsafe', 'profiles')
+      result.complete = false
+      continue
+    }
+    let patch
+    try { patch = await lstat(join(dir, 'cordis.patch.yml')) } catch (error) {
+      if (error?.code === 'ENOENT') patch = null
+      else {
+        issues.add(estimateFsFailureCode(error), 'profiles')
+        result.complete = false
+        patch = null
+      }
+    }
+    if (patch !== null && (patch.isSymbolicLink() || !patch.isFile())) {
+      issues.add('backup-source-unsafe', 'profiles')
+      result.complete = false
+      continue
+    }
+    result.profiles += 1
+    result.files += 1
+    result.bytes = safeEstimateSum(result.bytes, manifest.size)
+    if (patch !== null) {
+      result.files += 1
+      result.bytes = safeEstimateSum(result.bytes, patch.size)
+    }
+  }
+  return result
+}
+
+async function estimateBackupAvailableBytes(backupDir, issues) {
+  let info
+  try { info = await lstat(backupDir) } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      issues.add('backup-filesystem-unavailable', 'backup-filesystem')
+      return null
+    }
+  }
+  if (info !== undefined && (info.isSymbolicLink() || !info.isDirectory())) {
+    issues.add('backup-directory-unavailable', 'backup-filesystem')
+    return null
+  }
+  let current = resolve(backupDir)
+  for (let attempt = 0; attempt < 256; attempt += 1) {
+    try {
+      const stats = await statfs(current, { bigint: true })
+      if (stats.bsize <= 0n) {
+        issues.add('backup-filesystem-unavailable', 'backup-filesystem')
+        return null
+      }
+      const bytes = stats.bavail * stats.bsize
+      const max = BigInt(Number.MAX_SAFE_INTEGER)
+      return Number(bytes > max ? max : bytes)
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        issues.add('backup-filesystem-unavailable', 'backup-filesystem')
+        return null
+      }
+      const parent = dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+  }
+  issues.add('backup-filesystem-unavailable', 'backup-filesystem')
+  return null
+}
+
+async function estimateBackup(ctx, dshHome, dshVersion) {
+  const issues = createBackupEstimateIssues()
+  let available = true
+  let homeReadable = true
+  try {
+    const info = await lstat(dshHome)
+    if (!info.isDirectory() && !info.isSymbolicLink()) {
+      issues.add('backup-source-unsafe', 'home')
+      available = false
+      homeReadable = false
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      issues.add(estimateFsFailureCode(error), 'home')
+      available = false
+      homeReadable = false
+    }
+  }
+  const sessions = homeReadable
+    ? await estimateBackupSessions(ctx, dshHome, issues)
+    : { count: 0, files: 0, directories: 0, bytes: 0, complete: false, mode: 'filesystem' }
+  const config = homeReadable
+    ? await estimateBackupConfig(dshHome, issues)
+    : { files: 0, missing: 0, bytes: 0, complete: false }
+  const profiles = homeReadable
+    ? await estimateBackupProfiles(dshHome, issues)
+    : { profiles: 0, files: 0, bytes: 0, complete: false }
+  const metaBytes = backupMetadataPayload(dshVersion, new Date()).length
+  const totalBytes = safeEstimateSum(safeEstimateSum(safeEstimateSum(sessions.bytes, config.bytes), profiles.bytes), metaBytes)
+  const availableBytes = await estimateBackupAvailableBytes(join(dshHome, 'backups'), issues)
+  if (availableBytes === null) available = false
+  const stagingBytes = totalBytes
+  const archiveFileCount = safeEstimateSum(sessions.files, safeEstimateSum(config.files, profiles.files)) + 1
+  const archiveBytes = safeEstimateSum(
+    totalBytes,
+    safeEstimateSum(Math.max(64 * 1024, Math.ceil(totalBytes / 100)), archiveFileCount * BACKUP_ESTIMATE_TAR_ENTRY_OVERHEAD_BYTES),
+  )
+  const requiredBytes = safeEstimateSum(stagingBytes, archiveBytes)
+  const complete = available && sessions.complete && config.complete && profiles.complete
+  const sufficient = availableBytes === null
+    ? null
+    : availableBytes < requiredBytes
+      ? false
+      : complete
+        ? true
+        : null
+  return {
+    available,
+    complete,
+    checkedAt: Date.now(),
+    issues: issues.list(),
+    sections: {
+      sessions,
+      config,
+      profiles,
+      meta: { bytes: metaBytes },
+    },
+    totalBytes,
+    temporary: {
+      stagingBytes,
+      archiveBytes,
+      requiredBytes,
+      availableBytes,
+      sufficient,
+      approximate: true,
+    },
+    limits: { maxArchiveBytes: MAX_BACKUP_COMPRESSED_BYTES },
+  }
+}
+
 // —— 会话目录持久化 seam（v0.45.1）——
 // 活跃 agent 会话的 .jsonl.zstd 持续追加，文件复制 + stat 前后校验必然失败（backup-source-changed）。
 // 会话读取改走 sessionPersistence 的承诺前缀 seam：readRaw 内部 stat-读-stat 自循环等待稳定窗口，
@@ -1249,10 +1567,10 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
   try {
     // 进度：复制阶段按真实字节上报；打包/校验阶段上报归档体积（大小 ≈ 源字节，zstd 数据近不可压缩）。
     const sessionsSource = join(dshHome, 'sessions')
-    const configNames = ['settings.yaml', 'cordis.patch.yml', 'AGENTS.md', 'dsh-service-config.json']
+    const configNames = BACKUP_CONFIG_FILES
     // 每个 profile 的常驻常规文件：0.1.7-alpha.1 起 `cordis.patch.yml` 是 Profile 的用户配置层
     // （bundle 之上、settings 的真正落点），只带 package.json 会「备份成功但配置全丢」。
-    const profileNames = ['package.json', 'cordis.patch.yml']
+    const profileNames = BACKUP_PROFILE_FILES
     // 备份时版本信息（归档 `meta/backup.json`）先落定载荷：它要计入总量口径，
     // 才不至于让复制阶段出现「已复制 > 总量」的假象。
     const metaPayload = backupMetadataPayload(dshVersion, backupCreatedAtFromName(name))
@@ -6803,7 +7121,7 @@ function apply(ctx, featureConfig) {
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
-    createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
+    createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
     createModelConfigRoutes({
       ctx,
       loadPiCatalog: loadPiAiCatalog,
