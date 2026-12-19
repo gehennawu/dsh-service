@@ -6424,7 +6424,8 @@
         const chartMax = chartValues.reduce((max, value) => Math.max(max, value), 1)
         const chartTicks = [chartMax, chartMax * 0.75, chartMax * 0.5, chartMax * 0.25, 0]
         // 宽窗口的列距与日期标签步长：柱列与日期轴共用 plotGap；标签锚定右端（今天必标）按步长抽稀。
-        const plotGap = usageDays.length <= 7 ? '8px' : usageDays.length <= 14 ? '3px' : usageDays.length <= 30 ? '2px' : `min(2px, ${35 / (usageDays.length - 1)}%)`
+        const plotGap = usageRange === '7' ? 'clamp(8px, 4%, 40px)'
+          : usageDays.length <= 7 ? '8px' : usageDays.length <= 14 ? '3px' : usageDays.length <= 30 ? '2px' : `min(2px, ${35 / (usageDays.length - 1)}%)`
         const rangeLabelStride = usageRange === 'all' ? Math.max(1, Math.ceil(usageDays.length / 8)) : (usageRange === '14' ? 2 : usageRange === '30' ? 5 : 1)
         const todayTotals = usageTotalsFor(todayDayKey)
         const rangeTotals = usageDays.reduce((total, day) => {
@@ -6848,7 +6849,7 @@
                   React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                     chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
                   React.createElement('div', { 'data-testid': 'usage-plot', style: { position: 'relative', height: '164px' } },
-                    // 宽窗口压缩列距：7 天沿用 8px；14 天 3px；30 天/累计 2px（484px 内容宽 ÷ 30 列 ≈ 13px/列，2px 间距仍有柱形可读）。
+                    // 七天视图按绘图区宽度留白，较长时间窗口仍压缩列距。
                     // 柱列与日期轴必须用同一 gap，flex:1 列宽才能逐列对齐。
                     React.createElement('div', { style: { position: 'absolute', inset: '0 0 20px', display: 'flex', alignItems: 'end', gap: plotGap, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                       chartTicks.map((_, index) => React.createElement('div', { key: index, 'data-testid': `usage-grid-${index}`, style: { position: 'absolute', left: 0, right: 0, top: `${index * 25}%`, borderTop: '1px solid var(--dsw-alias-border-l1)', pointerEvents: 'none' } })),

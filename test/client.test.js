@@ -1536,6 +1536,9 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   // 渲染替身把 map 结果作为单子节点嵌套一层：children[0] 才是逐日标签槽数组。
   const xLabels = () => renderer.findByTestId('usage-x-axis').children[0].map((child) => (child.children.length > 0 ? child.children[0] : ''))
   const assertActiveRange = (activeId) => {
+    const gap = renderer.findByTestId('usage-x-axis').props.style.gap
+    assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, gap)
+    assert.equal(gap === 'clamp(8px, 4%, 40px)', activeId === '7')
     for (const rangeId of ['7', '14', '30', 'all']) {
       const tab = renderer.findByTestId(`usage-range-${rangeId}`)
       assert.equal(tab.props['aria-pressed'], rangeId === activeId)
