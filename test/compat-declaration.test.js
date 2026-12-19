@@ -24,7 +24,7 @@ const README_EN = read('README.en.md')
 
 const declared = manifest.engines?.dsh
 const FLOOR = '0.1.1-rc.2'
-const VERIFIED = '0.3.0-rc.3'
+const VERIFIED = '0.3.0-rc.4'
 
 // —— 供本测试自证的最小 semver 子集 ——
 // 只覆盖本插件声明用到的形态（`>=<version>` 单下界）。语义与宿主门禁所用
@@ -129,6 +129,7 @@ const EXPECTED = new Map([
   ['0.3.0-rc.1', true],
   ['0.3.0-rc.2', true],
   ['0.3.0-rc.3', true],
+  ['0.3.0-rc.4', true],
   ['0.3.0', true],
   ['1.0.0', true],
   ['2.5.7', true],

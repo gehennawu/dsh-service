@@ -2388,7 +2388,8 @@
         // 将覆盖清单（已注释条目）：默认折叠，点开看被覆盖的技能名。
         const [annotatedListOpen, setAnnotatedListOpen] = useState(false)
         // 批量进度/计划/模型来自工厂共享作用域：跨标签与设置面板开关存活。
-        const { batch, plan: batchPlan, models: batchModels, modelItem: batchModelItem, error: batchError } = useSkillsBatch()
+        const { batch, plan: batchPlan, models: batchModels, modelItem: batchModelItem, error: batchError, modelsError } = useSkillsBatch()
+        const refreshBatchModels = () => fetchSkillsBatchModels(true).then(publishSkillsBatch)
         // 运行日志盒：生成中自动展开；落定自动折叠为一行开关，可手动展开回看。
         const batchPhaseForLog = batch !== null ? batch.phase : null
         useEffect(() => { setBatchLogOpen(batchPhaseForLog === 'running') }, [batchPhaseForLog])
@@ -2406,7 +2407,7 @@
         useEffect(() => {
           void load()
           void adoptSkillsBatchStatus()
-          void fetchSkillsBatchModels().then(publishSkillsBatch)
+          void refreshBatchModels()
         }, [])
         // 落定后刷新列表拿最新注释标记；订阅回调里消费脏标记。
         useEffect(() => {
@@ -2415,32 +2416,57 @@
             void load()
           }
         }, [batch !== null && batch.phase])
-        // 「生成中」800ms 轮询运行日志；落定后单次补拉，接住最后一条「解析成功/失败原因」。
-        // 成功路径不做 alive 门控：完成渲染的清理可能先于在途响应执行，迟到结果正是我们要的尾巴。
+        // 只为生成任务拉日志；保存注释不启动轮询。终态等在途请求结束后补拉一次。
+        const logRun = describe?.run
+        const logRequest = useRef(null)
+        const generating = describe?.generating
         useEffect(() => {
-          if (describe === null || !describe.busy) return undefined
+          if (!logRun) return undefined
           const entryId = describe.entry.id
-          let intervalHandle
+          let active = true
+          let cancel = null
+          let delay = 800
+          let pending = false
+          const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+          const clear = () => { cancel?.(); cancel = null }
           const fetchLog = async () => {
+            if (!active || pending || !visible()) return
+            pending = true
+            clear()
+            let success = false
             try {
-              const res = await SKILL_RPC('skills-describe-log', { id: entryId })
-              if (res.ok) setDescribeLogs(res.value.logs ?? [])
-            } catch (_) {}
+              if (logRequest.current?.run === logRun) await logRequest.current.promise.catch(() => {})
+              if (!active || !visible()) return
+              const promise = SKILL_RPC('skills-describe-log', { id: entryId })
+              logRequest.current = { run: logRun, promise }
+              if (!generating && typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
+              const res = await promise
+              if (active && res.ok) {
+                setDescribeLogs(res.value.logs ?? [])
+                success = true
+              }
+            } catch (_) {
+              // 日志失败不影响生成本身。
+            } finally {
+              pending = false
+              if (active && generating && visible()) {
+                delay = success ? 800 : Math.min(delay * 2, 12800)
+                cancel = ctx.timer.timeout(() => void fetchLog(), delay)
+              }
+            }
           }
+          const onVisibility = () => {
+            if (!visible()) clear()
+            else void fetchLog()
+          }
+          if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
           void fetchLog()
-          intervalHandle = setInterval(() => void fetchLog(), 800)
-          return () => clearInterval(intervalHandle)
-        }, [describe !== null && describe.busy])
-        useEffect(() => {
-          if (describe === null || describe.busy) return undefined
-          const entryId = describe.entry.id
-          void (async () => {
-            try {
-              const res = await SKILL_RPC('skills-describe-log', { id: entryId })
-              if (res.ok) setDescribeLogs(res.value.logs ?? [])
-            } catch (_) {}
-          })()
-        }, [describe !== null && describe.busy])
+          return () => {
+            active = false
+            clear()
+            if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
+          }
+        }, [logRun, generating])
 
         const patchEntry = (next) => {
           setData((prev) => prev === null ? prev : { ...prev, entries: prev.entries.map((entry) => entry.id === next.id ? next : entry) })
@@ -2488,37 +2514,43 @@
           else setError(res.error || 'unknown')
         }
 
+        const describeRpc = async (endpoint, payload) => {
+          try { return await SKILL_RPC(endpoint, payload) } catch (_) { return { ok: false, error: 'network' } }
+        }
+        const updateDialog = (dialog, patch) => setDescribe((prev) => prev?.dialog === dialog ? { ...prev, ...patch } : prev)
         const openDescribe = async (entry) => {
+          const dialog = {}
           const stored = readStoredSkillModel()
-          setDescribe({ entry, models: null, modelItem: null, draft: null, busy: false, error: '', applied: false, preferred: stored })
+          setDescribe({ dialog, entry, models: null, modelItem: null, draft: null, busy: false, error: '', applied: false, preferred: stored })
           setDescribeLogs([])
-          const res = await SKILL_RPC('skills-models', {})
-          if (!res.ok) { setDescribe((prev) => ({ ...prev, error: res.error || 'unknown' })); return }
+          const res = await describeRpc('skills-models', {})
+          if (!res.ok) { updateDialog(dialog, { error: res.error || 'unknown' }); return }
           const models = res.value.models ?? []
-          setDescribe((prev) => ({ ...prev, models, modelItem: resolveSkillModelChoice(models, res.value.current) }))
+          updateDialog(dialog, { models, modelItem: resolveSkillModelChoice(models, res.value.current) })
         }
         const runDescribe = async () => {
           if (describe === null || describe.modelItem === null) return
-          const { entry, modelItem } = describe
-          setDescribe((prev) => ({ ...prev, busy: true, error: '' }))
-          const res = await SKILL_RPC('skills-describe', { id: entry.id, provider: modelItem.provider, model: modelItem.id, lang: currentUiLocale() })
+          const { entry, modelItem, dialog } = describe
+          setDescribeLogs([])
+          updateDialog(dialog, { busy: true, generating: true, run: {}, error: '' })
+          const res = await describeRpc('skills-describe', { id: entry.id, provider: modelItem.provider, model: modelItem.id, lang: currentUiLocale() })
           if (res.ok) {
             try { localStorage.setItem(SKILLS_MODEL_STORAGE_KEY, JSON.stringify({ provider: modelItem.provider, model: modelItem.id })) } catch (_) {}
-            setDescribe((prev) => ({ ...prev, draft: res.value.draft, busy: false }))
+            updateDialog(dialog, { draft: res.value.draft, busy: false, generating: false })
           } else {
-            setDescribe((prev) => ({ ...prev, busy: false, error: res.error + (res.detail ? ':' + res.detail : '') }))
+            updateDialog(dialog, { busy: false, generating: false, error: res.error + (res.detail ? ':' + res.detail : '') })
           }
         }
         const applyDraft = async () => {
           if (describe === null || describe.draft === null || describe.modelItem === null) return
-          const { entry, draft, modelItem } = describe
-          setDescribe((prev) => ({ ...prev, busy: true }))
-          const res = await SKILL_RPC('skills-note-save', { id: entry.id, patch: { description: draft.description, usage: draft.usage }, model: modelItem.provider + '/' + modelItem.id })
+          const { entry, draft, modelItem, dialog } = describe
+          updateDialog(dialog, { busy: true, error: '' })
+          const res = await describeRpc('skills-note-save', { id: entry.id, patch: { description: draft.description, usage: draft.usage }, model: modelItem.provider + '/' + modelItem.id })
           if (res.ok) {
             patchEntry(res.value.entry)
-            setDescribe((prev) => ({ ...prev, busy: false, applied: true }))
+            updateDialog(dialog, { busy: false, applied: true })
           } else {
-            setDescribe((prev) => ({ ...prev, busy: false, error: res.error || 'unknown' }))
+            updateDialog(dialog, { busy: false, error: res.error || 'unknown' })
           }
         }
 
@@ -2621,6 +2653,7 @@
               React.createElement('div', { style: { fontSize: '14px', fontWeight: 700 } }, translate('skills.describe.title', { name: entry.name })),
               React.createElement('button', { type: 'button', onClick: () => setDescribe(null), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '15px' } }, '✕')),
             models === null && error === '' ? React.createElement('p', { style: hint }, translate('skills.describe.models.loading')) : null,
+            (models === null && error !== '') || models?.length === 0 ? React.createElement('button', { type: 'button', 'data-testid': 'skill-models-retry', onClick: () => void openDescribe(entry), className: svcButtonClass('neutral', 'sm') }, translate('editor.retry')) : null,
             models !== null && models.length === 0 ? React.createElement('p', { style: hint }, translate('skills.describe.models.empty')) : null,
             models !== null && models.length > 0 ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' } },
               React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.describe.model')),
@@ -2692,6 +2725,8 @@
               React.createElement('div', { style: { fontSize: '13.5px', fontWeight: 700 } }, translate('skills.batch.title')),
               React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-collapse', onClick: () => setBatchCardOpen(false), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '12px' } }, translate('skills.batch.collapse') + ' ▴')),
             React.createElement('p', { style: { ...hint, marginTop: '4px' } }, translate('skills.batch.hint')),
+            modelsError ? React.createElement('div', { style: hint }, mapSkillErrorMessage(translate, modelsError), ' ',
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-models-retry', onClick: () => void refreshBatchModels(), className: svcButtonClass('neutral', 'sm') }, translate('editor.retry'))) : null,
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '9px', flexWrap: 'wrap' } },
               batchModels !== null && batchModels.length > 0 ? React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.batch.model'),
                 React.createElement('select', { 'data-testid': 'skills-batch-model', value: batchModelItem === null ? '' : skillModelKey(batchModelItem), disabled: batchBusy || (batch !== null && batch.phase === 'running'), onChange: (event) => changeSkillsBatchModel(event.target.value), style: { fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', maxWidth: '100%' } },

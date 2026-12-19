@@ -60,7 +60,7 @@ export const ALLOWED_GLOBALS = Object.freeze([
   'Promise', 'RegExp', 'Set', 'String', 'Symbol', 'Uint8Array', 'undefined',
   'decodeURIComponent', 'encodeURIComponent',
   // ── 定时器 / 调度 ──
-  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame',
+  'setTimeout', 'clearTimeout', 'requestAnimationFrame',
   'cancelAnimationFrame',
   // ── 网络 / 编码 / 宿主状态 ──
   'fetch', 'btoa', 'URLSearchParams', 'console', 'localStorage',

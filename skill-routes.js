@@ -15,7 +15,6 @@ export function createSkillsRoutes({
   registerSkillCall,
   serializeSkillsIndexWrite,
   skillFileCache,
-  skillsActiveControllers,
   skillsBatchRef,
   skillsIndexRef,
   SKILL_DESCRIPTION_MAX_CHARS,
@@ -36,6 +35,8 @@ export function createSkillsRoutes({
   selectSkillBatchCandidates,
   setSkillInvocationKey,
 }) {
+  // 仅批量循环持有的调用句柄：取消批量只能中断自己的 signal，单项生成保持独立。
+  let activeBatchCall = null
   return {
     'skills-list': { feature: 'skillManager', handle: async (payload, rpcEndpoint) => {
       try {
@@ -181,6 +182,8 @@ export function createSkillsRoutes({
         if (!whitelist.models.some((item) => item.provider === provider && item.id === model)) return { ok: false, error: 'invalid-model-route' }
         const index = await skillsIndexRef.current
         const { entries } = await scanSkillEntries(ctx, dshHome, skillFileCache)
+        // 清单扫描期间另一页面可能已启动旧计划；提交新计划前再次核对。
+        if (activeBatchCall !== null) return { ok: false, error: 'batch-already-running' }
         const { candidates, annotated, skipped } = selectSkillBatchCandidates(entries, index)
         const planId = randomUUID()
         // 已注释条目也进计划（单列待客户端确认），体积估算含两者——确认后整批运行。
@@ -208,6 +211,7 @@ export function createSkillsRoutes({
       skillsBatchRef.current.lang = normalizeSkillDescribeLang(payload?.lang)
       // 批量级 AbortController：取消/销毁时立即中断在途 LLM 调用（不只等当前条目自然结束）。
       const batchCall = registerSkillCall()
+      activeBatchCall = batchCall
       // 有意不 await：批量在后台顺序执行，客户端轮询 skills-batch-status 取进度。
       void (async () => {
         // 扫描一次建立 id→条目映射；逐条只重读目标文件校验新鲜度，不再每条全量重扫五类根。
@@ -255,6 +259,7 @@ export function createSkillsRoutes({
           }
         }
         batchCall.done()
+        if (activeBatchCall === batchCall) activeBatchCall = null
         skillsBatchRef.current.phase = skillsBatchRef.current.aborted || batchCall.signal.aborted ? 'cancelled' : 'done'
         skillsBatchRef.current.running = false
       })()
@@ -279,10 +284,8 @@ export function createSkillsRoutes({
     } },
     'skills-batch-cancel': { feature: 'skillManager', audit: true, handle: async (payload, rpcEndpoint) => {
       if (skillsBatchRef.current !== null) skillsBatchRef.current.aborted = true
-      // 立即中断在途 LLM 调用：不等当前条目跑满 90s 超时/重试链。
-      for (const call of skillsActiveControllers) {
-        try { call.abort(new Error('batch-cancelled')) } catch (_) {}
-      }
+      // 立即中断在途批量 LLM 调用，但不波及同一时间的单项生成（卸载时仍由宿主统一中断全部）。
+      if (activeBatchCall !== null) activeBatchCall.abort(new Error('batch-cancelled'))
       return { ok: true, value: { phase: skillsBatchRef.current?.phase ?? 'idle' } }
 
     } },

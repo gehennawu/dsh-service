@@ -1,158 +1,195 @@
-// 客户端半分片：技能批量补全共享态——跨标签/设置面板存活的批量状态机（宿主任务不随 UI 停止）。
-// 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；正文除
-// skillsBatchListDirty 改 { current } 箱体（技能段跨工厂读写）外与拆分前逐字节一致。
-// 参数里的模型目录三件套（KEY/skillModelKey/resolveSkillModelChoice）声明在技能段，
-// 故工厂调用点位于其后（apply.js「技能管理」段前），消费点均在调用点之后，无 TDZ。
+// 跨标签与设置面板共享；关闭 UI 不取消宿主任务。分片由构建脚本拼入 client factory。
 function createSkillsBatchShared({ ctx, rpcCall, featureEnabled, featureScope, currentUiLocale, SKILLS_MODEL_STORAGE_KEY, skillModelKey, resolveSkillModelChoice }) {
   const { useState, useEffect } = React
-      let skillsBatchState = null       // 宿主状态快照
-      let skillsBatchPlan = null        // 本端计划（含所选模型）
-      let skillsBatchModels = null      // 模型清单缓存（null=未拉取，[]=不可用）
-      let skillsBatchModelItem = null   // 批量选中的模型
-      let skillsBatchError = ''
-      const skillsBatchListDirtyRef = { current: false }  // 落定后请挂载中的列表自刷新（箱体：技能段跨工厂读写）
-      let skillsBatchPollHandle = null
-      let skillsBatchAdoptPromise = null
-      let skillsBatchStatusChecked = false
-      const SKILLS_BATCH_PENDING_STORAGE_KEY = 'dsh-service-skills-batch-pending'
-      const skillsBatchListeners = new Set()
-      const publishSkillsBatch = () => { for (const listener of skillsBatchListeners) listener() }
-      const setSkillsBatchPending = (pending) => {
-        try {
-          if (pending) localStorage.setItem(SKILLS_BATCH_PENDING_STORAGE_KEY, 'true')
-          else localStorage.removeItem(SKILLS_BATCH_PENDING_STORAGE_KEY)
-        } catch (_) {}
+  const pendingKey = 'dsh-service-skills-batch-pending'
+  const timer = ctx.get?.('timer') ?? ctx.timer
+  const listeners = new Set()
+  const skillsBatchListDirtyRef = { current: false }
+  let batch = null
+  let plan = null
+  let error = ''
+  let models = null
+  let modelsError = ''
+  let modelsRequest = null
+  let modelItem = null
+  let disposed = false
+  const publishSkillsBatch = () => {
+    if (!disposed) for (const listener of listeners) listener()
+  }
+  const useSkillsBatch = () => {
+    const [, bump] = useState(0)
+    useEffect(() => {
+      const update = () => bump((v) => v + 1)
+      listeners.add(update)
+      return () => listeners.delete(update)
+    }, [])
+    return { batch, plan, models, modelItem, error, modelsError }
+  }
+  const hasPending = () => {
+    try { return localStorage.getItem(pendingKey) === 'true' } catch (_) { return false }
+  }
+  const setSnapshot = (value) => {
+    if (batch?.phase === 'running' && value.phase !== 'running') skillsBatchListDirtyRef.current = true
+    batch = value
+    if (value.phase === 'idle') plan = null
+    try {
+      if (value.phase === 'planned' || value.phase === 'running') localStorage.setItem(pendingKey, 'true')
+      else localStorage.removeItem(pendingKey)
+    } catch (_) {}
+    publishSkillsBatch()
+  }
+  const request = async (endpoint, payload = {}) => {
+    try { return await rpcCall(endpoint, payload) } catch (_) { return { ok: false, error: 'network' } }
+  }
+
+  // 首次采纳、前台恢复、开关重启和进度轮询共用一条串行链。
+  // 暂停时只作废回包，不清除在途锁；恢复请求等旧请求结束再发。
+  let wanted = false
+  let checked = false
+  let epoch = 0
+  let inFlight = null
+  let cancelTimer = null
+  let delay = 2000
+  const available = () => !disposed && featureEnabled('skillManager') && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  const invalidate = () => {
+    epoch += 1
+    cancelTimer?.()
+    cancelTimer = null
+    delay = 2000
+  }
+  const poll = () => {
+    if (!available()) return Promise.resolve(batch)
+    if (inFlight?.epoch === epoch) return inFlight.promise
+    cancelTimer?.()
+    cancelTimer = null
+    const previous = inFlight?.promise
+    const version = epoch
+    const valid = () => version === epoch && available()
+    const promise = (async () => {
+      if (previous) await previous
+      if (!valid()) return batch
+      const res = await request('skills-batch-status')
+      if (!valid()) return batch
+      const success = res?.ok && typeof res.value?.phase === 'string'
+      if (success) {
+        checked = true
+        delay = 2000
+        setSnapshot(res.value)
+      } else {
+        delay = Math.min(delay * 2, 30000)
       }
-      const hasSkillsBatchPendingMarker = () => {
-        try { return localStorage.getItem(SKILLS_BATCH_PENDING_STORAGE_KEY) === 'true' } catch (_) { return false }
+      if (valid() && (batch?.phase === 'running' || (!success && hasPending()))) {
+        cancelTimer = timer.timeout(() => { cancelTimer = null; void poll() }, delay)
       }
-      const rememberSkillsBatchPhase = (phase) => {
-        setSkillsBatchPending(phase === 'planned' || phase === 'running')
+      return batch
+    })().finally(() => { if (inFlight?.promise === promise) inFlight = null })
+    inFlight = { epoch: version, promise }
+    return promise
+  }
+  const adoptSkillsBatchStatus = () => {
+    wanted = true
+    return checked ? Promise.resolve(batch) : poll()
+  }
+  const resume = () => {
+    if (available() && (batch?.phase === 'running' || (!checked && (wanted || hasPending())))) void poll()
+  }
+  ctx.effect(() => {
+    let enabled = featureEnabled('skillManager')
+    const unsubscribe = featureScope.subscribe(() => {
+      const next = featureEnabled('skillManager')
+      if (enabled === next) return
+      enabled = next
+      checked = false
+      invalidate()
+      resume()
+    })
+    const visibility = () => {
+      if (available()) resume()
+      else invalidate()
+    }
+    const page = typeof document === 'undefined' ? null : document
+    page?.addEventListener?.('visibilitychange', visibility)
+    return () => {
+      disposed = true
+      invalidate()
+      unsubscribe()
+      page?.removeEventListener?.('visibilitychange', visibility)
+    }
+  }, 'dsh-service skills batch polling lifecycle')
+
+  const fetchSkillsBatchModels = (force = false) => {
+    if (modelsRequest) return modelsRequest
+    if (!force && models?.length && !modelsError) return Promise.resolve(models)
+    modelsRequest = request('skills-models').then((res) => {
+      if (disposed) return []
+      if (!res?.ok || !Array.isArray(res.value?.models)) {
+        modelsError = res?.error || 'network'
+        return models ?? []
       }
-      const skillsBatchPollStop = () => {
-        if (skillsBatchPollHandle !== null) { clearInterval(skillsBatchPollHandle); skillsBatchPollHandle = null }
-      }
-      const syncSkillsBatchPolling = (immediate = true) => {
-        // 功能关闭时不轮询（宿主也会拒绝 skill-* RPC）；重开后由下一次交互重新拉起。
-        const shouldPoll = skillsBatchState !== null && skillsBatchState.phase === 'running' && featureEnabled('skillManager')
-        if (shouldPoll && skillsBatchPollHandle === null) {
-          const tick = async () => {
-            try {
-              const res = await rpcCall('skills-batch-status', {})
-              if (!res.ok) return
-              const previousPhase = skillsBatchState !== null ? skillsBatchState.phase : null
-              skillsBatchState = res.value
-              rememberSkillsBatchPhase(res.value.phase)
-              if (previousPhase === 'running' && res.value.phase !== 'running') {
-                // 落定：停止轮询，请挂载中的列表刷新 annotated 标记。
-                skillsBatchPollStop()
-                skillsBatchListDirtyRef.current = true
-              }
-              publishSkillsBatch()
-            } catch (_) {}
-          }
-          if (immediate) void tick()
-          skillsBatchPollHandle = setInterval(() => void tick(), 2000)
-        }
-      }
-      const fetchSkillsBatchModels = async () => {
-        if (skillsBatchModels !== null) return skillsBatchModels
-        try {
-          const res = await rpcCall('skills-models', {})
-          if (!res.ok) { skillsBatchModels = []; return skillsBatchModels }
-          skillsBatchModels = res.value.models ?? []
-          if (skillsBatchModelItem === null) skillsBatchModelItem = resolveSkillModelChoice(skillsBatchModels, res.value.current)
-        } catch (_) { skillsBatchModels = [] }
-        return skillsBatchModels
-      }
-      const changeSkillsBatchModel = (key) => {
-        const item = (skillsBatchModels ?? []).find((candidate) => skillModelKey(candidate) === key) ?? null
-        skillsBatchModelItem = item
-        if (item !== null) {
-          try { localStorage.setItem(SKILLS_MODEL_STORAGE_KEY, JSON.stringify({ provider: item.provider, model: item.id })) } catch (_) {}
-        }
-        publishSkillsBatch()
-      }
-      const adoptSkillsBatchStatus = () => {
-        if (skillsBatchStatusChecked) return Promise.resolve(skillsBatchState)
-        if (skillsBatchAdoptPromise !== null) return skillsBatchAdoptPromise
-        skillsBatchAdoptPromise = (async () => {
-          try {
-            const res = await rpcCall('skills-batch-status', {})
-            if (res.ok) {
-              skillsBatchStatusChecked = true
-              rememberSkillsBatchPhase(res.value.phase)
-              if (res.value.phase !== 'idle') {
-                skillsBatchState = res.value
-                syncSkillsBatchPolling(false)
-                publishSkillsBatch()
-              }
-            }
-          } catch (_) {}
-          return skillsBatchState
-        })().finally(() => { skillsBatchAdoptPromise = null })
-        return skillsBatchAdoptPromise
-      }
-      const planSkillsBatchShared = async () => {
-        skillsBatchError = ''
-        publishSkillsBatch()
-        const models = await fetchSkillsBatchModels()
-        if (models.length === 0 || skillsBatchModelItem === null) { skillsBatchError = 'models-empty'; publishSkillsBatch(); return false }
-        try { localStorage.setItem(SKILLS_MODEL_STORAGE_KEY, JSON.stringify({ provider: skillsBatchModelItem.provider, model: skillsBatchModelItem.id })) } catch (_) {}
-        const res = await rpcCall('skills-batch-plan', { provider: skillsBatchModelItem.provider, model: skillsBatchModelItem.id })
-        if (!res.ok) { skillsBatchError = res.error || 'unknown'; publishSkillsBatch(); return false }
-        skillsBatchPlan = { ...res.value, modelItem: skillsBatchModelItem }
-        const annotatedCount = Array.isArray(res.value.annotated) ? res.value.annotated.length : 0
-        skillsBatchState = { phase: 'planned', total: res.value.candidates.length + annotatedCount, done: 0, failures: [], current: null, estBytes: res.value.estBytes, logs: [] }
-        rememberSkillsBatchPhase('planned')
-        syncSkillsBatchPolling()
-        publishSkillsBatch()
-        return true
-      }
-      const startSkillsBatchShared = async (forceAnnotated = false) => {
-        if (skillsBatchPlan === null || skillsBatchState === null) return false
-        // 计划含已注释条目时宿主要求显式确认（annotated-confirm-required 兜底），客户端只在
-        // 两段式武装确认后传 forceAnnotated: true。
-        const res = await rpcCall('skills-batch-run', {
-          planId: skillsBatchPlan.planId,
-          lang: currentUiLocale(),
-          ...(forceAnnotated === true ? { forceAnnotated: true } : {}),
-        })
-        if (!res.ok) { skillsBatchError = res.error || 'unknown'; publishSkillsBatch(); return false }
-        skillsBatchState = { ...skillsBatchState, phase: 'running' }
-        rememberSkillsBatchPhase('running')
-        syncSkillsBatchPolling()
-        publishSkillsBatch()
-        return true
-      }
-      const cancelSkillsBatchShared = async () => {
-        try {
-          await rpcCall('skills-batch-cancel', {})
-          setSkillsBatchPending(false)
-        } catch (_) {}
-      }
-      const useSkillsBatch = () => {
-        const [, bump] = useState(0)
-        useEffect(() => {
-          const update = () => bump((v) => v + 1)
-          skillsBatchListeners.add(update)
-          return () => skillsBatchListeners.delete(update)
-        }, [])
-        return { batch: skillsBatchState, plan: skillsBatchPlan, models: skillsBatchModels, modelItem: skillsBatchModelItem, error: skillsBatchError }
-      }
-      // 轮询器归属当前 Fiber（AGENTS.md 生命周期不变量）：插件停止即停表；
-      // 功能开关关闭也停表。放在 useSkillsBatch 之后——这里引用的函数都已就绪。
-      ctx.effect(() => {
-        const unsubscribe = featureScope.subscribe(() => {
-          if (!featureEnabled('skillManager')) skillsBatchPollStop()
-        })
-        return () => {
-          unsubscribe()
-          skillsBatchPollStop()
-        }
-      }, 'dsh-service skills batch polling lifecycle')
-      // 只有本页曾启动过未落定批量任务时才在刷新后恢复：普通页面启动零 RPC；
-      // 计划/运行阶段落本地 marker，落定/取消即清除。技能页首次进入仍会主动核对一次宿主状态。
-      if (hasSkillsBatchPendingMarker()) void adoptSkillsBatchStatus()
+      modelsError = ''
+      models = res.value.models
+      const selected = modelItem && models.find((item) => skillModelKey(item) === skillModelKey(modelItem))
+      modelItem = selected ?? (models.length ? resolveSkillModelChoice(models, res.value.current) : null)
+      return models
+    }).finally(() => { modelsRequest = null })
+    return modelsRequest
+  }
+  const rememberModel = () => {
+    if (!modelItem) return
+    try { localStorage.setItem(SKILLS_MODEL_STORAGE_KEY, JSON.stringify({ provider: modelItem.provider, model: modelItem.id })) } catch (_) {}
+  }
+  const changeSkillsBatchModel = (key) => {
+    modelItem = models?.find((item) => skillModelKey(item) === key) ?? null
+    rememberModel()
+    publishSkillsBatch()
+  }
+  const fail = (message) => {
+    error = message
+    publishSkillsBatch()
+    return false
+  }
+  const planSkillsBatchShared = async () => {
+    error = ''
+    await fetchSkillsBatchModels()
+    if (disposed) return false
+    if (modelsError) return fail('')
+    if (!modelItem) return fail('models-empty')
+    rememberModel()
+    const selected = modelItem
+    const res = await request('skills-batch-plan', { provider: selected.provider, model: selected.id })
+    if (disposed) return false
+    if (!res?.ok) return fail(res?.error || 'unknown')
+    invalidate()
+    checked = true
+    plan = { ...res.value, modelItem: selected }
+    setSnapshot({ phase: 'planned', total: plan.candidates.length + (plan.annotated?.length ?? 0), done: 0, failures: [], current: null, estBytes: plan.estBytes, logs: [] })
+    return true
+  }
+  const startSkillsBatchShared = async (forceAnnotated = false) => {
+    if (!plan || !batch || disposed) return false
+    const res = await request('skills-batch-run', {
+      planId: plan.planId,
+      lang: currentUiLocale(),
+      ...(forceAnnotated === true ? { forceAnnotated: true } : {}),
+    })
+    if (disposed) return false
+    if (!res?.ok) return fail(res?.error || 'unknown')
+    invalidate()
+    checked = true
+    error = ''
+    setSnapshot({ ...batch, phase: 'running' })
+    void poll()
+    return true
+  }
+  const cancelSkillsBatchShared = async () => {
+    const res = await request('skills-batch-cancel')
+    if (disposed) return
+    if (!res?.ok) return fail(res?.error || 'unknown')
+    // 取消回执不代表循环已退出；待宿主确认终态再清除刷新恢复标志。
+    error = ''
+    invalidate()
+    if (batch?.phase === 'running') void poll()
+  }
+  if (hasPending()) void adoptSkillsBatchStatus()
   return { adoptSkillsBatchStatus, cancelSkillsBatchShared, changeSkillsBatchModel, fetchSkillsBatchModels, planSkillsBatchShared, publishSkillsBatch, skillsBatchListDirtyRef, startSkillsBatchShared, useSkillsBatch }
 }

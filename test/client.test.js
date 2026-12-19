@@ -8252,6 +8252,120 @@ test('AI describe dialog loads models, drafts a preview diff, and writes after e
   assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-skills-model')), { provider: 'p', model: 'm1' })
 })
 
+async function openSkillForRecovery(fixture) {
+  const renderer = baseSkillRenderer(fixture)
+  await renderer.load()
+  renderer.mount('settings.section')
+  renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  renderer.findButton('技能').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  renderer.findByTestId('skill-header-alpha').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skill-describe-alpha').props.onClick()
+  await renderer.flush()
+  return renderer
+}
+
+test('skill model lists recover independently after transport and RPC errors', async () => {
+  const fixture = createSkillsRpcFixture()
+  const original = fixture.handler
+  let calls = 0
+  fixture.handler = async (channel, endpoint, payload) => {
+    if (endpoint === 'skills-models') {
+      if (++calls === 1) return { ok: false, error: 'network' }
+      if (calls === 2) throw new Error('offline')
+    }
+    return original(channel, endpoint, payload)
+  }
+  const renderer = await openSkillForRecovery(fixture)
+  renderer.findByTestId('skill-models-retry').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skill-describe-model'), true)
+  renderer.findByTestId('skills-batch-toggle').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skills-batch-models-retry').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skills-batch-model'), true)
+  assert.equal(renderer.hasTest('skills-batch-models-retry'), false)
+  assert.equal(calls, 4)
+})
+
+test('late skill draft and logs cannot overwrite a different dialog', async () => {
+  const fixture = createSkillsRpcFixture()
+  const original = fixture.handler
+  const draft = Promise.withResolvers()
+  const logs = Promise.withResolvers()
+  fixture.handler = (channel, endpoint, payload) => {
+    if (endpoint === 'skills-describe') return draft.promise
+    if (endpoint === 'skills-describe-log') return logs.promise
+    return original(channel, endpoint, payload)
+  }
+  const renderer = await openSkillForRecovery(fixture)
+  renderer.findByTestId('skill-describe-run').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skill-header-beta').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skill-describe-beta').props.onClick()
+  await renderer.flush()
+  draft.resolve({ ok: true, value: { draft: { description: 'stale draft', usage: null } } })
+  logs.resolve({ ok: true, value: { logs: [{ at: Date.now(), code: 'parsed', params: {} }] } })
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skill-describe-run'), true)
+  assert.equal(renderer.hasTest('skill-describe-log'), false)
+  assert.equal(renderer.hasTest('skill-apply-confirm'), false)
+  assert.ok(!renderer.pendingTimerDelays().includes(800))
+})
+
+test('skill log polling pauses, backs off, serializes the final read and never polls after completion', async (t) => {
+  const fixture = createSkillsRpcFixture()
+  const original = fixture.handler
+  const draft = Promise.withResolvers()
+  const slow = Promise.withResolvers()
+  let reads = 0
+  fixture.handler = (channel, endpoint, payload) => {
+    if (endpoint === 'skills-describe') return draft.promise
+    if (endpoint === 'skills-describe-log') {
+      if (++reads === 1) return { ok: false, error: 'network' }
+      if (reads === 2) return slow.promise
+    }
+    return original(channel, endpoint, payload)
+  }
+  const previous = globalThis.document
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous })
+  const listeners = new Set()
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { if (type === 'visibilitychange') listeners.add(fn) },
+    removeEventListener(type, fn) { if (type === 'visibilitychange') listeners.delete(fn) },
+  }
+  const show = (state) => {
+    globalThis.document.visibilityState = state
+    for (const fn of [...listeners]) fn()
+  }
+  const renderer = await openSkillForRecovery(fixture)
+  renderer.findByTestId('skill-describe-run').props.onClick()
+  await renderer.flush()
+  assert.equal(reads, 1)
+  assert.ok(renderer.pendingTimerDelays().includes(1600))
+  show('hidden')
+  assert.ok(!renderer.pendingTimerDelays().includes(1600))
+  show('visible')
+  show('hidden')
+  show('visible')
+  draft.resolve({ ok: true, value: { draft: { description: 'ready', usage: null } } })
+  await renderer.flush()
+  assert.equal(reads, 2)
+  slow.resolve({ ok: true, value: { logs: [] } })
+  await renderer.flush()
+  await renderer.flush()
+  assert.match(renderer.text(), /解析成功，草稿就绪/)
+  show('hidden')
+  show('visible')
+  assert.equal(reads, 3)
+})
+
 test('skill run logs render timestamps in local time instead of UTC', async () => {
   const fixture = createSkillsRpcFixture()
   const at = 1735689600000 // 2026-01-01T00:00:00Z
