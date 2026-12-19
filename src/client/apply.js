@@ -273,7 +273,7 @@
       // 之后（见「Svc 视觉基元」段前），避免按值传参的 TDZ；每次 apply 调用产出一份新缓存状态，
       // 与原 apply 作用域声明等命。
       const { SubagentModelsDock } = createSubagentDispatchRing({ ctx, rpcCall, useTranslation })
-      const { UsageForecast } = createUsageForecast({ useTranslation, currentUiLocale })
+      const { UsageForecast } = createUsageForecast({ useTranslation, formatTokens: (value) => formatCompactCount(value, { billions: true }) })
       // ── 导航纯函数（六页信息架构）────────────────────────────────
       // 可见性/顺序/回退全部收敛为纯函数（可独立测试）；ServicePanel 只持状态与业务块。
       // v1.10 模型配置工作台：插入在「额度查询」之后（与旧分支的信息架构一致）。
@@ -304,7 +304,6 @@
         { id: 'features', labelKey: 'tabs.features' },
         { id: 'notifications', labelKey: 'tabs.notifications' },
         { id: 'navOrder', labelKey: 'tabs.navOrder' },
-        { id: 'history', labelKey: 'tabs.history' },
       ]
       const getVisibleModelTabs = (features, hasFallback) => [
         ...(features.modelCatalog !== false ? [{ id: 'providers', labelKey: 'tabs.providers' }] : []),
@@ -1589,43 +1588,6 @@
         return React.createElement('span', { ref: rootRef, style: { position: 'relative', display: 'inline-flex' } },
           triggerNode,
           centered ? quotaCreatePortal(panelNode, document.body) : panelNode)
-      }
-
-      function ConfigHistory({ card, hint, sectionTitle }) {
-        const translate = useTranslation()
-        const [snapshot, setSnapshot] = useState(null)
-        const [revision, setRevision] = useState(0)
-        const [limit, setLimit] = useState(20)
-        useEffect(() => {
-          let active = true
-          setSnapshot(null)
-          void (async () => {
-            try {
-              const res = await rpcCall('config-history', {})
-              if (active) setSnapshot(res?.ok && Array.isArray(res.value?.items) ? res.value : false)
-            } catch (_) { if (active) setSnapshot(false) }
-          })()
-          return () => { active = false }
-        }, [revision])
-        const show = (value) => typeof value === 'string' ? translate('subagent.mode.' + value) : String(value)
-        const state = (enabled) => translate(enabled ? 'history.on' : 'history.off')
-        return React.createElement('div', { style: card, 'data-testid': 'config-history' },
-          React.createElement('div', { style: { ...sectionTitle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' } },
-            translate('tabs.history'),
-            React.createElement('button', { type: 'button', disabled: snapshot === null, className: svcButtonClass('neutral', 'sm'), onClick: () => setRevision((value) => value + 1) }, translate('history.refresh'))),
-          !snapshot ? React.createElement('p', { role: 'status', style: hint }, translate(snapshot === null ? 'history.loading' : 'history.failed')) : React.createElement('div', null,
-            React.createElement('p', { style: hint }, translate('history.hint', { limit: snapshot.limit })),
-            !snapshot.persistent ? React.createElement('p', { style: hint }, translate('history.memory')) : null,
-            snapshot.items.length === 0 ? React.createElement('p', { style: hint }, translate('history.empty')) : null,
-            snapshot.items.slice(0, limit).map((item, index) => React.createElement('div', { key: index, 'data-testid': 'history-item', style: { borderTop: '1px solid var(--dsh-svc-border)', padding: '10px 0', fontSize: '13px', overflowWrap: 'anywhere' } },
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 12px' } },
-                React.createElement('strong', null, translate(item.kind === 'feature' ? 'features.' + item.feature : 'history.' + item.kind)),
-                React.createElement('time', { style: { ...hint, margin: 0 } }, new Date(item.at).toLocaleString())),
-              typeof item.enabled === 'boolean' ? React.createElement('div', { style: hint }, item.kind === 'feature' ? state(!item.enabled) + ' → ' : '', state(item.enabled)) : null,
-              item.edited?.length ? React.createElement('code', { style: hint }, item.edited.join(', ')) : null,
-              item.changes?.map(({ field, before, after }) => React.createElement('div', { key: field, style: hint },
-                translate('history.' + (field === 'model' ? 'modelField' : field)), ' · ', before === undefined ? translate('history.changed') : show(before) + ' → ' + show(after))))),
-            snapshot.items.length > limit ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), onClick: () => setLimit((value) => value + 20) }, translate('history.more')) : null))
       }
 
       function FeatureSettingsCard() {
@@ -6674,7 +6636,8 @@
           ['usage.steps', formatUsageValue(totals.steps, 'steps')],
           ['usage.hitRate', formatUsageValue(totals.cacheHitRate, 'cacheHitRate')],
         ]
-        const summaryBlock = (id, title, totals) => React.createElement('div', { 'data-testid': `usage-period-${id}`, style: { padding: '10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-primary)' } },
+        const usageCardStyle = { padding: '10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-primary)' }
+        const summaryBlock = (id, title, totals) => React.createElement('div', { 'data-testid': `usage-period-${id}`, style: usageCardStyle },
           React.createElement('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '5px' } }, translate(title)),
           summaryItems(totals).map(([label, value], index) => React.createElement('div', { key: label, 'data-testid': `usage-summary-${id}-${index}`, style: { display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '4px 0', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsw-alias-border-l1)' } },
             React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate(label)),
@@ -6849,7 +6812,6 @@
                 usage.projects.filter((project) => project.missing !== true).map((project) => React.createElement('button', { key: project.id, style: Object.assign({}, inlineTab, usageProject === project.id ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject(project.id) }, project.title)))
             : null,
           usageFailureWarning,
-          usage && usage.indexedSessions > 0 ? React.createElement(UsageForecast, { usage, project: usageProject }) : null,
           usage && usage.indexedSessions > 0
             ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: Object.assign({}, displaySurface, { padding: '12px', borderRadius: '9px' }) },
                 React.createElement('div', { 'data-testid': 'usage-region-header', className: 'dshsvc-usage-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
@@ -6871,7 +6833,7 @@
                         },
                       }, translate(`usage.range.tab.${rangeId}`)))),
                     React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: `${svcButtonClass('neutral', 'sm')} dshsvc-usage-refresh`, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
-                React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', height: '180px', padding: '12px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
+                React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', gridTemplateRows: '164px', alignContent: 'center', boxSizing: 'content-box', height: '180px', padding: '24px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                   React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                     chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
                   React.createElement('div', { 'data-testid': 'usage-plot', style: { position: 'relative', height: '164px' } },
@@ -6916,6 +6878,7 @@
                     : (denominator === 0 ? 0 : Number(totals.cacheReadTokens || 0) / denominator)
                   return `${translate('usage.tooltip.date', { date: hoveredUsageSegment.date })}\n${translate('usage.tooltip.input', { value: Number(totals.inputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.output', { value: Number(totals.outputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.cache', { value: Number((totals.cacheReadTokens || 0) + (totals.cacheWriteTokens || 0)).toLocaleString() })}\n${translate('usage.tooltip.total', { value: formatTokenValue(totalValue) })}\n${translate('usage.tooltip.steps', { value: Number(totals.steps || 0).toLocaleString() })}\n${translate('usage.tooltip.hitRate', { value: (hitRate * 100).toFixed(1) + '%' })}`
                 })()) : null,
+                React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle }),
                 React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '10px' } },
                   summaryBlock('today', 'usage.today', todayTotals),
                   summaryBlock('range', `usage.range.${usageRange}`, rangeTotals)),
@@ -7708,8 +7671,6 @@
                           : visibleMaintenanceTab === 'subagent'
                             ? React.createElement(SubagentSection, null)
                             : React.createElement(SessionsSection, null))
-            : configTab === 'history'
-              ? React.createElement(ConfigHistory, { card, hint, sectionTitle })
             : configTab === 'notifications'
               ? React.createElement('div', { 'data-testid': 'config-notifications-page', style: Object.assign({}, card, features.taskNotifications === false ? { opacity: 0.55 } : {}) },
                   notificationBlock,

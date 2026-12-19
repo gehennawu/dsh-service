@@ -71,7 +71,6 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 - Maintenance groups Health diagnostics, Sessions, Skills, Backups and Restart, remembering the latest subpage.
 - Configuration groups feature switches, notifications and settings-navigation tabs, with drag / arrow ordering and visibility controls. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
-- **Configuration → Change history** lists the last 100 plugin configuration operations and switch changes in the current profile. Switches, subagent routing, settings navigation and quota cards show state, changed fields or list counts. Model and provider saves list only allowed field names; credential operations record only the action. No keys, raw requests or configuration text are stored. History is local to the profile, outside backup and restore, and falls back to memory if the directory is unknown or storage fails. It is not a complete system audit log or a rollback mechanism.
 
 ### Version and updates
 
@@ -106,7 +105,7 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 
 ### Model statistics
 
-**Usage trend and forecast** follows the project filter independently of the chart range. Input, output and cache read/write tokens are averaged over the seven complete calendar days ending yesterday. Missing days count as zero. With at least four active days, the average projects the seven days starting tomorrow. The preceding week must also have four active days to show a comparison. No extra requests are made, and no costs or remaining quota are inferred.
+The cards below the bar chart follow the project filter. The daily average divides the last seven complete days’ usage by seven, counting missing days as zero. The comparison shows “—” if the preceding seven days had zero usage. The third card defaults to month-to-date usage. Switch to today’s usage, cache hit rate, daily peak or top model. The browser remembers your choice. The monthly total includes today; the comparison uses an equal number of complete days in both months.
 
 ![Model statistics](./screenshots/model-usage_en.png)
 

@@ -16,7 +16,6 @@ import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
 import z from '@deepseek-ai/schemastery'
 import { createBackupIntegrity } from './backup-integrity.js'
-import { createConfigHistory } from './config-history.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes } from './session-routes.js'
 import { createQuotaRoutes } from './quota-routes.js'
@@ -2997,22 +2996,27 @@ function addUsageError(session, event, model) {
 
 function toolResultBlock(event) {
   if (event.type !== 'tool/result') return undefined
-  const content = event.data?.message?.content
+  const message = event.data?.message
+  if (message?.role === 'tool' || typeof message?.toolCallId === 'string') return message
+  const content = message?.content
   return Array.isArray(content) ? content.find((block) => block?.type === 'tool-result') : undefined
 }
 
-function toolFailureCode(tool, code, message) {
+function toolFailureCode(tool, code, message, isError) {
   const value = String(code || '').trim()
-  if (/ABORT|CANCEL/i.test(value) || /aborted|cancelled|canceled/i.test(message)) return undefined
+  if (/ABORT|CANCEL/i.test(value)) return undefined
+  // Only the terminal status line belongs to Bash; stdout may quote other exits or cancellation logs.
+  const exit = tool === 'bash' && message.match(/(?:^|\n)\[exit code:\s*(-?\d+)\]\s*$/i)
+  if (exit && Number(exit[1]) !== 0) return `EXIT_${exit[1]}`
+  if (!isError) return undefined
   if (value && value !== 'UNKNOWN' && value !== 'Error') return value
+  if (/^\s*(?:(?:AbortError|Error):\s*)?(?:(?:operation|request|tool call|the operation was)\s+)?(?:aborted|cancelled|canceled)\b/i.test(message)) return undefined
   if (/requires reading\b/i.test(message)) return 'FS_NOT_OBSERVED'
   if (/cannot read[^\n]*as an image/i.test(message)) return 'IMAGE_NOT_SUPPORTED'
   if (/old_string was not found/i.test(message)) return 'OLD_STRING_NOT_FOUND'
   if (/no such file or directory|path[^\n]*not found/i.test(message)) return 'PATH_NOT_FOUND'
   if (/file access denied|permission denied|EACCES/i.test(message)) return 'PERMISSION_DENIED'
   if (/timed out|timeout/i.test(message)) return 'TOOL_TIMEOUT'
-  const exit = message.match(/\[exit code:\s*(-?\d+)\]/i)
-  if (tool === 'bash' && exit) return `EXIT_${exit[1]}`
   return 'TOOL_ERROR'
 }
 
@@ -3029,8 +3033,7 @@ function toolFailureMessage(tool, code) {
 
 function addToolError(session, event) {
   let tool
-  let code
-  let message
+  let block
   if (event.type === 'tool/call') {
     if (session.toolCalls === undefined) session.toolCalls = {}
     session.toolCalls[String(event.data?.callId)] = String(event.data?.name || 'unknown')
@@ -3038,26 +3041,20 @@ function addToolError(session, event) {
   }
   if (event.type === 'tool/result') {
     if (event.surfaceOp !== 'append') return true
-    const block = toolResultBlock(event)
+    block = toolResultBlock(event)
     const callId = String(block?.toolCallId || '')
     tool = session.toolCalls?.[callId] || 'unknown'
     if (session.toolCalls !== undefined) delete session.toolCalls[callId]
-    const textBlock = Array.isArray(block?.content) ? block.content.find((item) => item?.type === 'text') : undefined
-    message = String(textBlock?.text || '')
-    const exitFailure = tool === 'bash' && /\[exit code:\s*-?\d+\]/i.test(message)
-    if (block?.isError !== true && !exitFailure) return true
-    code = toolFailureCode(tool, event.data?.error?.code, message)
-  } else if (event.type === 'tool/code-dispatch') {
+  } else if (event.type === 'tool/code-dispatch' || event.type === 'tool/ptc-dispatch') {
     tool = String(event.data?.name || 'unknown')
-    const textBlock = Array.isArray(event.data?.content) ? event.data.content.find((item) => item?.type === 'text') : undefined
-    message = String(textBlock?.text || '')
-    const exitFailure = tool === 'bash' && /\[exit code:\s*-?\d+\]/i.test(message)
-    if (event.data?.isError !== true && !exitFailure) return true
-    code = toolFailureCode(tool, undefined, message)
+    block = event.data
   } else {
     return false
   }
-  if (code === undefined || !recentErrorTime(event.time)) return true
+  if (!recentErrorTime(event.time)) return true
+  const text = Array.isArray(block?.content) ? block.content.findLast(item => item?.type === 'text')?.text : ''
+  const code = toolFailureCode(tool, event.data?.error?.code, String(text || ''), block?.isError === true)
+  if (code === undefined) return true
   if (session.toolErrors === undefined) session.toolErrors = {}
   const key = `${tool}|${code}`
   const current = session.toolErrors[key] || { key, tool, code, message: toolFailureMessage(tool, code), recentTimes: [] }
@@ -3332,6 +3329,20 @@ function usageSessionFailure(id, error, stage, stale) {
   return { id, code: failureCode, message, stale }
 }
 
+// Old folds left flat results in toolCalls. Avoid decoding the entire cold archive:
+// JSONL revisions include mtimeNs; opaque backends also have the call map and hour buckets.
+const TOOL_ERROR_VERSION = 1
+function needsToolReplay(previous, cutoff) {
+  if (!previous || previous.toolErrorVersion === TOOL_ERROR_VERSION) return false
+  if (Object.keys(previous.toolErrors || {}).length) return true
+  // The old fold created this map on the first tool/call, even for successful calls.
+  if (!previous.toolCalls) return false
+  const mtime = /^\d+:-?\d+:\d+:(\d{18,}):\d+(?::|$)/.exec(previous.revision)
+  if (mtime) return Number(mtime[1]) / 1e6 >= cutoff
+  const hour = usageHour(cutoff)
+  return Object.keys(previous.toolCalls || {}).length > 0 || Object.keys(previous.hours || {}).some(key => key >= hour)
+}
+
 async function refreshUsageIndex(ctx, dshHome, currentIndex) {
   const persistence = ctx.get('sessionPersistence')
   if (persistence == null || (typeof persistence.open !== 'function' && typeof persistence.readFrom !== 'function')) throw new Error('session-persistence-unavailable')
@@ -3393,8 +3404,9 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex) {
     const revision = revisionKey(record.revision)
     const previous = index.sessions[id]
     const isRebuild = previous?.rebuildPending === true
-    if (previous?.revision === revision && !isRebuild) continue
-    const fromSeq = isRebuild ? 0 : usageReadStart(previous)
+    const replayTools = !isRebuild && needsToolReplay(previous, recentCutoff)
+    if (previous?.revision === revision && !isRebuild && !replayTools) continue
+    const fromSeq = isRebuild || replayTools ? 0 : usageReadStart(previous)
     let stage = 'read'
     try {
       const read = await persistenceReadSlice(persistence, record.header, fromSeq)
@@ -3402,7 +3414,20 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex) {
       const events = usageReadEvents(read)
       stage = 'fold'
       const foldBase = isRebuild ? undefined : (previous === undefined ? undefined : structuredClone(previous))
-      const next = foldUsageEvents(ctx, record, foldBase, events, inheritedEventCount)
+      let fresh = events
+      if (replayTools) {
+        // Replace only tool state through the saved cursor. New events still go through
+        // the ordinary fold exactly once, including results for previously pending calls.
+        delete foldBase.toolCalls
+        delete foldBase.toolErrors
+        const start = usageReadStart(previous)
+        for (const event of events) {
+          if (event.seq >= inheritedEventCount && event.seq < start) addToolError(foldBase, event)
+        }
+        fresh = events.filter(event => event.seq >= start)
+      }
+      const next = foldUsageEvents(ctx, record, foldBase, fresh, inheritedEventCount)
+      next.toolErrorVersion = TOOL_ERROR_VERSION
       next.revision = revision
       delete next.rebuildPending
       index.sessions[id] = next
@@ -4826,7 +4851,7 @@ async function saveUnifiedConfig(dshHome, config) {
 // 统一配置写串行化（按 dshHome 分链）：读-改-写整个文件必须排队，否则两台设备
 // 同时首次迁移（并发 config-set）会在读旧快照后互相覆盖，丢失先写区块。
 const unifiedConfigWriteChains = new Map()
-function updateUnifiedConfigSection(dshHome, section, value, history) {
+function updateUnifiedConfigSection(dshHome, section, value) {
   const previous = unifiedConfigWriteChains.get(dshHome) ?? Promise.resolve()
   const result = previous.then(async () => {
     const current = await loadUnifiedConfig(dshHome)
@@ -4837,7 +4862,6 @@ function updateUnifiedConfigSection(dshHome, section, value, history) {
       updated[section] = value
     }
     await saveUnifiedConfig(dshHome, updated)
-    await history?.compare(section, current[section], updated[section])
     return updated
   })
   const tail = result.then(() => undefined, () => undefined)
@@ -5963,11 +5987,6 @@ function mountLoopbackRpc(ctx, dispatch) {
 
 function apply(ctx, featureConfig) {
   const dshHome = resolveDshHome()
-  const profileDir = ctx.get('profileContext')?.dir
-  const modelProfileDir = profileDir ?? process.env.DSH_PROFILE_DIR
-  // 历史只落到宿主明确提供的当前 Profile；无法确认归属时仅留内存。
-  const configHistory = createConfigHistory(typeof profileDir === 'string' && isAbsolute(profileDir) ? profileDir : null, DEFAULT_FEATURE_SETTINGS)
-  let observeFeatures = false
   let featureSettings = DEFAULT_FEATURE_SETTINGS
   const featureSettingsListeners = new Set()
   const publishFeatureSettings = () => {
@@ -5985,14 +6004,10 @@ function apply(ctx, featureConfig) {
   let configFeatureValue
   let fallbackGeneration = 0
   const refreshFeatureSettings = () => {
-    const previous = featureSettings
     const wasEnabled = featureSettings.mainModelFallback !== false
     const next = legacyFeatureValue ?? configFeatureValue
     featureSettings = next === undefined ? DEFAULT_FEATURE_SETTINGS : Object.assign({}, DEFAULT_FEATURE_SETTINGS, next)
     if (wasEnabled !== (featureSettings.mainModelFallback !== false)) fallbackGeneration++
-    if (observeFeatures) for (const key of Object.keys(DEFAULT_FEATURE_SETTINGS)) {
-      if (previous[key] !== featureSettings[key]) void configHistory.feature(key, featureSettings[key])
-    }
     publishFeatureSettings()
   }
   const readFeatureConfig = (config) => {
@@ -6050,7 +6065,6 @@ function apply(ctx, featureConfig) {
     adoptFeatureConfig(featureConfig)
     ctx.on('loader/volatile-update', () => adoptFeatureConfig(featureConfig))
   }
-  observeFeatures = true
   // 进程运行环境在生命周期内不变：挂载时探测一次，version RPC 与升级分支共用。
   const runtimeEnv = detectRuntimeEnv()
   const permissionPlans = new Map()
@@ -6109,6 +6123,7 @@ function apply(ctx, featureConfig) {
   const quotaThrottle = createQuotaThrottle()
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
+  const modelProfileDir = ctx.get('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
   const workbenchStore = createWorkbenchStore(typeof modelProfileDir === 'string' && modelProfileDir !== '' ? modelProfileDir : join(dshHome, 'dsh-service-model-config', 'legacy'))
   const providerAvailability = createProviderAvailability(workbenchStore)
   const notifyProviderAvailability = () => ctx.emit('llm/adapters-updated')
@@ -6189,9 +6204,7 @@ function apply(ctx, featureConfig) {
       const outcome = await work(current)
       if (outcome?.save === false) return outcome.value
       await saveSubagentRoute(dshHome, current)
-      const previous = subagentRouteRef.current
       subagentRouteRef.current = current
-      await configHistory.compare('subagent', previous, current)
       return outcome.value
     })
     subagentRouteWrites = result.then(() => undefined, () => undefined)
@@ -7080,7 +7093,6 @@ function apply(ctx, featureConfig) {
         return fileEditorFailure(fileEditorErrorCode(error))
       }
     } },
-    'config-history': { handle: async () => ({ ok: true, value: await configHistory.list() }) },
     'config-get': { handle: async (payload) => {
       try {
         const config = await loadUnifiedConfig(dshHome)
@@ -7111,7 +7123,7 @@ function apply(ctx, featureConfig) {
             return { ok: false, error: 'invalid-section-value' }
           }
         }
-        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized, configHistory)
+        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized)
         return { ok: true, value: updated[section] ?? null }
       } catch (error) {
         return rpcTechnicalFailure(error)
@@ -7161,11 +7173,9 @@ function apply(ctx, featureConfig) {
 
   const dispatchEndpoint = createRpcDispatcher({ endpoints: rpcEndpoints, featureEnabled, logger: ctx.logger })
   // 只接受额度时区端点的上下文；usage 的固定偏移不能覆盖额度的 IANA 时区规则。
-  const dispatchRpc = async (endpoint, payload) => {
+  const dispatchRpc = (endpoint, payload) => {
     if (endpoint === 'quota' || endpoint === 'quota-reset-card' || endpoint === 'health') rememberQuotaClientOffset(payload)
-    const result = await dispatchEndpoint(endpoint, payload)
-    if (result.ok) await configHistory.success(endpoint, result.value, payload)
-    return result
+    return dispatchEndpoint(endpoint, payload)
   }
   // Always bind HTTP routes to the WebServer dependency's lifetime, regardless of startup order.
   ctx.inject(['webServer'], (webCtx) => {

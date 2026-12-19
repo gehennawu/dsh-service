@@ -726,6 +726,67 @@ test('usage RPC groups UTC-hour buckets into the browser local calendar day', as
   assert.equal(cached.value.days['2026-08-20'].totals.inputTokens, 100)
 })
 
+test('usage repairs flat tool results once without replaying tokens or inherited failures', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-tool-repair-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const file = join(dshHome, 'dsh-service-usage-index.json')
+  const now = Date.now()
+  const events = []
+  const push = (type, data) => events.push({ type, seq: events.length, time: now, surfaceOp: 'append', data })
+  const result = (name, text, code) => {
+    const callId = `call-${events.length}`
+    push('tool/call', { callId, name })
+    push('tool/result', { message: { role: 'tool', toolCallId: callId, isError: !!code, content: [{ type: 'text', text }] }, error: code ? { code } : undefined })
+  }
+  result('read', 'inherited', 'PARENT')
+  push('assistant/message', { usage: { inputTokens: 13 } })
+  result('edit', 'private-path', 'FS_EDIT_NOT_FOUND')
+  result('bash', 'cancelled: 0, timeout tests\n[exit code: 1]')
+  result('bash', '[exit code: 4]\n[exit code: 0]')
+  result('bash', 'aborted', 'ABORT_ERR')
+  push('tool/ptc-dispatch', { name: 'read', isError: true, error: { code: 'FS_NOT_FOUND' }, content: [] })
+  const reads = []
+  const persistence = {
+    listSnapshots: async () => [{ header: { id: 's', createdAt: now, cwd: '/workspace/project' }, revision: String(events.length) }],
+    readFrom: async (_, start) => { reads.push(start); return { inheritedEventCount: 2, events: events.slice(start) } },
+  }
+  const refresh = () => createHost({ services: { sessionPersistence: persistence }, env: { DSH_HOME: dshHome } }).handler('usage-refresh', {})
+  const check = (res) => {
+    assert.equal(res.ok, true)
+    assert.equal(res.value.totals.inputTokens, 13)
+    assert.deepEqual(res.value.errors.tools.map(e => [e.key, e.count]), [['bash|EXIT_1', 1], ['edit|FS_EDIT_NOT_FOUND', 1], ['read|FS_NOT_FOUND', 1]])
+  }
+  check(await refresh())
+  const index = JSON.parse(await readFile(file, 'utf8'))
+  delete index.sessions.s.toolErrorVersion
+  delete index.sessions.s.toolErrors
+  index.sessions.s.toolCalls = { 'call-3': 'edit' }
+  await writeFile(file, JSON.stringify(index))
+  check(await refresh())
+  check(await refresh())
+  assert.deepEqual(reads, [0, 0])
+  assert.doesNotMatch(await readFile(file, 'utf8'), /private-path|call-3/)
+
+  // An unreadable replay must keep the cursor and retry even after restart.
+  await writeFile(file, JSON.stringify(index))
+  const read = persistence.readFrom
+  persistence.readFrom = async () => { throw new Error('unavailable') }
+  const failed = await refresh()
+  assert.equal(failed.value.failedSessions[0].stale, true)
+  assert.equal(failed.value.totals.inputTokens, 13)
+  persistence.readFrom = read
+  push('assistant/message', { usage: { inputTokens: 7 } })
+  const recovered = await refresh()
+  assert.equal(recovered.value.totals.inputTokens, 20)
+  assert.equal(recovered.value.errors.tools.length, 3)
+  const cursor = events.length
+  result('bash', '[exit code: 1]')
+  const incremental = await refresh()
+  assert.equal(incremental.value.errors.tools.find(item => item.key === 'bash|EXIT_1').count, 2)
+  assert.equal(incremental.value.totals.inputTokens, 20)
+  assert.deepEqual(reads, [0, 0, 0, cursor])
+})
+
 test('usage RPC groups direct and code-dispatched tool failures inside the 48-hour window without persisting paths', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-tool-errors-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -11282,31 +11343,6 @@ test('file-write guards the version, fenced by sandbox policy, and broadcasts th
   assert.equal(readOnlyRead.ok, true)
   assert.deepEqual(await readOnlyHost.handler('file-write', { address: fileAddress('note.md'), text: 'nope\n', version: readOnlyRead.value.version }), { ok: false, error: 'file-forbidden' })
   assert.equal(await readFile(join(readOnlyWorkspace, 'note.md'), 'utf8'), 'keep\n')
-})
-
-test('configuration history persists only completed changes, redacts names and ignores unchanged saves', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-history-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const options = { env: { DSH_HOME: dir }, services: { profileContext: { dir } }, settingsKind: 'forms', featureSettings: { modelUsage: true } }
-  const host = createHost(options)
-  t.after(host.dispose)
-  const list = async () => (await host.handler('config-history', {})).value.items
-  assert.deepEqual(await list(), [])
-  await host.handler('config-set', { section: 'unknown', value: 'PRIVATE' })
-  await host.pushVolatileConfig({ modelUsage: false })
-  const payload = { section: 'quotaCards', value: { order: ['PRIVATE'], hidden: [] } }
-  await Promise.all([host.handler('config-set', payload), host.handler('config-set', payload)])
-  assert.equal((await host.handler('subagent-route-save', { mode: 'follow' })).ok, true)
-  const items = await list()
-  assert.deepEqual(items.map((item) => item.kind), ['subagent', 'quotaCards', 'feature'])
-  assert.deepEqual(items[1].changes.find((item) => item.field === 'order'), { field: 'order', before: 0, after: 1 })
-  assert.equal(items[2].enabled, false)
-  const file = join(dir, 'dsh-service-config-history.json')
-  assert.equal((await stat(file)).mode & 0o777, 0o600)
-  assert.doesNotMatch(await readFile(file, 'utf8'), /PRIVATE/)
-  const again = createHost(options)
-  t.after(again.dispose)
-  assert.deepEqual((await again.handler('config-history', {})).value.items, items)
 })
 
 test('unified config：统一配置文件读写、白名单校验与单功能隔离更新', async (t) => {

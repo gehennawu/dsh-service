@@ -215,7 +215,7 @@ function createRenderer(rpcCall, options = {}) {
       const hooks = hookState.get(currentComponent) || []
       hookState.set(currentComponent, hooks)
       const index = hookCursor++
-      if (!(index in hooks)) hooks[index] = initial
+      if (!(index in hooks)) hooks[index] = typeof initial === 'function' ? initial() : initial
       return [hooks[index], (value) => {
         hooks[index] = typeof value === 'function' ? value(hooks[index]) : value
         scheduleRender()
@@ -2190,10 +2190,33 @@ test('usage forecast follows the selected project without new requests or counti
   renderer.findButton('模型统计').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('usage-forecast').props['data-status'], 'ready')
+  const region = renderer.findByTestId('usage-statistics-region')
+  const order = region.children.map(child => child?.props?.['data-testid'])
+  assert.ok(order.indexOf('usage-chart') >= 0 && order.indexOf('usage-forecast') > order.indexOf('usage-chart'))
+  assert.ok(order.indexOf('usage-forecast') < order.indexOf('usage-model-list'))
+  assert.equal(renderer.findByTestId('usage-forecast').props.style.background, undefined)
+  const summary = renderer.findByTestId('usage-period-today').props.style
+  for (const id of ['average', 'comparison', 'extra']) {
+    const style = renderer.findByTestId('usage-trend-' + id).props.style
+    for (const key of ['background', 'border', 'borderRadius', 'padding']) assert.equal(style[key], summary[key])
+  }
   const count = calls.length
+  const selector = () => renderer.findByTestId('usage-trend-selector')
+  assert.equal(selector().props.value, 'month')
+  assert.equal(renderer.hasTest('usage-trend-help'), false)
+  assert.doesNotMatch(renderer.text(), /未来 7 天预测|用量趋势/)
+  assert.equal(renderer.hasTest('usage-trend-info'), false)
+  assert.match(nodeText(renderer.findByTestId('usage-trend-comparison')), /较上周（\d\d\.\d\d – \d\d\.\d\d）/)
+  selector().props.onChange({ target: { value: 'today' } })
+  await renderer.flush()
+  assert.equal(renderer.hasTest('usage-trend-help'), false)
+  assert.equal(globalThis.localStorage.getItem('dsh-service-usage-trend-metric'), 'today')
+  assert.match(nodeText(renderer.findByTestId('usage-trend-extra')), /175%/)
   renderer.findButton('Sample').props.onClick()
   await renderer.flush()
-  assert.equal(renderer.findByTestId('usage-forecast').props['data-status'], 'insufficient')
+  assert.equal(renderer.findByTestId('usage-forecast').props['data-status'], 'ready')
+  assert.equal(selector().props.value, 'today')
+  assert.doesNotMatch(nodeText(renderer.findByTestId('usage-trend-extra')), /175%/)
   assert.equal(calls.length, count)
 })
 
@@ -2824,35 +2847,6 @@ test('quota windows at high usage no longer surface as overview attention items'
   assert.match(renderer.text('settings.section'), /所有系统运行正常/)
 })
 
-test('configuration history loads on demand, retries, shows safe changes and pages older entries', async () => {
-  let reads = 0
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint !== 'config-history') return { ok: false, error: 'offline' }
-    if (++reads === 1) throw new Error('offline')
-    const items = [{ at: 1000, kind: 'feature', feature: 'modelUsage', enabled: false },
-      { at: 999, kind: 'subagent', changes: [{ field: 'mode', before: 'inherit', after: 'follow' }] },
-      ...Array.from({ length: 19 }, () => ({ at: 900, kind: 'credential' }))]
-    return { ok: true, value: { items, persistent: false, limit: 100 } }
-  })
-  await renderer.load()
-  renderer.findButton('配置').props.onClick()
-  await renderer.flush()
-  assert.equal(reads, 0)
-  renderer.findByTestId('config-tab-history').props.onClick()
-  await renderer.flush()
-  assert.match(renderer.text(), /无法读取记录/)
-  renderer.findButton('刷新记录').props.onClick()
-  await renderer.flush()
-  assert.match(renderer.text(), /开启 → 关闭/)
-  assert.match(renderer.text(), /初始（不干预） → 跟随主模型/)
-  assert.match(renderer.text(), /仅保留本次运行/)
-  assert.equal(renderer.findAllByTestIdPrefix('history-item').length, 20)
-  renderer.findButton('显示更多').props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.findAllByTestIdPrefix('history-item').length, 21)
-  assert.equal(reads, 2)
-})
-
 test('configuration page aggregates features and notifications without subpage memory', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
@@ -2868,6 +2862,7 @@ test('configuration page aggregates features and notifications without subpage m
   await renderer.flush()
   // 恒开在「功能」子页，无记忆；分组标题渲染。
   assert.equal(renderer.findByTestId('config-tab-features').props['aria-selected'], 'true')
+  assert.equal(renderer.hasTest('config-tab-history'), false)
   assert.match(renderer.text('settings.section'), /运行与观测/)
   assert.match(renderer.text('settings.section'), /交互/)
   // v0.39 页面头部：标题随当前页切换，描述一行呈现（text() 只认槽名，节点文本用展平器）。
@@ -2886,7 +2881,7 @@ test('configuration page aggregates features and notifications without subpage m
     return out
   }
   assert.match(flattenNode(header), /配置/)
-  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签，查看配置变更记录/)
+  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签管理。/)
   // 切到「通知」子页；任务通知功能关闭时页面保留并置灰标注。
   await renderer.findByTestId('config-tab-notifications').props.onClick()
   await renderer.flush()

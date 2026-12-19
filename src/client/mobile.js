@@ -321,7 +321,7 @@ html[data-dshsvc-mobile] [data-testid="sessions-search-row"] > label { flex: 0 0
   html[data-dshsvc-mobile] [data-testid="sessions-search-row"]:has(> label:nth-of-type(2)) > div[data-testid="sessions-search-field"] { flex: 1 1 100% !important; }
 }
 html[data-dshsvc-mobile] [data-testid="usage-statistics-region"] { padding: 8px !important; }
-html[data-dshsvc-mobile] [data-testid="usage-chart"] { padding: 8px 8px 2px !important; }
+html[data-dshsvc-mobile] [data-testid="usage-chart"] { padding: 18px 8px 2px !important; }
 html[data-dshsvc-mobile] [data-testid^="usage-summary-"] { column-gap: 8px !important; }
 html[data-dshsvc-mobile] [data-testid^="usage-summary-"] > span { white-space: nowrap !important; }
 html[data-dshsvc-mobile] [data-testid^="usage-summary-"] > span:last-child {
