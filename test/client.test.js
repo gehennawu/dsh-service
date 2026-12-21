@@ -19060,10 +19060,7 @@ test('models page live test requires an explicit confirmation with content, budg
   const intervals = []
   const { calls, rpc } = models3Fixture({
     'models3-test-preview': (payload) => ({ ok: true, value: { planId: 'plan-test-' + payload.modelId, text: 'ping', system: 'Reply with OK.', maxTokens: 30000, timeoutMs: 120000, mayCharge: true, scope: 'basic-text-call' } }),
-    'models3-test-commit': () => ({ ok: true, value: { ok: commitOk, availability: {
-      total: commitOk ? 1 : 2, successes: 1, successRate: commitOk ? 100 : 50,
-      recent: [{ at: Date.now(), ok: commitOk, kind: 'call', durationMs: 150, category: 'timeout' }],
-    } } }),
+    'models3-test-commit': () => ({ ok: true, value: { ok: commitOk, durationMs: 150, failure: commitOk ? undefined : { code: 'TIMEOUT' } } }),
   })
   const renderer = createRenderer(rpc)
   globalThis.window.setInterval = (callback) => { intervals.push(callback); return intervals.length }
@@ -19088,8 +19085,8 @@ test('models page live test requires an explicit confirmation with content, budg
     renderer.findByTestId('model-plan-confirm').props.onClick()
     await settle(renderer)
     assert.deepEqual(models3Calls(calls, 'models3-test-commit')[0].payload, { planId: 'plan-test-m1' })
-    assert.match(renderer.text('settings.section'), /基础文本调用成功/)
-    assert.match(nodeText(renderer.findByTestId('model-history-rate')), /100%/)
+    assert.match(renderer.text('settings.section'), /基础文本调用成功.*150 ms/)
+    assert.equal(renderer.hasTest('model-route-history'), false)
     // 失败结果必须显式报告为失败，不伪装成功。
     commitOk = false
     renderer.findByTestId('model-test-m1').props.onClick()
@@ -19097,10 +19094,7 @@ test('models page live test requires an explicit confirmation with content, budg
     renderer.findByTestId('model-plan-confirm').props.onClick()
     await settle(renderer)
     assert.equal(models3Calls(calls, 'models3-test-commit').length, 2)
-    assert.match(nodeText(renderer.findByTestId('model-history-rate')), /50%/)
-    assert.match(nodeText(renderer.findByTestId('model-route-history-cpa')), /50%/)
-    assert.match(nodeText(renderer.findByTestId('model-history-recent')), /150 ms.*超时/)
-    assert.match(renderer.text('settings.section'), /基础文本调用失败或未完成/)
+    assert.match(renderer.text('settings.section'), /基础文本调用失败或未完成.*150 ms.*TIMEOUT/)
     // 窄行（只有 id）同样先确认；行测试按 item.id 发起。
     renderer.findByTestId('model-test-m2').props.onClick()
     await settle(renderer)

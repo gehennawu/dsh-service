@@ -31,7 +31,6 @@ import * as nodeModule from 'node:module'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { brotliDecompress, gunzip } from 'node:zlib'
 import https from 'node:https'
-import { normalizeProviderHistoryMap } from './provider-availability.js'
 
 /** 宿主包名（只用于锚点校验；DSH 由宿主安装，不作为插件依赖打包）。 */
 const DSH_PACKAGE = '@deepseek-ai/dsh'
@@ -1731,7 +1730,7 @@ export function piRecordsForRoute(piIndex, route) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function emptyWorkbenchSidecar() {
-  return { schemaVersion: WORKBENCH_SIDECAR_VERSION, providers: {}, removed: {}, bindings: {}, validations: {}, undo: {}, recovery: {}, availabilityHistory: {} }
+  return { schemaVersion: WORKBENCH_SIDECAR_VERSION, providers: {}, removed: {}, bindings: {}, validations: {}, undo: {}, recovery: {} }
 }
 
 /** 读侧车：缺文件/非法 JSON/schemaVersion 不匹配/分区非对象 → 整体 fail-closed 为空仓。 */
@@ -1743,8 +1742,6 @@ export async function loadWorkbenchSidecar(dshHome) {
     for (const key of ['providers', 'removed', 'bindings', 'validations', 'undo', 'recovery', 'disabledProviders', 'disabledModels']) {
       if (isPlainObject(raw[key])) restored[key] = raw[key]
     }
-    // 历史记录不是配置：旧版没有这个分区，坏数据也按白名单清洗后读取。
-    restored.availabilityHistory = normalizeProviderHistoryMap(raw.availabilityHistory)
     return restored
   } catch (_) {
     return emptyWorkbenchSidecar()

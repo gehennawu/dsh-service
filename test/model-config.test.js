@@ -580,7 +580,7 @@ test('new Profile editor: runtime test requires valid successful finish and uses
     assert.equal(requested.model, 'two'); assert.deepEqual(requested.messages[0].content, [{ type: 'text', text: 'ping' }]); assert.equal(requested.maxTokens, 30000)
   }
 })
-test('model test records sanitized upstream failure and finish reason', async () => {
+test('model test returns sanitized upstream failure and finish reason without persistence', async () => {
   const env = host()
   env.services.llm = { stream: async function* () { yield { type: 'finish', reason: { kind: 'error', failure: { code: 'UPSTREAM_ERROR', status: 404, message: 'Unknown model; authorization=Bearer sk-secret123 https://gateway.example?key=private' } } } } }
   const opened = await env.open()
@@ -593,7 +593,7 @@ test('model test records sanitized upstream failure and finish reason', async ()
   assert.equal(result.value.failure.stage, 'stream')
   assert.equal(JSON.stringify(result).includes('sk-secret123'), false)
   assert.equal(JSON.stringify(result).includes('gateway.example'), false)
-  assert.deepEqual(env.state.validations.relay.failure, result.value.failure)
+  assert.equal(env.state.validations?.relay, undefined)
 })
 
 test('new Profile editor: default key replacement uses new independent reference and retains existing credential', async () => {

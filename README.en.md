@@ -201,7 +201,7 @@ System cleanup keeps **Plugin storage ranking** collapsed at the bottom (sortabl
 
 ### Model configuration
 
-**Availability history** summarizes confirmed model call tests across models on each provider. It keeps up to 64 providers and 20 tests per provider. Details show the latest 10 results, success rate, latency, failure categories and the first success after a failure. No background checks run. Test success is not uptime, and manual tests may still incur charges.
+Manual model tests require confirmation and may incur charges. The page shows the current result, duration and any failure details without saving a test history.
 
 ![Model configuration](./screenshots/model-configuration_en.png)
 
