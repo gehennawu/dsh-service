@@ -173,10 +173,13 @@
           // 累计行「独占一行」的 flex:0 0 100% 只在 0.1.6 的 dock 行形态下声明（后代选择
           // 器，穿透槽位 wrapper 的 display:contents 依然命中）；老宿主上这条 dock 行不存在，
           // 累计行回到列布局的内容高（单行），不再被撑成整座容器那么高。
-          '[class*="uV2eYG_dock"] [data-dsh-service-subagent-models-dock]{flex:0 0 100%}',
-          '[data-dsh-service-subagent-models-dock]::before{content:"";display:inline-block;width:5px;height:5px;margin:0 7px 2px 0;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)}',
+          '[class*="uV2eYG_dock"] [data-dsh-service-subagent-row]{flex:0 0 100%}',
           '@media(pointer:coarse){[data-dsh-service-subagent-models-dock]{min-height:32px}}',
-          '[data-dsh-service-subagent-models-dock]:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:2px}',
+          '[data-dsh-service-subagent-models-dock]{background:transparent;border-radius:6px;text-decoration:none}',
+          '[data-dsh-service-subagent-models-dock]:is(:hover,:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
+          '[data-dsh-service-subagent-open]{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}',
+          '[data-dsh-service-subagent-open]::after{content:"";position:absolute;inset:0}',
+          '[data-dsh-service-subagent-entry]:is(:hover,:focus-within){background:var(--dsw-alias-interactive-bg-hover)}',
           // 老宿主（0.1.5-rc.1/rc.2）下累计行若仍声称占满 100% 会出 issue #3 的空白：
           // 官方聊天包把统计胶囊（order 0）与累计行（order 60）注册在**同一个**
           // conversation.composer.dock 槽位，该槽位当时渲染为 uV2eYG_root 的子项，而
@@ -1125,15 +1128,15 @@
         )
       }
 
-      function renderAgentQuota(record, translate) {
-        const row = quotaStore.getSnapshot().providers?.find((item) => item.provider === record.provider)
+      function renderAgentQuota(provider, models, translate) {
+        const row = quotaStore.getSnapshot().providers?.find((item) => item.provider === provider)
         if (!row?.adapted || row.enabled === false) return translate('subagent.dock.unsupported')
         const windows = row.windows ?? []
-        const family = row.kind === 'cliproxy' ? inferModelFamily(record.model) : null
-        const realm = inferModelRealm(record.model)
-        const matched = windows.filter((item) => family ? windowMatchesFamily(item, family)
-          : realm && item.kindKey === 'realm-daily-tokens' && String(item.label).trim().toLowerCase() === realm)
-        const visible = family || matched.length ? matched : windows
+        const families = row.kind === 'cliproxy' ? models.map(inferModelFamily).filter(Boolean) : []
+        const realms = models.map(inferModelRealm).filter(Boolean)
+        const matched = windows.filter((item) => families.length ? families.some((family) => windowMatchesFamily(item, family))
+          : item.kindKey === 'realm-daily-tokens' && realms.includes(String(item.label).trim().toLowerCase()))
+        const visible = families.length || matched.length ? matched : windows
         return React.createElement('div', null,
           row.refreshing ? translate('quota.refreshing') : row.errorCode ? translate(visible.length ? 'subagent.dock.stale' : 'subagent.dock.quotaFailed') : !visible.length ? translate('subagent.dock.noQuota') : null,
           ...visible.map((item) => renderQuotaWindowRow(item, translate, null, true)))

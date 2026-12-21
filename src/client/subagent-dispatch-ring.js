@@ -103,6 +103,7 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
         const translate = useTranslation()
         const [snapshot, setSnapshot] = useState(null)
         const [expanded, setExpanded] = useState(null)
+        const [failedChild, setFailedChild] = useState(null)
         const dialog = React.useRef(null)
         const triggerRef = React.useRef(null)
         const records = snapshot?.sessionId === props.sessionId ? snapshot?.records ?? [] : []
@@ -111,7 +112,12 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
         const [, setQuota] = useState(null)
         const [quotaState, setQuotaState] = useState('loading')
         const showQuota = open && quotaEnabled()
-        const providers = JSON.stringify([...new Set(records.map((row) => row.provider))].sort())
+        const modelsByProvider = new Map()
+        if (showQuota) for (const { provider, model } of entries) {
+          if (!modelsByProvider.has(provider)) modelsByProvider.set(provider, [])
+          modelsByProvider.get(provider).push(model)
+        }
+        const providers = JSON.stringify([...modelsByProvider.keys()].sort())
         useEffect(() => {
           if (!open) return
           dialog.current?.showModal?.()
@@ -302,20 +308,34 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
             if (typeof unsubscribeVisibility === 'function') unsubscribeVisibility()
           }
         }, [props.sessionId, open])
-        useEffect(() => { setExpanded(null) }, [props.sessionId])
+        useEffect(() => { setExpanded(null); setFailedChild(null) }, [props.sessionId])
         if (!entries.length) return null
-        const text = `${translate('subagent.dock.label')}${subagentRouteListText(entries)}`
+        const text = subagentRouteListText(entries)
         const h = React.createElement
         const title = translate('subagent.dock.details')
-        const close = () => setExpanded(null)
+        const close = () => { setExpanded(null); setFailedChild(null) }
+        const workspace = open && ctx.get?.('uiWorkspace')
+        const openChild = (childId) => {
+          try {
+            // 未打开过的子会话可能不在会话列表中；支持地址的宿主按直接父子关系读取历史。
+            const target = typeof ctx.sessions?.subagentAddress === 'function'
+              ? ctx.sessions.subagentAddress(childId) ?? { parentSessionId: props.sessionId, childSessionId: childId, mode: 'unknown' }
+              : childId
+            workspace.openSession(target)
+            close()
+          } catch (_) { setFailedChild(childId) }
+        }
+        const secondary = { color: 'var(--dsw-alias-label-secondary)', fontSize: 12 }
+        const separator = '1px solid var(--dsw-alias-border-l1)'
+        const count = (value) => Number.isFinite(value) ? value.toLocaleString() : '—'
         const panel = open && h('dialog', {
           ref: dialog, 'data-testid': 'subagent-details', 'aria-label': title,
           onCancel: close, onClick: (event) => { if (event.target === event.currentTarget) close() },
           style: { margin: 'auto', padding: 0, width: 'min(420px, calc(100vw - 32px))', maxHeight: '70dvh', overflowY: 'auto',
             color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-specific-menu)', borderRadius: 12,
-            border: '1px solid var(--dsw-alias-border-inverted)', boxShadow: 'var(--dsw-shadow-lv3)',
+            border: separator, boxShadow: 'var(--dsw-shadow-lv3)',
             textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 13, lineHeight: '20px' },
-        }, h('div', { style: { position: 'sticky', top: 0, background: 'var(--dsw-specific-menu)', padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+        }, h('div', { style: { position: 'sticky', top: 0, zIndex: 1, background: 'var(--dsw-specific-menu)', padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
           h('strong', null, `${title} · ${records.length}`),
           h('button', { type: 'button', onClick: close, 'data-testid': 'subagent-close', 'aria-label': translate('subagent.dock.close'),
             style: { background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer', fontSize: 20, width: 32, height: 32 } }, '×')),
@@ -323,19 +343,35 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
         ...[...records].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running')).map((row) => {
           const ms = row.elapsedMs
           const elapsed = ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
-          const count = (value) => Number.isFinite(value) ? value.toLocaleString() : '—'
-          return h('section', { key: row.childId, style: { padding: '12px 14px', borderTop: '1px solid var(--dsw-alias-border-inverted)' } },
-            h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
-              h('strong', null, [row.name || row.childId, row.label].filter(Boolean).join(' · ')),
-              h('span', { style: { flexShrink: 0 } }, translate(`subagent.dock.${row.status || 'unknown'}`))),
-            h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, subagentRouteListText([row])),
-            h('div', null, `${translate('subagent.dock.elapsed')} ${elapsed} · ${count(row.totalTokens)} tok`),
-            h('div', null, `${translate('usage.input')} ${count(row.inputTokens)} · ${translate('usage.output')} ${count(row.outputTokens)}`),
-            showQuota && h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, translate('subagent.dock.quota')),
-            showQuota && (quotaState === 'loading' ? translate('quota.refreshing') : quotaState === 'failed' ? translate('subagent.dock.quotaFailed') : renderAgentQuota(row, translate)))
-        }))
+          const statusColor = row.status === 'running' ? 'var(--dsw-alias-brand-text)' : row.status === 'error' ? 'var(--dsw-alias-state-error-primary)' : secondary.color
+          const name = row.name || row.childId
+          const label = row.label && row.label !== name ? `${name} · ${row.label}` : name
+          const canOpen = typeof workspace?.openSession === 'function' && typeof row.childId === 'string' && row.childId.trim() && row.childId !== props.sessionId
+          return h('section', { key: row.childId, 'data-dsh-service-subagent-entry': canOpen || undefined,
+            style: { position: 'relative', padding: '8px 14px', borderTop: separator } },
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8 } },
+              h('strong', { style: { flex: 1, minWidth: 0 } }, canOpen ? h('button', {
+                type: 'button', 'data-dsh-service-subagent-open': true, 'data-testid': `subagent-open-${row.childId}`,
+                title: translate('subagent.dock.open'), 'aria-label': `${translate('subagent.dock.open')} · ${label}`,
+                onClick: () => openChild(row.childId),
+              }, h('span', { style: { minWidth: 0 } }, label),
+              h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, style: { flexShrink: 0, color: secondary.color } },
+                h('path', { d: 'M6 3.5 10.5 8 6 12.5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))) : label),
+              h('span', { style: { color: statusColor, maxWidth: '45%' } }, translate(`subagent.dock.${row.status || 'unknown'}`)),
+              h('span', { style: { ...secondary, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }, title: translate('subagent.dock.elapsed') }, elapsed)),
+            failedChild && failedChild === row.childId && h('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary)' } }, translate('subagent.dock.openFailed')),
+            h('div', { style: secondary }, subagentRouteListText([row])),
+            (row.totalTokens != null || row.inputTokens != null || row.outputTokens != null) && h('div', { style: secondary },
+              [row.totalTokens != null && `${count(row.totalTokens)} tok`, row.inputTokens != null && `${translate('usage.input')} ${count(row.inputTokens)}`,
+                row.outputTokens != null && `${translate('usage.output')} ${count(row.outputTokens)}`].filter(Boolean).join(' · ')))
+        }),
+        showQuota && h('footer', { style: { padding: '10px 14px', borderTop: separator, display: 'grid', gap: 6, gridTemplateColumns: 'minmax(0, 1fr)' } },
+          h('strong', null, translate('subagent.dock.quota')),
+          quotaState === 'loading' ? translate('quota.refreshing') : quotaState === 'failed' ? translate('subagent.dock.quotaFailed') :
+            [...modelsByProvider].map(([provider, models]) => h('div', { key: provider },
+              h('div', { style: secondary }, provider), renderAgentQuota(provider, models, translate)))))
         // 挂输入卡下方 dock 行（conversation.composer.dock 槽位）：svcStyle 的
-        // `[class*="uV2eYG_dock"] [data-dsh-service-subagent-models-dock]{flex:0 0 100%}`
+        // `[class*="uV2eYG_dock"] [data-dsh-service-subagent-row]{flex:0 0 100%}`
         // 让本行在 0.1.6 dock 行（开 wrap，见 apply.js :has 规则）独占官方统计的下一行。
         // 这条 flex 不能写进行内样式：老宿主（0.1.5-rc.1/rc.2）上同槽位渲染为
         // uV2eYG_root（flex-direction:column）的子项，横向语义的 flex-basis:100% 在那里
@@ -344,13 +380,14 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
         // 第三行；order 后移让统计胶囊+圆环共占第一行（官方原位），本行居第二行。
         const trigger = h('button', {
           ref: triggerRef, type: 'button', title, 'aria-haspopup': 'dialog', 'aria-expanded': open,
+          'aria-label': `${translate('subagent.dock.label')}${text}`,
           onClick: () => setExpanded(open ? null : props.sessionId),
           'data-testid': 'subagent-models-dock',
           'data-dsh-service-subagent-models-dock': true,
           style: {
             boxSizing: 'border-box',
-            cursor: 'pointer', background: 'transparent', border: 0, fontFamily: 'inherit',
-            order: 1,
+            cursor: 'pointer', border: 0, fontFamily: 'inherit',
+            width: 'fit-content', minWidth: 0,
             textAlign: 'center',
             fontSize: '12px',
             lineHeight: '18px',
@@ -361,8 +398,15 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
             textOverflow: 'ellipsis',
             maxWidth: '100%',
           },
-        }, text)
-        return open ? h(React.Fragment, null, trigger, panel) : trigger
+        }, h('svg', {
+          width: 16, height: 16, 'aria-hidden': true, 'data-icon': 'dsw-icon-agents-outline-regular',
+          style: { display: 'inline-block', verticalAlign: 'middle', marginRight: 4 },
+        }, h('use', { href: '#dsw-icon-agents-outline-regular' })), text)
+        // 只有布局容器占整行；按钮的悬停、焦点和点击范围均随文字收缩。
+        return h('div', {
+          'data-dsh-service-subagent-row': true, 'data-testid': 'subagent-models-row',
+          style: { display: 'flex', justifyContent: 'center', order: 1, minWidth: 0, maxWidth: '100%' },
+        }, trigger, panel)
       }
   return { SubagentModelsDock }
 }

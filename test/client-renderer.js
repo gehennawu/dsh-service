@@ -650,6 +650,7 @@ export function createRenderer(rpcCall, options = {}) {
           return () => handlers.delete(handler)
         },
         sessions: {
+          subagentAddress: options.subagentAddress,
           list: {
             getSnapshot: () => sessionSnapshot,
             subscribe(listener) {

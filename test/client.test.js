@@ -9623,6 +9623,8 @@ test('subagent details: separate agents, shared provider quota, live refresh, te
   assert.match(renderer.text(slot), /刷新中/)
   await renderer.advanceTimer(800)
   assert.match(renderer.text(slot), /alpha.*运行中.*beta.*已完成.*1:05.*14 tok.*11.*3.*\$18\.50/s)
+  assert.equal(renderer.text(slot).split('$18.50').length, 2)
+  assert.match(renderer.text(slot), /beta.*渠道共享额度.*test.*\$18\.50/s)
   assert.equal(queries.filter((items) => items.join() === 'test').length, 2)
   assert.ok(renderer.pendingTimerDelays().includes(2000))
   // 展开详情存在活动派发：保留 2 秒指标刷新。
@@ -9655,6 +9657,80 @@ test('subagent details: separate agents, shared provider quota, live refresh, te
   assert.equal(renderer.hasTest('subagent-details'), false)
   assert.equal(waits[1].signal.aborted, true)
   assert.equal(renderer.pendingTimerDelays().includes(2000), false)
+})
+
+test('subagent details: open the selected child by parent address and keep dialog on failure', async () => {
+  const slot = 'conversation.composer.dock'
+  const opened = []
+  const records = ['a', 'b', 'session-1'].map(childId => ({ childId, name: 'worker', provider: 'test', model: 'm', status: 'completed' }))
+  const renderer = createRenderer(async (_, endpoint) => endpoint === 'subagent-dispatches'
+    ? { ok: true, value: { records } } : { ok: false }, {
+    subagentAddress: () => undefined,
+    services: { uiWorkspace: { openSession(target) {
+      if (target.childSessionId === 'a') throw new Error('unavailable')
+      opened.push(target)
+    } } },
+  })
+  await renderer.load()
+  renderer.mount(slot)
+  await renderer.flush()
+  renderer.findByTestId('subagent-models-dock').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('subagent-open-session-1'), false)
+  renderer.findByTestId('subagent-open-a').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(slot), /无法打开此会话/)
+  renderer.findByTestId('subagent-open-b').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(opened, [{ parentSessionId: 'session-1', childSessionId: 'b', mode: 'unknown' }])
+  assert.equal(renderer.hasTest('subagent-details'), false)
+})
+
+test('subagent details: reuse a known address or pass the id on older hosts', async () => {
+  const address = { parentSessionId: 'session-1', childSessionId: 'running-child', mode: 'continuable' }
+  for (const known of [address, undefined]) {
+    const opened = []
+    const records = [{ childId: address.childSessionId, provider: 'test', model: 'm', status: 'running' }]
+    const renderer = createRenderer(async (_, endpoint) => endpoint === 'subagent-dispatches'
+      ? { ok: true, value: { records } } : { ok: false }, {
+      subagentAddress: known && (() => known),
+      services: { uiWorkspace: { openSession(target) { opened.push(target) } } },
+    })
+    await renderer.load()
+    renderer.mount('conversation.composer.dock')
+    await renderer.flush()
+    renderer.findByTestId('subagent-models-dock').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('subagent-open-running-child').props.onClick()
+    await renderer.flush()
+    assert.deepEqual(opened, [known ?? address.childSessionId])
+    assert.equal(renderer.pendingTimerDelays().includes(2000), false)
+  }
+})
+
+test('subagent details: one footer per session, with distinct channels and matching model windows', async () => {
+  const slot = 'conversation.composer.dock'
+  const records = [['cpa', 'gpt-5'], ['cpa', 'claude-sonnet'], ['cpa', 'gpt-5'], ['other', 'model']]
+    .map(([provider, model], i) => ({ provider, model, childId: `agent-${i}`, status: 'running' }))
+  const renderer = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'subagent-dispatches') return { ok: true, value: { records } }
+    if (endpoint === 'quota') return { ok: true, value: { providers: [
+      { provider: 'cpa', adapted: true, kind: 'cliproxy', windows: ['codex', 'claude', 'gemini'].map(id => ({ id, label: id, text: `${id}-balance` })) },
+      { provider: 'other', adapted: true, windows: [{ id: 'bal', label: 'Balance', text: 'other-balance' }] },
+    ] } }
+    throw new Error(endpoint)
+  })
+  await renderer.load()
+  renderer.mount(slot)
+  await renderer.flush()
+  renderer.findByTestId('subagent-models-dock').props.onClick()
+  await renderer.flush()
+  const text = renderer.text(slot)
+  assert.equal(renderer.hasTest('subagent-open-agent-0'), false)
+  assert.match(text, /agent-3.*渠道共享额度.*cpa.*codex-balance.*claude-balance.*other.*other-balance/s)
+  assert.equal(text.match(/渠道共享额度/g)?.length, 1)
+  assert.equal(text.match(/-balance/g)?.length, 3)
+  assert.doesNotMatch(text, /— tok/)
 })
 
 test('subagent dispatch cache keeps the 50 most recent sessions and refetches evicted ones', async () => {
@@ -9724,7 +9800,7 @@ test('subagent dispatch cache protects an in-flight session from LRU eviction', 
   renderer.setSessions({})
   await renderer.flush()
   assert.equal(calls.get('s-0'), 2)
-  assert.match(renderer.findByTestId('subagent-models-dock').children.join(''), /test\/m \(high\)/)
+  assert.match(renderer.findByTestId('subagent-models-dock').children.at(-1), /test\/m \(high\)/)
   release({ ok: true, value: { records: [record], revision: 'rev-s-0-3' } })
   await renderer.flush()
   await renderer.flush()
@@ -9763,7 +9839,7 @@ test('subagent dispatch cache protects the mounted session from LRU eviction', a
   dockProps.sessionId = 's-0'
   renderer.setSessions({})
   await renderer.flush()
-  assert.match(renderer.findByTestId('subagent-models-dock').children.join(''), /test\/m \(high\)/)
+  assert.match(renderer.findByTestId('subagent-models-dock').children.at(-1), /test\/m \(high\)/)
   for (let i = 1; i <= 50; i += 1) {
     const release = pending.get(`s-${i}`)
     pending.delete(`s-${i}`)
@@ -9848,7 +9924,10 @@ test('subagent models dock row: session-level aggregate renders from dispatch re
   renderer.setSessions({ 'session-1': { id: 'session-1', running: true } })
   await renderer.flush()
   assert.equal(dispatches(), 2)
-  assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh) ×2')
+  const trigger = renderer.findByTestId('subagent-models-dock')
+  assert.equal(trigger.children[0].children[0].props.href, '#dsw-icon-agents-outline-regular')
+  assert.equal(trigger.children.at(-1), 'cpa/gpt-5.6-luna (xhigh) ×2')
+  assert.equal(trigger.props['aria-label'], '子代理：cpa/gpt-5.6-luna (xhigh) ×2')
   assert.deepEqual(dockTimers(), [20000])
   // 布局契约：行挂输入卡下方 dock 行；「独占一行」的 flex:0 0 100% **不写在行内**——
   // 由 svcStyle 按形态限定（见下方 svcStyle 断言）：老宿主（0.1.5-rc.1/rc.2）上同槽位
@@ -9857,7 +9936,12 @@ test('subagent models dock row: session-level aggregate renders from dispatch re
   // order:1 后移让官方统计+圆环共占第一行（0.1.6 形态）。
   const dockStyle = renderer.findByTestId('subagent-models-dock').props.style
   assert.equal('flex' in dockStyle, false)
-  assert.equal(dockStyle.order, 1)
+  const rowStyle = renderer.findByTestId('subagent-models-row').props.style
+  assert.equal('flex' in rowStyle, false)
+  assert.equal(rowStyle.order, 1)
+  assert.equal(rowStyle.justifyContent, 'center')
+  assert.equal(dockStyle.width, 'fit-content')
+  assert.equal(dockStyle.textOverflow, 'ellipsis')
   assert.equal(dockStyle.textAlign, 'center')
   assert.equal(dockStyle.maxWidth, '100%')
   assert.equal(dockStyle.padding, '0 4px')
@@ -9873,13 +9957,13 @@ test('subagent models dock row: session-level aggregate renders from dispatch re
   ]
   await renderer.advanceTimer(20000)
   assert.equal(dispatches(), 4)
-  assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh) ×3')
+  assert.equal(renderer.findByTestId('subagent-models-dock').children.at(-1), 'cpa/gpt-5.6-luna (xhigh) ×3')
 
   // 轮询轮内 RPC 失败：沿用旧缓存、已显示的行不闪断（v1.1.2 发布前评审修复），链继续。
   fail = true
   await renderer.advanceTimer(20000)
   assert.equal(dispatches(), 5)
-  assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh) ×3')
+  assert.equal(renderer.findByTestId('subagent-models-dock').children.at(-1), 'cpa/gpt-5.6-luna (xhigh) ×3')
   fail = false
 
   // 回合结束：补拉一次收尾，空闲无心跳。
@@ -9971,7 +10055,7 @@ test('subagent models dock row: a full turn spent in the background is caught up
     fireVisibility('visible')
     await renderer.flush()
     assert.equal(dispatches(), 1, 'the foreground edge performs exactly one catch-up pull')
-    assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh)')
+    assert.equal(renderer.findByTestId('subagent-models-dock').children.at(-1), 'cpa/gpt-5.6-luna (xhigh)')
     assert.deepEqual(dockTimers(), [], 'idle with records has no heartbeat')
 
     // 再切后台不轮询；再次回前台仍只补拉一次（不叠加链/不重复请求）。
@@ -10047,7 +10131,7 @@ test('subagent models dock row: a foreground edge trailing-pulls over an older i
 
     pending.shift()()
     await renderer.flush()
-    assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh)')
+    assert.equal(renderer.findByTestId('subagent-models-dock').children.at(-1), 'cpa/gpt-5.6-luna (xhigh)')
     assert.deepEqual(dockTimers(), [])
   } finally {
     renderer.unmount('conversation.composer.dock')
@@ -10080,11 +10164,13 @@ test('subagent models dock row: svcStyle claims a full line only on 0.1.6 dock r
     await renderer.load()
     await renderer.flush()
 
+    assert.match(injectedStyles.join('\n'), /\[data-dsh-service-subagent-models-dock\]:is\(:hover,:focus-visible\)\{background:var\(--dsw-alias-interactive-bg-hover\)\}/)
     // 0.1.6 dock 行：累计行在场才开 wrap + 撑满整行（既有行为，不得回退）；「独占一行」
     // 的 flex:0 0 100% 用**后代选择器**声明——穿透槽位 wrapper 的 display:contents 依然
     // 命中，且只在 dock 行形态下生效。
     assert.match(injectedStyles.join('\n'), /\[class\*="uV2eYG_dock"\]:has\(\[data-dsh-service-subagent-models-dock\]\)\{flex-wrap:wrap;width:100%;row-gap:0\}/)
-    assert.match(injectedStyles.join('\n'), /\[class\*="uV2eYG_dock"\] \[data-dsh-service-subagent-models-dock\]\{flex:0 0 100%\}/)
+    assert.match(injectedStyles.join('\n'), /\[class\*="uV2eYG_dock"\] \[data-dsh-service-subagent-row\]\{flex:0 0 100%\}/)
+    assert.doesNotMatch(injectedStyles.join('\n'), /\[data-dsh-service-subagent-models-dock\]\{flex:0 0 100%/)
     // 老宿主（0.1.5-rc.1/rc.2）上没有 uV2eYG_dock 元素：同槽位直接渲染为 uV2eYG_root
     // （flex-direction:column）子项，若累计行仍带 flex-basis:100% 会解析成「占满容器
     // 高度」，一行文字被撑成 ~150px 空壳（issue #3 底部异常空白）。后代选择器天然把
