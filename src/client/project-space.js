@@ -27,16 +27,13 @@ const PROJECT_SPACE_I18N = {
     'project.treeTrimmedIncomplete': '目录树仅展示主要文件夹；部分目录未统计，结果可能不完整。',
     'project.rootFiles': '根目录文件', 'project.categoryFolders': '主要一级目录', 'project.categoryNoFolders': '暂无目录明细。',
     'project.categoryFiles': '{count} 个文件',
-    'project.local': '本层文件及未展开部分', 'project.noext': '无扩展名',
+    'project.local': '本层文件及未展开部分',
     'project.duplicates': '已识别 {count} 个重复项', 'project.partialReport': '部分目录未统计，总占用可能偏低。',
-    'project.categories': '空间分布', 'project.types': '文件类型', 'project.typesHint': '按文件扩展名统计',
+    'project.categories': '空间分布', 'project.categoriesHint': '点击分类查看主要一级目录。',
     'project.more': '展开其余 {count} 项', 'project.less': '收起',
-    'project.tree': '目录树图', 'project.treeHint': '点击文件夹查看下一级，面积代表容量。',
+    'project.tree': '空间占用方块图', 'project.treeHint': '点击文件夹查看下一级，面积代表容量。',
     'project.ranking': '文件夹排行', 'project.rankingHint': '点击文件夹下钻查看。',
     'project.emptyFolder': '没有可统计的子项', 'project.other': '其他',
-    'project.largest': '大文件', 'project.filterAll': '全部大小', 'project.filterSize': '大于 {size}',
-    'project.largestEmpty': '没有符合条件的文件', 'project.largestLimit': '仅显示前 {count} 个',
-    'project.showMore': '显示更多', 'project.mtime': '修改于 {time}',
     'project.category.deps': '项目依赖', 'project.category.source': '项目源码',
     'project.category.git': '版本管理', 'project.category.build': '构建产物',
     'project.category.cache': '开发缓存', 'project.category.backup': '历史备份',
@@ -77,16 +74,13 @@ const PROJECT_SPACE_I18N = {
     'project.treeTrimmedIncomplete': 'The directory map is abbreviated and some folders were skipped; totals may be lower.',
     'project.rootFiles': 'Files in root', 'project.categoryFolders': 'Top-level folders in this category', 'project.categoryNoFolders': 'No folder breakdown available.',
     'project.categoryFiles': '{count} files',
-    'project.local': 'Direct files and omitted folders', 'project.noext': 'No extension',
+    'project.local': 'Direct files and omitted folders',
     'project.duplicates': '{count} duplicates detected', 'project.partialReport': 'Some folders were skipped; total size may be lower.',
-    'project.categories': 'Space by category', 'project.types': 'File types', 'project.typesHint': 'Grouped by file extension',
+    'project.categories': 'Space by category', 'project.categoriesHint': 'Click a category to inspect its top folders.',
     'project.more': 'Show {count} more', 'project.less': 'Show less',
-    'project.tree': 'Directory map', 'project.treeHint': 'Click a folder to go deeper. Area represents size.',
+    'project.tree': 'Space treemap', 'project.treeHint': 'Click a folder to go deeper. Area represents size.',
     'project.ranking': 'Folder ranking', 'project.rankingHint': 'Click a folder to drill down.',
     'project.emptyFolder': 'No measurable items here', 'project.other': 'Other',
-    'project.largest': 'Largest files', 'project.filterAll': 'Any size', 'project.filterSize': 'Over {size}',
-    'project.largestEmpty': 'No matching files', 'project.largestLimit': 'Showing the first {count}',
-    'project.showMore': 'Show more', 'project.mtime': 'Modified {time}',
     'project.category.deps': 'Dependencies', 'project.category.source': 'Source code',
     'project.category.git': 'Version control', 'project.category.build': 'Build output',
     'project.category.cache': 'Dev cache', 'project.category.backup': 'Backups',
@@ -112,7 +106,6 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     attachments: '#f3a83b', pluginData: '#d886bd', logs: '#b07a57',
   }
   const PALETTE = ['#4f8cff', '#22a884', '#9b7bf5', '#f3a83b', '#26b8c9', '#d886bd', '#e6c84f', '#ee6b6e', '#8b98a8']
-  const LARGE_FILTERS = [0, 1, 10, 100, 1024]
   const SKIP_REASONS = ['link', 'permission', 'device', 'limit', 'other']
   const formatSize = (value) => {
     let bytes = Math.max(0, Number(value) || 0)
@@ -170,31 +163,21 @@ function createProjectSpace({ rpcCall, useTranslation }) {
   }
 
   // 共用渲染 Hook：ProjectSpace 直接调用，StorageReport 作为组件入口。两者都保持稳定 Hook 顺序。
-  function useStorageReportView({ report, system = false, rightPanel = null, folderStatus = null }) {
+  function useStorageReportView({ report, system = false, rightPanel = null, folderStatus = null, overviewCards = null, middleSlot = null, extraDetails = null }) {
     const t = useTranslation()
     const [path, setPath] = useState([])
     const [rankExpanded, setRankExpanded] = useState(false)
-    const [typesExpanded, setTypesExpanded] = useState(false)
-    const [typesOpen, setTypesOpen] = useState(!system)
-    const [largestOpen, setLargestOpen] = useState(!system)
-    const [largeFilter, setLargeFilter] = useState(0)
-    const [largestExpanded, setLargestExpanded] = useState(false)
     const [selectedCategory, setSelectedCategory] = useState(null)
     useEffect(() => {
       setPath([])
       setRankExpanded(false)
-      setTypesExpanded(false)
-      setTypesOpen(!system)
-      setLargestOpen(!system)
-      setLargeFilter(0)
-      setLargestExpanded(false)
       setSelectedCategory(null)
     }, [report?.tree, system])
     if (!report) return null
 
     const surface = svcSurfaceStyle()
     const hint = { color: 'var(--dsh-svc-text-muted)', fontSize: '12px', lineHeight: 1.5, margin: '4px 0 0', overflowWrap: 'anywhere' }
-    const sectionTitle = { fontSize: '13px', fontWeight: 650, margin: '0 0 8px', color: 'var(--dsh-svc-text)' }
+    const sectionTitle = { fontSize: '13px', fontWeight: 650, margin: '0 0 2px', color: 'var(--dsh-svc-text)' }
     const categoryText = (name) => {
       const key = 'project.category.' + name
       const text = t(key)
@@ -208,7 +191,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     const selectedEntry = categories.find((entry) => entry.name === selectedCategory) || null
     const CIRCUMFERENCE = 2 * Math.PI * 42
     let offset = 0
-    const donut = categories.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-donut', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '22px', flexWrap: 'wrap', minHeight: '204px', flex: '1 1 auto' } },
+    const donut = categories.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-donut', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '24px', flexWrap: 'wrap', minHeight: '196px', flex: '1 1 auto', marginTop: '8px' } },
       h('div', { style: { position: 'relative', width: '184px', height: '184px', flex: '0 0 auto' } },
         h('svg', { viewBox: '0 0 120 120', width: 184, height: 184, role: 'img', 'aria-label': t('project.categories'), 'data-testid': 'project-donut-svg' },
           h('circle', { cx: 60, cy: 60, r: 42, fill: 'none', stroke: 'var(--dsh-svc-border)', strokeWidth: 16 }),
@@ -221,7 +204,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
           })),
         h('div', { style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', textAlign: 'center', pointerEvents: 'none' } },
           h('strong', { style: { fontSize: '20px', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' } }, formatSize(totalBytes)), h('span', { style: { ...hint, margin: 0 } }, t('project.total')))),
-      h('div', { style: { display: 'grid', gap: '6px', flex: '1 1 210px', minWidth: 0, maxWidth: '380px' } }, categories.map((entry) => {
+      h('div', { style: { display: 'grid', gap: '5px', flex: '1 1 240px', minWidth: 0, maxWidth: rightPanel ? '380px' : '480px' } }, categories.map((entry) => {
         const color = CATEGORY_COLORS[entry.name] || CATEGORY_COLORS.other
         const active = selectedCategory === entry.name
         return h('button', { key: entry.name, type: 'button', 'data-testid': 'project-category-' + entry.name, 'aria-pressed': active, onClick: () => chooseCategory(entry.name), style: { display: 'grid', gridTemplateColumns: '10px minmax(0,1fr) auto auto', gap: '8px', alignItems: 'center', minWidth: 0, width: '100%', padding: '6px 8px', border: '1px solid ' + (active ? color : 'transparent'), borderRadius: '8px', background: active ? color + '18' : 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', fontSize: '12px' } },
@@ -233,7 +216,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     const selectedFolders = selectedEntry && Array.isArray(selectedEntry.folders)
       ? sortByBytes(selectedEntry.folders.filter((folder) => folder && typeof folder.name === 'string' && (Number(folder.bytes) || 0) > 0)).slice(0, 10)
       : []
-    const selectedDetail = !selectedEntry ? null : h('div', { 'data-testid': 'project-category-detail', style: { ...surface, marginTop: '12px', padding: '10px', minWidth: 0 } },
+    const selectedDetail = !selectedEntry ? null : h('div', { 'data-testid': 'project-category-detail', style: { ...surface, marginTop: '12px', padding: '10px 12px', minWidth: 0 } },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' } },
         h('strong', { style: { fontSize: '13px', overflowWrap: 'anywhere' } }, categoryText(selectedEntry.name)),
         h('span', { style: { ...hint, margin: 0, fontVariantNumeric: 'tabular-nums' } }, formatSize(selectedEntry.bytes), ' · ', percentLabel(selectedEntry.bytes, categoryTotal), ' · ', t('project.categoryFiles', { count: formatCount(selectedEntry.files) }))),
@@ -246,23 +229,6 @@ function createProjectSpace({ rpcCall, useTranslation }) {
             h('span', { style: { overflowWrap: 'anywhere' } }, root ? t('project.rootFiles') : folder.name),
             h('span', { style: { fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(folder.bytes), ' · ', percentLabel(folder.bytes, selectedEntry.bytes)))
         })))
-
-    const types = sortByBytes((report.types || []).filter((entry) => entry && (Number(entry.bytes) || 0) > 0))
-    const visibleTypes = typesExpanded ? types : types.slice(0, 8)
-    const typesContent = types.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', null,
-      h('div', { style: { display: 'grid', gap: '8px' } }, visibleTypes.map((entry, index) =>
-        h('div', { key: (entry.name || '') + index, style: { display: 'grid', gap: '3px' } },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' } },
-            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, entry.name === '(none)' ? t('project.noext') : entry.name === '(other)' ? t('project.other') : entry.name || '—'),
-            h('span', { style: { flex: '0 0 auto', color: 'var(--dsh-svc-text-muted)', fontVariantNumeric: 'tabular-nums' } }, formatSize(entry.bytes) + ' · ' + formatCount(entry.files))),
-          h('div', { style: { height: '5px', background: 'var(--dsh-svc-border)', borderRadius: '3px', overflow: 'hidden' } },
-            h('div', { style: { width: Math.max(1, Math.min(100, ((Number(entry.bytes) || 0) / (totalBytes || 1)) * 100)) + '%', height: '100%', background: PALETTE[index % PALETTE.length], borderRadius: '3px' } })))),
-      types.length > 8 ? h('button', { type: 'button', 'data-testid': 'project-types-toggle', onClick: () => setTypesExpanded((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '6px 0 0', fontSize: '12px' } }, typesExpanded ? t('project.less') : t('project.more', { count: types.length - 8 })) : null))
-    const typesSection = types.length === 0 ? null : h('section', { 'data-testid': 'project-types-section', style: { ...surface, padding: '12px', minWidth: 0 } },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-        h('button', { type: 'button', 'data-testid': 'project-types-section-toggle', 'aria-expanded': typesOpen, onClick: () => setTypesOpen((value) => !value), style: { border: 0, padding: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: '13px', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: '5px' } }, (typesOpen ? '▾ ' : '▸ ') + t('project.types'))),
-      h('p', { style: { ...hint, marginBottom: typesOpen ? '8px' : 0 } }, t('project.typesHint')),
-      typesOpen ? typesContent : null)
 
     const pathCrumbs = h('div', { style: { display: 'flex', alignItems: 'center', gap: '3px', flexWrap: 'wrap', fontSize: '12px', marginBottom: '8px' } },
       h('button', { type: 'button', 'data-testid': 'project-crumb-root', onClick: () => { setPath([]); setRankExpanded(false) }, style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '2px 4px' } }, t('project.root')),
@@ -278,7 +244,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     const rest = currentChildren.slice(15)
     if (rest.length) treemapRows.push({ name: t('project.other'), bytes: rest.reduce((sum, child) => sum + (Number(child.bytes) || 0), 0), node: null, synthetic: true, count: rest.length })
     const rects = layout(sortByBytes(treemapRows))
-    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', width: '100%', height: 'clamp(260px, 34vw, 420px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
+    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
       rects.map((rect, index) => {
         const color = PALETTE[index % PALETTE.length]
         const label = rect.name + ' · ' + formatSize(rect.bytes)
@@ -292,7 +258,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
           : h('div', { key: rect.name + index, title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, style }, content)
       }))
     const rankingRows = currentChildren.slice(0, rankExpanded ? currentChildren.length : 12)
-    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { style: { display: 'grid', gap: '6px', maxHeight: rankExpanded ? 'none' : '365px', overflow: rankExpanded ? 'visible' : 'auto' } },
+    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { style: { display: 'grid', gap: '6px', maxHeight: rankExpanded ? 'none' : '350px', overflow: rankExpanded ? 'visible' : 'auto' } },
       rankingRows.map((child) => {
         const drillable = childrenOf(child).length > 0
         const percent = Math.max(1, Math.min(100, ((Number(child.bytes) || 0) / ((Number(current.bytes) || 0) || 1)) * 100))
@@ -312,34 +278,16 @@ function createProjectSpace({ rpcCall, useTranslation }) {
 
     const treeTrimmed = report.treeTrimmed === true
     const incomplete = typeof report.incomplete === 'boolean' ? report.incomplete : report.partial === true
-    const directoryBlock = h('section', { 'data-testid': 'project-tree-section', style: { ...surface, padding: '12px', marginTop: '10px' } },
+    const directoryBlock = h('section', { 'data-testid': 'project-tree-section', style: { ...surface, padding: '14px' } },
       h('div', { style: sectionTitle }, t('project.tree')),
       h('p', { style: { ...hint, marginBottom: '8px' } }, t('project.treeHint')),
       treeTrimmed ? h('p', { role: 'status', 'data-testid': 'project-tree-trimmed', style: { ...hint, marginBottom: '8px', marginTop: 0, color: 'var(--dsh-svc-text-muted)' } }, t(incomplete ? 'project.treeTrimmedIncomplete' : 'project.treeTrimmed')) : null,
       pathCrumbs,
-      h('div', { style: { display: 'flex', gap: '18px', flexWrap: 'wrap', alignItems: 'flex-start' } },
+      h('div', { style: { display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-start' } },
         h('div', { style: { flex: '2 1 420px', minWidth: 0 } }, treemap),
-        h('div', { style: { flex: '1 1 250px', minWidth: 0, maxWidth: '100%' } },
-          h('div', { style: { fontSize: '12px', fontWeight: 650, marginBottom: '6px' } }, t('project.ranking')),
+        h('div', { style: { flex: '1 1 240px', minWidth: 0, maxWidth: '100%' } },
+          h('div', { style: { fontSize: '12px', fontWeight: 650, marginBottom: '4px' } }, t('project.ranking')),
           h('p', { style: { ...hint, marginBottom: '6px' } }, t('project.rankingHint')), ranking)))
-
-    const largest = [...(report.largest || [])].filter((entry) => entry && typeof entry.path === 'string').sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0))
-    const filteredLargest = largest.filter((entry) => (Number(entry.size) || 0) >= largeFilter * 1024 * 1024)
-    const visibleLargest = largestExpanded ? filteredLargest : filteredLargest.slice(0, 20)
-    const largestContent = filteredLargest.length === 0 ? h('p', { style: hint }, t('project.largestEmpty')) : h('div', { style: { display: 'grid', gap: '0', marginTop: '6px' } },
-      visibleLargest.map((entry, index) => h('div', { key: entry.path + index, 'data-testid': 'project-largest-file', style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: '10px', padding: '8px 0', borderBottom: '1px solid var(--dsh-svc-border)', alignItems: 'start' } },
-        h('div', { style: { minWidth: 0 } },
-          h('div', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, entry.path),
-          entry.mtime !== null && entry.mtime !== undefined && Number.isFinite(Number(entry.mtime)) ? h('div', { style: hint }, t('project.mtime', { time: new Date(Number(entry.mtime)).toLocaleString() })) : null),
-        h('span', { style: { fontSize: '12px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, formatSize(entry.size)))),
-      filteredLargest.length > 20 ? h('button', { type: 'button', 'data-testid': 'project-largest-toggle', onClick: () => setLargestExpanded((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '6px 0', fontSize: '12px', textAlign: 'left' } }, largestExpanded ? t('project.less') : t('project.showMore')) : null,
-      !largestExpanded && filteredLargest.length > 20 ? h('p', { style: hint }, t('project.largestLimit', { count: 20 })) : null)
-    const largestSection = h('section', { 'data-testid': 'project-largest-section', style: { ...surface, padding: '12px', marginTop: '10px' } },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-        h('button', { type: 'button', 'data-testid': 'project-largest-section-toggle', 'aria-expanded': largestOpen, onClick: () => setLargestOpen((value) => !value), style: { border: 0, padding: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: '13px', fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: '5px' } }, (largestOpen ? '▾ ' : '▸ ') + t('project.largest')),
-        largestOpen ? h('select', { 'aria-label': t('project.largest'), 'data-testid': 'project-large-filter', value: largeFilter, onChange: (event) => { setLargeFilter(Number(event.target.value)); setLargestExpanded(false) }, style: { padding: '5px 8px', borderRadius: '7px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-content-bg)', color: 'inherit', fontSize: '12px' } },
-          LARGE_FILTERS.map((size) => h('option', { key: size, value: size }, size === 0 ? t('project.filterAll') : t('project.filterSize', { size: size >= 1024 ? (size / 1024) + ' GB' : size + ' MB' })))) : null),
-      largestOpen ? largestContent : null)
 
     const skippedCount = Math.max(0, Number(report.skipped) || 0)
     const rawReasons = report.skippedReasons && typeof report.skippedReasons === 'object' ? report.skippedReasons : {}
@@ -370,21 +318,28 @@ function createProjectSpace({ rpcCall, useTranslation }) {
       ['dirs', t('project.dirs'), formatCount(report.dirs)],
       ['skipped', t('project.skipped'), formatCount(report.skipped)],
     ]
-    const overview = h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px', marginTop: '10px' } },
+    const overview = overviewCards || h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px', marginTop: '10px' } },
       statRows.map(([key, label, value]) => h('div', { key, 'data-testid': 'storage-stat-' + key, style: { ...surface, padding: '10px', minWidth: 0 } },
         h('div', { style: { ...hint, margin: 0 } }, label),
         h('strong', { style: { display: 'block', fontSize: '19px', marginTop: '2px', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' } }, value))))
 
-    const topRight = system ? rightPanel : (rightPanel || typesSection)
+    const categoriesCard = h('section', { 'data-testid': 'project-categories-section', style: { ...surface, padding: '14px', minWidth: 0, display: 'flex', flexDirection: 'column' } },
+      h('div', { style: sectionTitle }, t('project.categories')),
+      h('p', { style: { ...hint, margin: 0 } }, t('project.categoriesHint')),
+      donut, selectedDetail)
     const rightWrapProps = { style: { minWidth: 0, display: 'flex', flexDirection: 'column' } }
     if (system) rightWrapProps['data-testid'] = 'system-right-panel'
-    const topGrid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: '10px', marginTop: '10px', alignItems: 'stretch' } },
-      h('section', { 'data-testid': 'project-categories-section', style: { ...surface, padding: '14px', minWidth: 0, display: 'flex', flexDirection: 'column' } },
-        h('div', { style: sectionTitle }, t('project.categories')), donut, selectedDetail),
-      topRight ? h('div', { key: 'right-panel', ...rightWrapProps }, topRight) : null)
-    const bottom = system
-      ? h('div', { style: { display: 'grid', gap: '10px', marginTop: '10px' } }, directoryBlock, typesSection, largestSection)
-      : h('div', { style: { display: 'grid', gap: '10px', marginTop: '10px' } }, directoryBlock, largestSection)
+    const topGrid = rightPanel
+      ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: '10px', marginTop: '10px', alignItems: 'stretch' } },
+          categoriesCard,
+          h('div', { key: 'right-panel', ...rightWrapProps }, rightPanel))
+      : h('div', { style: { marginTop: '10px' } }, categoriesCard)
+
+    const extraList = (Array.isArray(extraDetails) ? extraDetails : [extraDetails]).filter(Boolean)
+    const moreDetails = extraList.length === 0 ? null : h('section', { 'data-testid': 'cleanup-more-details', style: { ...surface, padding: '4px 14px', minWidth: 0 } },
+      extraList.map((node, index) => h('div', { key: index, style: index > 0 ? { borderTop: '1px solid var(--dsh-svc-border)' } : undefined }, node)))
+
+    const bottom = h('div', { style: { display: 'grid', gap: '10px', marginTop: '10px' } }, directoryBlock, middleSlot, moreDetails)
     return h('div', { 'data-testid': system ? 'system-storage-report' : 'project-report', className: 'dsh-storage-report' }, overview, meta, topGrid, bottom)
   }
 
@@ -392,7 +347,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     return useStorageReportView(props)
   }
 
-  function ProjectSpace({ onReport, onOpenAI, hidden = false }) {
+  function useProjectSpace({ onReport } = {}) {
     const t = useTranslation()
     const [picker, setPicker] = useState({ open: false, loading: false, folders: [], current: null, parents: [], partial: false, error: null })
     const [selected, setSelected] = useState(null)
@@ -487,7 +442,6 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     }, [job.jobId, job.state])
 
     const reportView = useStorageReportView({ report, system: false })
-    if (hidden) return null
     const busy = ['starting', 'running', 'cancelling'].includes(job.state)
     const surface = svcSurfaceStyle()
     const hint = { color: 'var(--dsh-svc-text-muted)', fontSize: '12px', lineHeight: 1.5, margin: '4px 0 0', overflowWrap: 'anywhere' }
@@ -496,7 +450,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
 
     const pickerBlock = !picker.open ? null : h('section', { role: 'region', 'aria-label': t('project.pickTitle'), 'data-testid': 'project-picker', style: { ...surface, padding: '12px', marginTop: '10px' } },
       h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-        h('strong', { style: { fontSize: '13px' } }, t('project.pickTitle')),
+        h('strong', { style: { fontSize: '13px' } }, t('project.pickTitle'), !picker.loading && picker.folders.length ? ' · ' + formatCount(picker.folders.length) : null),
         action(t('project.close'), 'project-picker-close', () => setPicker((previous) => ({ ...previous, open: false })), 'ghost')),
       h('p', { style: hint }, t('project.pickHint')),
       h('div', { 'data-testid': 'project-breadcrumbs', style: { display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', margin: '8px 0', fontSize: '12px' } },
@@ -506,7 +460,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
         picker.current ? h('span', { style: { display: 'inline-flex', gap: '4px' } }, '/', h('strong', null, picker.current.name)) : null),
       picker.partial ? h('p', { role: 'status', style: { ...hint, color: 'var(--dsh-svc-warning)' } }, t('project.partial')) : null,
       picker.error ? h('p', { role: 'alert', style: { ...hint, color: 'var(--dsh-svc-danger)' } }, t('project.foldersFailed')) : null,
-      picker.loading ? h('p', { role: 'status', style: hint }, t('project.loadingFolders')) : h('div', { style: { maxHeight: '230px', overflow: 'auto', border: '1px solid var(--dsh-svc-border)', borderRadius: '8px', marginTop: '8px' } },
+      picker.loading ? h('p', { role: 'status', style: hint }, t('project.loadingFolders')) : h('div', { style: { maxHeight: 'min(440px, 55vh)', overflow: 'auto', border: '1px solid var(--dsh-svc-border)', borderRadius: '8px', marginTop: '8px' } },
         picker.folders.length === 0 ? h('p', { style: { ...hint, padding: '10px' } }, t('project.emptyFolders')) : picker.folders.map((entry) =>
           h('button', { key: entry.id, type: 'button', 'data-testid': 'project-folder-choice', onClick: () => loadFolders(entry.id), style: { display: 'flex', alignItems: 'center', gap: '8px', width: '100%', padding: '8px 10px', border: 0, borderBottom: '1px solid var(--dsh-svc-border)', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', fontSize: '13px' } },
             h('span', { 'aria-hidden': true, style: { color: 'var(--dsh-svc-brand)', flex: '0 0 auto' } }, '▸'), h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, entry.name)))),
@@ -534,22 +488,44 @@ function createProjectSpace({ rpcCall, useTranslation }) {
             job.error === 'status' && job.jobId ? action(t('project.retryProgress'), 'project-retry-progress', () => setJob((previous) => ({ ...previous, state: 'running', error: null })), 'ghost') : null)
         : null
 
-    const heading = h('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
-      h('div', { style: { minWidth: 0 } },
-        h('p', { style: hint }, t('project.subtitle'))),
-      h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+    return {
+      picker, selected, job, report, busy, cancelling,
+      loadFolders, begin, cancel,
+      pickerBlock, progressBlock, terminalBlock, reportView,
+    }
+  }
+
+  function ProjectSpace({ onReport, onOpenAI, hidden = false, aiPanel = null }) {
+    const t = useTranslation()
+    const {
+      picker, selected, job, report, busy,
+      loadFolders, begin,
+      pickerBlock, progressBlock, terminalBlock, reportView,
+    } = useProjectSpace({ onReport })
+    if (hidden) return null
+    const surface = svcSurfaceStyle()
+    const hint = { color: 'var(--dsh-svc-text-muted)', fontSize: '12px', lineHeight: 1.5, margin: '4px 0 0', overflowWrap: 'anywhere' }
+    const action = (label, testId, onClick, variant = 'brandGhost', disabled = false) =>
+      h('button', { type: 'button', className: svcButtonClass(variant, 'sm'), 'data-testid': testId, disabled, onClick }, label)
+
+    const heading = h('div', { style: { ...surface, padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
+      h('div', { style: { minWidth: 0, flex: '1 1 220px' } },
+        selected && report ? h('div', { style: { fontSize: '13px', fontWeight: 650, overflowWrap: 'anywhere' } }, report.name || selected.name) : null,
+        h('p', { style: { ...hint, margin: selected && report ? '2px 0 0' : 0 } }, t('project.subtitle'))),
+      h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', flex: '0 0 auto' } },
         action(selected && report ? t('project.change') : t('project.choose'), 'project-choose', () => loadFolders(), 'brandGhost', busy),
         selected && !busy ? action(t('project.again'), 'project-again', () => begin(selected), 'ghost') : null,
         report && onOpenAI ? action(t('project.ai'), 'project-open-ai', () => onOpenAI(report), 'ghost', busy) : null))
 
-    return h('section', { className: 'dsh-project-space', 'data-testid': 'project-space', style: { marginTop: '12px' } },
+    return h('section', { className: 'dsh-project-space', 'data-testid': 'project-space' },
       heading,
       pickerBlock,
       progressBlock,
       terminalBlock,
       reportView,
+      report && aiPanel ? h('div', { style: { marginTop: '10px' } }, aiPanel) : null,
       !report && !picker.open && !busy && job.state === 'idle' ? h('p', { role: 'status', style: { ...hint, marginTop: '10px' } }, t('project.noReport')) : null)
   }
 
-  return { ProjectSpace, StorageReport }
+  return { ProjectSpace, StorageReport, useProjectSpace }
 }

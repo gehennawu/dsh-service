@@ -10,7 +10,10 @@ import { createCleanupRoutes } from '../cleanup-routes.js'
 test('analysis validates effort, reports safe progress and distinguishes failure modes', async () => {
   let options, mode = 'quota'
   const routes = createCleanupRoutes({ ctx: { effect() {}, get() {} },
-    spaceCleanup: { scan: async () => ({ plugins: { rows: [{ name: 'demo', installs: [] }] } }) },
+    spaceCleanup: { scan: async () => ({
+      items: [{ id: 'modelsdev-cache', group: 'residue', bytes: 100, count: 1, available: true }],
+      system: { bytes: 500, allocated: 512, categories: [{ name: 'other', bytes: 500, files: 1 }], types: [] },
+    }) },
     listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm', reasoning: { efforts: [{ id: 'low' }] } }] }),
     rpcFailure: e => ({ ok: false, error: e.message }),
     collectLlmText: async (_, opts) => {
@@ -36,44 +39,31 @@ test('analysis validates effort, reports safe progress and distinguishes failure
   }
 })
 
-test('analysis binds the scan and model, emits only fixed signals and never returns model actions', async t => {
-  const home = await mkdtemp(join(tmpdir(), 'plugin-analysis-'))
-  t.after(async () => {
-    assert.equal(await realpath(home), home)
-    assert.ok(home.startsWith(join(tmpdir(), 'plugin-analysis-')))
-    await rm(home, { recursive: true })
-  })
-  const dir = join(home, 'profiles/web/node_modules/demo')
-  await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'index.js'), 'writeFile(homedir(), "SECRET")')
-  await writeFile(join(home, 'private'), 'credential')
-  await symlink(join(home, 'private'), join(dir, 'client.js'))
+test('analysis binds the scan and model and invalidates after rescan', async () => {
   let calls = 0
-  const routes = createCleanupRoutes({ ctx: { effect() {}, get() {} }, dshHome: home,
-    spaceCleanup: { scan: async () => ({ plugins: { rows: [{ name: 'demo', installs: [{ profile: 'web', source: 'package', bytes: 44 }] }] } }) },
+  const routes = createCleanupRoutes({ ctx: { effect() {}, get() {} },
+    spaceCleanup: { scan: async () => ({
+      items: [{ id: 'modelsdev-cache', group: 'residue', bytes: 100, count: 1, available: true, detail: { displayPath: '/private/SECRET' } }],
+      system: { bytes: 500, allocated: 512, categories: [{ name: 'other', bytes: 500, files: 1 }], types: [] },
+    }) },
     listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }), rpcFailure: () => ({ ok: false }),
     collectLlmText: async (_, { prompt }) => {
       calls++
-      const [facts] = JSON.parse(prompt)
-      assert.deepEqual(facts.signals, ['homedir', 'writeFile'])
-      assert.deepEqual(facts.snippets, ['writefile → homedir'])
-      assert.doesNotMatch(prompt, /SECRET|credential|private/)
-      return '{"findings":[{"index":0,"probes":["cache","../../bad"],"note":"check","path":"bad"},{"index":4,"note":"invalid"}]}'
+      assert.doesNotMatch(prompt, /SECRET|private/)
+      return '{"summary":"ok","suggestions":[{"title":"t","level":"low","note":"n"}],"recommendedIds":["modelsdev-cache","../../bad"]}'
     } })
   const { scanId } = (await routes['cleanup-scan'].handle()).value
   const run = routes['cleanup-analyze'].handle
   assert.equal((await run({ scanId, provider: 'p', model: 'bad' })).ok, false)
   assert.equal(calls, 0)
   const payload = { scanId, provider: 'p', model: 'm' }
-  assert.deepEqual((await run(payload)).value.items, [])
-  assert.equal((await run(payload)).value.cached, 1)
+  const result = await run(payload)
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.value.recommendedIds, ['modelsdev-cache'])
   assert.equal(calls, 1)
-  assert.equal((await run({ ...payload, force: true })).value.cached, 0)
-  await writeFile(join(dir, 'index.js'), 'writeFile(homedir(), "SECRET2")')
-  assert.equal((await run(payload)).value.cached, 0)
   await routes['cleanup-scan'].handle()
   assert.equal((await run(payload)).ok, false)
-  assert.equal(calls, 3)
+  assert.equal(calls, 1)
 })
 
 test('profiles share data once; unknown packages, links and local creations never grant deletion', async t => {

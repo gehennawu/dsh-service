@@ -35,16 +35,6 @@ const ITEM_GROUP = Object.freeze({
   'tmp-repo-copies': 'tmp',
   'tmp-script-residue': 'tmp',
 })
-// 独立深度分析可选的额外清理项：不进入普通扫描，只能由固定 ID 显式探查和选择。
-const EXTRA_ITEMS = Object.freeze({
-  'ssh-history:30': Object.freeze({ kind: 'ssh', retentionDays: 30 }),
-  'ssh-history:60': Object.freeze({ kind: 'ssh', retentionDays: 60 }),
-  'ssh-history:90': Object.freeze({ kind: 'ssh', retentionDays: 90 }),
-  'skin-backup': Object.freeze({ kind: 'skin' }),
-})
-const EXTRA_ITEM_IDS = Object.freeze(Object.keys(EXTRA_ITEMS))
-const SSH_FILE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/
-const SESSION_META_MAX_BYTES = 64 * 1024
 // 多个 store 时按 storeDir 排序编号：第二个起用 `:2`、`:3`……（与 `:1` 不并存，避免两套写法）。
 const PRUNE_ID_RE = /^pnpm-store-prune(?::([2-9]|\d{2,}))$/
 
@@ -73,14 +63,6 @@ const MARKET_LOG_FILES = ['log.ndjson', 'drain.ndjson']
 
 function isKnownItemId(id) {
   return typeof id === 'string' && (Object.hasOwn(ITEM_GROUP, id) || PRUNE_ID_RE.test(id))
-}
-
-function isExtraItemId(id) {
-  return typeof id === 'string' && Object.hasOwn(EXTRA_ITEMS, id)
-}
-
-function safeSessionId(value) {
-  return String(value).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96)
 }
 
 async function canonical(path) {
@@ -163,11 +145,6 @@ function displayOf(path, { dshHome, dshHomeLabel, tmpDir }) {
 function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStaging, collectActiveWork, runCommandResult, pluginPackage, now = Date.now, tmpDir = tmpdir(), homeDir = homedir() }) {
   const dshHomeLabel = resolve(dshHome) === join(homeDir, '.dsh') ? '~/.dsh' : '$DSH_HOME'
   const display = (path) => displayOf(path, { dshHome, dshHomeLabel, tmpDir })
-  const extraDisplay = (path) => {
-    if (path === dshHome || path.startsWith(dshHome + sep)) return display(path)
-    if (path === homeDir || path.startsWith(homeDir + sep)) return '~' + path.slice(homeDir.length)
-    return path
-  }
   const plans = new Map()
 
   // ── 各条目扫描：返回内部条目 { id, group, kind, bytes, count, detail, targets|storeDir, allowedRoot, requiresIdle? } ──
@@ -405,97 +382,6 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     return items
   }
 
-  // SSH 插件把会话记录保存在系统用户目录下（默认 ~/.dsh/ssh-ops-logs）。
-  // 只有成对的元数据与日志文件都完整、元数据证明会话已结束且超过保留期时才列为候选。
-  async function scanSshHistory(retentionDays) {
-    const logsDir = join(homeDir, '.dsh', 'ssh-ops-logs')
-    if (!await canonical(logsDir)) return null
-    const dirInfo = await lstat(logsDir).catch(() => null)
-    if (dirInfo === null || dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) return null
-    let entries
-    try { entries = await readdir(logsDir, { withFileTypes: true }) } catch (_) { return null }
-    const names = new Set(entries.map((entry) => entry.name))
-    const bases = []
-    for (const name of names) {
-      const match = /^(.+)\.json$/.exec(name)
-      if (match === null || !SSH_FILE_ID_RE.test(match[1]) || !names.has(match[1] + '.log')) continue
-      bases.push(match[1])
-    }
-    bases.sort()
-    const targets = []
-    const files = []
-    let bytes = 0
-    for (const base of bases) {
-      const metaPath = join(logsDir, base + '.json')
-      const logPath = join(logsDir, base + '.log')
-      const metaInfo = await readRegularFileInfo(metaPath)
-      const logInfo = await readRegularFileInfo(logPath)
-      if (metaInfo === null || logInfo === null || metaInfo.size > SESSION_META_MAX_BYTES) continue
-      if (metaInfo.nlink !== 1 || logInfo.nlink !== 1) continue
-      if (!await canonical(metaPath) || !await canonical(logPath)) continue
-      let meta
-      try { meta = JSON.parse(await readFile(metaPath, 'utf8')) } catch (_) { continue }
-      // 元数据的 sessionId 经插件同一规则映射后必须指向这个文件名；不把正文或原始值带回界面。
-      if (typeof meta?.sessionId !== 'string' || meta.sessionId.length === 0 || meta.sessionId.length > 512) continue
-      if (safeSessionId(meta.sessionId) !== base) continue
-      // endedAt 为 null、缺失或不可解析都可能是进行中的会话或损坏记录，一律不删。
-      if (typeof meta.endedAt !== 'string' || meta.endedAt === '') continue
-      const endedAt = Date.parse(meta.endedAt)
-      if (!Number.isFinite(endedAt) || now() - endedAt < retentionDays * DAY) continue
-      targets.push({ path: metaPath, kind: 'file', size: metaInfo.size }, { path: logPath, kind: 'file', size: logInfo.size })
-      files.push(base + '.json', base + '.log')
-      bytes += metaInfo.size + logInfo.size
-    }
-    if (targets.length === 0) return null
-    return {
-      id: `ssh-history:${retentionDays}`, group: 'extra', kind: 'files', bytes, count: targets.length, targets,
-      allowedRoot: logsDir,
-      detail: { displayPath: extraDisplay(logsDir), files, retentionDays },
-    }
-  }
-
-  // 旧皮肤备份只有在当前皮肤配置仍完整存在时才可删除；当前配置本身绝不进入目标列表。
-  async function scanSkinBackup() {
-    const currentPath = join(dshHome, 'dream-skin.json')
-    const backupPath = join(dshHome, 'dream-skin.json.bak')
-    const current = await readRegularFileInfo(currentPath)
-    const backup = await readRegularFileInfo(backupPath)
-    if (current === null || backup === null) return null
-    if (backup.nlink !== 1 || current.size === 0 || current.size > 16 * 1024 * 1024) return null
-    if (!await canonical(currentPath) || !await canonical(backupPath)) return null
-    try {
-      const settings = JSON.parse(await readFile(currentPath, 'utf8'))
-      if (!settings || typeof settings !== 'object' || Array.isArray(settings) || !Object.keys(settings).length) return null
-    } catch { return null }
-    return {
-      id: 'skin-backup', group: 'extra', kind: 'files', bytes: backup.size, count: 1,
-      targets: [{ path: backupPath, kind: 'file', size: backup.size }],
-      allowedRoot: dshHome,
-      detail: { displayPath: display(backupPath), files: ['dream-skin.json.bak'] },
-    }
-  }
-
-  async function extraInternal(ids) {
-    const wanted = new Set(ids)
-    const items = []
-    for (const id of EXTRA_ITEM_IDS) {
-      if (!wanted.has(id)) continue
-      const spec = EXTRA_ITEMS[id]
-      const item = spec.kind === 'ssh' ? await scanSshHistory(spec.retentionDays) : await scanSkinBackup()
-      if (item !== null) items.push(item)
-    }
-    return items
-  }
-
-  /** 显式探查额外清理项；仅返回已核实的公开条目，不含目标路径或任何文件内容。 */
-  async function extra(ids) {
-    if (!Array.isArray(ids)) throw new Error('cleanup-nothing-selected')
-    if (ids.length > MAX_PLAN_ITEMS) throw new Error('cleanup-too-many-items')
-    const unique = [...new Set(ids)]
-    for (const id of unique) if (!isExtraItemId(id)) throw new Error('cleanup-unknown-item')
-    return (await extraInternal(unique)).map(publicItem)
-  }
-
   async function scanTmp() {
     let entries
     try { entries = await readdir(tmpDir, { withFileTypes: true }) } catch (_) { return { copies: null, residue: null } }
@@ -657,9 +543,8 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     if (ids.length > MAX_PLAN_ITEMS) throw new Error('cleanup-too-many-items')
     const unique = [...new Set(ids)]
     if (unique.length === 0) throw new Error('cleanup-nothing-selected')
-    for (const id of unique) if (!isKnownItemId(id) && !isExtraItemId(id)) throw new Error('cleanup-unknown-item')
+    for (const id of unique) if (!isKnownItemId(id)) throw new Error('cleanup-unknown-item')
     if (unique.some(id => ITEM_GROUP[id] === 'tmp')) throw new Error('cleanup-item-unavailable')
-    if (unique.filter(id => isExtraItemId(id) && EXTRA_ITEMS[id].kind === 'ssh').length > 1) throw new Error('cleanup-extra-conflict')
     return unique
   }
 
@@ -668,8 +553,6 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     const ids = validateIds(payload)
     const { items, warnings } = await scanInternal(false)
     const byId = new Map(items.map((item) => [item.id, item]))
-    const extraIds = ids.filter(isExtraItemId)
-    for (const item of await extraInternal(extraIds)) byId.set(item.id, item)
     const chosen = []
     for (const id of ids) {
       const item = byId.get(id)
@@ -724,10 +607,6 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     if (item.id === 'restore-plan-orphans') eligible = await scanRestorePlanOrphans()
     else if (item.id === 'projcache-orphans') eligible = (await scanProjcache())?.orphan
     else if (item.id === 'plugin-manager-logs') eligible = await scanPluginManagerLogs([])
-    else if (item.group === 'extra') {
-      if (!isExtraItemId(item.id)) throw new Error('item-changed')
-      eligible = (await extraInternal([item.id])).find((candidate) => candidate.id === item.id)
-    }
     else eligible = item
     const paths = new Set(eligible?.targets.map(t => t.path))
     for (const target of item.targets) {
@@ -778,8 +657,6 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     if (record === undefined) throw new Error('cleanup-plan-unknown')
     plans.delete(planId)
     if (now() > record.expiresAt) throw new Error('cleanup-plan-expired')
-    if (record.items.some(item => item.group === 'extra' && !isExtraItemId(item.id))) throw new Error('cleanup-unknown-item')
-    if (record.items.filter(item => isExtraItemId(item.id) && EXTRA_ITEMS[item.id].kind === 'ssh').length > 1) throw new Error('cleanup-extra-conflict')
     const results = []
     for (const item of record.items) {
       try {
@@ -802,7 +679,7 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     committing = true
     try { return await commit(payload) } finally { committing = false }
   }
-  return { scan, extra, plan, commit: serializedCommit, dispose }
+  return { scan, plan, commit: serializedCommit, dispose }
 }
 
-export { AGE, EXTRA_ITEM_IDS, EXTRA_ITEMS, GROUP_ORDER, ITEM_GROUP, MAX_PLAN_ITEMS, PLAN_TTL_MS, PRUNE_ID_RE, TMP_DIR_PATTERNS, TMP_FILE_PATTERNS, createSpaceCleanup, isExtraItemId, isKnownItemId, measureTree }
+export { AGE, GROUP_ORDER, ITEM_GROUP, MAX_PLAN_ITEMS, PLAN_TTL_MS, PRUNE_ID_RE, TMP_DIR_PATTERNS, TMP_FILE_PATTERNS, createSpaceCleanup, isKnownItemId, measureTree }
