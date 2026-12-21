@@ -11742,3 +11742,79 @@ test('unified config：并发写串行化——两台设备同时迁移不丢区
   assert.deepEqual(merged.deviceTwo, { mark: 'second-device' })
   assert.equal(merged.version, 1)
 })
+
+test('空间清理：端点经 dispatcher 注册，扫描只读、计划/提交两段式、prune 走白名单 argv', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-cleanup-host-home-'))
+  const tmpRoot = await mkdtemp(join(tmpdir(), 'dsh-service-cleanup-host-tmp-'))
+  const previousTmpdir = process.env.TMPDIR
+  t.after(async () => {
+    if (previousTmpdir === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = previousTmpdir
+    await rm(dshHome, { recursive: true, force: true })
+    await rm(tmpRoot, { recursive: true, force: true })
+  })
+  const profile = join(dshHome, 'profiles', 'web')
+  await mkdir(join(profile, 'node_modules'), { recursive: true })
+  await writeFile(join(profile, 'node_modules', '.modules.yaml'), JSON.stringify({ storeDir: join(dshHome, '.pnpm-store', 'v11') }))
+  await writeFile(join(dshHome, 'dsh-service-modelsdev.json'), '{}')
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), '{"keep":true}')
+  const storeDir = join(dshHome, '.pnpm-store', 'v11')
+  await mkdir(join(storeDir, 'files', '00'), { recursive: true })
+  await writeFile(join(storeDir, 'files', '00', 'orphan'), 'o'.repeat(4096))
+  await mkdir(join(dshHome, 'sessions', '--w--', 'session-1'), { recursive: true })
+  await writeFile(join(dshHome, 'sessions', '--w--', 'session-1', 'meta.json'), '{}')
+  await mkdir(join(dshHome, 'storages', 'session_projcache', 'sessions'), { recursive: true })
+  await writeFile(join(dshHome, 'storages', 'session_projcache', 'sessions', 'gone.json'), '{}')
+  await mkdir(join(tmpRoot, 'dshsvc-probe-x-1734464845000'), { recursive: true })
+  const stale = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  await utimes(join(tmpRoot, 'dshsvc-probe-x-1734464845000'), stale, stale)
+
+  const argv = []
+  const subprocess = {
+    resolveExecutable: async (command) => command,
+    spawn(spec) {
+      argv.push(spec.argv)
+      return {
+        collected: { stdout: { readFrom: () => ({ text: 'Removed 1 file (4 KB)' }) }, stderr: { readFrom: () => ({ text: '' }) } },
+        done: rm(join(storeDir, 'files', '00', 'orphan'), { force: true }).then(() => ({ exitCode: 0, signal: null })),
+      }
+    },
+  }
+  const { handler, rawHandler } = createHost({ services: { subprocess }, env: { DSH_HOME: dshHome, TMPDIR: tmpRoot } })
+
+  // 扫描：只读，列出全部可清条目；活动数据（quota.json）与 sessions 永不出现。
+  const scanned = await handler('cleanup-scan', {})
+  assert.equal(scanned.ok, true, JSON.stringify(scanned))
+  const ids = scanned.value.items.map((item) => item.id)
+  // projcache-all 与孤儿同在：唯一一条记录既是孤儿也是「全部记录」的一部分（分组序 residue → store → cache → tmp）。
+  assert.deepEqual(ids, ['projcache-orphans', 'modelsdev-cache', 'pnpm-store-prune', 'projcache-all', 'tmp-script-residue'])
+  assert.ok(!JSON.stringify(scanned.value).includes(dshHome), 'display paths never leak the absolute home')
+  assert.equal(await readFile(join(dshHome, 'dsh-service-modelsdev.json'), 'utf8'), '{}')
+
+  // 计划：未知 id / 空 / 伪造路径都被拒且不留计划。
+  assert.deepEqual(await handler('cleanup-plan', { ids: [join(dshHome, 'sessions')] }), { ok: false, error: 'cleanup-unknown-item' })
+  assert.deepEqual(await handler('cleanup-plan', { ids: [] }), { ok: false, error: 'cleanup-nothing-selected' })
+  assert.deepEqual(await handler('cleanup-commit', { planId: 'forged' }), { ok: false, error: 'cleanup-plan-unknown' })
+
+  assert.equal(scanned.value.items.at(-1).unavailableReason, 'scan-only')
+  const plan = await handler('cleanup-plan', { ids: ['modelsdev-cache', 'projcache-orphans', 'pnpm-store-prune'] })
+  assert.equal(plan.ok, true, JSON.stringify(plan))
+  assert.equal(plan.value.items.length, 3)
+  assert.equal(plan.value.items.every((item) => item.consequence.startsWith('cleanup.consequence.')), true)
+
+  const committed = await handler('cleanup-commit', { planId: plan.value.planId })
+  assert.equal(committed.ok, true, JSON.stringify(committed))
+  // 结果顺序跟随用户勾选顺序（即计划顺序）。
+  assert.deepEqual(committed.value.results.map((result) => [result.id, result.ok]), [['modelsdev-cache', true], ['projcache-orphans', true], ['pnpm-store-prune', true]])
+  assert.equal(committed.value.totalFreedBytes, plan.value.totalBytes)
+  assert.deepEqual(argv, [['pnpm', 'store', 'prune', '--store-dir', storeDir, `--config.cache-dir=${join(storeDir, 'tmp')}`]])
+  assert.deepEqual(await handler('cleanup-commit', { planId: plan.value.planId }), { ok: false, error: 'cleanup-plan-unknown' })
+  await assert.rejects(readFile(join(dshHome, 'dsh-service-modelsdev.json')))
+  await assert.rejects(readFile(join(storeDir, 'files', '00', 'orphan')))
+  await assert.rejects(readFile(join(dshHome, 'storages', 'session_projcache', 'sessions', 'gone.json')))
+  await readdir(join(tmpRoot, 'dshsvc-probe-x-1734464845000'))
+  assert.equal(await readFile(join(dshHome, 'dsh-service-quota.json'), 'utf8'), '{"keep":true}')
+  assert.equal((await readdir(join(dshHome, 'sessions', '--w--', 'session-1'))).length, 1, 'sessions untouched')
+  const rescanned = await rawHandler('cleanup-scan', {})
+  assert.deepEqual(rescanned.value.items.map((item) => item.id), ['tmp-script-residue'])
+})

@@ -22,6 +22,9 @@ import { createQuotaRoutes } from './quota-routes.js'
 import { createSubagentRoutes } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
 import { createBackupRoutes } from './backup-routes.js'
+import { createCleanupRoutes } from './cleanup-routes.js'
+import { createProjectRoutes } from './project-space.js'
+import { createSpaceCleanup } from './space-cleanup.js'
 import { createModelConfigRoutes } from './model-config-routes.js'
 import { createProviderAvailability, installProviderAvailability } from './provider-availability.js'
 import { createWorkbenchStore, loadPiAiCatalog } from './model-workbench.js'
@@ -4602,7 +4605,7 @@ function extractSkillDraftJson(text) {
 // 宿主侧不拼任何用户可见语言（AGENTS.md 双语约束）。
 async function collectLlmText(llm, options) {
   const controller = new AbortController()
-  const timeoutHandle = setTimeout(() => controller.abort(new Error('describe-timeout')), SKILL_DESCRIBE_TIMEOUT_MS)
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('describe-timeout')), options.timeoutMs ?? SKILL_DESCRIBE_TIMEOUT_MS)
   // 外部取消（批量取消 / Fiber 销毁）级联到本地 controller，立即中断在途流。
   const onExternalAbort = () => controller.abort(new Error('batch-cancelled'))
   if (options.signal !== undefined) options.signal.addEventListener('abort', onExternalAbort)
@@ -4619,7 +4622,8 @@ async function collectLlmText(llm, options) {
     const stream = llm.stream({
       provider: options.provider,
       model: options.model,
-      system: skillDescribeSystemPrompt(normalizeSkillDescribeLang(options.lang)),
+      system: options.system ?? skillDescribeSystemPrompt(normalizeSkillDescribeLang(options.lang)),
+      ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
       messages: [createSkillDescribeMessage(options.prompt)],
       maxTokens: options.maxTokens ?? SKILL_DESCRIBE_MAX_TOKENS,
       signal: controller.signal,
@@ -4627,6 +4631,10 @@ async function collectLlmText(llm, options) {
     let firstChunkSeen = false
     let receivedChars = 0
     for await (const chunk of stream) {
+      if (options.onChunk) {
+        controller.signal.throwIfAborted()
+        options.onChunk(chunk)
+      }
       if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
         if (!firstChunkSeen) {
           firstChunkSeen = true
@@ -4662,6 +4670,9 @@ async function collectLlmText(llm, options) {
       throw new Error('empty-output' + (finishKind !== null ? ':' + finishKind : ''))
     }
     return text
+  } catch (error) {
+    if (options.onChunk && controller.signal.aborted) throw controller.signal.reason
+    throw error
   } finally {
     clearTimeout(timeoutHandle)
     if (waitTicker !== undefined) clearInterval(waitTicker)
@@ -6201,6 +6212,17 @@ function apply(ctx, featureConfig) {
     // 工厂只要名字清单（映射校验用）；端点另取带 hasManifest/hasPatch 的完整形态。
     listProfiles: async () => (await listLocalProfiles(dshHome)).map((profile) => profile.name),
   })
+  // 空间清理：只读扫描 → 两段式计划/提交；pnpm store prune 经 runCommandResult 白名单通道。
+  // 目标全部由宿主按固定规则重新解析，浏览器只回传条目 id（规格：docs/planning/space-cleanup.md）。
+  const spaceCleanup = createSpaceCleanup({
+    ctx,
+    dshHome,
+    loadedPluginDir,
+    activeRestoreStaging: () => backupIntegrity.activeStagingDirs(),
+    collectActiveWork,
+    runCommandResult,
+    pluginPackage: PLUGIN_PACKAGE,
+  })
   // 会话管理（v0.35）：删除两段式计划（planId → {id, path, bytes}），TTL 过期自动驱逐。
   const sessionDeletePlans = new Map()
   // 会话体积懒加载缓存（v0.36）：宿主进程不重启就一直在——浏览器刷新/面板重开直接命中，
@@ -6872,6 +6894,7 @@ function apply(ctx, featureConfig) {
   }
   ctx.effect(() => () => permissionPlans.clear(), 'dsh-service permission plans')
   ctx.effect(() => () => { backupIntegrity.dispose().catch(() => {}) }, 'dsh-service backup restore plans')
+  ctx.effect(() => () => spaceCleanup.dispose(), 'dsh-service cleanup plans')
   ctx.effect(() => () => sessionDeletePlans.clear(), 'dsh-service session delete plans')
   ctx.effect(() => () => sessionBytesCache.clear(), 'dsh-service session bytes cache')
   ctx.effect(() => () => sessionTitleCache.clear(), 'dsh-service session title cache')
@@ -7300,6 +7323,7 @@ function apply(ctx, featureConfig) {
   })
   ctx.effect(() => mainModelFallback.dispose)
   ctx.inject(['agents', 'llm'], (scope) => { mainModelFallback.install(scope) })
+  const projectSummaries = new Map()
   const rpcEndpoints = mergeRouteTables([
     coreRoutes,
     mainModelFallback.routes,
@@ -7308,6 +7332,11 @@ function apply(ctx, featureConfig) {
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
+    createProjectRoutes({ ctx, rpcFailure, onReport: report => {
+      projectSummaries.set(report.jobId, { id: report.jobId, categories: report.categories.map(({ name, bytes, files }) => ({ name, bytes, files })), partial: report.incomplete ?? report.partial })
+      if (projectSummaries.size > 24) projectSummaries.delete(projectSummaries.keys().next().value)
+    } }),
+    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText, getProject: id => projectSummaries.get(id) }),
     createModelConfigRoutes({
       ctx,
       loadPiCatalog: loadPiAiCatalog,

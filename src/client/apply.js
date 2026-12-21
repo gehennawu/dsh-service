@@ -222,7 +222,7 @@
         document.head.appendChild(svcStyle)
       }
       ctx.effect(() => () => { if (svcStyle) svcStyle.remove() }, 'dsh-service theme styles')
-      ctx.effect(() => ctx.locale.register(NS, { zh: { ...zh, ...USAGE_FORECAST_I18N.zh }, en: { ...en, ...USAGE_FORECAST_I18N.en } }), 'dsh-service dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh: { ...zh, ...USAGE_FORECAST_I18N.zh, ...SPACE_CLEANUP_I18N.zh, ...PROJECT_SPACE_I18N.zh }, en: { ...en, ...USAGE_FORECAST_I18N.en, ...SPACE_CLEANUP_I18N.en, ...PROJECT_SPACE_I18N.en } }), 'dsh-service dictionaries')
       const t = ctx.locale.bind(NS)
       // 当前生效界面语言（显式设置 > 浏览器语言 > en 兜底，locale 快照已折算）：'zh' | 'en'。
       // 供 AI 补全等宿主侧语言相关动作取用；宿主只收枚举，不收自由文本。
@@ -295,10 +295,10 @@
         .filter((id) => PRIMARY_TAB_FEATURES[id] === undefined || (Array.isArray(PRIMARY_TAB_FEATURES[id]) ? PRIMARY_TAB_FEATURES[id].some((key) => features[key] !== false) : features[PRIMARY_TAB_FEATURES[id]] !== false))
         .map((id) => ({ id, labelKey: PRIMARY_TAB_LABELS[id], warning: warnings !== undefined && warnings[id] === true }))
       // 维护子页顺序（健康诊断移入维护页最前，用户点名 2026-11-05）：
-      // diagnostics → sessions → skills → backup → restart；
-      // restart 不受功能门控（重启永远可用），维护页实际恒可达。
-      const MAINTENANCE_TAB_ORDER = ['diagnostics', 'sessions', 'skills', 'backup', 'restart']
-      const MAINTENANCE_TAB_LABELS = { diagnostics: 'tabs.health', sessions: 'tabs.sessions', skills: 'tabs.skills', subagent: 'tabs.subagent', backup: 'tabs.backup', restart: 'tabs.restart' }
+      // diagnostics → sessions → skills → backup → cleanup → restart；
+      // restart / cleanup 不受功能门控（重启永远可用；清理页只读扫描永远可用），维护页实际恒可达。
+      const MAINTENANCE_TAB_ORDER = ['diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart']
+      const MAINTENANCE_TAB_LABELS = { diagnostics: 'tabs.health', sessions: 'tabs.sessions', skills: 'tabs.skills', subagent: 'tabs.subagent', backup: 'tabs.backup', cleanup: 'tabs.cleanup', restart: 'tabs.restart' }
       const MAINTENANCE_TAB_FEATURES = { diagnostics: 'healthDiagnostics', sessions: 'sessionManager', skills: 'skillManager', subagent: 'subagentRoute', backup: 'backupMaintenance' }
       const getVisibleMaintenanceTabs = (features) => MAINTENANCE_TAB_ORDER
         .filter((id) => MAINTENANCE_TAB_FEATURES[id] === undefined || features[MAINTENANCE_TAB_FEATURES[id]] !== false)
@@ -466,6 +466,7 @@
       // 清单见 scripts/client-source.mjs）。返回值解构回原名供 ServicePanel/导航入口/覆盖层消费；
       // upgradeInFlight/runtimeEnvState 两个 let 经访问器跨界（见下方调用点的 is/set/get 改写）。
       const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle })
+      const { CleanupSection } = createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader })
 
       // ── 额度核心：已整段抽至 src/client/quota-core.js（工厂作用域分片，清单见
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。
@@ -7948,6 +7949,8 @@
                       ? React.createElement(RestartSection, { showNavToggle: true })
                       : visibleMaintenanceTab === 'backup'
                         ? renderBackup()
+                        : visibleMaintenanceTab === 'cleanup'
+                          ? React.createElement(CleanupSection, null)
                         : visibleMaintenanceTab === 'skills'
                           ? React.createElement(SkillsSection, null)
                           : visibleMaintenanceTab === 'subagent'

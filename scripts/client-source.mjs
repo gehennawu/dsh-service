@@ -37,6 +37,9 @@ const CLIENT_SOURCE_FILES = [
   'src/client/model-config.js',
   // 侧栏主面板（P1）：同样必须在 apply.js 之前——apply 的同步函数体在声明处立即调用它。
   'src/client/main-panel.js',
+  // 空间清理页（维护子页）：词典常量与工厂都在 apply.js 之前声明；apply 在 SvcSectionHeader 定义后调用。
+  'src/client/project-space.js',
+  'src/client/space-cleanup.js',
   // 「编辑」正文的行定位纯函数：apply 的编辑正文直接引用，同处 factory 作用域。
   'src/client/editor-lines.js',
   'src/client/apply.js',

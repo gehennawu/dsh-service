@@ -1203,7 +1203,12 @@ export function createBackupIntegrity(options) {
     plans.clear()
   }
 
-  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, dispose }
+  // 本进程仍持有的恢复暂存目录（任何状态）：空间清理据此跳过，暂存的释放只归本模块。
+  function activeStagingDirs() {
+    return new Set([...plans.values()].map((plan) => plan.staging))
+  }
+
+  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, activeStagingDirs, dispose }
 }
 
-export { CONFIG_FILES, PLAN_TTL_MS, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }
+export { COMMITTED_RESTORE_PREFIX, CONFIG_FILES, PLAN_TTL_MS, RESTORE_PLAN_ID_RE, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }

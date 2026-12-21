@@ -68,7 +68,7 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 
 ![Configuration page](./screenshots/configuration_en.png)
 
-- Maintenance groups Health diagnostics, Sessions, Skills, Backups and Restart, remembering the latest subpage.
+- Maintenance groups Health diagnostics, Sessions, Skills, Backups, Space cleanup and Restart, remembering the latest subpage.
 - Configuration groups feature switches, notifications and settings-navigation tabs, with drag / arrow ordering and visibility controls. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
 
@@ -167,6 +167,32 @@ The cards below the bar chart follow the project filter. The daily average divid
 - **Target profile selection**: you choose which local profile the archive's `profiles/<name>` content restores into — candidates come from the profiles that actually exist here (the active one is marked), or you can keep the source name. A cross-name mapping does **not** overwrite the local profile's plugin manifest (`package.json`) by default; tick the box to overwrite it explicitly. The Profile configuration layer (`cordis.patch.yml`) is restored whenever the archive carries it
 - Restore uses a transaction journal and rollback directory: sessions are replaced in full, config is made exact to the snapshot, and profiles update according to that mapping while keeping node_modules, credentials, and attachments. Managed runtimes restart automatically; manual launches receive hand-restart instructions. On Windows, if a target is in use while being read during preflight or before commit, restore stops and offers guidance. During restore, renames retry briefly if a file is in use; if they still fail, restore attempts a rollback.
 - If a file lock or permission issue prevents cleanup after a successful restore, the backup page shows a pending-cleanup notice. Release the lock and refresh the page or restart DSH to retry. This does not roll back the restore or delete old directories without a transaction record.
+
+### Space cleanup
+
+Refresh under System cleanup measures the DSH data directory and its containing filesystem, not necessarily the whole NAS. Logical file sizes and allocated disk blocks are shown separately, deduplicating hard links. Select a category for its top folders or drill down in the directory map and ranking. Eligible estimates exclude unavailable items, overlapping projection caches and external records. Estimated remaining size follows your selections and is not a promise of freed disk space. Plugin rankings include identified external records and sort by size or eligible bytes. File types and largest files are collapsed initially. Charts do not grant deletion rights.
+
+Switch between System cleanup, Project storage and AI smart cleanup. Project scans run independently of system refresh and model calls. Under Project storage, choose a folder, navigate from a registered local DSH workspace into a project or subfolder and select Analyze this folder. These folders are on the server or container, not the browser's computer. Scans can be cancelled and switching tabs preserves the current report.
+
+The read-only report includes logical size, allocated file space, a category donut, extension breakdown, interactive directory map and ranking, and the 100 largest files. Hidden directories are counted, hard links deduplicated, and symlinks and other devices skipped. Permission or scan limits can produce a partial report. Categories inferred from folder names and extensions do not indicate reclaimable space. Analyze with AI opens optional analysis. Only starting a model request shares category names, sizes and file counts, not project names, paths or file contents. Project suggestions cannot delete files.
+
+Open **Maintenance → Space cleanup** and click **Refresh** to check usage. The list does not refresh automatically on entry or after cleanup. Nothing is selected by default and no cleanup is scheduled. Select items, choose **Review cleanup**, check the estimates, then **Confirm cleanup**. Previews expire after five minutes. Deletion is irreversible. Results are reported per item; actual disk space reclaimed may differ from the estimates.
+
+- Options include stale restore staging files, session projection caches, a retired model catalog snapshot, request image caches older than 24 hours, startup and plugin manager logs older than 30 days, and dshmarket catalog caches, legacy index copies and logs. Rebuilding caches may take time or require downloads.
+- Old plugin versions can leave files in the pnpm store shared by profiles. Only a detected `$DSH_HOME/.pnpm-store/v11` is supported. After confirmation, `pnpm store prune` cleans the store rather than uninstalling individual plugins. Reinstalling or rolling back may require network access. Finish active tasks first and avoid concurrent package operations.
+- Suspected development copies and script outputs in the system temporary directory are measured only. Session logs, original attachments, backup archives, installed plugins, configuration and credentials are excluded. Docker image history is managed on the host; use `docker system df` there to inspect it.
+
+#### Plugin storage
+
+Reasoning effort appears when the model offers selectable levels. Model default leaves effort unspecified. The analysis log shows elapsed time, reasoning and text character counts, output limit and finish reason, not reasoning content. If the output limit is reached, reduce effort and retry manually. There are no automatic retries and regular cleanup remains independent.
+
+The risk bar counts entries, not bytes: green for low risk, amber for review, red for protected data and gray for unverified items. Plugins without cleanup options are collapsed. After Refresh, optionally expand AI smart cleanup, select a model and start analysis. Only starting analysis calls the model and may incur charges. It receives names, counts, sizes and redacted code patterns reconstructed from a fixed vocabulary for up to 40 plugins, not raw source, paths or record contents. Linked directories are skipped for source inspection. Probe categories are cached by version and sampled fingerprint. Refresh rechecks locally; ignore the cache to force a new analysis.
+
+Additional options are counted separately: paired logs and metadata for SSH sessions closed over 30, 60 or 90 days ago in the default location, and the old skin backup if current settings still parse. Changing retention clears the SSH selection. Deletion permanently removes replay or that restore point. Other model-suggested locations are measured only. Empty results do not show speculative reports.
+
+Click Refresh and expand a plugin to view its source, profiles, installation sizes, and identified data, caches and logs. New external dependencies appear on the next refresh without requiring cleanup rules. The list includes disabled dependencies and locally created copies; it does not indicate which plugins are running.
+
+Packages are grouped by name across profiles. Shared data is counted once. Installation sizes exclude nested dependencies and linked checkouts. Browser storage, custom SSH log locations and unattributed files are excluded. Unmeasured does not mean empty. Installed code, chats, SSH connections and transfers, current skins, cards and settings are read-only. Cleanup still requires review and confirmation. One cleanup category can span multiple profiles.
 
 ### Skills management
 
