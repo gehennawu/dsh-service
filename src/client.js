@@ -78,12 +78,18 @@ window.__ModuleLoader__.load({
     const MENU_GROUP_TITLE_SELECTOR = '[data-menu-group-heading]'
     const MENU_GROUP_TITLE_LEGACY_SELECTOR = '[class*="_7KE1Ra_groupTitle"]'
 
-    /** 把一张图标规格化成 data-URI（mask 用纯黑填充即可，mask 只看 alpha）。 */
+    // 离线图标规格固定；按实际命中编码，不以用户提供的渠道名作为缓存键。
+    const iconUris = new WeakMap()
     const modelIconDataUri = (spec, useMask) => {
+      const mode = useMask ? 'mask' : 'color'
+      const cached = iconUris.get(spec) || {}
+      if (cached[mode]) return cached[mode]
       const viewBox = spec.v || MODEL_ICON_VIEWBOX
       const paint = useMask ? ' fill="#000" color="#000"' : ''
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"${paint}>${spec.m}</svg>`
-      return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+      cached[mode] = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+      iconUris.set(spec, cached)
+      return cached[mode]
     }
 
     // ── 额度查询（v0.18）：环与统计卡共用一份快照、一个轮询器；上游节流全部收敛在宿主。 ──
@@ -551,6 +557,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       return false
     }
 
+    // BEGIN shared locale keys
     const zh = {
       'nav.label': '服务控制',
       'nav.restart': '重启',
@@ -582,9 +589,11 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.batch.enter': '批量选择',
       'sessions.batch.exit': '退出批量',
       'sessions.batch.selectAll': '全选',
+      'sessions.batch.selectAllHidden': '全选全部 {count} 项（含 {hidden} 项未显示）',
       'sessions.batch.clearAll': '取消全选',
       'sessions.batch.selectSubagents': '选中子代理',
       'sessions.batch.selected': '已选择 {count} 项',
+      'sessions.batch.selectedHidden': '已选择 {count} 项（含 {hidden} 项未显示）',
       'sessions.batch.selectRow': '选择会话：{title}',
       'sessions.batch.export': '导出 ({count})',
       'sessions.batch.archive': '归档 ({count})',
@@ -665,6 +674,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.detail.archiveDisabled': '归档会话/空白会话无法在官方界面打开',
       'sessions.detail.exportAll': '导出全部 ZIP',
       'sessions.detail.exporting': '正在导出…',
+      'sessions.list.showMore': '显示更多（剩余 {remaining}）',
       'sessions.detail.loadMore': '加载更多（{remaining}）',
       'sessions.detail.noMore': '已加载全部 {total} 条事件',
       'sessions.detail.noise': '系统事件',
@@ -785,6 +795,23 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'subagent.recentFailure.title': '约 {minutes} 分钟后恢复参与选路',
       'subagent.error.invalid-fallback-route': '候选条目不在宿主清单内，请重新选择',
       'subagent.dock.label': '子代理：',
+      'subagent.dock.details': '子代理详情',
+      'subagent.dock.running': '运行中',
+      'subagent.dock.completed': '已完成',
+      'subagent.dock.aborted': '已取消',
+      'subagent.dock.error': '失败',
+      'subagent.dock.interrupted': '已中断',
+      'subagent.dock.blocked': '受阻',
+      'subagent.dock.max-tokens': '已达 token 上限',
+      'subagent.dock.forked': '已分叉',
+      'subagent.dock.unknown': '状态未知',
+      'subagent.dock.elapsed': '耗时',
+      'subagent.dock.quota': '渠道共享额度',
+      'subagent.dock.noQuota': '暂无可用额度数据',
+      'subagent.dock.unsupported': '渠道未适配或未启用额度查询',
+      'subagent.dock.quotaFailed': '额度查询失败',
+      'subagent.dock.close': '关闭',
+      'subagent.dock.stale': '刷新失败，显示上次记录',
       'subagent.dock.title': '输入框下方显示子代理信息',
       'skills.error': '操作失败：{error}',
       'skills.error.feature-disabled': '技能管理功能已在设置中关闭',
@@ -840,6 +867,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'skills.log.finish-empty': '模型结束：{kind}（无任何输出）',
       'skills.log.block-extract': '从整块输出提取正文（{chars} 字符）',
       'skills.log.item-start': '开始生成注释…',
+      'skills.list.showMore': '显示更多（剩余 {remaining}）',
       'skills.batch.toggle': '批量注释',
       'skills.batch.collapse': '收起',
       'skills.batch.already': '已有批量任务在进行中，请等待完成或先取消',
@@ -2012,9 +2040,11 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.batch.enter': 'Select multiple',
       'sessions.batch.exit': 'Exit selection',
       'sessions.batch.selectAll': 'Select all',
+      'sessions.batch.selectAllHidden': 'Select all {count} ({hidden} unshown)',
       'sessions.batch.clearAll': 'Clear all',
       'sessions.batch.selectSubagents': 'Select subagents',
       'sessions.batch.selected': '{count} selected',
+      'sessions.batch.selectedHidden': '{count} selected ({hidden} unshown)',
       'sessions.batch.selectRow': 'Select session: {title}',
       'sessions.batch.export': 'Export ({count})',
       'sessions.batch.archive': 'Archive ({count})',
@@ -2095,6 +2125,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.detail.archiveDisabled': 'Archived or blank sessions cannot be opened in the official view',
       'sessions.detail.exportAll': 'Export full ZIP',
       'sessions.detail.exporting': 'Exporting…',
+      'sessions.list.showMore': 'Show more ({remaining} remaining)',
       'sessions.detail.loadMore': 'Load more ({remaining})',
       'sessions.detail.noMore': 'All {total} events loaded',
       'sessions.detail.noise': 'System events',
@@ -2213,6 +2244,23 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'subagent.recentFailure.title': 'Rejoins selection in about {minutes} min',
       'subagent.error.invalid-fallback-route': 'Candidate entry is not in the host catalog, please choose again',
       'subagent.dock.label': 'Subagents: ',
+      'subagent.dock.details': 'Subagent details',
+      'subagent.dock.running': 'Running',
+      'subagent.dock.completed': 'Completed',
+      'subagent.dock.aborted': 'Cancelled',
+      'subagent.dock.error': 'Failed',
+      'subagent.dock.interrupted': 'Interrupted',
+      'subagent.dock.blocked': 'Blocked',
+      'subagent.dock.max-tokens': 'Token limit reached',
+      'subagent.dock.forked': 'Forked',
+      'subagent.dock.unknown': 'Unknown status',
+      'subagent.dock.elapsed': 'Elapsed',
+      'subagent.dock.quota': 'Shared provider quota',
+      'subagent.dock.noQuota': 'Quota data unavailable',
+      'subagent.dock.unsupported': 'Quota lookup unsupported or disabled for this provider',
+      'subagent.dock.quotaFailed': 'Quota lookup failed',
+      'subagent.dock.close': 'Close',
+      'subagent.dock.stale': 'Refresh failed. Showing previous records.',
       'subagent.dock.title': 'Show subagent info under the composer',
       'skills.error': 'Operation failed: {error}',
       'skills.error.feature-disabled': 'Skill manager is switched off in settings',
@@ -2268,6 +2316,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'skills.log.finish-empty': 'Finished: {kind} (no output)',
       'skills.log.block-extract': 'Extracted body from whole block ({chars} chars)',
       'skills.log.item-start': 'Generating note…',
+      'skills.list.showMore': 'Show more ({remaining} remaining)',
       'skills.batch.toggle': 'Batch annotate',
       'skills.batch.collapse': 'Collapse',
       'skills.batch.already': 'A batch is already running; wait for it or cancel first',
@@ -3401,6 +3450,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'editor.error.feature-disabled': '“Right-Sidebar file editing” is turned off in the plugin configuration.',
       'editor.error.internal': 'The operation failed. Please retry.',
     }
+    // END shared locale keys
 
     // 设置页导航自定义图标：settings.section 协议没有 icon 字段，外壳 navIcon(id) 只认
     // models/agent-presets/plugins 三个官方 id，其余一律兜底齿轮。手法学 DSH-better-sidebar：

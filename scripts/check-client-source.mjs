@@ -57,13 +57,13 @@ import { ROOT, readClientSource } from './client-source.mjs'
 export const ALLOWED_GLOBALS = Object.freeze([
   // ── 语言内建 ──
   'Array', 'Boolean', 'Date', 'Error', 'Intl', 'JSON', 'Map', 'Math', 'NaN', 'Number', 'Object',
-  'Promise', 'RegExp', 'Set', 'String', 'Symbol', 'Uint8Array', 'undefined',
+  'Promise', 'RegExp', 'Set', 'String', 'Symbol', 'Uint8Array', 'WeakMap', 'undefined',
   'decodeURIComponent', 'encodeURIComponent',
   // ── 定时器 / 调度 ──
   'setTimeout', 'clearTimeout', 'requestAnimationFrame',
   'cancelAnimationFrame',
   // ── 网络 / 编码 / 宿主状态 ──
-  'fetch', 'btoa', 'URLSearchParams', 'console', 'localStorage',
+  'fetch', 'btoa', 'URLSearchParams', 'console', 'localStorage', 'AbortController',
   // ── DOM / 浏览器宿主 ──
   'window', 'document', 'getComputedStyle', 'MutationObserver', 'ResizeObserver',
   'Notification', 'FileReader', 'Node',

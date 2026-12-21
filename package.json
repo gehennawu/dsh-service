@@ -6,6 +6,7 @@
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/check-client-source.mjs",
+    "bench:client": "node scripts/bench-client.mjs",
     "pretest": "npm run build:client",
     "test": "node --test test/*.test.js",
     "prepack": "npm run build:client"

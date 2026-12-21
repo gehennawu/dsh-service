@@ -82,7 +82,7 @@ test('top model combines usage across providers and respects the selected projec
 test('all five choices have translated labels and details, persisted or invalid preferences load safely', () => {
   const { zh, en } = context.dict
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
-  context.React = { createElement: (type, props, ...children) => ({ type, props, children }), useState: (init) => [typeof init === 'function' ? init() : init, () => {}] }
+  context.React = { createElement: (type, props, ...children) => ({ type, props, children }), useRef: () => ({ current: null }), useState: (init) => [typeof init === 'function' ? init() : init, () => {}] }
   for (const lang of [zh, en]) {
     const { UsageForecast } = context.createUsageForecast({ useTranslation: () => (key) => { assert.ok(lang[key], key); return lang[key] }, formatTokens: String })
     for (const saved of ['month', 'today', 'peak', 'model', 'cache', 'invalid']) {

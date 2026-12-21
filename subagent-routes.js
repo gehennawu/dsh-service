@@ -85,7 +85,7 @@ export function createSubagentRoutes({
     'subagent-dispatches': { feature: 'subagentRoute', handle: async (payload, rpcEndpoint) => {
       try {
         const records = listSubagentDispatches(dispatchRing, payload)
-        return { ok: true, value: { records } }
+        return { ok: true, value: { records, revision: dispatchRing.revision?.(payload.parentId) } }
       } catch (error) {
         return rpcTechnicalFailure(error)
       }

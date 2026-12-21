@@ -99,7 +99,7 @@ function resumableTurn(session, turn) {
   return false
 }
 
-export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTechnicalFailure, listModels, featureGeneration = () => 0 }) {
+export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTechnicalFailure, listModels, featureGeneration = () => 0, notifySwap, waitForSwap }) {
   const file = join(dir, 'dsh-service-main-model-fallback.json')
   const candidates = new WeakMap()
   const scheduled = new WeakSet()
@@ -224,6 +224,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
       if (!disposed && featureGeneration() === candidate.generation) {
         swapNotices.push({ sequence: ++noticeSequence, primary: candidate.selected.model, backup: candidate.selection.model })
         if (swapNotices.length > 64) swapNotices.shift()
+        notifySwap?.()
       }
     })
     pendingWrites.set(session.id, pending)
@@ -391,12 +392,18 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
     dispose: () => { disposed = true; lifetime.abort() },
     routes: { 'main-model-fallback': route(false),  'main-model-fallback-save': route(true),
       'main-model-fallback-defaults': route(false, true), 'main-model-fallback-defaults-save': route(true, true),
-      'main-model-fallback-notices': { feature: 'mainModelFallback', handle: (payload) => {
+      'main-model-fallback-notices': { feature: 'mainModelFallback', handle: (payload, _, signal) => {
         const { epoch, after } = payload ?? {}
-        const current = !disposed && featureGeneration() !== null
-        const events = current && epoch === noticeEpoch && Number.isSafeInteger(after) && after >= 0
-          ? swapNotices.filter((notice) => notice.sequence > after) : []
-        return { ok: true, value: { epoch: noticeEpoch, sequence: noticeSequence, events } }
+        const snapshot = (push) => {
+          const current = !disposed && featureGeneration() !== null
+          const events = current && epoch === noticeEpoch && Number.isSafeInteger(after) && after >= 0
+            ? swapNotices.filter((notice) => notice.sequence > after) : []
+          return { ok: true, value: { epoch: noticeEpoch, sequence: noticeSequence, events, push } }
+        }
+        if (waitForSwap && payload?.wait === true && epoch === noticeEpoch && after === noticeSequence) {
+          return waitForSwap(signal).then(snapshot)
+        }
+        return snapshot(Boolean(waitForSwap))
       } },
       'main-model-fallback-catalog': { feature: 'mainModelFallback', handle: async () => {
         const generation = featureGeneration()

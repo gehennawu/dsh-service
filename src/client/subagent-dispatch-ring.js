@@ -8,7 +8,7 @@
 // 历史：v1.2 曾另有回合尾行组件（conversation.chat.turnTail 槽位），后按口径收敛
 // 移除，对话页仅保留本累计行一个显示面。
 
-function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
+function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled, acquireQuota, releaseQuota, fetchQuota, renderAgentQuota }) {
   const { useState, useEffect } = React
       // ── v1.2 子代理派发记录缓存：按父会话聚合；TTL 10s 按会话单飞去重 ──
       // 宿主记录在宿主内存（进程重启即清、页面刷新不丢）；拉取失败进冷却并保留旧缓存（fail-open，
@@ -16,60 +16,131 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
       const DISPATCH_TTL_MS = 10 * 1000
       // 与宿主 SUBAGENT_DISPATCH_PAGE_MAX 同步（= 环形容量）：一次请求取回环内全部记录。
       const SUBAGENT_DISPATCH_LIMIT = 400
+      // 客户端只保留最近使用的 50 个父会话；挂载中与在途会话不参与淘汰。
+      const SUBAGENT_DISPATCH_CACHE_LIMIT = 50
       const dispatchByParent = new Map()
       const dispatchFetchedAt = new Map()
       const dispatchInflight = new Map()
+      const revisions = new Map()
+      const mountedSessions = new Map()
+      const cacheOrder = new Map()
+      const touchCache = (sessionId) => {
+        if (!dispatchByParent.has(sessionId) && !dispatchFetchedAt.has(sessionId) && !revisions.has(sessionId)) return
+        cacheOrder.delete(sessionId)
+        cacheOrder.set(sessionId, true)
+      }
+      const cacheProtected = (sessionId) => (mountedSessions.get(sessionId) ?? 0) > 0 || dispatchInflight.has(sessionId)
+      const pruneCache = () => {
+        if (cacheOrder.size <= SUBAGENT_DISPATCH_CACHE_LIMIT) return
+        for (const sessionId of cacheOrder.keys()) {
+          if (cacheOrder.size <= SUBAGENT_DISPATCH_CACHE_LIMIT) break
+          if (cacheProtected(sessionId)) continue
+          cacheOrder.delete(sessionId)
+          dispatchByParent.delete(sessionId)
+          dispatchFetchedAt.delete(sessionId)
+          revisions.delete(sessionId)
+        }
+      }
+      const retainMountedSession = (sessionId) => {
+        mountedSessions.set(sessionId, (mountedSessions.get(sessionId) ?? 0) + 1)
+        touchCache(sessionId)
+      }
+      const releaseMountedSession = (sessionId) => {
+        const count = (mountedSessions.get(sessionId) ?? 0) - 1
+        if (count > 0) mountedSessions.set(sessionId, count)
+        else mountedSessions.delete(sessionId)
+        pruneCache()
+      }
       const refreshSubagentDispatches = (sessionId, force = false) => {
         if (typeof sessionId !== 'string' || sessionId === '') return Promise.resolve([])
         const now = Date.now()
         // force：累计行的轮询刷新（绕过 TTL 去重，保证轮值总是实拉；挂载首拉不受影响）。
         if (!force && now - (dispatchFetchedAt.get(sessionId) ?? 0) < DISPATCH_TTL_MS) {
+          touchCache(sessionId)
           return Promise.resolve(dispatchByParent.get(sessionId) ?? [])
         }
         let inflight = dispatchInflight.get(sessionId)
+        if (inflight !== undefined) touchCache(sessionId)
         if (inflight === undefined) {
           // limit = 宿主单次上限（= 环形容量）一次性取回环内全部记录。
           inflight = rpcCall('subagent-dispatches', { parentId: sessionId, limit: SUBAGENT_DISPATCH_LIMIT }).then((result) => {
-            const records = result && result.ok === true && Array.isArray(result.value?.records) ? result.value.records : []
+            if (!result?.ok || !Array.isArray(result.value?.records)) throw new Error('dispatch snapshot unavailable')
+            const records = result.value.records
             const raw = []
             for (const record of records) {
               if (record === null || typeof record !== 'object') continue
               raw.push(record)
             }
             dispatchByParent.set(sessionId, raw)
+            revisions.set(sessionId, result.value.revision)
             dispatchFetchedAt.set(sessionId, Date.now())
+            touchCache(sessionId)
             return raw
           }).catch(() => {
             // 失败进冷却：避免一回合内同一会话渲染风暴；旧缓存原样保留。返回 null 区分「失败」，
             // 累计行的首拉据此决定是否启动轮询链（宿主不可用时静默、不常驻定时器）。
             dispatchFetchedAt.set(sessionId, Date.now())
+            touchCache(sessionId)
             return null
           })
           dispatchInflight.set(sessionId, inflight)
-          inflight.finally(() => dispatchInflight.delete(sessionId)).catch(() => {})
+          inflight.finally(() => {
+            dispatchInflight.delete(sessionId)
+            pruneCache()
+          }).catch(() => {})
         }
         return inflight
       }
 
       // 会话级累计行（v1.2）：输入框下方常驻「本会话子代理」模型行，独占官方统计的下一行。
       // 由宿主派发记录驱动，不依赖回合数据、不受事件流折叠影响，任何视图/任意回合都能
-      // 看到。轮询走 ctx.timer 自续链（20s/120s 两档，测试桩可推进、卸载即断）。
-      //
-      // 轮询口径（P3，2026-11-18）：派发记录只在回合内写入（宿主 `agent/created` 时入环），
-      // 而客户端 `ctx.sessions.list` 快照的 `running` 是推送式事实源，据此把「从未派发过」
-      // 的空会话从 20s 常驻轮询里摘出去：
-      //   · 回合进行中 → 20s/轮，紧跟新派发（回合开始/结束各补一次实拉，边沿即刷新）；
-      //   · 空闲且有记录 → 120s 低频心跳，只兜「漏掉 running 边沿」的宿主异常；
-      //   · 空闲且无记录 → 彻底停表，等 running 边沿或会话切换再起（旧口径在此 20s 空转）；
-      //   · 宿主没有客户端会话快照服务 → 退回旧 20s 常驻口径，不降级功能。
+      // 看到。收起时空闲不订阅；运行中按父会话版本等待派发，仅不支持或失败时退回 20s。
       // 页面不可见时彻底停表（不再留空 tick）；恢复可见时无条件补拉一次（含 trailing
       // 强拉，避免「边沿前的在途请求」用旧数据把边沿吃掉），即使此前没有任何记录、
       // 整段回合都在后台完成，也能补上首次派发。
       const SUBAGENT_DOCK_POLL_MS = 20 * 1000
-      const SUBAGENT_DOCK_IDLE_MS = 120 * 1000
       function SubagentModelsDock(props) {
         const translate = useTranslation()
-        const [text, setText] = useState('')
+        const [snapshot, setSnapshot] = useState(null)
+        const [expanded, setExpanded] = useState(null)
+        const dialog = React.useRef(null)
+        const triggerRef = React.useRef(null)
+        const records = snapshot?.sessionId === props.sessionId ? snapshot?.records ?? [] : []
+        const entries = aggregateSubagentRoutes(records)
+        const open = entries.length > 0 && expanded === props.sessionId
+        const [, setQuota] = useState(null)
+        const [quotaState, setQuotaState] = useState('loading')
+        const showQuota = open && quotaEnabled()
+        const providers = JSON.stringify([...new Set(records.map((row) => row.provider))].sort())
+        useEffect(() => {
+          if (!open) return
+          dialog.current?.showModal?.()
+          const node = dialog.current
+          return () => {
+            node?.close?.()
+            triggerRef.current?.focus?.({ preventScroll: true })
+          }
+        }, [open])
+        useEffect(() => {
+          if (!showQuota) return
+          let active = true
+          acquireQuota()
+          setQuotaState('loading')
+          const dispose = quotaStore.subscribe(() => {
+            setQuota(quotaStore.getSnapshot())
+            setQuotaState('ready')
+          })
+          fetchQuota(JSON.parse(providers)).then((ok) => {
+            if (active) setQuotaState(ok ? 'ready' : 'failed')
+          })
+          return () => { active = false; dispose(); releaseQuota() }
+        }, [showQuota, providers])
+        useEffect(() => {
+          const sessionId = typeof props.sessionId === 'string' && props.sessionId !== '' ? props.sessionId : undefined
+          if (sessionId === undefined) return undefined
+          retainMountedSession(sessionId)
+          return () => releaseMountedSession(sessionId)
+        }, [props.sessionId])
         useEffect(() => {
           let cancelled = false
           let pollChain = undefined
@@ -77,16 +148,15 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
           let unsubscribeVisibility = null
           const sessionId = typeof props.sessionId === 'string' ? props.sessionId : undefined
           if (sessionId === undefined) {
-            setText('')
+            setSnapshot(null)
             return undefined
           }
           // 展示一律从缓存条目读取（成功=新数据，失败=旧缓存原样）：瞬时 RPC 失败不闪断。
-          const setFromCache = () => {
+          const setFromCache = (stale) => {
             const records = dispatchByParent.get(sessionId) ?? []
-            const entries = aggregateSubagentRoutes(records)
-            setText(entries.length === 0 ? '' : `${translate('subagent.dock.label')}${subagentRouteListText(entries)}`)
+            setSnapshot({ sessionId, records, stale })
+            if (!records.length) setExpanded(null)
           }
-          const hasRecords = () => (dispatchByParent.get(sessionId) ?? []).length > 0
           // true=回合进行中，false=空闲，null=宿主没有客户端会话快照服务（退回旧口径）。
           const readRunning = () => {
             try {
@@ -111,7 +181,10 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
             }
           }
           let running = readRunning()
+          let subscription
           const clearChain = () => {
+            subscription?.abort()
+            subscription = undefined
             if (typeof pollChain === 'function') pollChain()
             pollChain = undefined
           }
@@ -119,10 +192,10 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
           // 由调用方决定是否继续挂链（轮内失败继续、首拉失败静默不常驻）。
           const pullOnce = (force) => refreshSubagentDispatches(sessionId, force === true).then((records) => {
             if (cancelled) return null
-            setFromCache()
+            setFromCache(records === null)
             return records
           }).catch(() => {
-            if (!cancelled) setText('')
+            if (!cancelled) setFromCache(true)
             return null
           })
           // 边沿强拉：若调用时已有一次在途请求，它会带着「边沿之前」的数据落地——
@@ -145,35 +218,52 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
             // 结束后仍把心跳留到前台；恢复可见由 visibilitychange 先补拉一次再重排。
             if (!pageVisible()) return
             // 轮内失败也续链（旧缓存照旧显示，下轮再试）。
-            pull(true).then(() => { if (!cancelled) arm() })
+            pull(true).then((records) => { if (!cancelled) arm(records === null) })
           }
-          const pollDelay = () => {
-            if (running === true) return SUBAGENT_DOCK_POLL_MS
-            if (running === null) return SUBAGENT_DOCK_POLL_MS
-            return hasRecords() ? SUBAGENT_DOCK_IDLE_MS : null
+          const hasActiveDispatch = () => {
+            const records = dispatchByParent.get(sessionId) ?? []
+            // status 缺失时无法确认已终态（例如更老的宿主快照），保留刷新避免停表漏更新。
+            return records.some((row) => row?.status === 'running' || row?.status === undefined || row?.status === null)
           }
-          const arm = () => {
+          const waitForDispatchChange = (failed) => {
+            if (failed) return false
+            const revision = revisions.get(sessionId)
+            if (typeof revision !== 'string') return false
+            const controller = new AbortController()
+            subscription = controller
+            rpcCall('subagent-dispatch-wait', { parentId: sessionId, revision }, controller.signal).then((result) => {
+              if (controller.signal.aborted) return
+              if (!result?.ok || !result.value?.changed) return arm(true)
+              pull(true).then((records) => { if (!controller.signal.aborted) arm(records === null) })
+            }, () => { if (!controller.signal.aborted) arm(true) })
+            return true
+          }
+          const arm = (failed = false) => {
             clearChain()
             // 隐藏时前一次 in-flight 才落地：不得把新定时器带进后台。
             if (cancelled || !pageVisible()) return
-            const delay = pollDelay()
-            if (delay === null) return
-            pollChain = ctx.timer?.timeout?.(tick, delay)
+            // 详情展开且仍有活动派发：保留 2 秒指标刷新（状态未知同样继续）。
+            if (open && hasActiveDispatch()) {
+              pollChain = ctx.timer?.timeout?.(tick, 2000)
+              return
+            }
+            if (!open && running === false) return
+            // 详情已全部终态也等待新派发；收起空闲停表，运行中等待派发。
+            if (waitForDispatchChange(failed)) return
+            pollChain = ctx.timer?.timeout?.(tick, SUBAGENT_DOCK_POLL_MS)
           }
           // running 边沿（任意方向都实拉一次）：回合开始立刻看到新派发，回合结束补拉收尾
-          // （最后一个派发可能落在上次轮询之后），随后按空闲节奏重排（无记录即停表）。
+          // （最后一个派发可能落在上次刷新之后），随后空闲即停表。
           const onSessionsChanged = () => {
             if (cancelled) return
             const next = readRunning()
             if (next === running) return
             running = next
+            clearChain()
             // 后台只记账不实拉：回来时的可见性边沿会无条件补拉一次（即使此前没有任何
             // 记录、整段回合都在后台完成，也不会漏掉首次派发）。
-            if (!pageVisible()) {
-              clearChain()
-              return
-            }
-            pull(true).then(() => { if (!cancelled) arm() })
+            if (!pageVisible()) return
+            pull(true).then((records) => { if (!cancelled) arm(records === null) })
           }
           // 可见性边沿：隐藏即停表；恢复可见无条件补拉一次再按当前运行态重排。
           // 这是「后台完整回合/后台首次派发」的兜底——不依赖 running 边沿是否被完整观察到。
@@ -183,9 +273,10 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
               clearChain()
               return
             }
-            // 失败也按当前状态重排（有记录 → 120s 心跳重试；无记录且空闲 → 停表）。
-            pull(true).then(() => { if (!cancelled) arm() })
+            clearChain()
+            pull(true).then((records) => { if (!cancelled) arm(records === null) })
           }
+          const unsubscribeReset = ctx.on('connection/reset', onVisibilityChange)
           try {
             const list = ctx.sessions?.list
             if (list !== undefined && typeof list.subscribe === 'function') unsubscribeSessions = list.subscribe(onSessionsChanged)
@@ -202,15 +293,47 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
           }
           // 首拉只发一次（旧实现同一 tick 发两次）；后台挂载不拉，交给可见性边沿。
           // 成功才起链，宿主不可用时静默、不常驻定时器（重进会话或页面刷新后自愈）。
-          if (pageVisible()) pull(false).then((records) => { if (!cancelled && records !== null) arm() })
+          if (pageVisible()) pull(open).then((records) => { if (!cancelled && (open || records !== null)) arm() })
           return () => {
             cancelled = true
             clearChain()
+            unsubscribeReset?.()
             if (typeof unsubscribeSessions === 'function') unsubscribeSessions()
             if (typeof unsubscribeVisibility === 'function') unsubscribeVisibility()
           }
-        }, [props.sessionId])
-        if (text === '') return null
+        }, [props.sessionId, open])
+        useEffect(() => { setExpanded(null) }, [props.sessionId])
+        if (!entries.length) return null
+        const text = `${translate('subagent.dock.label')}${subagentRouteListText(entries)}`
+        const h = React.createElement
+        const title = translate('subagent.dock.details')
+        const close = () => setExpanded(null)
+        const panel = open && h('dialog', {
+          ref: dialog, 'data-testid': 'subagent-details', 'aria-label': title,
+          onCancel: close, onClick: (event) => { if (event.target === event.currentTarget) close() },
+          style: { margin: 'auto', padding: 0, width: 'min(420px, calc(100vw - 32px))', maxHeight: '70dvh', overflowY: 'auto',
+            color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-specific-menu)', borderRadius: 12,
+            border: '1px solid var(--dsw-alias-border-inverted)', boxShadow: 'var(--dsw-shadow-lv3)',
+            textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 13, lineHeight: '20px' },
+        }, h('div', { style: { position: 'sticky', top: 0, background: 'var(--dsw-specific-menu)', padding: '8px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+          h('strong', null, `${title} · ${records.length}`),
+          h('button', { type: 'button', onClick: close, 'data-testid': 'subagent-close', 'aria-label': translate('subagent.dock.close'),
+            style: { background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer', fontSize: 20, width: 32, height: 32 } }, '×')),
+        snapshot.stale && h('div', { style: { padding: '0 14px' } }, translate('subagent.dock.stale')),
+        ...[...records].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running')).map((row) => {
+          const ms = row.elapsedMs
+          const elapsed = ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
+          const count = (value) => Number.isFinite(value) ? value.toLocaleString() : '—'
+          return h('section', { key: row.childId, style: { padding: '12px 14px', borderTop: '1px solid var(--dsw-alias-border-inverted)' } },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
+              h('strong', null, [row.name || row.childId, row.label].filter(Boolean).join(' · ')),
+              h('span', { style: { flexShrink: 0 } }, translate(`subagent.dock.${row.status || 'unknown'}`))),
+            h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, subagentRouteListText([row])),
+            h('div', null, `${translate('subagent.dock.elapsed')} ${elapsed} · ${count(row.totalTokens)} tok`),
+            h('div', null, `${translate('usage.input')} ${count(row.inputTokens)} · ${translate('usage.output')} ${count(row.outputTokens)}`),
+            showQuota && h('div', { style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, translate('subagent.dock.quota')),
+            showQuota && (quotaState === 'loading' ? translate('quota.refreshing') : quotaState === 'failed' ? translate('subagent.dock.quotaFailed') : renderAgentQuota(row, translate)))
+        }))
         // 挂输入卡下方 dock 行（conversation.composer.dock 槽位）：svcStyle 的
         // `[class*="uV2eYG_dock"] [data-dsh-service-subagent-models-dock]{flex:0 0 100%}`
         // 让本行在 0.1.6 dock 行（开 wrap，见 apply.js :has 规则）独占官方统计的下一行。
@@ -219,11 +342,14 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
         // 变成「占满容器高度」，一行文字被撑成 ~150px 空壳（issue #3 底部空白）。
         // order:1 仍须有——官方 DOM 里槽位排在上下文圆环之前，100% 行会把圆环挤到
         // 第三行；order 后移让统计胶囊+圆环共占第一行（官方原位），本行居第二行。
-        return React.createElement('div', {
+        const trigger = h('button', {
+          ref: triggerRef, type: 'button', title, 'aria-haspopup': 'dialog', 'aria-expanded': open,
+          onClick: () => setExpanded(open ? null : props.sessionId),
           'data-testid': 'subagent-models-dock',
           'data-dsh-service-subagent-models-dock': true,
           style: {
             boxSizing: 'border-box',
+            cursor: 'pointer', background: 'transparent', border: 0, fontFamily: 'inherit',
             order: 1,
             textAlign: 'center',
             fontSize: '12px',
@@ -236,6 +362,7 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation }) {
             maxWidth: '100%',
           },
         }, text)
+        return open ? h(React.Fragment, null, trigger, panel) : trigger
       }
   return { SubagentModelsDock }
 }

@@ -51,7 +51,37 @@ const at = source.indexOf(ANCHOR)
 if (at === -1) throw new Error(`client source anchor not found: ${ANCHOR} (read ${files.join(', ')})`)
 const insertAt = at + ANCHOR.length
 
-let inlined = source
+// 保留可独立阅读的两份源码词典。只打包纯字符串字面量，按键配对而不依赖译文顺序。
+// 运行时保留中文对象，通过同一组键恢复英文对象，不依赖外部语言包。
+async function shareLocaleKeys(text) {
+  const start = text.indexOf('// BEGIN shared locale keys')
+  const end = text.indexOf('// END shared locale keys')
+  if (start < 0 || end <= start) throw new Error('missing locale boundaries')
+  const { ast } = await minify(text.slice(start, end), {
+    compress: false, mangle: false, format: { ast: true, code: false },
+  })
+  if (ast.body.length !== 2) throw new Error('expected two locale declarations')
+  const [zh, en] = ast.body.map((statement, i) => {
+    const decl = statement.definitions?.[0]
+    if (statement.TYPE !== 'Const' || statement.definitions.length !== 1 ||
+        decl.name.name !== ['zh', 'en'][i] || decl.value.TYPE !== 'Object') throw new Error('invalid locale declaration')
+    const entries = new Map()
+    for (const prop of decl.value.properties) {
+      if (prop.TYPE !== 'ObjectKeyVal' || typeof prop.key !== 'string' || prop.key === '__proto__' ||
+          prop.value.TYPE !== 'String' || entries.has(prop.key)) throw new Error(`invalid locale entry: ${prop.key}`)
+      entries.set(prop.key, prop.value.value)
+    }
+    return entries
+  })
+  const keys = Object.keys(Object.fromEntries(zh))
+  if (zh.size !== en.size || keys.some(key => !en.has(key))) throw new Error('locale key mismatch')
+  const packed = `const zh = ${JSON.stringify(Object.fromEntries(zh))}, en = {};
+    { const values = ${JSON.stringify(keys.map(key => en.get(key)))};
+      let i = 0; for (const key of Object.keys(zh)) en[key] = values[i++]; }\n`
+  return text.slice(0, start) + packed + text.slice(end)
+}
+
+let inlined = await shareLocaleKeys(source)
 for (const bundle of INLINE_BUNDLES) {
   const generated = await readFile(new URL(bundle.file, import.meta.url), 'utf8')
   // generated 文件自带 leading 注释行，取其声明本体即可。

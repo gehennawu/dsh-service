@@ -614,6 +614,94 @@ test('usage lists sessions through the legacy persistence shape whose list() ret
   assert.equal(unchanged.value.totals.steps, 1)
 })
 
+test('usage index loads lazily on the first usage read instead of at host mount', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-lazy-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const { handler } = createHost({ env: { DSH_HOME: dshHome } })
+  await new Promise((resolve) => setImmediate(resolve))
+  const written = {
+    version: 7,
+    updatedAt: 1700000000000,
+    sessions: {
+      late: {
+        revision: 'r1',
+        lastSeq: 0,
+        project: { id: 'p1', title: 'P1', path: '/p1' },
+        hours: {},
+        modelErrors: {},
+        toolErrors: {},
+      },
+    },
+    failedSessions: [],
+  }
+  await writeFile(join(dshHome, 'dsh-service-usage-index.json'), JSON.stringify(written))
+  const read = await handler('usage', {})
+  assert.equal(read.ok, true)
+  assert.equal(read.value.indexedSessions, 1, 'the index written after mount is picked up on first read')
+  assert.equal(read.value.updatedAt, written.updatedAt)
+})
+
+test('usage-errors returns the read-only 48h model and tool error summary without folding', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-errors-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const now = Date.now()
+  const expired = now - 49 * 60 * 60 * 1000
+  const modelKey = 'deepseek/deepseek-chat|RATE_LIMIT|429'
+  const toolKey = 'edit|FS_NOT_OBSERVED'
+  const session = (revision, modelTimes, toolTimes) => ({
+    revision,
+    lastSeq: 0,
+    project: { id: 'p1', title: 'P1', path: '/p1' },
+    hours: {},
+    modelErrors: {
+      [modelKey]: {
+        key: modelKey, provider: 'deepseek', model: 'deepseek-chat', code: 'RATE_LIMIT',
+        status: 429, message: 'rate limited', recentTimes: modelTimes,
+      },
+    },
+    toolErrors: {
+      [toolKey]: {
+        key: toolKey, tool: 'edit', code: 'FS_NOT_OBSERVED', message: 'read first', recentTimes: toolTimes,
+      },
+    },
+  })
+  const index = {
+    version: 7,
+    updatedAt: now - 1000,
+    sessions: {
+      a: session('r1', [now - 1000, now - 2000, expired], [now - 500, expired]),
+      b: session('r2', [now - 3000], [expired]),
+    },
+    failedSessions: [],
+  }
+  const indexPath = join(dshHome, 'dsh-service-usage-index.json')
+  const raw = JSON.stringify(index)
+  await writeFile(indexPath, raw)
+  let folds = 0
+  const { handler } = createHost({
+    services: {
+      sessionPersistence: {
+        listSnapshots: async () => { folds += 1; return [] },
+        readFrom: async () => { folds += 1; return { meta: {}, events: [] } },
+      },
+      workspaceRegistry: { list: () => [] },
+    },
+    env: { DSH_HOME: dshHome },
+  })
+  const result = await handler('usage-errors', {})
+  assert.equal(result.ok, true)
+  assert.equal(result.value.updatedAt, index.updatedAt)
+  assert.equal(result.value.errors.models.length, 1)
+  assert.equal(result.value.errors.models[0].count, 3, 'recent errors aggregate across sessions and drop expired samples')
+  assert.equal(result.value.errors.models[0].projectId, 'p1')
+  assert.equal(result.value.errors.tools.length, 1)
+  assert.equal(result.value.errors.tools[0].count, 1)
+  assert.equal(folds, 0, 'the summary never triggers a fold')
+  assert.equal(await readFile(indexPath, 'utf8'), raw, 'the summary never rewrites the index')
+  const full = await handler('usage', {})
+  assert.deepEqual(result.value.errors, full.value.errors, 'the lightweight summary matches the full payload errors')
+})
+
 test('usage RPC builds and incrementally refreshes exact daily provider, model, and project totals', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -692,6 +780,96 @@ test('usage RPC builds and incrementally refreshes exact daily provider, model, 
   assert.equal(persisted.value.days[day].totals.steps, 2)
   await restarted.handler('usage-refresh', {})
   assert.equal(reads, 2)
+})
+
+test('usage refresh folds revised sessions first, skips unchanged reads, and prunes only expired errors', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-incremental-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const now = Date.now()
+  const header = (id) => ({ id, version: 0, createdAt: now, cwd: '/workspace/project' })
+  let snapshots = [
+    { header: header('fresh'), revision: 'fresh-r1' },
+    { header: header('replay'), revision: 'replay-r1' },
+    { header: header('changed'), revision: 'changed-r1' },
+    { header: header('deleted'), revision: 'deleted-r1' },
+  ]
+  const events = {
+    fresh: [
+      { type: 'request/header', seq: 0, time: now, data: { header: { config: { provider: 'test', model: 'fresh' } } } },
+      { type: 'turn/end', seq: 1, time: now, data: { turn: 1, reason: { kind: 'error', error: { code: 'AUTH', status: 401, message: 'invalid api key' } } } },
+      { type: 'assistant/message', seq: 2, time: now, data: { usage: { inputTokens: 10 } } },
+    ],
+    replay: [
+      { type: 'request/header', seq: 0, time: now, data: { header: { config: { provider: 'test', model: 'replay' } } } },
+      { type: 'assistant/message', seq: 1, time: now, data: { usage: { inputTokens: 5 } } },
+      { type: 'tool/call', seq: 2, time: now, data: { callId: 'call-1', name: 'bash' } },
+      { type: 'tool/result', seq: 3, time: now, surfaceOp: 'append', data: { message: { role: 'tool', toolCallId: 'call-1', isError: true, content: [{ type: 'text', text: '[exit code: 1]' }] } } },
+    ],
+    changed: [
+      { type: 'request/header', seq: 0, time: now, data: { header: { config: { provider: 'test', model: 'changed' } } } },
+      { type: 'assistant/message', seq: 1, time: now, data: { usage: { inputTokens: 10 } } },
+    ],
+    deleted: [
+      { type: 'request/header', seq: 0, time: now, data: { header: { config: { provider: 'test', model: 'deleted' } } } },
+      { type: 'assistant/message', seq: 1, time: now, data: { usage: { inputTokens: 7 } } },
+    ],
+  }
+  const reads = []
+  const persistence = {
+    listSnapshots: async () => snapshots,
+    readFrom: async (id, fromSeq) => {
+      reads.push({ id, fromSeq })
+      return { meta: {}, events: events[id].filter((event) => event.seq >= fromSeq) }
+    },
+  }
+  const host = createHost({ env: { DSH_HOME: dshHome }, services: { sessionPersistence: persistence } })
+  t.after(host.dispose)
+  const first = await host.handler('usage-refresh', {})
+  assert.equal(first.ok, true)
+  assert.equal(reads.length, 4)
+  host.dispose()
+
+  const file = join(dshHome, 'dsh-service-usage-index.json')
+  const stored = JSON.parse(await readFile(file, 'utf8'))
+  const oldTime = now - 49 * 60 * 60 * 1000
+  const freshError = Object.values(stored.sessions.fresh.modelErrors).find((error) => error.code === 'AUTH')
+  assert.ok(freshError)
+  freshError.recentTimes = [oldTime, ...freshError.recentTimes]
+  stored.sessions.deleted.modelErrors = {
+    expired: { key: 'test/deleted|AUTH|401', provider: 'test', model: 'deleted', code: 'AUTH', status: 401, message: 'old', recentTimes: [oldTime] },
+  }
+  stored.sessions.replay.toolErrorVersion = 0
+  delete stored.sessions.replay.toolErrors
+  stored.sessions.replay.toolCalls = { 'legacy-call': 'bash' }
+  await writeFile(file, JSON.stringify(stored))
+
+  reads.length = 0
+  snapshots = snapshots.filter((record) => record.header.id !== 'deleted')
+  snapshots.find((record) => record.header.id === 'changed').revision = 'changed-r2'
+  events.changed.push({ type: 'assistant/message', seq: 2, time: now, data: { usage: { inputTokens: 20 } } })
+  const restarted = createHost({ env: { DSH_HOME: dshHome }, services: { sessionPersistence: persistence } })
+  t.after(restarted.dispose)
+  const refreshed = await restarted.handler('usage-refresh', {})
+  assert.equal(refreshed.ok, true)
+  assert.deepEqual(reads, [
+    { id: 'changed', fromSeq: 2 },
+    { id: 'replay', fromSeq: 0 },
+  ], 'revised sessions fold before compatibility replay; unchanged sessions never read')
+  assert.equal(refreshed.value.totals.inputTokens, 52)
+  assert.equal(refreshed.value.detachedSessions, 1)
+  assert.equal(refreshed.value.errors.models.filter((error) => error.model === 'fresh')[0]?.count, 1)
+  assert.equal(refreshed.value.errors.models.some((error) => error.model === 'deleted'), false)
+  assert.deepEqual(refreshed.value.errors.tools.map((error) => [error.key, error.count]), [['bash|EXIT_1', 1]])
+
+  const after = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(after.sessions.fresh.modelErrors[Object.keys(after.sessions.fresh.modelErrors)[0]].recentTimes.length, 1)
+  assert.deepEqual(after.sessions.deleted.modelErrors, {})
+  assert.equal(after.sessions.deleted.detached, true)
+  assert.equal(after.sessions.deleted.detachedAt >= now, true)
+  assert.equal(after.sessions.deleted.lastSeq, 1)
+  assert.equal(after.sessions.replay.toolErrorVersion, 1)
+  assert.equal(after.sessions.changed.revision, 'changed-r2')
+  assert.equal(after.sessions.changed.lastSeq, 2)
 })
 
 test('usage RPC groups UTC-hour buckets into the browser local calendar day', async (t) => {
@@ -1405,6 +1583,46 @@ test('backup creation stages sessions through the persistence raw-artifact seam 
   assert.ok(bytes.length > headerAlone.length + 8, 'event frame is attached')
   assert.equal((await handler('backup-inspect', { id: created.value.item.id })).value.validForRestore, true)
   assert.deepEqual((await readdir(join(dshHome, 'backups'))).filter((name) => name.startsWith('.staging-')), [])
+})
+
+test('backup-list bounds parallel stats, filters non-archives and drains on failure', async (t) => {
+  const home = await makeHome(t, 'dsh-backup-stats-')
+  const dir = join(home, 'backups')
+  await mkdir(dir, { recursive: true })
+  const names = Array.from({ length: 13 }, (_, n) => `dsh-backup-20261221-1100${String(n).padStart(2, '0')}.tar.gz`)
+  for (const name of names) await writeFile(join(dir, name), 'abc')
+  await writeFile(join(dir, 'ignore.txt'), 'unrelated')
+  await symlink(names[0], join(dir, 'dsh-backup-20261221-110059.tar.gz'))
+  const host = createHost({ env: { DSH_HOME: home } })
+  t.after(host.dispose)
+  const original = fsPromises.stat
+  let active = 0, peak = 0, calls = 0, fail = false
+  fsPromises.stat = async (path, ...args) => {
+    if (typeof path !== 'string' || dirname(path) !== dir) return original(path, ...args)
+    const n = ++calls
+    peak = Math.max(peak, ++active)
+    try {
+      await new Promise((resolve) => setImmediate(resolve))
+      if (fail && n === 1) throw new Error('stat failed')
+      return await original(path, ...args)
+    } finally { active-- }
+  }
+  syncBuiltinESMExports()
+  try {
+    const result = await host.handler('backup-list', {})
+    assert.equal(peak, 4)
+    assert.equal(calls, names.length)
+    assert.deepEqual(result.value.items.map((row) => row.name), names.reverse())
+    assert.equal(result.value.totalBytes, 39)
+    fail = true
+    calls = 0
+    assert.equal((await host.handler('backup-list', {})).ok, false)
+    assert.equal(active, 0)
+    assert.equal(calls, 4)
+  } finally {
+    fsPromises.stat = original
+    syncBuiltinESMExports()
+  }
 })
 
 test('backup RPC creates the fixed archive shape, lists totals, rejects forged ids, and deletes listed backups', async (t) => {
@@ -2718,7 +2936,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
 
-  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-refresh', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write']) {
+  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write']) {
     assert.deepEqual(await handler(endpoint, {}), { ok: false, error: 'feature-disabled' }, endpoint)
   }
 
@@ -2728,6 +2946,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
   assert.notDeepEqual(await handler('permissions-deep', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('permissions-repair', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('usage', {}), { ok: false, error: 'feature-disabled' })
+  assert.notDeepEqual(await handler('usage-errors', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('quota', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('backup-list', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('file-read', { address: 'dsh-resource://file/session/missing/a.md' }), { ok: false, error: 'feature-disabled' })
@@ -9362,9 +9581,18 @@ test('subagent-dispatches 端点：seam 记录 routed/explicit 两态、按父�
   assert.deepEqual(await host.handler('subagent-dispatches', {}), { ok: false, error: 'feature-disabled' })
   await host.updateFeatureSettings({ subagentRoute: true })
 
+  const controller = new AbortController()
+  const cursor = (await host.handler('subagent-dispatches', { parentId: 'parent-1' })).value.revision
+  const wait = (parentId, revision) => host.rawHandler('subagent-dispatch-wait', { parentId, revision }, controller.signal)
+  const pending = wait('parent-1', cursor)
+  const other = wait('parent-other', cursor)
   // custom 路由注入：记录 source=routed + effort + turn。
   await host.handler('subagent-route-save', { mode: 'custom', provider: 'cpa', model: 'gpt-5.6-luna', reasoningEffort: 'xhigh' })
   await registry.start('spawn', { label: 'a', parent: parentWithTurn })
+  assert.equal((await pending).value.changed, true)
+  assert.equal((await wait('parent-1', cursor)).value.changed, true, 'change before subscribe is not lost')
+  controller.abort()
+  assert.equal((await other).ok, false, 'other parents stay asleep until cancelled')
   let snapshot = await host.handler('subagent-dispatches', { parentId: 'parent-1' })
   assert.equal(snapshot.ok, true)
   assert.equal(snapshot.value.records.length, 1)
@@ -9376,6 +9604,28 @@ test('subagent-dispatches 端点：seam 记录 routed/explicit 两态、按父�
   assert.equal(routed.turn, 2)
   assert.equal(routed.parentId, 'parent-1')
   assert.equal(routed.childId, 'agent-3')
+
+  const child = { id: routed.childId, inheritedEventCount: 5 }
+  const append = (seq, type, time, data = {}) => host.emit('session/event', child, { seq, type, time, data })
+  const usage = { inputTokens: 13, outputTokens: 7, cacheReadTokens: 10 }
+  append(3, 'assistant/message', 500, { usage })
+  append(5, 'turn/start', 1000)
+  append(6, 'assistant/message', 1300, { usage })
+  append(7, 'turn/end', 2500, { reason: { kind: 'completed' } })
+  const resumeController = new AbortController()
+  const resumed = host.rawHandler('subagent-dispatch-wait', { parentId: 'parent-1', revision: snapshot.value.revision }, resumeController.signal)
+  append(8, 'turn/start', 10000)
+  assert.equal((await resumed).value.changed, true, 'a resumed child wakes idle detail subscriptions')
+  const metrics = async () => (await host.handler('subagent-dispatches', { parentId: 'parent-1' })).value.records[0]
+  assert.equal((await metrics()).status, 'running')
+  append(9, 'assistant/message', 10100, { usage: { ...usage, totalTokens: 21 } })
+  append(10, 'turn/end', 10500, { reason: { kind: 'error' } })
+  const finished = await metrics()
+  assert.equal(finished.elapsedMs, 2000)
+  assert.equal(finished.status, 'error')
+  assert.equal(finished.inputTokens, 26)
+  assert.equal(finished.outputTokens, 14)
+  assert.equal(finished.totalTokens, 41)
 
   // 显式路由（未注入）：source=explicit。
   await registry.start('spawn', { label: 'b', parent: parentWithTurn, agentOptions: { provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high' } })

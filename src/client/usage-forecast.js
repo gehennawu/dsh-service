@@ -101,8 +101,14 @@ function createUsageForecast({ useTranslation, formatTokens }) {
       } catch (_) {}
       return 'month'
     })
+    const cache = React.useRef(null)
     if (!usage) return null
-    const { status, baseline, previous, extra } = buildUsageForecast({ usage, project, now, metric })
+    const day = new Date(now ?? Date.now()).setHours(0, 0, 0, 0)
+    const last = cache.current
+    if (!last || last.usage !== usage || last.project !== project || last.metric !== metric || last.day !== day) {
+      cache.current = { usage, project, metric, day, result: buildUsageForecast({ usage, project, now: day, metric }) }
+    }
+    const { status, baseline, previous, extra } = cache.current.result
     const el = React.createElement
     const date = (key) => key.slice(5).replace('-', '.')
     const percent = (n) => `${Math.round(n * 10) / 10}%`
@@ -110,7 +116,7 @@ function createUsageForecast({ useTranslation, formatTokens }) {
     const text = (key, value) => t('trend.' + key, { value })
     const sub = { fontSize: '12px', lineHeight: '17px', color: 'var(--dsw-alias-label-secondary)' }
     const card = (id, label, value, detail) => el('div', { 'data-testid': 'usage-trend-' + id, style: {
-      ...cardStyle, minWidth: 0, fontVariantNumeric: 'tabular-nums',
+      ...cardStyle, boxSizing: 'border-box', flex: '1 1 145px', minWidth: 0, fontVariantNumeric: 'tabular-nums',
     } }, el('div', { style: { ...sub, minHeight: '20px' } }, label),
     el('div', { title: String(value), style: { fontSize: '17px', lineHeight: '24px', fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, value),
     el('div', { style: sub }, detail))
@@ -142,7 +148,7 @@ function createUsageForecast({ useTranslation, formatTokens }) {
     }
     return el('div', { 'data-testid': 'usage-forecast', 'data-status': status, style: {
       minWidth: 0, marginTop: '10px', overflowWrap: 'anywhere',
-      display: 'grid', gap: '8px', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))',
+      display: 'flex', flexWrap: 'wrap', gap: '8px',
     } },
       card('average', t('trend.average'), formatTokens(baseline.average), text('total', formatTokens(baseline.total))),
       card('comparison', text('week', date(baseline.startKey) + ' – ' + date(baseline.endKey)), previous.comparison.available ? change(previous.comparison.changePercent) : '—', text('previous', formatTokens(previous.average))),

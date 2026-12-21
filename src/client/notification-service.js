@@ -6,22 +6,25 @@
 function observeFallbackSwapNotifications({ ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
   subscribeNotify, notifyPermissionGranted, fireNotification }) {
   let generation = 0
-  let running = false
+  let controller
+  let cursor = {}
+  let retryMs = 1000
   let cancel
   const enabled = () => featureEnabled('taskNotifications') && featureEnabled('mainModelFallback') && notifyState.current.enabled
-  const stop = () => { running = false; generation++; cancel?.(); cancel = undefined }
+  const stop = () => { generation++; controller?.abort(); controller = undefined; cancel?.(); cancel = undefined }
   const sync = () => {
-    if (!enabled()) { if (running) stop(); return }
-    if (running) return
-    running = true
+    if (!enabled() || !notifyPermissionGranted()) { stop(); cursor = {}; return }
+    if (controller) return
+    controller = new AbortController()
     const own = ++generation
-    let cursor = {}
-    const poll = async () => {
+    const poll = async (wait = false) => {
       if (own !== generation || !enabled()) return
+      let delay = retryMs
       try {
         if (notifyPermissionGranted()) {
-          const result = await rpcCall('main-model-fallback-notices', cursor)
+          const result = await rpcCall('main-model-fallback-notices', wait ? { ...cursor, wait: true } : cursor, controller.signal)
           if (own !== generation || !enabled()) return
+          if (!notifyPermissionGranted()) { sync(); return }
           if (result?.ok === false && ['unknown-endpoint', 'unsupported', 'not-found'].includes(result.error)) return
           const value = result?.ok === true ? result.value : null
           if (typeof value?.epoch === 'string' && Number.isSafeInteger(value.sequence) && value.sequence >= 0) {
@@ -36,17 +39,32 @@ function observeFallbackSwapNotifications({ ctx, rpcCall, t, featureEnabled, fea
                 }
               }
             }
+            if (value.push === true) {
+              // A successful catch-up alone doesn't prove that the transport can hold a wait.
+              if (wait) retryMs = 1000
+              void poll(true)
+              return
+            }
+            // Older hosts lack event waits: retain background delivery at a lower frequency.
+            delay = 30000
           }
-        } else cursor = {}
-      } catch (_) { /* A transient disconnect must not stop the notification loop. */ }
-      if (own === generation && enabled()) cancel = ctx.timer.timeout(() => { void poll() }, 5000)
+        } else { sync(); return }
+      } catch (_) { /* Retry from the last committed cursor after transport loss. */ }
+      if (own !== generation || !enabled()) return
+      retryMs = Math.min(delay * 2, 30000)
+      cancel = ctx.timer.timeout(() => { void poll() }, delay)
     }
     void poll()
   }
   const unsubFeatures = featureScope.subscribe(sync)
   const unsubNotify = subscribeNotify(sync)
+  const reset = ctx.on('connection/reset', () => { stop(); sync() })
+  if (typeof window !== 'undefined') window.addEventListener?.('focus', sync)
   sync()
-  return () => { stop(); unsubFeatures(); unsubNotify() }
+  return () => {
+    stop(); unsubFeatures(); unsubNotify(); reset?.()
+    if (typeof window !== 'undefined') window.removeEventListener?.('focus', sync)
+  }
 }
 
 function createNotificationService() {

@@ -114,7 +114,7 @@ The cards below the bar chart follow the project filter. The daily average divid
 - A **daily usage heatmap** covers up to 20 weeks, with a weekday × hour view; both follow the project filter.
 - **Indexed history is permanent**: deleting sessions or projects never subtracts usage. Deleted projects leave the filter but remain in overall totals.
 - View model / tool errors from the last 48 hours; omitted when empty.
-- Sync automatically on panel opening, page entry, local midnight and return to the foreground, or refresh manually. No idle polling.
+- Overview reads recent errors from the existing index without scanning sessions. Usage syncs when you open the statistics page, at local midnight or on return to the foreground while on that page. Manual refresh remains available. No idle polling.
 - Steps without provider-reported tokens are excluded. Unreadable sessions retain stale cached data and are retried while other sessions continue; expand failure details, with new failures bringing the notice back.
 
 ### Quota lookup
@@ -173,6 +173,7 @@ The cards below the bar chart follow the project filter. The daily average divid
 ![Skills management](./screenshots/skill-manager_en.png)
 
 - Lists local skills in three sections — **auto-loaded / manual-only / fully disabled**. Bundled directories are read-only. Shadowing labels compare only scanned files; skills registered at runtime can also affect which version a session uses.
+- Long lists show 30 skills at a time. Filtering searches all skills without expanding the list first.
 - Two switches edit the SKILL.md frontmatter directly (`disable-model-invocation` / `user-invocable`); changes go live within ~200 ms
 - Entries with legacy camelCase keys are dropped by the official parser: ⚠ warning + one-click canonical fix
 - ✨ Fill with AI: pick a model to draft a description (follows the UI language), saved to a plugin sidecar index — **SKILL.md is never modified**; one-click batch fill runs in the host background and can be cancelled. Already-annotated skills are listed separately in the plan and are only overwritten after a "Confirm forced refill" second confirmation (annotating no longer blocks future batch fills forever); completion-log timestamps use your local timezone
@@ -259,6 +260,7 @@ After the main model reports exhausted quota and the turn ends, the plugin attem
 ![Session manager](./screenshots/session-manager_en.png)
 
 - **Browse** running, cold and archived sessions with workspace, event count and size. Sort by time / title or group by project; Archived is the default view.
+- **Show more** reveals sessions and search results in batches of 50. Select all applies to the entire filtered list, including rows not yet displayed. Check the selection count before a batch action.
 - **Details** offer paged Markdown transcripts and collapsible system / tool events; returning preserves list scroll position.
 - **Subagents** can be filtered or selected in bulk; plain forks are not misclassified as subagents.
 - **Export** complete official ZIPs individually or in batches, including subagents and attachments.

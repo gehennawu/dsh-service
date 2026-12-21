@@ -170,6 +170,8 @@ function createQuotaCore({ ctx, rpcCall, featureEnabled, getModelDirectories, se
         if (!featureEnabled('quotaLookup')) return
         quotaLoop.refs += 1
         if (options.all === true) quotaLoop.allRefs += 1
+        // 子代理详情按自己的渠道列表发起首拉，只需共享刷新中的补拉链。
+        if (options.defer === true) return
         // 无自动轮询：挂载即拉一次当前口径的快照，之后完全由手动刷新/交互触发。
         if (options.all === true) fetchQuotaSnapshot({ scope: 'all' })
         else runQuotaCycle()

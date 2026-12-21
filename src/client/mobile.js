@@ -1003,9 +1003,9 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           seatRO: null,
         }
 
-        // 会话导航适配层：官方外壳 DOM 结构（含类哈希）只在该层里出现，
-        // 沉浸引擎借它识别「官方回到底部按钮」这一个语义节点。
-        const nav = createConversationNav()
+        // 导航器和媒体查询监听在功能首次启用时才创建，默认关闭时不注册宿主监听。
+        let nav = null
+        const navigation = () => (nav ??= createConversationNav())
 
         const layoutService = () => {
           try { return typeof ctx.get === 'function' ? ctx.get('layout') : undefined } catch (_) { return undefined }
@@ -1516,7 +1516,7 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
             反方向位移照常解锁，后续滑动不受影响。 */
         const onChatClick = (event) => {
           if (!state.active || !state.chatAvailable || !state.immersive) return
-          if (!nav.isToBottomButton(event && event.target)) return
+          if (!navigation().isToBottomButton(event && event.target)) return
           state.immersiveAcc = 0
           state.immersiveLockDir = 1
           setImmersive(false, 'button')
@@ -2025,6 +2025,72 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           return true
         }
 
+        const WORKSPACE_PANEL_SELECTOR = '[class*="nArs4W_panel"]'
+        const HEADER_CHIP_SELECTOR = '[class*="ZKlsPq_trigger"], [class*="QsffPG_trigger"]'
+        const MOUNTED_MOBILE_SURFACE_SELECTORS = [
+          WORKSPACE_PANEL_SELECTOR,
+          HEADER_CHIP_SELECTOR,
+          '[data-conversation-scroll]',
+          '[data-composer-seat]',
+          '[data-sidebar-right-open]',
+          '[data-sidebar-right-expand]',
+          '[data-sidebar-right-toggle]',
+          'header',
+        ]
+        // 合并选择器：每个变化节点至多扫描一次子树，滚动体自身样式变化不触发校准。
+        const mountedSelector = MOUNTED_MOBILE_SURFACE_SELECTORS.join(', ')
+        const attributeSelector = MOUNTED_MOBILE_SURFACE_SELECTORS.filter((selector) => selector !== '[data-conversation-scroll]').join(', ')
+        const interiorSelector = `${WORKSPACE_PANEL_SELECTOR}, ${HEADER_CHIP_SELECTOR}`
+        const containsSurface = (node, selector) => {
+          if (!node || node.nodeType === 3) return false
+          return node.matches?.(selector) === true || node.querySelector?.(selector) != null
+        }
+        const nodeInsideMobileInterior = (node) => node?.closest?.(interiorSelector) != null
+        const WORKSPACE_RELEVANT_ATTRIBUTES = new Set([
+          'data-phase',
+          'data-conversation-scroll',
+          'data-composer-seat',
+          'data-sidebar-right-open',
+          'data-sidebar-right-expand',
+        ])
+        const workspaceMutationRelevant = (records) => {
+          // 测试桩/极简观察器可能不带 records：保守刷新，保持旧行为。
+          if (!Array.isArray(records) || records.length === 0) return true
+          for (const record of records) {
+            if (record === null || typeof record !== 'object') return true
+            const target = record.target
+            if (record.type === 'attributes') {
+              if (target === document.body || target === document.documentElement) return true
+              if (WORKSPACE_RELEVANT_ATTRIBUTES.has(record.attributeName)) return true
+              if (containsSurface(target, attributeSelector) || nodeInsideMobileInterior(target)) return true
+            } else if (record.type === 'childList') {
+              if (nodeInsideMobileInterior(target)) return true
+              for (const node of record.addedNodes || []) {
+                if (containsSurface(node, mountedSelector)) return true
+              }
+              for (const node of record.removedNodes || []) {
+                if (containsSurface(node, mountedSelector)) return true
+              }
+            }
+          }
+          return false
+        }
+        const SHELL_OVERLAY_SELECTOR = '[data-shell-overlay]'
+        const mountMutationRelevant = (records) => {
+          if (!Array.isArray(records) || records.length === 0) return true
+          for (const record of records) {
+            if (record === null || typeof record !== 'object') return true
+            if (record.type !== 'childList') continue
+            for (const node of record.addedNodes || []) {
+              if (node === null || node === undefined || typeof node !== 'object') continue
+              try {
+                if (typeof node.matches === 'function' && node.matches(SHELL_OVERLAY_SELECTOR)) return true
+                if (typeof node.querySelector === 'function' && node.querySelector(SHELL_OVERLAY_SELECTOR) !== null) return true
+              } catch (_) {}
+            }
+          }
+          return false
+        }
         /** 建 backdrop/FAB 并接上抽屉状态观察。外壳骨架就绪才算成功；
             手机直接窄屏冷加载时骨架往往还没挂载（真机反馈：抽屉钮缺失 +
             官方 rail 残留，就是这个竞态），失败则由 watchForShell 重试。 */
@@ -2083,8 +2149,19 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           // body 级监听只置脏标记、单发调度处理（绝不在回调里同步写 DOM，
           // 否则 写DOM→再触发→再写 的自激循环会打满主线程，页面永久转圈）
           try {
-            state.workspaceObserver = new MutationObserver(() => { scheduleSync() })
-            state.workspaceObserver.observe(document.body, { attributes: true, childList: true, subtree: true })
+            state.workspaceObserver = new MutationObserver((records) => {
+              if (!syncScheduled && workspaceMutationRelevant(records)) scheduleSync()
+            })
+            state.workspaceObserver.observe(document.body, {
+              attributes: true,
+              attributeFilter: [
+                'class', 'style', 'hidden', 'aria-label',
+                'data-phase', 'data-conversation-scroll', 'data-composer-seat',
+                'data-sidebar-right-open', 'data-sidebar-right-expand',
+              ],
+              childList: true,
+              subtree: true,
+            })
           } catch (_) {
             state.workspaceObserver = null
           }
@@ -2106,7 +2183,9 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
         const watchForShell = () => {
           if (state.mountObserver !== null || typeof MutationObserver !== 'function') return
           try {
-            state.mountObserver = new MutationObserver(() => { buildSurfaces() })
+            state.mountObserver = new MutationObserver((records) => {
+              if (mountMutationRelevant(records)) buildSurfaces()
+            })
             state.mountObserver.observe(document.documentElement, { childList: true, subtree: true })
           } catch (_) {
             state.mountObserver = null
@@ -2219,7 +2298,12 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
         }
 
         const evaluate = () => {
-          const want = featureEnabled('mobileAdaptation') && state.mmqMatches()
+          if (!featureEnabled('mobileAdaptation')) {
+            deactivate()
+            return
+          }
+          ensureMedia()
+          const want = state.mq !== null && state.mmqMatches()
           if (want) activate()
           else deactivate()
         }
@@ -2233,19 +2317,24 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           state.mqHandler = null
         }
 
-        // matchMedia 惰性创建：测试环境可能只提供最小桩
-        try {
-          state.mq = window.matchMedia(MOBILE_ACTIVE_QUERY)
-        } catch (_) {
-          state.mq = null
-        }
-        state.mmqMatches = () => {
-          try { return state.mq !== null && state.mq.matches === true } catch (_) { return false }
-        }
-        if (state.mq !== null) {
-          state.mqHandler = () => evaluate()
-          if (typeof state.mq.addEventListener === 'function') state.mq.addEventListener('change', state.mqHandler)
-          else if (typeof state.mq.addListener === 'function') state.mq.addListener(state.mqHandler)
+        let mediaRequested = false
+        const ensureMedia = () => {
+          if (mediaRequested) return
+          mediaRequested = true
+          // 测试环境可能只提供最小桩；不支持时仅停用移动适配。
+          try {
+            state.mq = window.matchMedia(MOBILE_ACTIVE_QUERY)
+          } catch (_) {
+            state.mq = null
+          }
+          state.mmqMatches = () => {
+            try { return state.mq !== null && state.mq.matches === true } catch (_) { return false }
+          }
+          if (state.mq !== null) {
+            state.mqHandler = () => evaluate()
+            if (typeof state.mq.addEventListener === 'function') state.mq.addEventListener('change', state.mqHandler)
+            else if (typeof state.mq.addListener === 'function') state.mq.addListener(state.mqHandler)
+          }
         }
 
         return { evaluate, dispose }

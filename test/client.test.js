@@ -1,3 +1,4 @@
+import { createRenderer } from './client-renderer.js'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -7,936 +8,28 @@ import { MODEL_WRITE_SCOPES } from '../model-workbench-settings.js'
 // 客户端 rpcCall 会经 normalizeRpcResult 把 message 拍平成字符串再交给消费方。
 const rpcError = (message) => ({ ok: false, error: { code: 'internal', message, details: {} } })
 
-function createRenderer(rpcCall, options = {}) {
-  let moduleDefinition
-  let moduleExports
-  let activeCtx = null
-  const slotComponents = new Map()
-  const slotVersions = new Map()
-  const slotSubscribers = new Map()
-  // 声明面（ui-slots 的 spec 表）：子槽在**父条目注册那一刻**就建记录，此时它可能
-  // 一个占用者都没有——「外壳自带设置行」判定正是靠这一点（声明在、占用空）。
-  const slotSpecs = new Map(Object.entries(options.slotSpecs || {}))
-  // ── 子槽声明生命周期记账 ───────────────────────────────────────────────
-  // 真实 ui-slots 在「父条目注册的 children」那一刻就建子槽记录（spec 查得到、entries
-  // 仍为空，正是「外壳自带设置行」的判据）；父条目注销且无其他声明者时，该声明随之
-  // 折叠。旧替身只在 initialSlots 播种时看 children、register 时完全忽略，于是复现
-  // 不了「外壳稍后才声明 settings.launcher」与「父条目注销后又回到无声明」两条生命周期。
-  const slotDeclarationOwners = new Map()
-  const declaredChildren = new Map()
-  // 由「条目 children」机制亲自建立 spec 记录的子槽：只有这些才允许在最后一个声明者
-  // 注销时折叠；options.slotSpecs 预置或用别的方式建过的声明不归本机制删。
-  const declarationCreatedSpecs = new Set()
-  const slotOwnerId = (slotName, entryKey) => `${slotName}\u0000${entryKey}`
-  const notifySlot = (key) => {
-    const listeners = slotSubscribers.get(key)
-    if (listeners) for (const listener of listeners) listener()
-  }
-  // 同一次注册/注销里的多个子槽按 key 去重；返回「本次新声明」的 key 列表，
-  // 由 register/fold 在条目、版本等状态全部落地后一次性批量派发（不在中途回调订阅者）。
-  const declareChildren = (slotName, entryKey, children) => {
-    if (children === null || children === undefined || typeof children !== 'object') return []
-    const owner = slotOwnerId(slotName, entryKey)
-    let owned = declaredChildren.get(owner)
-    if (!owned) { owned = new Set(); declaredChildren.set(owner, owned) }
-    const announced = new Set()
-    for (const [childKey, childSpec] of Object.entries(children)) {
-      if (owned.has(childKey)) continue
-      owned.add(childKey)
-      let owners = slotDeclarationOwners.get(childKey)
-      if (!owners) { owners = new Set(); slotDeclarationOwners.set(childKey, owners) }
-      owners.add(owner)
-      if (!slotSpecs.has(childKey)) { slotSpecs.set(childKey, childSpec); announced.add(childKey); declarationCreatedSpecs.add(childKey) }
-    }
-    return [...announced]
-  }
-  const foldChildren = (slotName, entryKey) => {
-    const owner = slotOwnerId(slotName, entryKey)
-    const owned = declaredChildren.get(owner)
-    if (!owned) return []
-    declaredChildren.delete(owner)
-    const folded = new Set()
-    for (const childKey of owned) {
-      const owners = slotDeclarationOwners.get(childKey)
-      if (!owners) continue
-      owners.delete(owner)
-      if (owners.size === 0) {
-        slotDeclarationOwners.delete(childKey)
-        if (declarationCreatedSpecs.has(childKey)) { declarationCreatedSpecs.delete(childKey); slotSpecs.delete(childKey); folded.add(childKey) }
-      }
-    }
-    return [...folded]
-  }
-  if (options.initialSlots) {
-    for (const [name, list] of Object.entries(options.initialSlots)) {
-      const map = new Map()
-      for (const item of list) {
-        const entryKey = item.options?.key ?? item.options?.id ?? 'entry'
-        map.set(entryKey, item)
-        declareChildren(name, entryKey, item.options?.children)
-      }
-      slotComponents.set(name, map)
-      slotVersions.set(name, 1)
-    }
-  }
-  const mountedSlots = new Set()
-  const renderedComponents = new Map()
-  const hookState = new Map()
-  // 已接线过的宿主元素 ref（options.wireRefs）：同一 ref 函数只调一次，等同真实 React 的挂载语义。
-  const wiredRefs = new WeakSet()
-  const effectState = new Map()
-  const effectCleanups = new Map()
-  const timers = []
-  const factoryDisposers = []
-  // slots.inject 的返回 disposer：真实运行时它挂在下达注入的 Fiber 上，Fiber 销毁时执行。
-  // 旧替身把这个 disposer 直接丢掉，于是「插件卸载后条目/订阅仍在」类缺陷测不出来。
-  const slotInjectDisposers = new Set()
-  // 真实注入语义（opt-in，options.realisticInjection）：槽未声明时 slots.inject 回调不运行、
-  // 服务未就绪时 ctx.inject 回调不运行；声明/服务上线后补跑。默认仍是「立即回调」的软替身，
-  // 既有用例全部依赖那种宽松语义。declareSlot / provideService 是两个补跑入口。
-  const pendingSlotInjections = new Map()
-  const pendingServiceInjections = []
-  const localeListeners = new Set()
-  const localeDictionaries = new Map()
-  const sessionListeners = new Set()
-  const eventHandlers = new Map()
-  const sentNotifications = []
-  const notificationInstances = []
-  let focuses = 0
-  const storage = new Map(Object.entries(options.initialStorage || {}))
-  const featureListeners = new Set()
-  // 设置服务拓扑替身：默认 'settingsScope'（0.1.5~0.1.6），可切 'configForms'（0.1.7+，
-  // settingsScope 缺席）或 'memory'（两方皆无），用于覆盖门面的三条能力探测分支。
-  // 计数用于证明门面「按能力探测」真的consulted 了对应服务，而不是兜底到内存。
-  const settingsBackend = options.settingsBackend ?? 'settingsScope'
-  const settingsProbes = { settingsScope: 0, configForms: 0 }
-  // 实际发生的绑定次数：与探测次数分开，证明「探测到了」之后确实接入了该服务。
-  const settingsBinds = { settingsScope: 0, configForms: 0 }
-  let featureSettings = {
-    modelUsage: true,
-    quotaLookup: true,
-    backupMaintenance: true,
-    taskNotifications: true,
-    healthz: true,
-    skillManager: true,
-    subagentRoute: true,
-    // v1.8：模型厂家/渠道图标默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
-    modelProviderIcons: true,
-    // v1.10：模型配置工作台默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
-    modelCatalog: true,
-    // v2.2：侧栏设置入口默认开（宿主自带设置行时客户端自行让位，与宿主默认表同值）。
-    sidebarSettingsEntry: true,
-    // P1：侧栏运维面板默认关（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
-    sidebarPanel: false,
-    ...(options.featureSettings || {}),
-  }
-  const featureScope = {
-    getSnapshot: () => ({ status: 'ready', value: featureSettings, base: {}, user: featureSettings, revision: 0, writable: true, mode: 'host' }),
-    subscribe(listener) {
-      featureListeners.add(listener)
-      return () => featureListeners.delete(listener)
-    },
-    async set(field, value) {
-      featureSettings = { ...featureSettings, [field]: value }
-      for (const listener of featureListeners) listener()
-    },
-    async unset(field) {
-      featureSettings = { ...featureSettings }
-      delete featureSettings[field]
-      for (const listener of featureListeners) listener()
-    },
-  }
-  globalThis.localStorage = {
-    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
-    setItem: (key, value) => storage.set(key, String(value)),
-    removeItem: (key) => storage.delete(key),
-  }
-  let notificationPermission = options.notificationPermission
-  let sessionSnapshot = { ids: [], byId: {}, current: undefined, phase: 'ready' }
-  const statusListeners = new Set()
-  const statusPending = new Map()
-  const statusRunning = new Map()
-  let statusSnapshot = new Map()
-  // publishStatus 同构：ids = byId ∪ running ∪ pending，每个会话都有条目，
-  // 无待审时会话的 pendingInteraction 为 undefined（而非条目缺席）。
-  const publishStatusSnapshot = () => {
-    const ids = new Set([...statusRunning.keys(), ...statusPending.keys()])
-    const next = new Map()
-    for (const id of ids) next.set(id, { running: statusRunning.get(id), pendingInteraction: statusPending.get(id) })
-    statusSnapshot = next
-    for (const listener of statusListeners) listener()
-  }
-  let activeLocale = 'zh'
-  let localeRevision = 0
-  let currentComponent
-  let currentSlot
-  let hookCursor = 0
-  const hookCounts = new Map()
-  const componentIds = new WeakMap()
-  let nextComponentId = 0
-  let roots = new Map()
-  let reloads = 0
-  // React #31 语义（真实 react-dom 行为）：children 里出现「裸对象」——不是本替身
-  // createElement 产物（无 type 字段）、也不是带 $$typeof 的官方元素——就抛错。
-  // 真壳会把这类树整个炸掉（设置节槽位错误边界吞成白屏），软替身曾把它掩盖
-  // （会话管理「清除已删除记录」白屏根因：对象形态 res.error 直接进了 React children）。
-  const isElementLike = (value) => value !== null && typeof value === 'object' && (('type' in value) || ('$$typeof' in value))
-  const assertValidChildren = (children) => {
-    for (const child of children) {
-      if (child === null || child === undefined || typeof child !== 'object') continue
-      if (Array.isArray(child)) { assertValidChildren(child); continue }
-      if (isElementLike(child)) continue
-      throw new Error('Minified React error #31 (test double): object is not a valid React child: ' + JSON.stringify(child).slice(0, 120))
-    }
-  }
-  // strict session 槽语义（opt-in）：模拟真实渲染器的 (entry,binding) inject 缓存与
-  // 会话绑定生命周期（undefined→session、卸载重挂都换新 binding；同 binding 重渲染
-  // 复用首次注入产物）。默认关闭，行为与既有硬编码 session-1 完全一致。
-  const sessionSlot = {
-    mounted: options.initialSessionMounted !== false,
-    sessionId: options.initialSessionId === undefined ? 'session-1' : options.initialSessionId,
-    binding: {},
-    epoch: 0,
-  }
-  const sessionInjectCache = new WeakMap()
-  let activeModelDirectories = options.modelDirectories
-
-  function scheduleRender() {
-    renderAll()
-  }
-
-  const React = {
-    createElement(type, props, ...children) {
-      assertValidChildren(children)
-      return { type, props: props || {}, children }
-    },
-    useState(initial) {
-      assert.ok(currentComponent, 'useState called outside a component')
-      const hooks = hookState.get(currentComponent) || []
-      hookState.set(currentComponent, hooks)
-      const index = hookCursor++
-      if (!(index in hooks)) hooks[index] = typeof initial === 'function' ? initial() : initial
-      return [hooks[index], (value) => {
-        hooks[index] = typeof value === 'function' ? value(hooks[index]) : value
-        scheduleRender()
-      }]
-    },
-    useEffect(effect, dependencies) {
-      assert.ok(currentComponent, 'useEffect called outside a component')
-      const component = currentComponent
-      const effects = effectState.get(component) || new Map()
-      effectState.set(component, effects)
-      const index = hookCursor++
-      const previous = effects.get(index)
-      const changed = previous === undefined
-        || dependencies === undefined
-        || previous.length !== dependencies.length
-        || dependencies.some((value, dependencyIndex) => !Object.is(value, previous[dependencyIndex]))
-      if (!changed) return
-      effects.set(index, dependencies === undefined ? undefined : dependencies.slice())
-      const cleanups = effectCleanups.get(component) || new Map()
-      effectCleanups.set(component, cleanups)
-      const previousCleanup = cleanups.get(index)
-      if (typeof previousCleanup === 'function') previousCleanup()
-      cleanups.delete(index)
-      queueMicrotask(() => {
-        const cleanup = effect()
-        if (typeof cleanup === 'function') cleanups.set(index, cleanup)
-      })
-    },
-    useRef(initial) {
-      assert.ok(currentComponent, 'useRef called outside a component')
-      const hooks = hookState.get(currentComponent) || []
-      hookState.set(currentComponent, hooks)
-      const index = hookCursor++
-      if (!(index in hooks)) hooks[index] = { current: initial }
-      return hooks[index]
-    },
-    // 与真实 react-dom 的 createPortal 同语义的测试替身：portal 子树仍在渲染树里
-    // 可遍历（断言用），但挂在带 portalContainer 标记的 #portal 节点之下。
-    createPortal(child, container) {
-      return { type: '#portal', props: { portalContainer: container }, children: [child] }
-    },
-  }
-
-  globalThis.window = {
-    __ModuleLoader__: {
-      load(definition) {
-        moduleDefinition = definition
-      },
-    },
-    focus() {
-      focuses += 1
-    },
-    location: {
-      reload() {
-        reloads += 1
-      },
-    },
-  }
-
-  function evaluate(node) {
-    if (Array.isArray(node)) return node.map(evaluate)
-    if (node === null || node === undefined || typeof node !== 'object') return node
-    if (typeof node.type === 'function') {
-      const previousComponent = currentComponent
-      const previousCursor = hookCursor
-      const epochSuffix = currentSlot === 'conversation.input.right' && options.strictSessionSlots === true ? ':' + sessionSlot.epoch : ''
-      if (!componentIds.has(node.type)) componentIds.set(node.type, ++nextComponentId)
-      currentComponent = currentSlot === undefined ? node.type : currentSlot + ':' + componentIds.get(node.type) + epochSuffix
-      hookCursor = 0
-      // 真实 react-dom 语义：createElement 的第三参及之后会成为 props.children
-      // （单子为值本身、多子为数组、无子为 undefined）。替身此前只转交 props，
-      // 函数组件收到的 children 恒为 undefined——model-config 的 Button 这类
-      // 「函数组件 + children」写法在真机有文案、在替身里却渲染成空标签。
-      const output = node.type(node.children.length === 0
-        ? node.props
-        : { ...node.props, children: node.children.length === 1 ? node.children[0] : node.children })
-      // React 规则：同一组件实例每次渲染的 hook 数必须恒定。软替身此前不校验，
-      // 「提前 return 之后才声明 hook」的组件（QuotaRing 的 bottomOffset）在
-      // 「无数据 → 数据落地」的同挂载重渲染里 hook 数变化，真机 React 直接抛错、
-      // 圆环被槽位错误边界吞掉，测试却全绿。产物是压缩过的，组件名不可靠，
-      // 因此按渲染键（与 hookState 同一套键）对全部函数组件强制恒定。
-      if (typeof currentComponent === 'string') {
-        const previousCount = hookCounts.get(currentComponent)
-        if (previousCount !== undefined) assert.equal(hookCursor, previousCount, `hook count changed between renders for ${currentComponent}`)
-        hookCounts.set(currentComponent, hookCursor)
-      }
-      currentComponent = previousComponent
-      hookCursor = previousCursor
-      return evaluate(output)
-    }
-    const output = { ...node, children: node.children.map(evaluate) }
-    // opt-in 的 ref 接线（options.wireRefs）：替身默认不调用宿主元素的 ref，需要断言
-    // 「滚动/测量」这类直接操作 DOM 节点的行为时打开它。真实 React 只在挂载时对同一
-    // ref 函数调一次，这里用 WeakSet 复刻同一语义；options.refElement 可给出每次新对象。
-    const hostRef = node.props?.ref
-    const refIsObject = hostRef !== null && typeof hostRef === 'object' && 'current' in hostRef
-    if (options.wireRefs === true && (typeof hostRef === 'function' || refIsObject) && !wiredRefs.has(hostRef)) {
-      wiredRefs.add(hostRef)
-      const element = typeof options.refElement === 'function' ? options.refElement(output) : {}
-      if (typeof hostRef === 'function') hostRef(element)
-      else hostRef.current = element
-    }
-    return output
-  }
-
-  function renderAll() {
-    const next = new Map()
-    for (const [slot, entries] of slotComponents) {
-      if (!mountedSlots.has(slot)) continue
-      currentSlot = slot
-      const rendered = []
-      for (const { component, options: entryOptions } of entries.values()) {
-        let occupantProps
-        if (options.strictSessionSlots === true && slot === 'conversation.input.right') {
-          // strict 语义：会话未就绪不渲染；同 (entry,binding) 缓存首次注入产物。
-          if (sessionSlot.mounted !== true || sessionSlot.sessionId === undefined || sessionSlot.sessionId === null) continue
-          if (entryOptions === undefined || typeof entryOptions.inject !== 'function') continue
-          let perBinding = sessionInjectCache.get(entryOptions)
-          if (perBinding === undefined) {
-            perBinding = new WeakMap()
-            sessionInjectCache.set(entryOptions, perBinding)
-          }
-          occupantProps = perBinding.get(sessionSlot.binding)
-          if (occupantProps === undefined) {
-            occupantProps = entryOptions.inject(sessionSlot.sessionId)
-            perBinding.set(sessionSlot.binding, occupantProps)
-          }
-        } else {
-          // 与真实外壳一致：条目 meta 的 inject(sessionId) 产物作为组件 props。
-          occupantProps = entryOptions && typeof entryOptions.inject === 'function'
-            ? entryOptions.inject(entryOptions.testSessionId === undefined ? 'session-1' : entryOptions.testSessionId)
-            : null
-        }
-        // 槽主注入的 owner props（如右栏文档槽的 resourceAddress/content/wrap）：
-        // 真实运行由槽主 renderSlot 时给出，测试用 options.slotProps[槽名] 提供同一形态。
-        const ownerProps = (options.slotProps || {})[slot]
-        if (ownerProps !== undefined) {
-          occupantProps = Object.assign({}, occupantProps === null || occupantProps === undefined ? {} : occupantProps, ownerProps)
-        }
-        rendered.push(evaluate(React.createElement(component, occupantProps)))
-      }
-      currentSlot = undefined
-      renderedComponents.set(slot, entries)
-      next.set(slot, rendered)
-    }
-    roots = next
-    return roots
-  }
-
-  function unmountSlot(slot) {
-    const component = renderedComponents.get(slot)
-    if (component !== undefined) {
-      const prefix = slot + ':'
-      for (const [key, cleanups] of effectCleanups) {
-        if (typeof key !== 'string' || !key.startsWith(prefix)) continue
-        for (const cleanup of cleanups.values()) cleanup()
-        effectCleanups.delete(key)
-        effectState.delete(key)
-        hookState.delete(key)
-        hookCounts.delete(key)
-      }
-      renderedComponents.delete(slot)
-    }
-    mountedSlots.delete(slot)
-    renderAll()
-  }
-
-  function visit(node, callback) {
-    if (Array.isArray(node)) {
-      for (const child of node) visit(child, callback)
-      return
-    }
-    if (node === null || node === undefined || typeof node !== 'object') return
-    callback(node)
-    for (const child of node.children || []) visit(child, callback)
-  }
-
-  function textOf(node) {
-    if (Array.isArray(node)) return node.map(textOf).join('')
-    if (node === null || node === undefined || typeof node === 'boolean') return ''
-    if (typeof node !== 'object') return String(node)
-    return (node.children || []).map(textOf).join('')
-  }
-
-  return {
-    async load() {
-      if (notificationPermission === undefined) {
-        delete globalThis.Notification
-      } else {
-        class FakeNotification {
-          constructor(title, options) {
-            sentNotifications.push({ title, body: options?.body })
-            notificationInstances.push(this)
-          }
-          static requestPermission() {
-            notificationPermission = 'granted'
-            FakeNotification.permission = 'granted'
-            return Promise.resolve('granted')
-          }
-          close() {}
-        }
-        FakeNotification.permission = notificationPermission
-        globalThis.Notification = FakeNotification
-      }
-      await import(`../client.js?test=${Date.now()}-${Math.random()}`)
-      assert.equal(moduleDefinition.id, '@gehennawu/dsh-service')
-      const plugin = moduleDefinition.factory((name) => {
-        // react-dom 在平台 seed 表内（dsh-web-frontend 前端 bundle 核实）；圆环窄视口
-        // 弹窗 portal 用它，这里提供同语义替身。
-        if (name === 'react-dom') return { createPortal: React.createPortal }
-        // 官方 markdown 渲染器同样在平台 seed 表内（seed.ts 核实，v0.36 接入）：
-        // 默认提供可断言的替身组件；options.noUiPrimitives=true 模拟老外壳 seed 缺席（抛错）。
-        if (name === '@deepseek-ai/dsh-client-ui-primitives') {
-          if (options.noUiPrimitives === true) throw new Error('simulated legacy shell without ui-primitives seed')
-          const plain = {
-            // v1.4.2 回归替身：复现 DSH 0.1.2-alpha.4 外壳的崩溃语义——渲染器对代码块
-            // 无条件解引用 labels.code.copyLabel/copiedLabel（源码核实：wp 内 o.labels.code.*）。
-            // text 含 ``` 栅栏而调用方没传 labels 时，抛与真机一致的 TypeError（整节空白根因）。
-            MarkdownText: (props) => {
-              const text = props && props.text
-              const hasFence = typeof text === 'string' && text.includes('```')
-              if (hasFence && (props === undefined || props.labels === undefined || props.labels.code === undefined)) {
-                throw new TypeError("Cannot read properties of undefined (reading 'code')")
-              }
-              const node = React.createElement('div', { 'data-testid': 'md-markdown' }, text)
-              if (props !== undefined && props.labels !== undefined) node.props['data-labels-code-copy'] = String(props.labels.code && props.labels.code.copyLabel)
-              return node
-            },
-            MessageText: (props) => React.createElement('div', { 'data-testid': 'md-message' }, props && props.text),
-          }
-          // options.nestedMarkdown=true 模拟互操作包裹形态：组件被包成 {default: fn}。
-          if (options.nestedMarkdown === true) {
-            return { MarkdownText: { default: plain.MarkdownText }, MessageText: { default: plain.MessageText } }
-          }
-          // options.memoMarkdown=true 模拟真实 shell 的真机形态（v0.36 实证 keys=[$$typeof,type,compare]）：
-          // MarkdownText 是 React.memo 的返回对象，本身是合法组件类型（createElement 直通）。
-          if (options.memoMarkdown === true) {
-            return {
-              MarkdownText: { $$typeof: Symbol.for('react.memo'), type: plain.MarkdownText, compare: null },
-              MessageText: { $$typeof: Symbol.for('react.memo'), type: plain.MessageText, compare: null },
-            }
-          }
-          return plain
-        }
-        assert.equal(name, 'react')
-        return React
-      })
-      const ctx = {
-        connection: { rpc: { call: rpcCall } },
-        locale: {
-          register(namespace, dictionaries) {
-            localeDictionaries.set(namespace, dictionaries)
-            localeRevision += 1
-            for (const listener of localeListeners) listener()
-            return () => localeDictionaries.delete(namespace)
-          },
-          bind(namespace) {
-            return (key, params = {}) => {
-              const dictionaries = localeDictionaries.get(namespace) || {}
-              const template = dictionaries[activeLocale]?.[key] ?? dictionaries.zh?.[key] ?? key
-              return template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match)
-            }
-          },
-          getSnapshot() {
-            return { active: activeLocale, revision: localeRevision, locales: [{ id: 'zh', label: '中文' }, { id: 'en', label: 'English' }] }
-          },
-          subscribe(listener) {
-            localeListeners.add(listener)
-            return () => localeListeners.delete(listener)
-          },
-          setLocale(locale) {
-            activeLocale = locale
-            localeRevision += 1
-            for (const listener of localeListeners) listener()
-          },
-        },
-        timer: {
-          timeout(callbackOrDelay, maybeDelay) {
-            if (typeof callbackOrDelay === 'function') {
-              const timer = { delay: maybeDelay, resolve: callbackOrDelay }
-              timers.push(timer)
-              return () => {
-                const index = timers.indexOf(timer)
-                if (index >= 0) timers.splice(index, 1)
-              }
-            }
-            return new Promise((resolve) => timers.push({ delay: callbackOrDelay, resolve }))
-          },
-        },
-        slots: {
-          inject(key, callback) {
-            // 与 cordis 的 slot 注入同语义：回调返回的 disposer 是这条注入的效应，
-            // 句柄被释放（或槽声明折叠）时执行它。旧替身丢弃返回值，会掩盖
-            // 「开关关闭后条目仍挂着」这类真实缺陷；同时把该 disposer 挂到工厂作用域，
-            // 由 disposeFactory() 模拟 Fiber 销毁时统一回收（重复释放幂等）。
-            let active = true
-            let invoked = false
-            let disposer = null
-            const invoke = () => {
-              if (!active || invoked) return
-              invoked = true
-              disposer = callback()
-            }
-            const dispose = () => {
-              if (!active) return
-              active = false
-              slotInjectDisposers.delete(dispose)
-              const bucket = pendingSlotInjections.get(key)
-              if (bucket) {
-                bucket.delete(invoke)
-                if (bucket.size === 0) pendingSlotInjections.delete(key)
-              }
-              if (typeof disposer === 'function') disposer()
-            }
-            // realisticInjection：槽未声明时回调不运行（真实 ui-slots 语义）；声明后由
-            // declareSlot 补跑。默认立即回调，保持既有用例的宽松语义。
-            if (options.realisticInjection === true && !slotSpecs.has(key)) {
-              let bucket = pendingSlotInjections.get(key)
-              if (!bucket) { bucket = new Set(); pendingSlotInjections.set(key, bucket) }
-              bucket.add(invoke)
-            } else {
-              invoke()
-            }
-            if (active) slotInjectDisposers.add(dispose)
-            return dispose
-          },
-          register(slotOptions, component) {
-            // keyed 槽（sidebar.right.tab.document 一类）用 key 标识条目，普通槽用 id。
-            const entryKey = slotOptions.key ?? slotOptions.id ?? 'entry'
-            const entries = slotComponents.get(slotOptions.name) || new Map()
-            entries.set(entryKey, { component, options: slotOptions })
-            slotComponents.set(slotOptions.name, entries)
-            // 子槽声明随父条目注册当场建立（与真实 ui-slots 同序）；通知在状态落地后批量派发。
-            const announcedChildren = declareChildren(slotOptions.name, entryKey, slotOptions.children)
-            slotVersions.set(slotOptions.name, (slotVersions.get(slotOptions.name) || 0) + 1)
-            // 挂载门控：mountOnly 白名单优先（只挂被测槽，其余一律不渲染）；
-            // 否则默认不挂「右栏编辑正文」（它需要槽主注入的 owner props，
-            // 无 props 渲染会发出 file-read 请求，干扰与它无关的用例）。
-            const defaultUnmounted = ['sidebar.right.tab.document']
-            const shouldMount = Array.isArray(options.mountOnly)
-              ? options.mountOnly.includes(slotOptions.name)
-              : slotOptions.name !== 'settings.plugin.item' && !(options.initiallyUnmounted ?? defaultUnmounted).includes(slotOptions.name)
-            if (shouldMount) mountedSlots.add(slotOptions.name)
-            for (const key of new Set([slotOptions.name, ...announcedChildren])) notifySlot(key)
-            return () => {
-              // 与真实 cordis 一致：disposer 只摘除本条目，整槽无占用时才取消挂载。
-              // 此前误杀整个槽名——「关闭左列入口」会把整个设置面板从渲染树里炸掉。
-              const name = slotOptions.name
-              const live = slotComponents.get(name)
-              if (live) {
-                live.delete(entryKey)
-                if (live.size === 0) mountedSlots.delete(name)
-              }
-              // 本条目声明的子槽随之折叠（无其他声明者时）；通知同样批量派发。
-              const foldedChildren = foldChildren(name, entryKey)
-              slotVersions.set(name, (slotVersions.get(name) || 0) + 1)
-              for (const key of new Set([name, ...foldedChildren])) notifySlot(key)
-              renderAll()
-            }
-          },
-          entries(key) {
-            const map = slotComponents.get(key)
-            if (!map) return []
-            return Array.from(map.values())
-          },
-          spec(key) {
-            return slotSpecs.get(key)
-          },
-          getVersion(key) {
-            return slotVersions.get(key) || 0
-          },
-          subscribe(key, listener) {
-            let listeners = slotSubscribers.get(key)
-            if (!listeners) {
-              listeners = new Set()
-              slotSubscribers.set(key, listeners)
-            }
-            listeners.add(listener)
-            return () => {
-              listeners.delete(listener)
-            }
-          },
-        },
-        // 真实 Cordis 运行时标准方法：随时可用。
-        // options.services / options.modelDirectories / 动态服务均经 get / inject 读取。
-        inject(deps, callback) {
-          const list = Array.isArray(deps) ? deps : [deps]
-          const run = () => {
-            const scope = {}
-            for (const dep of list) scope[dep] = this.get(dep)
-            return callback(scope)
-          }
-          // realisticInjection：依赖未就绪时回调不运行（真实 cordis 语义），
-          // provideService 上线后补跑；默认立即回调，保持既有用例的宽松语义。
-          if (options.realisticInjection === true && !list.every((dep) => this.get(dep) !== undefined)) {
-            pendingServiceInjections.push({ deps: list, run })
-            return () => {}
-          }
-          const disposer = run()
-          return () => { if (typeof disposer === 'function') disposer() }
-        },
-        get(service) {
-          if (service === 'sessions') return this.sessions
-          if (service === 'modelDirectories') return activeModelDirectories
-          // 设置服务：门面按能力探测读取，故这里也走 get。默认老版路径（settingsScope），
-          // `settingsBackend: 'configForms'` 模拟 0.1.7-alpha.1（只有 configForms），
-          // `settingsBackend: 'memory'` 模拟两方皆无的引导竞态/精简环境。
-          if (service === 'settingsScope') { settingsProbes.settingsScope += 1; return settingsBackend === 'settingsScope' ? { bind: (spec) => { assert.equal(spec.namespace, 'dsh-service'); settingsBinds.settingsScope += 1; return featureScope } } : undefined }
-          if (service === 'configForms') { settingsProbes.configForms += 1; return settingsBackend === 'configForms' ? { get: (entryId) => { assert.equal(entryId, 'dsh-service'); settingsBinds.configForms += 1; return featureScope } } : undefined }
-          if (service === 'uiSession' || service === 'uiSession.sessionStatus') {
-            if (options.legacyRuntime) return undefined
-            const status = {
-              getSnapshot: () => statusSnapshot,
-              subscribe(listener) {
-                statusListeners.add(listener)
-                return () => statusListeners.delete(listener)
-              },
-            }
-            // 旧宿主（≤0.2.2）拓扑：状态只是 uiSession 的普通属性，点号服务名不存在。
-            // 注意本替身的 inject 不建模「依赖缺席 ⇒ 回调不触发」，只用来验证属性路径本身。
-            if (options.legacySessionStatusProperty === true) {
-              return service === 'uiSession' ? { sessionStatus: status } : undefined
-            }
-            return service === 'uiSession' ? { sessionStatus: status } : status
-          }
-          return options.services?.[service]
-        },
-        effect(callback) {
-          const dispose = callback()
-          if (typeof dispose === 'function') factoryDisposers.push(dispose)
-          return typeof dispose === 'function' ? dispose : () => {}
-        },
-        on(event, handler) {
-          const handlers = eventHandlers.get(event) || new Set()
-          handlers.add(handler)
-          eventHandlers.set(event, handlers)
-          return () => handlers.delete(handler)
-        },
-        sessions: {
-          list: {
-            getSnapshot: () => sessionSnapshot,
-            subscribe(listener) {
-              sessionListeners.add(listener)
-              return () => sessionListeners.delete(listener)
-            },
-          },
-        },
-      }
-      // 真实 Cordis 运行时行为守卫：对未在 inject 声明的服务进行直接属性访问必须抛错，
-      // 防止写出看似安全却在真机触发 cannot get property without inject 的代码。
-      // 设置服务**不在**其中：它们是可选服务，只能经 ctx.get / ctx.inject 动态探测
-      // （0.1.7 移除了 settingsScope，静态声明会阻断整个客户端激活）。
-      const declaredInjectedServices = new Set([
-        'slots', 'connection', 'timer', 'locale', 'sessions',
-        'effect', 'on', 'inject', 'get', 'baseUrl', 'logger',
-      ])
-      const guardedCtx = new Proxy(ctx, {
-        get(target, prop, receiver) {
-          if (typeof prop === 'string' && !declaredInjectedServices.has(prop) && !(prop in Object.prototype)) {
-            throw new Error(`cannot get property "${prop}" without inject`)
-          }
-          return Reflect.get(target, prop, receiver)
-        },
-      })
-      activeCtx = guardedCtx
-      plugin.apply(guardedCtx)
-      moduleExports = plugin
-      renderAll()
-      await this.flush()
-    },
-    settingsBackend() {
-      return settingsBackend
-    },
-    settingsProbes() {
-      return { ...settingsProbes }
-    },
-    settingsScopeBinds() {
-      return settingsBinds.settingsScope
-    },
-    configFormsBinds() {
-      return settingsBinds.configForms
-    },
-    async flush() {
-      await new Promise((resolve) => setImmediate(resolve))
-      await Promise.resolve()
-    },
-    // 工厂级 ctx.effect 与 slots.inject 的 disposer（批量轮询表、槽条目/订阅等）：
-    // 测试末尾显式停表并模拟 Fiber 销毁，防止真实 setInterval 挂住进程、条目残留到下一个用例。
-    disposeFactory() {
-      let rounds = 0
-      while ((factoryDisposers.length > 0 || slotInjectDisposers.size > 0) && rounds < 1000) {
-        rounds += 1
-        const batch = factoryDisposers.splice(0)
-        for (const dispose of batch) dispose()
-        for (const dispose of Array.from(slotInjectDisposers)) dispose()
-      }
-    },
-    async advanceTimer(expectedDelay) {
-      const index = expectedDelay === undefined ? 0 : timers.findIndex((timer) => timer.delay === expectedDelay)
-      const [timer] = index < 0 ? [] : timers.splice(index, 1)
-      assert.ok(timer, expectedDelay === undefined ? 'no pending timer' : `no pending ${expectedDelay}ms timer`)
-      timer.resolve()
-      await this.flush()
-      return timer.delay
-    },
-    async advanceNonHealthTimer() {
-      const index = timers.findIndex((timer) => timer.delay !== 30000)
-      const [timer] = index < 0 ? [] : timers.splice(index, 1)
-      assert.ok(timer, 'no pending non-health timer')
-      timer.resolve()
-      await this.flush()
-      return timer.delay
-    },
-    pendingTimerDelays() {
-      return timers.map((timer) => timer.delay)
-    },
-    findButton(label) {
-      let match
-      for (const tree of roots.values()) {
-        visit(tree, (node) => {
-          if (node.type === 'button' && textOf(node) === label) match = node
-        })
-      }
-      assert.ok(match, `button ${JSON.stringify(label)} was not rendered; tree text: ${this.text()}`)
-      return match
-    },
-    findSwitches() {
-      const switches = []
-      for (const tree of roots.values()) {
-        visit(tree, (node) => {
-          if (node.type === 'button' && node.props?.role === 'switch') switches.push(node)
-        })
-      }
-      return switches
-    },
-    setSessions(byId) {
-      sessionSnapshot = { ids: Object.keys(byId), byId, current: undefined, phase: 'ready' }
-      // reconcileStatus 同构：list 快照播种/回收 running 事实；待审事实独立于 list 快照，
-      // 不因行刷新清除（真实运行时里 pending 只随 publishPendingInteractions 变化）。
-      for (const [id, row] of Object.entries(byId)) statusRunning.set(id, row.running === true)
-      for (const id of [...statusRunning.keys()]) if (!(id in byId)) statusRunning.delete(id)
-      for (const listener of sessionListeners) listener()
-      publishStatusSnapshot()
-      renderAll()
-    },
-    // 待审事实（publishPendingInteractions 同构）：entries 为 [sessionId, {pendingInteraction}]，
-    // pendingInteraction 是交互对象（{kind, key, sessionId}）或 undefined；传全量即整体替换。
-    setSessionStatus(entries) {
-      statusPending.clear()
-      for (const [id, status] of entries) statusPending.set(id, status?.pendingInteraction)
-      publishStatusSnapshot()
-      renderAll()
-    },
-    // 选定当前会话（引擎按 list.current 找 modelDirectory）：会话切换用例需要它。
-    setCurrentSession(sessionId, byId = { [sessionId]: { id: sessionId } }) {
-      sessionSnapshot = { ids: Object.keys(byId), byId, current: sessionId, phase: 'ready' }
-      for (const listener of sessionListeners) listener()
-      renderAll()
-    },
-    // 新版 DSH 运行时（0.1.6）：快照中无 current 字段，以 retainedBy.mainView 标识当前主会话。
-    setMainViewSession(sessionId, byId = { [sessionId]: { id: sessionId, retainedBy: { mainView: 1 } } }) {
-      sessionSnapshot = { ids: Object.keys(byId), byId, phase: 'ready' }
-      for (const listener of sessionListeners) listener()
-      renderAll()
-    },
-    sessionSubscriptionCount() {
-      return sessionListeners.size
-    },
-    emitConnectionReset() {
-      for (const handler of eventHandlers.get('connection/reset') || []) handler()
-    },
-    notifications() {
-      return sentNotifications.slice()
-    },
-    notificationInstances() {
-      return notificationInstances.slice()
-    },
-    focusCount() {
-      return focuses
-    },
-    mount(slot) {
-      assert.ok(slotComponents.has(slot), `slot ${slot} is not registered`)
-      mountedSlots.add(slot)
-      renderAll()
-    },
-    unmount(slot) {
-      unmountSlot(slot)
-    },
-    dictionaries(namespace) {
-      return localeDictionaries.get(namespace)
-    },
-    setLocale(locale) {
-      activeLocale = locale
-      localeRevision += 1
-      for (const listener of localeListeners) listener()
-      renderAll()
-    },
-    hasSlot(name) {
-      return slotComponents.has(name)
-    },
-    roots() {
-      return [...roots.values()]
-    },
-    hasTest(testId) {
-      let found = false
-      for (const tree of roots.values()) visit(tree, (node) => { if (node.props && node.props['data-testid'] === testId) found = true })
-      return found
-    },
-    async setFeature(field, value) {
-      await featureScope.set(field, value)
-      renderAll()
-      await this.flush()
-    },
-    // realisticInjection 的补跑入口：声明一个槽（真实外壳稍后才声明 sidebar.panellist 等）。
-    declareSlot(key, spec) {
-      slotSpecs.set(key, spec !== undefined ? spec : { kind: 'list', scope: 'root' })
-      slotVersions.set(key, (slotVersions.get(key) || 0) + 1)
-      const bucket = pendingSlotInjections.get(key)
-      if (bucket) {
-        pendingSlotInjections.delete(key)
-        for (const invoke of [...bucket]) invoke()
-      }
-      renderAll()
-    },
-    // realisticInjection 的补跑入口：让一个可选服务晚于插件上线。
-    provideService(name, value) {
-      options.services = options.services || {}
-      options.services[name] = value
-      for (const pending of [...pendingServiceInjections]) {
-        if (pending.deps.every((dep) => options.services[dep] !== undefined)) {
-          const index = pendingServiceInjections.indexOf(pending)
-          if (index >= 0) pendingServiceInjections.splice(index, 1)
-          pending.run()
-        }
-      }
-      renderAll()
-    },
-    featureSettings() {
-      return { ...featureSettings }
-    },
-    setSessionSlot({ sessionId, mounted = true, keepBinding = false } = {}) {
-      const changed = sessionId !== undefined && sessionId !== sessionSlot.sessionId
-      if (changed || !keepBinding) {
-        sessionSlot.binding = {}
-        sessionSlot.epoch += 1
-      }
-      if (sessionId !== undefined) sessionSlot.sessionId = sessionId
-      if (mounted === false) {
-        sessionSlot.mounted = false
-        unmountSlot('conversation.input.right')
-        return
-      }
-      sessionSlot.mounted = true
-      mountedSlots.add('conversation.input.right')
-      renderAll()
-    },
-    setModelDirectories(value) {
-      activeModelDirectories = value
-      renderAll()
-    },
-    registrations() {
-      const out = {}
-      for (const [slot, entries] of slotComponents) {
-        out[slot] = []
-        for (const { options } of entries.values()) out[slot].push({ ...options })
-      }
-      return out
-    },
-    /** 取某槽已注册条目（含组件本体），供需要渲染结果而非仅注册参数的用例使用。 */
-    registrationsWithComponents(slot) {
-      const entries = slotComponents.get(slot)
-      return entries ? [...entries.entries()].map(([key, entry]) => ({ key, options: { ...entry.options }, component: entry.component })) : []
-    },
-    get ctx() {
-      return activeCtx
-    },
-    get slots() {
-      return activeCtx ? activeCtx.slots : null
-    },
-    slotSubscriptionCount(key) {
-      return slotSubscribers.get(key)?.size ?? 0
-    },
-    reloadCount() {
-      return reloads
-    },
-    moduleExports() {
-      return moduleExports
-    },
-    findByTestId(testId) {
-      let match
-      for (const tree of roots.values()) visit(tree, (node) => {
-        if (node.props?.['data-testid'] === testId) match = node
-      })
-      assert.ok(match, `test id ${JSON.stringify(testId)} was not rendered`)
-      return match
-    },
-    findAllByTestIdPrefix(prefix) {
-      const matches = []
-      for (const tree of roots.values()) visit(tree, (node) => {
-        if (typeof node.props?.['data-testid'] === 'string' && node.props['data-testid'].startsWith(prefix)) matches.push(node)
-      })
-      return matches
-    },
-    // 带父指针的结构查找：断言 DOM 归属（如某节点挂在哪个容器里、紧跟谁）时用。
-    findNode(predicate) {
-      let match
-      const walk = (node, parent) => {
-        if (Array.isArray(node)) { for (const child of node) walk(child, parent); return }
-        if (node === null || node === undefined || typeof node !== 'object') return
-        if (match === undefined && predicate(node)) { match = { node, parent }; return }
-        for (const child of node.children || []) walk(child, node)
-      }
-      for (const tree of roots.values()) walk(tree, undefined)
-      return match
-    },
-    text(slot) {
-      if (slot !== undefined) return textOf(roots.get(slot))
-      return [...roots.values()].map(textOf).join('')
-    },
-  }
-}
+test('panel constructs only the selected page, including after leaving usage', async () => {
+  const createdIds = new Set()
+  const renderer = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'health') return { ok: true, value: {} }
+    if (endpoint === 'usage' || endpoint === 'usage-refresh') return { ok: true, value: { indexedSessions: 0, days: {} } }
+    throw new Error(endpoint)
+  }, { createdIds })
+  await renderer.load()
+  assert.ok(createdIds.has('health-display'))
+  for (const id of ['usage-card', 'usage-punch-grid', 'health-card', 'maintenance-card']) assert.ok(!createdIds.has(id), id)
+  createdIds.clear()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  assert.ok(createdIds.has('usage-card'))
+  assert.ok(!createdIds.has('health-display'))
+  assert.ok(!createdIds.has('usage-punch-grid'))
+  createdIds.clear()
+  await renderer.findButton('配置').props.onClick()
+  await renderer.flush()
+  for (const id of ['usage-card', 'health-display', 'health-card', 'maintenance-card']) assert.ok(!createdIds.has(id), id)
+  renderer.disposeFactory()
+})
 
 // 健康诊断是维护子页（信息架构修订）：先开「维护」再点「健康诊断」子标签；
 // 子标签点击自带 30s 节流的自动诊断（与旧顶层标签入口同口径）。
@@ -1074,6 +167,7 @@ test('plugin configuration card saves feature switches and disabled features dis
     if (endpoint === 'activity') return { ok: true, value: { hasActive: false, items: [] } }
     if (endpoint === 'diagnostics') return { ok: true, value: { checks: [], status: 'ok' } }
     if (endpoint === 'quota') return { ok: true, value: { providers: [], serverTime: Date.now() } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
     if (endpoint === 'web') return { ok: true, value: { instanceId: 'new-instance' } }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }, {
@@ -1126,7 +220,8 @@ test('plugin configuration card saves feature switches and disabled features dis
   await renderer.flush()
   assert.equal(renderer.featureSettings().modelUsage, true)
   assert.match(renderer.text('settings.section'), /模型统计/)
-  assert.equal(calls.includes('usage'), true)
+  assert.equal(calls.includes('usage'), false, 'enabling usage on the overview must not load full statistics')
+  assert.equal(calls.includes('usage-errors'), true, 'the overview only reads the lightweight errors summary')
 
   await renderer.setFeature('backupMaintenance', true)
   // v0.39：备份维护收敛为维护子页——进入「维护」后子导航里应出现「备份维护」。
@@ -1203,6 +298,68 @@ test('health diagnostics switch hides the tab, gates diagnostics RPCs, and hot-r
   assert.equal(calls.filter((endpoint) => endpoint === 'health').length > 0, true)
 })
 
+test('service panel defers backup and permission reads until a page consumes them and does not refetch version on return', async () => {
+  const calls = []
+  const renderer = createRenderer(async (_, endpoint) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'lazy' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true }, plugin: { current: '2.0.0', latest: '2.0.0', upToDate: true } } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 0 } }
+    if (endpoint === 'diagnostics') return { ok: true, value: { checks: [], status: 'ok' } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }, { featureSettings: { healthDiagnostics: false, backupMaintenance: false, modelUsage: false, quotaLookup: false, subagentRoute: false, taskNotifications: false, modelProviderIcons: false } })
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.flush()
+  const count = (name) => calls.filter((entry) => entry === name).length
+  assert.equal(count('version'), 1)
+  assert.equal(count('check-update'), 1)
+  await renderer.findButton('配置').props.onClick()
+  await renderer.flush()
+  await renderer.setFeature('backupMaintenance', true)
+  await renderer.setFeature('healthDiagnostics', true)
+  assert.equal(count('backup-list'), 0, 'enabling features on another page does not start their reads')
+  assert.equal(count('permissions-plan'), 0)
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(count('backup-list'), 1)
+  assert.equal(count('permissions-plan'), 1)
+  assert.equal(count('version'), 1, 'returning to overview reuses the loaded version')
+  assert.equal(count('check-update'), 1, 'returning to overview reuses the update result')
+  await renderer.findButton('维护').props.onClick()
+  await renderer.findByTestId('maintenance-tab-backup').props.onClick()
+  await renderer.flush()
+  assert.equal(count('backup-list'), 1, 'opening backup after overview reuses its loaded list')
+  renderer.disposeFactory()
+})
+
+test('mobile adaptation does not request viewport matching or listeners while disabled', async () => {
+  // 隔离额度圆环自己的窄屏媒体查询，仅统计移动适配引擎的创建次数。
+  const renderer = createRenderer(async (_, endpoint) => { throw new Error(`unexpected endpoint ${endpoint}`) }, {
+    featureSettings: { quotaLookup: false },
+  })
+  let requested = 0
+  let listeners = 0
+  window.matchMedia = () => {
+    requested += 1
+    return { matches: false, addEventListener() { listeners += 1 }, removeEventListener() {} }
+  }
+  await renderer.load()
+  assert.equal(requested, 0)
+  assert.equal(listeners, 0)
+  await renderer.setFeature('mobileAdaptation', true)
+  assert.equal(requested, 1)
+  assert.equal(listeners, 1)
+  await renderer.setFeature('mobileAdaptation', false)
+  await renderer.setFeature('mobileAdaptation', true)
+  assert.equal(requested, 1, 're-enabling reuses the viewport query')
+  assert.equal(listeners, 1)
+  renderer.disposeFactory()
+})
+
 test('plugin registers balanced zh and en dictionaries', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     assert.equal(channel, '/dsh-service')
@@ -1214,7 +371,14 @@ test('plugin registers balanced zh and en dictionaries', async () => {
   const dictionaries = renderer.dictionaries('dsh-service')
   assert.ok(dictionaries)
   assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
-  assert.ok(Object.keys(dictionaries.zh).length >= 25)
+  const source = await readFile(new URL('../src/client.js', import.meta.url), 'utf8')
+  const block = source.split('// BEGIN shared locale keys')[1].split('// END shared locale keys')[0]
+  const overrides = await readFile(new URL('../src/client/model-config-i18n.js', import.meta.url), 'utf8')
+  const original = new Function(`${block}\n${overrides}\nreturn { zh, en }`)()
+  for (const lang of ['zh', 'en']) {
+    assert.ok(Object.keys(original[lang]).length > 1000)
+    for (const [key, value] of Object.entries(original[lang])) assert.equal(dictionaries[lang][key], value, `${lang}.${key}`)
+  }
 })
 
 test('health panel loads immediately, refreshes every thirty seconds, and stops after unmount', async () => {
@@ -1330,6 +494,7 @@ test('health visibility edges keep a single-flight request and exactly one poll 
 test('service panel puts versions first and renders switchable provider-prefixed usage charts by project', async () => {
   const day = new Date().toLocaleDateString('en-CA')
   let refreshes = 0
+  let usageReads = 0
   const usage = {
     updatedAt: Date.now() - 301000,
     indexedSessions: 2,
@@ -1365,12 +530,15 @@ test('service panel puts versions first and renders switchable provider-prefixed
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 2, activeAgents: 0, activeJobs: 0 } }
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
-    if (endpoint === 'usage') return { ok: true, value: usage }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: usage.updatedAt, errors: usage.errors } }
+    if (endpoint === 'usage') { usageReads += 1; return { ok: true, value: usage } }
     if (endpoint === 'usage-refresh') { refreshes += 1; return { ok: true, value: usage } }
     throw new Error(`unexpected endpoint ${endpoint}`)
   })
 
   await renderer.load()
+  assert.equal(usageReads, 0, 'opening the panel does not read the usage snapshot')
+  assert.equal(refreshes, 0, 'opening the panel does not fold usage statistics')
   const overviewText = renderer.text('settings.section')
   // 六页单行导航：概览→模型统计→额度查询→模型配置→维护→配置（通知并入配置页、健康诊断并入维护页）。
   assert.match(overviewText, /概览.*模型统计.*额度查询.*模型配置.*维护.*配置/)
@@ -1403,6 +571,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.doesNotMatch(healthText, /版本信息|进程与运行环境|模型使用/)
   await renderer.findButton('模型统计').props.onClick()
   await renderer.flush()
+  assert.ok(usageReads >= 1, 'entering the usage page reads the cached snapshot')
   const text = renderer.text('settings.section')
   // 统计卡不再有「token 结构」标题与「按日期展示…」说明行，直接进入项目分页与图表。
   assert.doesNotMatch(text, /token 结构|按日期展示输入、输出和缓存 token。/)
@@ -1957,6 +1126,41 @@ test('usage model list re-sorts and relabels when switching between total and to
   assert.doesNotMatch(renderer.text('settings.section'), /google\/gemini/)
 })
 
+test('usage hover reuses daily buckets and a replacement snapshot invalidates even with identical timestamps', async () => {
+  const key = new Date().toLocaleDateString('en-CA')
+  let reads = 0
+  const snapshot = (inputTokens) => {
+    const totals = { steps: 1, inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
+    return { updatedAt: 123, indexedSessions: 1, projects: [], days: {
+      get [key]() { reads++; return { totals, projects: [] } },
+    } }
+  }
+  let current = snapshot(101)
+  const renderer = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'usage' || endpoint === 'usage-refresh') return { ok: true, value: current }
+    throw new Error(endpoint)
+  })
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  const cell = () => renderer.findByTestId(`usage-heatmap-cell-${key}`).props
+  const baseline = reads
+  assert.ok(baseline > 0)
+  cell().onMouseEnter({ clientX: 5, clientY: 5 })
+  await renderer.flush()
+  assert.equal(reads, baseline, 'hover must not traverse the source again')
+  cell().onMouseLeave()
+  current = snapshot(202)
+  await renderer.findButton('刷新统计').props.onClick()
+  await renderer.flush()
+  assert.equal(cell()['data-value'], 202)
+  const zh = cell()['aria-label']
+  renderer.setLocale('en')
+  await renderer.flush()
+  assert.notEqual(cell()['aria-label'], zh)
+  renderer.disposeFactory()
+})
+
 // 热力日历：覆盖宿主索引内**全部**日期（不止主图的 7 天），列按 ISO 周一对齐、强度四档、
 // 随项目筛选联动，并渲染在统计卡最下方（模型列表之后）。
 test('usage heatmap calendar covers every indexed day, aligns columns to Monday, and follows the project filter', async () => {
@@ -2197,10 +1401,15 @@ test('usage forecast follows the selected project without new requests or counti
   const order = region.children.map(child => child?.props?.['data-testid'])
   assert.ok(order.indexOf('usage-chart') >= 0 && order.indexOf('usage-forecast') > order.indexOf('usage-chart'))
   assert.ok(order.indexOf('usage-forecast') < order.indexOf('usage-model-list'))
-  assert.equal(renderer.findByTestId('usage-forecast').props.style.background, undefined)
+  const trendLayout = renderer.findByTestId('usage-forecast').props.style
+  assert.equal(trendLayout.background, undefined)
+  assert.equal(trendLayout.display, 'flex')
+  assert.equal(trendLayout.flexWrap, 'wrap')
   const summary = renderer.findByTestId('usage-period-today').props.style
   for (const id of ['average', 'comparison', 'extra']) {
     const style = renderer.findByTestId('usage-trend-' + id).props.style
+    assert.equal(style.flex, '1 1 145px')
+    assert.equal(style.boxSizing, 'border-box')
     for (const key of ['background', 'border', 'borderRadius', 'padding']) assert.equal(style[key], summary[key])
   }
   const count = calls.length
@@ -3854,7 +3063,7 @@ test('backup panel shows live progress during creation and clears it when the ho
   assert.match(renderer.text('settings.section'), /正在复制会话数据/)
   assert.match(renderer.text('settings.section'), /（1\/4）/)
   assert.match(renderer.text('settings.section'), /512 B \/ 2 KB/)
-  assert.ok(renderer.pendingTimerDelays().includes(400), 'progress polling chains a 400ms timer')
+  assert.ok(renderer.pendingTimerDelays().includes(1000), 'progress polling chains a 1000ms timer')
 
   progressActive = false
   releaseCreate()
@@ -3862,7 +3071,7 @@ test('backup panel shows live progress during creation and clears it when the ho
   await renderer.flush()
   assert.doesNotMatch(renderer.text('settings.section'), /正在复制会话数据/)
   assert.match(renderer.text('settings.section'), /dsh-backup-20250819-130000\.tar\.gz/)
-  assert.equal(renderer.pendingTimerDelays().includes(400), false, 'progress polling stops after completion')
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false, 'progress polling stops after completion')
 })
 
 test('backup progress bar never regresses when a later snapshot reports a lower percent (monotonic guard)', async () => {
@@ -3903,7 +3112,7 @@ test('backup progress bar never regresses when a later snapshot reports a lower 
   }
   assert.equal(fillWidth(), '30%', 'copy completed within its weight band')
   // 第二次快照（疑似重试）原始百分比为 0——单调守卫让条幅保持 30% 不回退。
-  await renderer.advanceTimer(400)
+  await renderer.advanceTimer(1000)
   assert.equal(fillWidth(), '30%', 'percent never regresses')
   assert.match(renderer.text('settings.section'), /正在复制会话数据/)
 
@@ -3911,7 +3120,91 @@ test('backup progress bar never regresses when a later snapshot reports a lower 
   await click
   await renderer.flush()
   assert.doesNotMatch(renderer.text('settings.section'), /正在复制会话数据/)
-  assert.equal(renderer.pendingTimerDelays().includes(400), false)
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false)
+})
+
+test('backup progress polling pauses while hidden, resumes immediately and serializes requests', async (t) => {
+  const first = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
+  const second = { id: 'signed-backup-2', name: 'dsh-backup-20250819-130000.tar.gz', sizeBytes: 2048, createdAt: '2025-08-19T13:00:00.000Z' }
+  const releaseCreate = Promise.withResolvers()
+  const slowProgress = Promise.withResolvers()
+  let progressReads = 0
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+    if (endpoint === 'health') return { ok: false, error: 'not relevant' }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [first], totalBytes: first.sizeBytes } }
+    if (endpoint === 'backup-progress') {
+      progressReads += 1
+      if (progressReads === 2) return slowProgress.promise
+      return { ok: true, value: { active: true, phase: 'copy', copiedBytes: 512, totalBytes: 2048, archiveBytes: 0 } }
+    }
+    if (endpoint === 'backup-create') {
+      await releaseCreate.promise
+      return { ok: true, value: { item: second, items: [second, first], totalBytes: 3584 } }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const previous = globalThis.document
+  t.after(() => { if (previous === undefined) delete globalThis.document; else globalThis.document = previous })
+  const listeners = new Set()
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { if (type === 'visibilitychange') listeners.add(fn) },
+    removeEventListener(type, fn) { if (type === 'visibilitychange') listeners.delete(fn) },
+  }
+  const show = (state) => {
+    globalThis.document.visibilityState = state
+    for (const fn of [...listeners]) fn()
+  }
+
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+  const baseListenerCount = listeners.size
+  const click = renderer.findButton('创建备份').props.onClick()
+  await renderer.flush()
+  assert.equal(progressReads, 1)
+  assert.ok(renderer.pendingTimerDelays().includes(1000))
+
+  show('hidden')
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false, 'hiding clears the progress timer')
+  show('visible')
+  await renderer.flush()
+  assert.equal(progressReads, 2, 'returning to foreground refreshes immediately')
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false, 'no timer is armed while the request is in flight')
+  show('hidden')
+  show('visible')
+  await renderer.flush()
+  assert.equal(progressReads, 2, 'visibility edges never overlap an in-flight progress request')
+
+  slowProgress.resolve({ ok: true, value: { active: true, phase: 'copy', copiedBytes: 1024, totalBytes: 2048, archiveBytes: 0 } })
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(progressReads, 3, 'a foreground resume coalesces into one trailing refresh')
+  assert.ok(renderer.pendingTimerDelays().includes(1000))
+  await renderer.advanceTimer(1000)
+  await renderer.flush()
+  assert.equal(progressReads, 4)
+  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay === 1000), [1000], 'only one progress chain stays armed')
+
+  show('hidden')
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false)
+  show('visible')
+  await renderer.flush()
+  assert.equal(progressReads, 5)
+  releaseCreate.resolve()
+  await click
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-progress'), false)
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false)
+  assert.equal(listeners.size, baseListenerCount, 'completion removes the backup visibility listener')
+  show('hidden')
+  show('visible')
+  await renderer.flush()
+  assert.equal(progressReads, 5, 'visibility changes after completion cannot restart progress polling')
 })
 
 test('backup estimate is on demand, retries on older hosts, distinguishes partial and low space, never writes', async () => {
@@ -4714,26 +4007,56 @@ test('clicking a browser notification focuses the dsh page and closes the popup'
 
 test('browser fallback notifications baseline, deliver one committed swap, and respect the master switch', async () => {
   let sequence = 1
-  const renderer = createRenderer(async (channel, endpoint, payload) => {
+  let wake, waiting
+  const renderer = createRenderer(async (channel, endpoint, payload, signal) => {
     if (endpoint === 'version') return { ok: true, value: { current: '2.1.9', instanceId: 'instance' } }
-    if (endpoint === 'main-model-fallback-notices') return { ok: true, value: { epoch: 'epoch', sequence,
-      events: payload.epoch ? [1, 2].filter((n) => n <= sequence).map((n) => ({ sequence: n, primary: 'B', backup: 'A' })) : [] } }
+    if (endpoint === 'main-model-fallback-notices') {
+      if (payload.wait) {
+        waiting = signal
+        await new Promise((resolve) => { wake = resolve; signal.addEventListener('abort', resolve) })
+      }
+      return { ok: true, value: { push: true, epoch: 'epoch', sequence,
+        events: payload.epoch ? [1, 2, 3].filter((n) => n <= sequence).map((n) => ({ sequence: n, primary: 'B', backup: 'A' })) : [] } }
+    }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }, { notificationPermission: 'granted', initialStorage: { 'dsh-service-notify': 'true' } })
   await renderer.load()
   assert.deepEqual(renderer.notifications(), [])
   sequence = 2
-  await renderer.advanceTimer(5000)
+  assert.equal(renderer.pendingTimerDelays().includes(5000), false)
+  wake()
+  await renderer.flush()
   assert.deepEqual(renderer.notifications(), [{ title: '主备模型已互换', body: '已切到 B 并完成续跑，A 已成为本对话的后备模型。' }])
-  await renderer.advanceTimer(5000)
+  const beforeReset = waiting
+  renderer.emitConnectionReset()
+  await renderer.flush()
+  assert.equal(beforeReset.aborted, true)
   assert.equal(renderer.notifications().length, 1)
+  sequence = 3
+  renderer.emitConnectionReset()
+  await renderer.flush()
+  assert.equal(renderer.notifications().length, 2)
   await renderer.findButton('配置').props.onClick()
   await renderer.flush()
   await renderer.findButton('通知').props.onClick()
   await renderer.flush()
   renderer.findSwitches()[0].props.onClick()
+  assert.equal(waiting.aborted, true)
   assert.equal(renderer.pendingTimerDelays().includes(5000), false)
   renderer.disposeFactory()
+})
+
+test('fallback waits back off even if catch-up works, and disposal cancels retries', async () => {
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    if (endpoint !== 'main-model-fallback-notices' || payload.wait) throw new Error('offline')
+    return { ok: true, value: { epoch: 'epoch', sequence: 0, push: true, events: [] } }
+  }, { notificationPermission: 'granted', initialStorage: { 'dsh-service-notify': 'true' } })
+  await renderer.load()
+  assert.ok(renderer.pendingTimerDelays().includes(1000))
+  await renderer.advanceTimer(1000)
+  assert.ok(renderer.pendingTimerDelays().includes(2000))
+  renderer.disposeFactory()
+  assert.equal(renderer.pendingTimerDelays().includes(2000), false)
 })
 
 test('session edges notify for task completion and pending interaction with kind labels', async () => {
@@ -8356,6 +7679,120 @@ test('skills list defaults to collapsed entries with a top expand-all toggle', a
   assert.equal(renderer.findByTestId('skills-expand-all').children.join(''), '全部折叠')
 })
 
+test('long skill lists render in batches while filters, groups, and expand-all cover every match', async () => {
+  const fixture = createSkillsRpcFixture()
+  fixture.state.entries = Array.from({ length: 65 }, (_, index) => {
+    const suffix = String(index).padStart(2, '0')
+    return {
+      id: 'batch-skill-' + suffix,
+      name: 'batch-skill-' + suffix,
+      description: 'Batch ' + suffix,
+      usage: '',
+      invocation: index < 40 ? { model: true, user: true } : index < 60 ? { model: false, user: true } : { model: false, user: false },
+      source: 'user-agents',
+      writable: true,
+      shadowed: false,
+      annotated: false,
+    }
+  })
+  const renderer = baseSkillRenderer(fixture)
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('技能').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  const entries = () => renderer.findAllByTestIdPrefix('skill-entry-')
+  assert.equal(entries().length, 30, 'only the first batch builds DOM rows')
+  assert.equal(renderer.findByTestId('skills-list-show-more').children.join(''), '显示更多（剩余 35）')
+  assert.equal(renderer.hasTest('skills-group-auto'), true)
+  assert.equal(renderer.hasTest('skills-group-manual'), false)
+  assert.equal(renderer.hasTest('skills-group-disabled'), false)
+
+  // 全部展开作用于完整命中集，不只是当前生成的 30 行。
+  await renderer.findByTestId('skills-expand-all').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('skill-body-').length, 30)
+  renderer.findByTestId('skills-list-show-more').props.onClick()
+  await renderer.flush()
+  assert.equal(entries().length, 60)
+  assert.equal(renderer.findAllByTestIdPrefix('skill-body-').length, 60, 'newly revealed rows already honor expand-all')
+  assert.equal(renderer.findByTestId('skills-list-show-more').children.join(''), '显示更多（剩余 5）')
+  renderer.findByTestId('skills-list-show-more').props.onClick()
+  await renderer.flush()
+  assert.equal(entries().length, 65)
+  assert.equal(renderer.findAllByTestIdPrefix('skill-body-').length, 65)
+  assert.equal(renderer.hasTest('skills-list-show-more'), false)
+  assert.equal(renderer.hasTest('skills-group-manual'), true)
+  assert.equal(renderer.hasTest('skills-group-disabled'), true)
+
+  // 过滤仍覆盖完整列表：位于末页的目标直接可见；改变过滤条件后回到首屏批次。
+  renderer.findByTestId('skills-filter').props.onChange({ target: { value: 'batch-skill-64' } })
+  await renderer.flush()
+  assert.equal(entries().length, 1)
+  assert.equal(renderer.hasTest('skill-entry-batch-skill-64'), true)
+  assert.equal(renderer.hasTest('skills-list-show-more'), false)
+  renderer.findByTestId('skills-filter').props.onChange({ target: { value: '' } })
+  await renderer.flush()
+  assert.equal(entries().length, 30)
+  assert.equal(renderer.hasTest('skills-list-show-more'), true)
+})
+
+test('open skill describe drafts survive reordering beyond the rendered page and list filters', async () => {
+  const fixture = createSkillsRpcFixture()
+  const makeEntry = (id, invocation) => ({
+    id,
+    name: id,
+    description: 'Desc ' + id,
+    usage: '',
+    invocation,
+    source: 'user-agents',
+    writable: true,
+    shadowed: false,
+    annotated: false,
+  })
+  fixture.state.entries = [
+    ...Array.from({ length: 30 }, (_, index) => makeEntry('manual-' + String(index).padStart(2, '0'), { model: false, user: true })),
+    makeEntry('draft-target', { model: true, user: true }),
+    ...Array.from({ length: 29 }, (_, index) => makeEntry('auto-' + String(index).padStart(2, '0'), { model: true, user: true })),
+  ]
+  const renderer = baseSkillRenderer(fixture)
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('技能').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  await renderer.findByTestId('skill-header-draft-target').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('skill-describe-draft-target').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skill-describe-dialog'), true)
+  assert.match(renderer.text('settings.section'), /AI 补全说明 — draft-target/)
+
+  // 切掉模型调用后条目移到手工组末尾，排在首批 30 行之外；已打开的草稿对话框仍留在页面上。
+  renderer.findByTestId('skill-switch-model-draft-target').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skill-switch-model-draft-target').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(fixture.state.toggles.at(-1).enable, false)
+  assert.equal(renderer.hasTest('skill-entry-draft-target'), false, 'the edited entry moved beyond the rendered page')
+  assert.equal(renderer.hasTest('skill-describe-dialog'), true, 'the open draft stays attached outside the rendered slice')
+  assert.match(renderer.text('settings.section'), /AI 补全说明 — draft-target/)
+
+  // 过滤掉该条目也不会把仍在编辑的草稿一起隐藏。
+  renderer.findByTestId('skills-filter').props.onChange({ target: { value: 'no-such-skill' } })
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('skill-entry-').length, 0)
+  assert.equal(renderer.hasTest('skill-describe-dialog'), true)
+  assert.match(renderer.text('settings.section'), /AI 补全说明 — draft-target/)
+})
+
 test('AI describe dialog loads models, drafts a preview diff, and writes after explicit confirm', async () => {
   const fixture = createSkillsRpcFixture()
   const renderer = baseSkillRenderer(fixture)
@@ -8469,7 +7906,7 @@ test('late skill draft and logs cannot overwrite a different dialog', async () =
   assert.equal(renderer.hasTest('skill-describe-run'), true)
   assert.equal(renderer.hasTest('skill-describe-log'), false)
   assert.equal(renderer.hasTest('skill-apply-confirm'), false)
-  assert.ok(!renderer.pendingTimerDelays().includes(800))
+  assert.ok(!renderer.pendingTimerDelays().includes(1600))
 })
 
 test('skill log polling pauses, backs off, serializes the final read and never polls after completion', async (t) => {
@@ -8502,9 +7939,9 @@ test('skill log polling pauses, backs off, serializes the final read and never p
   renderer.findByTestId('skill-describe-run').props.onClick()
   await renderer.flush()
   assert.equal(reads, 1)
-  assert.ok(renderer.pendingTimerDelays().includes(1600))
+  assert.ok(renderer.pendingTimerDelays().includes(3200))
   show('hidden')
-  assert.ok(!renderer.pendingTimerDelays().includes(1600))
+  assert.ok(!renderer.pendingTimerDelays().includes(3200))
   show('visible')
   show('hidden')
   show('visible')
@@ -8518,6 +7955,47 @@ test('skill log polling pauses, backs off, serializes the final read and never p
   show('hidden')
   show('visible')
   assert.equal(reads, 3)
+})
+
+test('skill log polling uses a 1600ms cadence and caps failure backoff at 12800ms', async () => {
+  const fixture = createSkillsRpcFixture()
+  const original = fixture.handler
+  const draft = Promise.withResolvers()
+  let reads = 0
+  let fail = true
+  fixture.handler = (channel, endpoint, payload) => {
+    if (endpoint === 'skills-describe') return draft.promise
+    if (endpoint === 'skills-describe-log') {
+      reads += 1
+      return fail ? { ok: false, error: 'network' } : { ok: true, value: { logs: [] } }
+    }
+    return original(channel, endpoint, payload)
+  }
+  const renderer = await openSkillForRecovery(fixture)
+  renderer.findByTestId('skill-describe-run').props.onClick()
+  await renderer.flush()
+  assert.equal(reads, 1)
+  assert.ok(renderer.pendingTimerDelays().includes(3200), 'first failure backs off to 3200ms')
+  await renderer.advanceTimer(3200)
+  assert.equal(reads, 2)
+  assert.ok(renderer.pendingTimerDelays().includes(6400))
+  await renderer.advanceTimer(6400)
+  assert.equal(reads, 3)
+  assert.ok(renderer.pendingTimerDelays().includes(12800))
+  await renderer.advanceTimer(12800)
+  assert.equal(reads, 4)
+  assert.ok(renderer.pendingTimerDelays().includes(12800), 'failure backoff stays capped at 12800ms')
+  fail = false
+  await renderer.advanceTimer(12800)
+  assert.equal(reads, 5)
+  assert.ok(renderer.pendingTimerDelays().includes(1600), 'success restores the normal 1600ms cadence')
+  await renderer.advanceTimer(1600)
+  assert.equal(reads, 6)
+  assert.ok(renderer.pendingTimerDelays().includes(1600))
+  draft.resolve({ ok: true, value: { draft: { description: 'ready', usage: null } } })
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.pendingTimerDelays().includes(1600), false, 'completion stops the log poll')
 })
 
 test('skill run logs render timestamps in local time instead of UTC', async () => {
@@ -10113,6 +9591,231 @@ test('subagent line: route aggregation and line text assembly', async () => {
   assert.ok(Object.keys(zh).every((key) => key in en), 'zh/en key sets must match')
 })
 
+test('subagent details: separate agents, shared provider quota, live refresh, terminal wait and close', async () => {
+  const slot = 'conversation.composer.dock'
+  const records = [
+    { childId: 'a', name: 'alpha', provider: 'test', model: 'm', status: 'running', elapsedMs: 1000 },
+    { childId: 'b', name: 'beta', provider: 'test', model: 'm', status: 'completed', elapsedMs: 65000, inputTokens: 11, outputTokens: 3, totalTokens: 14 },
+  ]
+  const queries = []
+  const waits = []
+  let revision = 'rev-1'
+  const renderer = createRenderer(async (channel, endpoint, payload, signal) => {
+    if (endpoint === 'subagent-dispatches') return { ok: true, value: { records, revision } }
+    if (endpoint === 'subagent-dispatch-wait') {
+      return new Promise((resolve) => {
+        waits.push({ payload, signal, resolve })
+        signal.addEventListener('abort', () => resolve({ ok: false, error: 'unavailable' }), { once: true })
+      })
+    }
+    if (endpoint === 'quota') {
+      queries.push(payload.providers)
+      if (queries.length === 1) return { ok: true, value: { providers: [{ provider: 'test', adapted: true, refreshing: true }] } }
+      return { ok: true, value: { providers: [{ provider: 'test', adapted: true, windows: [{ id: 'bal', label: 'Balance', text: '$18.50' }] }] } }
+    }
+    throw new Error(endpoint)
+  })
+  await renderer.load()
+  renderer.mount(slot)
+  await renderer.flush()
+  renderer.findByTestId('subagent-models-dock').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(slot), /刷新中/)
+  await renderer.advanceTimer(800)
+  assert.match(renderer.text(slot), /alpha.*运行中.*beta.*已完成.*1:05.*14 tok.*11.*3.*\$18\.50/s)
+  assert.equal(queries.filter((items) => items.join() === 'test').length, 2)
+  assert.ok(renderer.pendingTimerDelays().includes(2000))
+  // 展开详情存在活动派发：保留 2 秒指标刷新。
+  assert.equal(waits.length, 0)
+  records[0] = { ...records[0], status: 'aborted', elapsedMs: 3300 }
+  revision = 'rev-2'
+  await renderer.advanceTimer(2000)
+  assert.match(renderer.text(slot), /alpha.*已取消.*0:03/s)
+  // 全部进入终态：停掉 2 秒表，改为等待新派发事件。
+  assert.equal(renderer.pendingTimerDelays().includes(2000), false)
+  assert.equal(waits.length, 1)
+  assert.deepEqual(waits[0].payload, { parentId: 'session-1', revision: 'rev-2' })
+  assert.equal(waits[0].signal.aborted, false)
+  // 新派发唤醒等待：活动记录重新点亮 2 秒刷新。
+  records.push({ childId: 'c', name: 'gamma', provider: 'test', model: 'm', status: 'running', elapsedMs: 0 })
+  revision = 'rev-3'
+  waits[0].resolve({ ok: true, value: { changed: true } })
+  await renderer.flush()
+  await renderer.flush()
+  assert.match(renderer.text(slot), /gamma.*运行中/s)
+  assert.ok(renderer.pendingTimerDelays().includes(2000))
+  records[2] = { ...records[2], status: 'completed', elapsedMs: 1500 }
+  revision = 'rev-4'
+  await renderer.advanceTimer(2000)
+  assert.match(renderer.text(slot), /gamma.*已完成/s)
+  assert.equal(renderer.pendingTimerDelays().includes(2000), false)
+  assert.equal(waits.length, 2)
+  renderer.findByTestId('subagent-close').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('subagent-details'), false)
+  assert.equal(waits[1].signal.aborted, true)
+  assert.equal(renderer.pendingTimerDelays().includes(2000), false)
+})
+
+test('subagent dispatch cache keeps the 50 most recent sessions and refetches evicted ones', async () => {
+  const dockProps = { sessionId: 's-0' }
+  const calls = new Map()
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    assert.equal(endpoint, 'subagent-dispatches')
+    calls.set(payload.parentId, (calls.get(payload.parentId) ?? 0) + 1)
+    return { ok: true, value: { records: [], revision: `rev-${payload.parentId}` } }
+  }, { slotProps: { 'conversation.composer.dock': dockProps } })
+  await renderer.load()
+  renderer.mount('conversation.composer.dock')
+  await renderer.flush()
+  for (let i = 1; i <= 50; i += 1) {
+    dockProps.sessionId = `s-${i}`
+    renderer.setSessions({})
+    await renderer.flush()
+  }
+  assert.equal(calls.get('s-0'), 1)
+  // s-0 是最久未用项：第 51 个会话写入后已被淘汰，再访问重新拉取。
+  dockProps.sessionId = 's-0'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-0'), 2)
+  // 最近使用的 s-50 仍在缓存内（10 秒 TTL 内不发请求）。
+  dockProps.sessionId = 's-50'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-50'), 1)
+  // 写入 s-0 后 LRU 尾部 s-1 成为被淘汰项。
+  dockProps.sessionId = 's-1'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-1'), 2)
+  renderer.disposeFactory()
+})
+
+test('subagent dispatch cache protects an in-flight session from LRU eviction', async () => {
+  const dockProps = { sessionId: 's-0' }
+  const calls = new Map()
+  let release
+  const record = { childId: 'c-0', name: 'cached', provider: 'test', model: 'm', reasoningEffort: 'high', status: 'completed' }
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    assert.equal(endpoint, 'subagent-dispatches')
+    const count = (calls.get(payload.parentId) ?? 0) + 1
+    calls.set(payload.parentId, count)
+    if (payload.parentId === 's-0' && count === 2) {
+      return new Promise((resolve) => { release = resolve })
+    }
+    return { ok: true, value: { records: payload.parentId === 's-0' ? [record] : [], revision: `rev-${payload.parentId}-${count}` } }
+  }, { slotProps: { 'conversation.composer.dock': dockProps } })
+  await renderer.load()
+  renderer.mount('conversation.composer.dock')
+  await renderer.flush()
+  // 打开详情强制刷新 s-0，第二次请求在途。
+  renderer.findByTestId('subagent-models-dock').props.onClick()
+  await renderer.flush()
+  assert.equal(calls.get('s-0'), 2)
+  assert.equal(typeof release, 'function')
+  for (let i = 1; i <= 50; i += 1) {
+    dockProps.sessionId = `s-${i}`
+    renderer.setSessions({})
+    await renderer.flush()
+  }
+  // 在途的 s-0 没有被 50 个新会话挤出：切回时仍用旧缓存立即显示，不发第三个请求。
+  dockProps.sessionId = 's-0'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-0'), 2)
+  assert.match(renderer.findByTestId('subagent-models-dock').children.join(''), /test\/m \(high\)/)
+  release({ ok: true, value: { records: [record], revision: 'rev-s-0-3' } })
+  await renderer.flush()
+  await renderer.flush()
+  // 容量由其他未受保护项承担：s-1 已被淘汰，再访问会重新拉取。
+  dockProps.sessionId = 's-1'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-1'), 2)
+  renderer.disposeFactory()
+})
+
+test('subagent dispatch cache protects the mounted session from LRU eviction', async () => {
+  const dockProps = { sessionId: 's-0' }
+  const calls = new Map()
+  const pending = new Map()
+  const recordsFor = (id) => [{ childId: `c-${id}`, provider: 'test', model: 'm', reasoningEffort: 'high', status: 'completed' }]
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    assert.equal(endpoint, 'subagent-dispatches')
+    const count = (calls.get(payload.parentId) ?? 0) + 1
+    calls.set(payload.parentId, count)
+    if (count === 1 && payload.parentId !== 's-0') {
+      return new Promise((resolve) => pending.set(payload.parentId, resolve))
+    }
+    return { ok: true, value: { records: recordsFor(payload.parentId), revision: `rev-${payload.parentId}-${count}` } }
+  }, { slotProps: { 'conversation.composer.dock': dockProps } })
+  await renderer.load()
+  renderer.mount('conversation.composer.dock')
+  await renderer.flush()
+  for (let i = 1; i <= 50; i += 1) {
+    dockProps.sessionId = `s-${i}`
+    renderer.setSessions({})
+    await renderer.flush()
+  }
+  assert.equal(pending.size, 50)
+  // 回到 s-0 挂载（命中旧缓存），此时才让其余 50 个请求依次落盘。
+  dockProps.sessionId = 's-0'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.match(renderer.findByTestId('subagent-models-dock').children.join(''), /test\/m \(high\)/)
+  for (let i = 1; i <= 50; i += 1) {
+    const release = pending.get(`s-${i}`)
+    pending.delete(`s-${i}`)
+    release({ ok: true, value: { records: recordsFor(`s-${i}`), revision: `rev-s-${i}-1` } })
+    await renderer.flush()
+    await renderer.flush()
+  }
+  // 落盘 51 个会话时 s-0 最老但处于挂载态受保护，淘汰的是次老的 s-1。
+  dockProps.sessionId = 's-1'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-1'), 2)
+  dockProps.sessionId = 's-50'
+  renderer.setSessions({})
+  await renderer.flush()
+  assert.equal(calls.get('s-50'), 1)
+  renderer.disposeFactory()
+})
+
+test('subagent dock waits for dispatch changes only during a turn and falls back after disconnect', async () => {
+  let wake, signal, reads = 0
+  const renderer = createRenderer(async (_, endpoint, payload, requestSignal) => {
+    if (endpoint === 'subagent-dispatches') return { ok: true, value: { records: [], revision: String(++reads) } }
+    if (endpoint === 'subagent-dispatch-wait') {
+      signal = requestSignal
+      return new Promise((resolve) => { wake = resolve })
+    }
+    throw new Error(endpoint)
+  })
+  await renderer.load()
+  renderer.mount('conversation.composer.dock')
+  await renderer.flush()
+  assert.equal(signal, undefined)
+  const running = (running) => renderer.setSessions({ 'session-1': { id: 'session-1', running } })
+  running(true)
+  await renderer.flush()
+  assert.equal(renderer.pendingTimerDelays().includes(20000), false)
+  wake({ ok: true, value: { changed: true } })
+  await renderer.flush()
+  assert.equal(reads, 3)
+  wake({ ok: false })
+  await renderer.flush()
+  assert.equal(renderer.pendingTimerDelays().includes(20000), true)
+  await renderer.advanceTimer(20000)
+  assert.equal(signal.aborted, false)
+  running(false)
+  await renderer.flush()
+  assert.equal(signal.aborted, true)
+  assert.equal(renderer.pendingTimerDelays().includes(120000), false)
+  renderer.disposeFactory()
+})
+
 test('subagent models dock row: session-level aggregate renders from dispatch records, polls on the timer chain, and is feature-gated', async () => {
   const calls = []
   let records = []
@@ -10179,15 +9882,16 @@ test('subagent models dock row: session-level aggregate renders from dispatch re
   assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh) ×3')
   fail = false
 
-  // 回合结束（running 边沿）：补拉一次收尾，随后空闲转 120s 低频心跳（不再 20s）。
+  // 回合结束：补拉一次收尾，空闲无心跳。
   renderer.setSessions({ 'session-1': { id: 'session-1', running: false } })
   await renderer.flush()
   assert.equal(dispatches(), 6)
-  assert.deepEqual(dockTimers(), [120000])
+  assert.deepEqual(dockTimers(), [])
 
-  // 记录无 → 空渲染（null）；空闲且无记录时心跳读到空即彻底停表。
+  // 重连时补查，即使空闲也能清除旧的派发记录。
   records = []
-  await renderer.advanceTimer(120000)
+  renderer.emitConnectionReset()
+  await renderer.flush()
   assert.equal(dispatches(), 7)
   assert.equal(renderer.text('conversation.composer.dock'), '')
   assert.equal(renderer.hasTest('subagent-models-dock'), false)
@@ -10268,7 +9972,7 @@ test('subagent models dock row: a full turn spent in the background is caught up
     await renderer.flush()
     assert.equal(dispatches(), 1, 'the foreground edge performs exactly one catch-up pull')
     assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh)')
-    assert.deepEqual(dockTimers(), [120000], 'idle with records arms the low-frequency heartbeat')
+    assert.deepEqual(dockTimers(), [], 'idle with records has no heartbeat')
 
     // 再切后台不轮询；再次回前台仍只补拉一次（不叠加链/不重复请求）。
     fireVisibility('hidden')
@@ -10278,7 +9982,7 @@ test('subagent models dock row: a full turn spent in the background is caught up
     fireVisibility('visible')
     await renderer.flush()
     assert.equal(dispatches(), beforeReturn + 1)
-    assert.deepEqual(dockTimers(), [120000])
+    assert.deepEqual(dockTimers(), [])
 
     // 记录清空后，前台补拉读到空集合即停表（不保留空转心跳）。
     records = []
@@ -10344,7 +10048,7 @@ test('subagent models dock row: a foreground edge trailing-pulls over an older i
     pending.shift()()
     await renderer.flush()
     assert.equal(renderer.findByTestId('subagent-models-dock').children.join(''), '子代理：cpa/gpt-5.6-luna (xhigh)')
-    assert.deepEqual(dockTimers(), [120000])
+    assert.deepEqual(dockTimers(), [])
   } finally {
     renderer.unmount('conversation.composer.dock')
     delete globalThis.document
@@ -11217,7 +10921,7 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
   const observers = []
   class FakeMutationObserver {
     constructor(callback) { this.callback = callback; observers.push(this) }
-    observe() {}
+    observe(target, options) { this.target = target; this.options = options }
     disconnect() {}
   }
   globalThis.MutationObserver = FakeMutationObserver
@@ -11257,6 +10961,13 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-fab')), false)
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-backdrop')), false)
     assert.ok(observers.length >= 1, 'engine must watch for the late shell mount')
+    const mountObservers = observers.filter((observer) => observer.target === htmlEl && observer.options?.childList === true)
+    assert.ok(mountObservers.length >= 1)
+    const unrelatedAdded = { nodeType: 1, matches() { return false }, querySelector() { return null } }
+    for (const observer of mountObservers) {
+      observer.callback([{ type: 'childList', target: htmlEl, addedNodes: [unrelatedAdded], removedNodes: [] }])
+    }
+    assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-fab')), false, 'unrelated document additions must not probe for the shell')
 
     // 外壳此刻才挂载 → 重试观察者补建全部抽屉件并打齐标记
     const frame = new FakeElement('div'); frame.className = 'pI_x6G_frame'
@@ -11269,7 +10980,10 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
     for (const el of [sidebarCol, centerCol, detailsCol, overlayLayer]) frame.appendChild(el)
     bodyEl.appendChild(frame)
 
-    for (const observer of observers) observer.callback([], () => {})
+    const shellAddition = { nodeType: 1, matches() { return false }, querySelector(selector) { return selector === '[data-shell-overlay]' ? overlayLayer : null } }
+    for (const observer of mountObservers) {
+      observer.callback([{ type: 'childList', target: htmlEl, addedNodes: [shellAddition], removedNodes: [] }])
+    }
 
     assert.equal(frame.attributes.has('data-dshsvc-frame'), true)
     assert.equal(sidebarCol.attributes.has('data-dshsvc-sidebar'), true)
@@ -11283,6 +10997,27 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
     assert.equal(fab.style.display, 'flex')
     assert.equal(backdrop.style.display, 'none')
 
+    // 工作区侧板观察器只关注侧板相关变化，聊天区持续输出不能触发 50/400/900ms 的校准链。
+    const workspaceObserver = observers.find((observer) => observer.target === bodyEl && observer.options?.attributes === true)
+    assert.ok(workspaceObserver)
+    assert.deepEqual(workspaceObserver.options.attributeFilter, [
+      'class', 'style', 'hidden', 'aria-label',
+      'data-phase', 'data-conversation-scroll', 'data-composer-seat',
+      'data-sidebar-right-open', 'data-sidebar-right-expand',
+    ])
+    const originalSetTimeout = globalThis.setTimeout
+    const scheduled = []
+    globalThis.setTimeout = (callback, delay) => { scheduled.push({ callback, delay }); return 0 }
+    try {
+      workspaceObserver.callback([{ type: 'childList', target: centerCol, addedNodes: [unrelatedAdded], removedNodes: [] }])
+      assert.deepEqual(scheduled, [], 'unrelated chat mutations must not schedule workspace sync')
+      const panelAddition = { nodeType: 1, matches(selector) { return selector.includes('[class*="nArs4W_panel"]') }, querySelector() { return null } }
+      workspaceObserver.callback([{ type: 'childList', target: bodyEl, addedNodes: [panelAddition], removedNodes: [] }])
+      assert.deepEqual(scheduled.map((entry) => entry.delay), [50, 400, 900])
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+    }
+
     // 补建后的交互件功能完整：FAB 开抽屉 → 开着时 FAB 收起（关闭走原生钮/遮罩）
     fab.dispatch('click')
     assert.equal(toggles, 1)
@@ -11291,6 +11026,7 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
     assert.equal(fab.style.display, 'none')
     assert.equal(fab.getAttribute('aria-label'), '打开侧栏菜单')
     assert.equal(backdrop.style.display, 'block')
+
   } finally {
     delete globalThis.document
     delete globalThis.MutationObserver
@@ -12813,6 +12549,102 @@ test('session manager list supports project (cwd) sorting rendered as grouped se
   // 再切回默认：创建时间倒序恢复
   renderer.findByTestId('sessions-sort').props.onChange({ target: { value: 'createdDesc' } })
   assert.deepEqual(rowIds(), ['sessions-row-session-live', 'sessions-row-session-cold', 'sessions-row-session-archived'])
+})
+
+test('long session lists render in batches while select-all, search, and project sections use the full set', async () => {
+  const bulk = Array.from({ length: 75 }, (_, index) => {
+    const suffix = String(index).padStart(2, '0')
+    return {
+      id: 'bulk-session-' + suffix,
+      title: 'Bulk ' + suffix,
+      cwd: index < 60 ? '/workspace/alpha' : '/workspace/beta',
+      createdAt: 100000 - index,
+      live: false,
+      persisted: true,
+      archived: false,
+      bytes: 128 + index,
+    }
+  })
+  const hits = Array.from({ length: 60 }, (_, index) => ({
+    sessionId: 'bulk-hit-' + String(index).padStart(2, '0'),
+    title: 'Hit ' + index,
+    items: [{ seq: index + 1, snippet: 'bulk match ' + index }],
+  }))
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-list': (payload) => {
+      if (payload?.scope === 'archived') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
+      if (payload?.scope === 'deleted') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
+      return { ok: true, value: { available: true, items: bulk, archivedIds: [], deleted: [] } }
+    },
+    'sessions-bytes': (payload) => ({ ok: true, value: { bytes: Object.fromEntries((payload?.ids || []).map((id) => [id, 128])) } }),
+    'sessions-search': (payload) => ({ ok: true, value: { available: true, query: payload?.query || '', scope: payload?.scope || 'all', hits } }),
+  }))
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.flush()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+
+  const rowIds = () => renderer.findAllByTestIdPrefix('sessions-row-').filter((node) => !/^sessions-row-(view|export|archive|unarchive|delete|clear)-/.test(node.props['data-testid'])).map((node) => node.props['data-testid'])
+  assert.equal(rowIds().length, 50, 'only the first batch builds session rows')
+  assert.equal(rowIds()[0], 'sessions-row-bulk-session-00')
+  assert.equal(rowIds().includes('sessions-row-bulk-session-50'), false)
+  assert.equal(renderer.findByTestId('sessions-list-show-more').children.join(''), '显示更多（剩余 25）')
+
+  // 批量全选覆盖完整可见集合（75），不是只选中已渲染的前 50 行。
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-select-all').children.join(''), '全选全部 75 项（含 25 项未显示）')
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-selected-count').children.join(''), '已选择 75 项（含 25 项未显示）')
+  renderer.findByTestId('sessions-list-show-more').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 75)
+  assert.equal(renderer.hasTest('sessions-list-show-more'), false)
+  assert.equal(renderer.findByTestId('sessions-selected-count').children.join(''), '已选择 75 项', 'the warning clears once every selected row is shown')
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+
+  // 搜索结果同样分批渲染，显示更多后末页命中可用。
+  renderer.findByTestId('sessions-search-input').props.onChange({ target: { value: 'bulk' } })
+  await renderer.flush()
+  await renderer.advanceTimer(300)
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('sessions-hit-open-').length, 50)
+  assert.equal(renderer.findByTestId('sessions-search-show-more').children.join(''), '显示更多（剩余 10）')
+  renderer.findByTestId('sessions-search-show-more').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('sessions-hit-open-').length, 60)
+  assert.equal(renderer.hasTest('sessions-hit-open-bulk-hit-59'), true)
+  assert.equal(renderer.hasTest('sessions-search-show-more'), false)
+
+  // 按项目分组：分组计数仍按完整项目计算，展开后跨分组共享渲染批次预算。
+  renderer.findByTestId('sessions-search-input').props.onChange({ target: { value: '' } })
+  await renderer.flush()
+  renderer.findByTestId('sessions-sort').props.onChange({ target: { value: 'project' } })
+  await renderer.flush()
+  assert.equal(renderer.findAllByTestIdPrefix('sessions-project-group-').length, 2)
+  assert.deepEqual(rowIds(), [], 'project sections stay collapsed by default')
+  await renderer.findByTestId('sessions-project-header-0').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 50)
+  assert.equal(renderer.findByTestId('sessions-list-show-more').children.join(''), '显示更多（剩余 10）')
+  await renderer.findByTestId('sessions-project-header-1').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 50, 'both expanded projects share the batch budget')
+  assert.equal(rowIds().includes('sessions-row-bulk-session-60'), true, 'the second expanded project keeps at least one visible row')
+  assert.equal(rowIds().includes('sessions-row-bulk-session-49'), false, 'the earlier project yields one row of budget to avoid an empty section')
+  assert.equal(renderer.findByTestId('sessions-project-count-1').children.join(''), '15 个会话')
+  assert.equal(renderer.findByTestId('sessions-list-show-more').children.join(''), '显示更多（剩余 25）')
+  renderer.findByTestId('sessions-list-show-more').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 75)
+  assert.equal(renderer.hasTest('sessions-list-show-more'), false)
 })
 
 test('session manager batch mode supports multi-select, actions, select all, clear all, and resets across views', async () => {
@@ -14750,6 +14582,118 @@ test('right-Sidebar editor injects a header entry button that selects its render
   }
 })
 
+test('right-Sidebar editor observer ignores unrelated document mutations and reacts to viewer menu changes', async () => {
+  const makeNode = (text) => ({
+    textContent: text,
+    removed: false,
+    attrs: {},
+    style: {},
+    listeners: {},
+    setAttribute(name, value) { this.attrs[name] = value },
+    getAttribute(name) { return name in this.attrs ? this.attrs[name] : null },
+    addEventListener(type, listener) { this.listeners[type] = listener },
+    remove() { this.removed = true },
+    matches(selector) { return selector === '[data-document-viewer-menu]' && 'data-document-viewer-menu' in this.attrs },
+    querySelector(selector) { return selector === '[data-document-viewer-menu]' && 'data-document-viewer-menu' in this.attrs ? this : null },
+  })
+  const makeParent = () => ({
+    injected: [],
+    insertBefore(node, reference) { this.injected.push({ node, reference }); node.parentNode = this },
+    querySelector() { return null },
+  })
+  const makeMenu = (text) => {
+    const menu = makeNode(text)
+    menu.setAttribute('data-document-viewer-menu', '')
+    return menu
+  }
+  let scans = 0
+  let menus = []
+  const menu1 = makeMenu('Markdown')
+  const parent1 = makeParent()
+  menu1.parentNode = parent1
+  menus = [menu1]
+  const observers = []
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; observers.push(this) }
+    observe() {}
+    disconnect() {}
+  }
+  const previousDocument = globalThis.document
+  const previousObserver = globalThis.MutationObserver
+  globalThis.MutationObserver = FakeMutationObserver
+  globalThis.document = {
+    documentElement: {},
+    querySelectorAll(selector) {
+      if (selector === '[data-document-viewer-menu]') { scans += 1; return menus }
+      return []
+    },
+    createElement: () => makeNode(''),
+  }
+  try {
+    const { renderer } = createFileEditorRenderer(async () => ({ ok: true, value: {} }), { mountOnly: [] })
+    await renderer.load()
+    await renderer.flush()
+    assert.equal(scans, 1)
+    assert.equal(parent1.injected.length, 1)
+    const firstButton = parent1.injected[0].node
+
+    const unrelatedNode = { nodeType: 1, matches() { return false }, querySelector() { return null } }
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: unrelatedNode, addedNodes: [unrelatedNode], removedNodes: [] }])
+    }
+    await renderer.flush()
+    assert.equal(scans, 1, 'unrelated chat DOM additions must not rescan the document')
+
+    const menu2 = makeMenu('Markdown')
+    const parent2 = makeParent()
+    menu2.parentNode = parent2
+    menus.push(menu2)
+    const wrapper = { nodeType: 1, matches() { return false }, querySelector(selector) { return selector === '[data-document-viewer-menu]' ? menu2 : null } }
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: unrelatedNode, addedNodes: [wrapper], removedNodes: [] }])
+    }
+    await renderer.flush()
+    assert.equal(scans, 2, 'a newly mounted viewer menu must trigger one rescan')
+    assert.equal(parent2.injected.length, 1)
+
+    menu1.textContent = '编辑'
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: menu1, addedNodes: [{ nodeType: 3 }], removedNodes: [] }])
+    }
+    await renderer.flush()
+    assert.equal(firstButton.removed, true, 'a tracked menu text change must retract its entry')
+
+    // 编辑态已收起入口（无跟踪项）：下拉文案切回预览仍必须被识别并重新挂上入口。
+    menu1.textContent = 'Markdown'
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: menu1, addedNodes: [{ nodeType: 3 }], removedNodes: [] }])
+    }
+    await renderer.flush()
+    assert.equal(parent1.injected.length, 2, 'a menu switching back from edit mode must remount its entry')
+    assert.equal(parent1.injected[1].node.removed, false)
+
+    menus = [menu1]
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: unrelatedNode, addedNodes: [], removedNodes: [menu2] }])
+    }
+    await renderer.flush()
+    assert.equal(parent2.injected[0].node.removed, true, 'a removed viewer menu must retract its entry')
+
+    // 卸载前已排队的微任务不得在 teardown 之后重新挂入口。
+    for (const observer of observers) {
+      observer.callback([{ type: 'childList', target: menu1, addedNodes: [], removedNodes: [] }])
+    }
+    renderer.disposeFactory()
+    await renderer.flush()
+    assert.equal(parent1.injected.every((entry) => entry.node.removed === true), true, 'a queued rescan must not resurrect entries after unload')
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+    if (previousObserver === undefined) delete globalThis.MutationObserver
+    else globalThis.MutationObserver = previousObserver
+  }
+})
+
 test('right-Sidebar editor header entry follows the active language', async () => {
   const makeNode = (text) => ({
     textContent: text,
@@ -16645,7 +16589,7 @@ test('holiday calendar settings are removed entirely; the generated table only d
   }
 })
 
-test('usage syncs unconditionally on mount, on entering the page, and only on real edges afterwards', async () => {
+test('usage loads only on entering the usage page, then refreshes on real edges and never while hidden at midnight', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
   // 固定在一个「本地当天已过 4 分钟」的时刻：索引 updatedAt 也在 4 分钟前，
@@ -16690,6 +16634,7 @@ test('usage syncs unconditionally on mount, on entering the page, and only on re
       if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
       if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
       if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: now.getTime() - 4 * 60 * 1000, errors: { models: [], tools: [] } } }
       if (endpoint === 'usage') { usageCalls += 1; usageCallOrder.push('usage'); return { ok: true, value: buildUsage() } }
       if (endpoint === 'usage-refresh') {
         refreshCalls += 1
@@ -16704,16 +16649,16 @@ test('usage syncs unconditionally on mount, on entering the page, and only on re
     renderer.mount('settings.section')
     await renderer.flush()
 
-    // 挂载即无条件补拉，不因「索引比 5 分钟新」而跳过——旧的 300000 门槛在此必然短路。
-    // 先读一次缓存把首屏画出来，再折叠一次补到最新；两步按序发生，且折叠只发一次。
-    assert.equal(usageCalls, 1, 'mount reads the cached snapshot first for the first paint')
-    assert.equal(refreshCalls, 1, 'mount MUST fold once even though the index is under five minutes old')
-    assert.deepEqual(usageCallOrder.slice(0, 2), ['usage', 'refresh'], 'the cached read precedes the fold')
+    assert.equal(usageCalls, 0, 'opening on overview does not read usage')
+    assert.equal(refreshCalls, 0, 'opening on overview does not fold usage')
 
     await renderer.findButton('模型统计').props.onClick()
     await renderer.flush()
-    assert.ok(refreshCalls >= 2, 'entering the usage page folds again')
-    assert.match(renderer.text('settings.section'), /输入 token\s*3K/, 'the freshly folded value is rendered')
+    // 进入统计页才按需加载：先读一次缓存把首屏画出来，再折叠一次补到最新；两步按序发生。
+    assert.equal(usageCalls, 1, 'entering the usage page reads the cached snapshot first')
+    assert.equal(refreshCalls, 1, 'entering the usage page folds once even though the index is under five minutes old')
+    assert.deepEqual(usageCallOrder.slice(0, 2), ['usage', 'refresh'], 'the cached read precedes the fold')
+    assert.match(renderer.text('settings.section'), /输入 token\s*2K/, 'the freshly folded value is rendered')
 
     // 关键：**没有固定周期**——统计页不再挂任何分钟级轮询定时器。
     // 排除既有的 5s 健康轮询（本功能之外的固定存在），只看统计自己有没有排分钟级轮询。
@@ -16737,16 +16682,27 @@ test('usage syncs unconditionally on mount, on entering the page, and only on re
     await renderer.flush()
     assert.equal(refreshCalls, afterEnter + 1, 'becoming visible again folds once')
 
-    // 边沿②：跨本地零点。排的是「到下一个本地 0:00:01」的定时器，触发后补一次。
+    // 边沿②：跨本地零点。排的是「到下一个本地 0:00:01」的定时器；隐藏期间只重排不拉取。
     const beforeMidnight = refreshCalls
     const midnightDelays = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
     assert.equal(midnightDelays.length, 1, 'exactly one day-boundary timer is parked')
     // 2026-10-11 14:30 本地 → 次日 0:00:01 = 9h30m01s = 34201000ms
     assert.equal(midnightDelays[0], 34201000, 'the timer is aligned to the next local midnight (+1s grace)')
+    fireVisibility('hidden')
     await renderer.advanceTimer(midnightDelays[0])
     await renderer.flush()
-    assert.equal(refreshCalls, beforeMidnight + 1, 'crossing local midnight folds once')
-    // 触发后重排下一天：不会退化成周期轮询。
+    assert.equal(refreshCalls, beforeMidnight, 'crossing local midnight while hidden does not fetch')
+    const hiddenRearmed = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    assert.equal(hiddenRearmed.length, 1, 'the day-boundary timer re-arms even when hidden')
+    fireVisibility('visible')
+    await renderer.flush()
+    assert.equal(refreshCalls, beforeMidnight + 1, 'returning visible catches up once after a hidden midnight')
+    // 可见时跨零点补一次，并重排下一天：不会退化成周期轮询。
+    const visibleMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    assert.equal(visibleMidnight.length, 1, 'exactly one day-boundary timer is parked')
+    await renderer.advanceTimer(visibleMidnight[0])
+    await renderer.flush()
+    assert.equal(refreshCalls, beforeMidnight + 2, 'crossing local midnight while visible folds once')
     const nextMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
     assert.equal(nextMidnight.length, 1, 'the day-boundary timer re-arms for the following day')
 
@@ -16785,7 +16741,7 @@ test('usage syncs unconditionally on mount, on entering the page, and only on re
   }
 })
 
-test('usage paints the cached snapshot first and folds behind it', async () => {
+test('usage paints the cached snapshot first on entering the usage page and folds behind it', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
   const now = new Date()
@@ -16819,6 +16775,7 @@ test('usage paints the cached snapshot first and folds behind it', async () => {
       if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
       if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
       if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: now.getTime(), errors: { models: [], tools: [] } } }
       if (endpoint === 'usage') { usageCalls += 1; return { ok: true, value: cachedUsage } }
       if (endpoint === 'usage-refresh') {
         refreshCalls += 1
@@ -16830,12 +16787,14 @@ test('usage paints the cached snapshot first and folds behind it', async () => {
     await renderer.load()
     renderer.mount('settings.section')
     await renderer.flush()
-    assert.equal(usageCalls, 1, 'the cached snapshot is read on mount')
-    assert.equal(refreshCalls, 1, 'the fold is already running')
-    assert.equal(typeof releaseRefresh, 'function')
+    assert.equal(usageCalls, 0, 'mounting on overview does not read the cached snapshot')
+    assert.equal(refreshCalls, 0, 'mounting on overview does not fold')
 
     await renderer.findButton('模型统计').props.onClick()
     await renderer.flush()
+    assert.equal(usageCalls, 1, 'the cached snapshot is read on first entering the usage page')
+    assert.equal(refreshCalls, 1, 'the fold is already running')
+    assert.equal(typeof releaseRefresh, 'function')
     // 折叠还在飞：首屏已经用缓存画出来，并明确显示「刷新中…」而不是空白等待。
     assert.match(renderer.text('settings.section'), /输入 token\s*1K/, 'the cached value paints before the fold settles')
     assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新中…')
@@ -16850,6 +16809,55 @@ test('usage paints the cached snapshot first and folds behind it', async () => {
   } finally {
     Date.now = realNow
   }
+})
+
+test('leaving the usage page before the cached snapshot arrives cancels the queued usage-refresh', async () => {
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 0,
+    successfulSessions: 0,
+    failedSessions: [],
+    totals: {},
+    projects: [],
+    errors: { models: [], tools: [] },
+    days: {},
+    hours: {},
+  }
+  let usageCalls = 0
+  let refreshCalls = 0
+  let releaseUsage = null
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'usage-leave' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1, rssBytes: 1, liveSessions: 0, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: Date.now(), errors: { models: [], tools: [] } } }
+    if (endpoint === 'usage') {
+      usageCalls += 1
+      if (usageCalls === 1) return new Promise((resolve) => { releaseUsage = () => resolve({ ok: true, value: usage }) })
+      return { ok: true, value: usage }
+    }
+    if (endpoint === 'usage-refresh') { refreshCalls += 1; return { ok: true, value: usage } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.flush()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  assert.equal(usageCalls, 1)
+  assert.equal(refreshCalls, 0, 'the fold waits for the cached read')
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  releaseUsage()
+  await renderer.flush()
+  assert.equal(refreshCalls, 0, 'a late cached read after leaving the page must not start usage-refresh')
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  assert.equal(usageCalls, 2, 'returning retries the cached read')
+  assert.equal(refreshCalls, 1, 'returning continues to the fold once')
 })
 
 test('usage does not refold on any timer while the page idles, but a midnight crossing still lands', async () => {

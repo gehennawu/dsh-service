@@ -827,13 +827,14 @@ async function backupItemForId(dshHome, id) {
   return { ...item, nameVersion: backupVersionFromName(item.name), path: join(dshHome, 'backups', basename(item.name)), mtimeMs: Date.parse(item.createdAt) }
 }
 
+const BACKUP_STAT_CONCURRENCY = 4
 async function listBackups(dshHome) {
   const backupDir = join(dshHome, 'backups')
   await mkdir(backupDir, { recursive: true, mode: 0o700 })
-  const entries = await readdir(backupDir, { withFileTypes: true })
+  const entries = (await readdir(backupDir, { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && BACKUP_NAME.test(entry.name))
   const items = []
-  for (const entry of entries) {
-    if (!entry.isFile() || !BACKUP_NAME.test(entry.name)) continue
+  const readItem = async (entry) => {
     const info = await stat(join(backupDir, entry.name))
     const nameVersion = backupVersionFromName(entry.name)
     items.push({
@@ -846,6 +847,16 @@ async function listBackups(dshHome) {
       dshVersion: nameVersion,
     })
   }
+  // 固定数量的读取任务共享队列。失败后停止派发并等在途读取结束，不返回残缺清单。
+  let next = 0
+  let failure
+  const worker = async () => {
+    while (!failure && next < entries.length) {
+      try { await readItem(entries[next++]) } catch (error) { failure ??= error }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(BACKUP_STAT_CONCURRENCY, entries.length) }, worker))
+  if (failure) throw failure
   items.sort((a, b) => b.name.localeCompare(a.name))
   return { items, totalBytes: items.reduce((total, item) => total + item.sizeBytes, 0) }
 }
@@ -959,7 +970,7 @@ function createRpcDispatcher({ endpoints, featureEnabled = () => true, logger, n
       logger?.error?.(`dsh-service: rpc technical error endpoint=${endpoint}: ${error?.stack || error?.message || String(error)}`)
     } catch (_) {}
   }
-  return async (endpoint, payload) => {
+  return async (endpoint, payload, signal) => {
     const definition = typeof endpoint === 'string' ? registry.get(endpoint) : undefined
     if (definition === undefined) return rpcFailure(new Error('unknown-endpoint'))
     const startedAt = now()
@@ -984,7 +995,7 @@ function createRpcDispatcher({ endpoints, featureEnabled = () => true, logger, n
       return result
     }
     try {
-      const result = strictRpcResult(await definition.handle(normalizedPayload, endpoint))
+      const result = strictRpcResult(await definition.handle(normalizedPayload, endpoint, signal))
       const technicalError = result[RPC_TECHNICAL_FAILURE]
       if (technicalError !== undefined) logTechnicalError(endpoint, technicalError)
       audit(technicalError !== undefined ? 'failed' : result.ok ? 'ok' : 'rejected', result)
@@ -3080,6 +3091,67 @@ function pruneSessionErrors(session, cutoff) {
   return changed
 }
 
+// 只读预检：错误桶里的时间仍全部落在窗口内且非空时，本次刷新不必复制会话对象。
+function hasPrunableUsageErrors(session, cutoff) {
+  for (const field of ['modelErrors', 'toolErrors']) {
+    const errors = session[field]
+    if (errors === undefined || errors === null) continue
+    for (const error of Object.values(errors)) {
+      const recent = Array.isArray(error.recentTimes) ? error.recentTimes : []
+      if (recent.length === 0) return true
+      for (const time of recent) {
+        if (!(time >= cutoff)) return true
+      }
+    }
+  }
+  return false
+}
+
+// 模型/工具报错聚合单一实现：折叠路径就地修剪后再汇总，概览摘要只读过滤不修剪。
+function collectUsageErrors(index, recentCutoff, prune = false) {
+  const modelErrors = new Map()
+  const toolErrors = new Map()
+  for (const session of Object.values(index.sessions ?? {})) {
+    if (prune) pruneSessionErrors(session, recentCutoff)
+    const project = session.project
+    for (const error of Object.values(session.modelErrors || {})) {
+      const times = Array.isArray(error.recentTimes) ? error.recentTimes : []
+      const count = prune ? times.length : times.filter((time) => time >= recentCutoff).length
+      if (count === 0) continue
+      const key = `${project.id}|${error.key}`
+      const aggregate = modelErrors.get(key) || {
+        key: error.key, provider: error.provider, model: error.model, code: error.code,
+        status: error.status, message: error.message, count: 0,
+        projectId: project.id, projectTitle: project.title,
+      }
+      aggregate.count += count
+      modelErrors.set(key, aggregate)
+    }
+    for (const error of Object.values(session.toolErrors || {})) {
+      const times = Array.isArray(error.recentTimes) ? error.recentTimes : []
+      const count = prune ? times.length : times.filter((time) => time >= recentCutoff).length
+      if (count === 0) continue
+      const key = `${project.id}|${error.key}`
+      const aggregate = toolErrors.get(key) || {
+        key: error.key, tool: error.tool, code: error.code, message: error.message, count: 0,
+        projectId: project.id, projectTitle: project.title,
+      }
+      aggregate.count += count
+      toolErrors.set(key, aggregate)
+    }
+  }
+  const errorSort = (a, b) => b.count - a.count || a.key.localeCompare(b.key) || a.projectId.localeCompare(b.projectId)
+  return { models: [...modelErrors.values()].sort(errorSort), tools: [...toolErrors.values()].sort(errorSort) }
+}
+
+// 概览只读摘要：不展开全量用量桶，不改写错误桶，读取同一份 48 小时窗口口径。
+function usageErrorSummary(index, now = Date.now()) {
+  return {
+    updatedAt: index.updatedAt,
+    errors: collectUsageErrors(index, now - USAGE_ERROR_WINDOW_MS, false),
+  }
+}
+
 // 就地刷新时只复制会被改写的会话对象；错误桶要连条目一起浅拷贝，避免把旧索引共享的
 // 对象改坏（保存失败时旧索引仍必须可用）。
 function cloneUsageSessionForMutation(session) {
@@ -3238,28 +3310,11 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
   const result = { updatedAt: index.updatedAt, indexedSessions, detachedSessions, successfulSessions: indexedSessions - failedSessions.filter((failure) => failure.stale).length, failedSessions, totals: emptyUsageTotals(), days: {}, hours: {}, errors: { models: [], tools: [] } }
   const projects = new Map()
   const projectVisibility = new Map()
-  const modelErrors = new Map()
-  const toolErrors = new Map()
   const recentCutoff = Date.now() - USAGE_ERROR_WINDOW_MS
   for (const session of allSessions) {
     projects.set(session.project.id, session.project)
     // 项目文件夹被删只影响「按项目」筛选入口的可见性；用量本身照旧进总量与日期桶。
     if (!projectVisibility.has(session.project.id)) projectVisibility.set(session.project.id, !usageProjectMissing(session.project))
-    pruneSessionErrors(session, recentCutoff)
-    for (const error of Object.values(session.modelErrors || {})) {
-      const count = error.recentTimes.length
-      const key = `${session.project.id}|${error.key}`
-      const aggregate = modelErrors.get(key) || { key: error.key, provider: error.provider, model: error.model, code: error.code, status: error.status, message: error.message, count: 0, projectId: session.project.id, projectTitle: session.project.title }
-      aggregate.count += count
-      modelErrors.set(key, aggregate)
-    }
-    for (const error of Object.values(session.toolErrors || {})) {
-      const count = error.recentTimes.length
-      const key = `${session.project.id}|${error.key}`
-      const aggregate = toolErrors.get(key) || { key: error.key, tool: error.tool, code: error.code, message: error.message, count: 0, projectId: session.project.id, projectTitle: session.project.title }
-      aggregate.count += count
-      toolErrors.set(key, aggregate)
-    }
     for (const [hour, source] of Object.entries(session.hours || {})) {
       const day = localDayForHour(hour, timezoneOffsetMinutes)
       const dayBucket = result.days[day] || (result.days[day] = { totals: emptyUsageTotals(), projects: new Map() })
@@ -3286,9 +3341,7 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
       }
     }
   }
-  const errorSort = (a, b) => b.count - a.count || a.key.localeCompare(b.key) || a.projectId.localeCompare(b.projectId)
-  result.errors.models = [...modelErrors.values()].sort(errorSort)
-  result.errors.tools = [...toolErrors.values()].sort(errorSort)
+  result.errors = collectUsageErrors(index, recentCutoff, true)
   const finishTotals = (totals) => ({ ...totals, cacheHitRate: cacheHitRate(totals) })
   result.totals = finishTotals(result.totals)
   result.projects = [...projects.values()].sort((a, b) => a.title.localeCompare(b.title))
@@ -3366,46 +3419,63 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex) {
   // 这样总量与热力图始终是「索引建立以来的完整历史」，不再随删除缩水。
   const detachedAt = Date.now()
   const recentCutoff = detachedAt - USAGE_ERROR_WINDOW_MS
+  // Live/deleted markers and expired error buckets are reconciled in one pass. Clone a
+  // session only when one of those changes is real; untouched sessions keep their old object.
   for (const [id, session] of Object.entries(index.sessions)) {
+    let copy
     if (liveIds.has(id)) {
       // live 会话的 rebuildPending 只能由成功重折清除（失败要跨重启继续重试）。
       if (session.detached === true) {
-        const copy = cloneUsageSessionForMutation(session)
+        copy = cloneUsageSessionForMutation(session)
         delete copy.detached
         delete copy.detachedAt
-        index.sessions[id] = copy
         changed = true
       }
-      continue
-    }
-    if (session.detached !== true || session.rebuildPending) {
-      const copy = cloneUsageSessionForMutation(session)
+    } else if (session.detached !== true || session.rebuildPending) {
+      copy = cloneUsageSessionForMutation(session)
       if (session.detached !== true) {
         copy.detached = true
         copy.detachedAt = detachedAt
       }
       delete copy.rebuildPending
-      index.sessions[id] = copy
       changed = true
     }
-  }
-  for (const [id, session] of Object.entries(index.sessions)) {
-    const hasErrors = Object.keys(session.modelErrors || {}).length > 0 || Object.keys(session.toolErrors || {}).length > 0
-    if (!hasErrors) continue
-    const copy = cloneUsageSessionForMutation(session)
-    const pruned = pruneSessionErrors(copy, recentCutoff)
-    if (pruned) {
-      index.sessions[id] = copy
-      changed = true
+    if (hasPrunableUsageErrors(copy ?? session, recentCutoff)) {
+      copy ??= cloneUsageSessionForMutation(session)
+      if (pruneSessionErrors(copy, recentCutoff)) changed = true
     }
+    if (copy !== undefined) index.sessions[id] = copy
   }
-  for (const record of usableSnapshots) {
+  // Build the work list from metadata only, then process revised/new sessions before
+  // same-revision replay/rebuild repairs. Unchanged sessions never open persistence reads.
+  const revisedTargets = []
+  const repairTargets = []
+  for (let position = 0; position < usableSnapshots.length; position += 1) {
+    const record = usableSnapshots[position]
     const id = String(record.header.id)
     const revision = revisionKey(record.revision)
     const previous = index.sessions[id]
     const isRebuild = previous?.rebuildPending === true
     const replayTools = !isRebuild && needsToolReplay(previous, recentCutoff)
     if (previous?.revision === revision && !isRebuild && !replayTools) continue
+    const target = { position, record, id, revision, previous, isRebuild, replayTools }
+    if (previous?.revision !== revision) revisedTargets.push(target)
+    else repairTargets.push(target)
+  }
+  const usableFailures = []
+  const foldTarget = async (target) => {
+    const { position, record, id, revision } = target
+    // Re-read previous after earlier targets: duplicate snapshot ids (external input) must
+    // fold incrementally instead of reusing a stale cursor.
+    let previous = target.previous
+    let isRebuild = target.isRebuild
+    let replayTools = target.replayTools
+    if (index.sessions[id] !== previous) {
+      previous = index.sessions[id]
+      isRebuild = previous?.rebuildPending === true
+      replayTools = !isRebuild && needsToolReplay(previous, recentCutoff)
+      if (previous?.revision === revision && !isRebuild && !replayTools) return
+    }
     const fromSeq = isRebuild || replayTools ? 0 : usageReadStart(previous)
     let stage = 'read'
     try {
@@ -3433,8 +3503,15 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex) {
       index.sessions[id] = next
       changed = true
     } catch (error) {
-      failedSessions.push(usageSessionFailure(id, error, stage, previous !== undefined))
+      usableFailures.push({ position, failure: usageSessionFailure(id, error, stage, previous !== undefined) })
     }
+  }
+  for (const target of revisedTargets) await foldTarget(target)
+  for (const target of repairTargets) await foldTarget(target)
+  // Preserve failure ordering by snapshot position even though changed sessions fold first.
+  if (usableFailures.length > 0) {
+    usableFailures.sort((a, b) => a.position - b.position)
+    for (const entry of usableFailures) failedSessions.push(entry.failure)
   }
   const previousFailures = usageFailedSessions(currentIndex)
   const failuresChanged = failedSessions.length !== previousFailures.length
@@ -4986,7 +5063,7 @@ function subagentRouteCandidates(request, config, options = {}) {
 
 /** 子代理派发记录：childId 去重键 + 生效路由 + 父会话创建时所在回合。 */
 function buildSubagentDispatchRecord(agent, parent, dispatch, options = {}) {
-  const childId = agent?.id
+  const childId = agent?.session?.id ?? agent?.id
   const parentId = parent?.session?.id
   if (typeof childId !== 'string' || childId === '' || typeof parentId !== 'string' || parentId === '') return undefined
   const providedProvider = typeof dispatch?.provider === 'string' && dispatch.provider !== '' ? dispatch.provider : undefined
@@ -5024,6 +5101,7 @@ function buildSubagentDispatchRecord(agent, parent, dispatch, options = {}) {
   }
   if (typeof provider !== 'string' || provider === '' || typeof model !== 'string' || model === '') return undefined
   const record = { childId, parentId, provider, model, source, at: Date.now() }
+  if (typeof dispatch?.label === 'string') record.label = dispatch.label.slice(0, 160)
   let turn
   try {
     turn = lastSubagentTurn(parent, options.scanLimit)
@@ -5035,6 +5113,26 @@ function buildSubagentDispatchRecord(agent, parent, dispatch, options = {}) {
   // 独立 Agent 预设（v2.0.9）：仅记录插件注入的值；调用方显式携带时不记（来源不是本插件）。
   if (typeof dispatch?.preset === 'string' && dispatch.preset !== '') record.preset = dispatch.preset
   return record
+}
+
+// 只消费新追加的子会话事件，不扫描 fork 继承的消息，也不持有会话或消息正文。
+function updateSubagentMetrics(record, event) {
+  const { type, time, data } = event
+  if (type === 'turn/start') {
+    record.status = 'running'
+    record.startedAt = time
+  } else if (type === 'turn/end') {
+    const reason = data.reason?.kind
+    record.status = ['completed', 'error', 'aborted', 'blocked', 'max-tokens', 'interrupted', 'forked'].includes(reason) ? reason : 'unknown'
+    record.elapsedMs = (record.elapsedMs ?? 0) + Math.max(0, time - (record.startedAt ?? record.at))
+    delete record.startedAt
+  } else if (type === 'assistant/message' && data.usage) {
+    const { inputTokens, outputTokens, totalTokens } = data.usage
+    if (!Number.isFinite(inputTokens) || !Number.isFinite(outputTokens)) return
+    record.inputTokens = (record.inputTokens ?? 0) + inputTokens
+    record.outputTokens = (record.outputTokens ?? 0) + outputTokens
+    record.totalTokens = (record.totalTokens ?? 0) + (Number.isFinite(totalTokens) ? totalTokens : inputTokens + outputTokens)
+  }
 }
 
 /** 父会话事件尾向上扫最近一条带数字 `data.turn` 的事件（≤scanLimit 条）；无则 undefined。 */
@@ -5087,7 +5185,10 @@ function listSubagentDispatches(ring, payload = {}) {
     if (record === undefined) continue
     if (parentId !== undefined && record.parentId !== parentId) continue
     if (turn !== undefined && record.turn !== turn) continue
-    records.push(record)
+    // 运行耗时在宿主侧取差，避免远程浏览器与服务器时钟偏差。
+    records.push(record.startedAt == null ? record : {
+      ...record, elapsedMs: (record.elapsedMs ?? 0) + Math.max(0, Date.now() - record.startedAt),
+    })
     if (records.length >= limit) break
   }
   return records
@@ -6113,7 +6214,12 @@ function apply(ctx, featureConfig) {
   }).catch(() => {})
   // 会话详情快照缓存（v0.36）：单槽位只留最近打开的会话，翻页零重复 readSession。
   const sessionViewCache = { id: null, snapshot: null, at: 0, live: false }
-  let usageIndexPromise = loadUsageIndex(dshHome)
+  // 首次真正读取用量时才加载持久索引，插件启动/概览不触发磁盘读取。
+  let usageIndexPromise
+  const getUsageIndex = () => {
+    usageIndexPromise ??= loadUsageIndex(dshHome)
+    return usageIndexPromise
+  }
   let usageRefreshPromise
   let updateCache
   let updatePromise
@@ -6214,6 +6320,36 @@ function apply(ctx, featureConfig) {
   const subagentSeamRef = { current: false }
   // 子代理派发记录环（v1.2）：apply 级持有，RPC 端点与 seam 共同读写（seam 写入、端点只读）。
   const dispatchRing = { order: [], byChild: new Map() }
+  // Hold authenticated requests until the corresponding cursor changes. No idle timer.
+  const waiters = new Set()
+  const wake = (key) => {
+    for (const waiter of waiters) if (key === undefined || waiter.key === key) waiter.finish()
+  }
+  const waitForChange = (key, signal) => {
+    if (!signal?.addEventListener || signal.aborted || waiters.size >= 128) return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const finish = () => {
+        waiters.delete(waiter)
+        signal.removeEventListener('abort', finish)
+        resolve(!signal.aborted)
+      }
+      const waiter = { key, finish }
+      waiters.add(waiter)
+      signal.addEventListener('abort', finish, { once: true })
+    })
+  }
+  const wakeAll = () => wake()
+  featureSettingsListeners.add(wakeAll)
+  ctx.effect(() => () => { featureSettingsListeners.delete(wakeAll); wakeAll() })
+  const revisions = new Map()
+  const initialRevision = randomUUID()
+  dispatchRing.revision = (parentId) => revisions.get(parentId) ?? initialRevision
+  const dispatchChanged = (parentId) => {
+    revisions.delete(parentId)
+    revisions.set(parentId, randomUUID())
+    if (revisions.size > SUBAGENT_DISPATCH_MAX) revisions.delete(revisions.keys().next().value)
+    wake(`dispatch:${parentId}`)
+  }
   // 运行期失败短名单（0.2.2-alpha.2 重设计）：seam 写入、派发路径只读、RPC 快照下发展示。
   // 宿主把本步模型固定后无法在运行期换路由，改为让后续派发避开刚失败的 provider/model（TTL 5 分钟）。
   const subagentRouteFailures = new Map()
@@ -6394,11 +6530,15 @@ function apply(ctx, featureConfig) {
         const request = nested ? spec.request : spec
         const { request: decorated, dispatch } = await applyInjection(request)
         if (dispatch === undefined) return originalStartActivation.call(subagents, spec)
+        dispatch.label = spec.label ?? request.label
         const preset = await resolvePresetForSpec(spec, decorated)
         const finalRequest = preset !== undefined ? { ...decorated, agentPreset: preset } : decorated
         if (preset !== undefined) dispatch.preset = preset
         const finalSpec = finalRequest === request ? spec : nested ? { ...spec, request: finalRequest } : finalRequest
-        return runWithDispatch(dispatch, () => originalStartActivation.call(subagents, finalSpec))
+        const activation = await runWithDispatch(dispatch, () => originalStartActivation.call(subagents, finalSpec))
+        const record = dispatchRing.byChild.get(activation?.childId)
+        if (record && typeof activation.name === 'string') record.name = activation.name
+        return activation
       }
     } else {
       subagents.start = async (name, request) => {
@@ -6420,6 +6560,15 @@ function apply(ctx, featureConfig) {
     // 宿主硬校验 throw。补标前按 proposal 实际 provider/model 复审等级仍受支持（适配器元数据漂移
     // 即丢弃并告警），与 isRoutable 的「实时判定、不让派生失败」契约同 philosophy。
     // 注册在插件根 ctx：任何作用域标记的 agent 事件都会被未打标的根监听器全局收到（dsh-scope filter）。
+    const disposeMetrics = typeof ctx.on === 'function' ? ctx.on('session/event', (session, event) => {
+      const record = dispatchRing.byChild.get(session.id)
+      if (record && event.seq >= (session.inheritedEventCount ?? 0)) {
+        // 已完成的子会话可能被再次唤起，不一定重新触发 agent/created。
+        const resumed = event.type === 'turn/start' && record.status != null && record.status !== 'running'
+        updateSubagentMetrics(record, event)
+        if (resumed) dispatchChanged(record.parentId)
+      }
+    }) : undefined
     const disposeCreated = typeof ctx.on === 'function' ? ctx.on('agent/created', ({ agent }) => {
       const dispatch = pendingDispatchStorage.getStore()
       if (dispatch !== undefined) {
@@ -6433,7 +6582,7 @@ function apply(ctx, featureConfig) {
             },
           })
           if (record !== undefined) {
-            pushSubagentDispatchRecord(dispatchRing, record)
+            if (pushSubagentDispatchRecord(dispatchRing, record)) dispatchChanged(record.parentId)
             ctx.logger?.info?.(`dsh-service: subagent dispatch recorded ${record.childId} ${record.provider}/${record.model} (${record.source})`)
           }
         } catch (error) {
@@ -6535,6 +6684,7 @@ function apply(ctx, featureConfig) {
         subagents.startContinuable = originalStartContinuable
       }
       if (typeof disposeCreated === 'function') disposeCreated()
+      if (typeof disposeMetrics === 'function') disposeMetrics()
       if (typeof disposeRequest === 'function') disposeRequest()
       if (typeof disposeRequestError === 'function') disposeRequestError()
       effortSupportCache.clear()
@@ -6871,6 +7021,11 @@ function apply(ctx, featureConfig) {
   // 核心域端点：与 commands / webServer / 移动端压缩装配耦合最深，留在本文件。
   // 功能域端点在各 *-routes.js 模块，依赖显式注入；mergeRouteTables 拒绝重复键。
   const coreRoutes = {
+    'subagent-dispatch-wait': { feature: 'subagentRoute', handle: async ({ parentId, revision }, _, signal) => {
+      if (typeof parentId !== 'string' || !parentId || typeof revision !== 'string') return rpcFailure('bad-payload')
+      if (revision === dispatchRing.revision(parentId) && !await waitForChange(`dispatch:${parentId}`, signal)) return rpcFailure('unavailable')
+      return featureEnabled('subagentRoute') ? { ok: true, value: { changed: true } } : rpcFailure('feature-disabled')
+    } },
     'version': { handle: async (payload, rpcEndpoint) => {
       // runtimeEnv 随进程身份（instanceId）一起返回：概览展示、升级前置确认与重启警告共用，
       // 客户端对缺字段的老宿主静默降级。
@@ -6982,9 +7137,9 @@ function apply(ctx, featureConfig) {
 
     } },
     'diagnostics': { feature: 'healthDiagnostics', handle: async (payload, rpcEndpoint) => {
-      // usageIndex 传的是闭包里的同一个 promise（不在检查里重读磁盘 JSON——索引可达数百 KB）；
+      // usageIndex 按需启动并复用同一个 promise（不在检查里重读磁盘 JSON——索引可达数百 KB）；
       // modelUsage 关闭时整个 usage-index 检查项缺席，避免用陈旧索引报假故障。
-      return { ok: true, value: await collectDiagnostics(ctx, dshHome, runtimeEnv, { usageEnabled: featureEnabled('modelUsage'), usageIndex: usageIndexPromise }) }
+      return { ok: true, value: await collectDiagnostics(ctx, dshHome, runtimeEnv, { usageEnabled: featureEnabled('modelUsage'), usageIndex: featureEnabled('modelUsage') ? getUsageIndex() : undefined }) }
 
     } },
     'plugin-restart': { feature: 'healthDiagnostics', audit: true, handle: async (payload, rpcEndpoint) => {
@@ -7002,12 +7157,15 @@ function apply(ctx, featureConfig) {
 
     } },
     'usage': { feature: 'modelUsage', handle: async (payload, rpcEndpoint) => {
-      return { ok: true, value: cachedPublicUsage(await usageIndexPromise, payload?.timezoneOffsetMinutes) }
+      return { ok: true, value: cachedPublicUsage(await getUsageIndex(), payload?.timezoneOffsetMinutes) }
 
+    } },
+    'usage-errors': { feature: 'modelUsage', handle: async () => {
+      return { ok: true, value: usageErrorSummary(await getUsageIndex()) }
     } },
     'usage-refresh': { feature: 'modelUsage', handle: async (payload, rpcEndpoint) => {
       if (usageRefreshPromise === undefined) {
-        usageRefreshPromise = usageIndexPromise.then((index) => refreshUsageIndex(ctx, dshHome, index)).then((index) => {
+        usageRefreshPromise = getUsageIndex().then((index) => refreshUsageIndex(ctx, dshHome, index)).then((index) => {
           usageIndexPromise = Promise.resolve(index)
           return index
         }).finally(() => { usageRefreshPromise = undefined })
@@ -7132,6 +7290,8 @@ function apply(ctx, featureConfig) {
   }
   const mainModelFallback = createMainModelFallback({
     ctx,
+    notifySwap: () => wake('swap'),
+    waitForSwap: (signal) => waitForChange('swap', signal),
     dir: typeof modelProfileDir === 'string' && modelProfileDir !== '' ? modelProfileDir : dshHome,
     providerAvailability,
     rpcTechnicalFailure,
@@ -7173,9 +7333,9 @@ function apply(ctx, featureConfig) {
 
   const dispatchEndpoint = createRpcDispatcher({ endpoints: rpcEndpoints, featureEnabled, logger: ctx.logger })
   // 只接受额度时区端点的上下文；usage 的固定偏移不能覆盖额度的 IANA 时区规则。
-  const dispatchRpc = (endpoint, payload) => {
+  const dispatchRpc = (endpoint, payload, signal) => {
     if (endpoint === 'quota' || endpoint === 'quota-reset-card' || endpoint === 'health') rememberQuotaClientOffset(payload)
-    return dispatchEndpoint(endpoint, payload)
+    return dispatchEndpoint(endpoint, payload, signal)
   }
   // Always bind HTTP routes to the WebServer dependency's lifetime, regardless of startup order.
   ctx.inject(['webServer'], (webCtx) => {

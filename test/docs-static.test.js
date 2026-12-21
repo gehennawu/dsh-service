@@ -207,6 +207,10 @@ test('catalog data-URI builder stays byte-identical to the runtime modelIconData
 
   // 行为面复核：两侧对同一 spec 产出的 data-URI 必须完全相同（含 mask/color 两个分支）。
   const spec = { v: '0 0 24 24', m: '<path d="M0 0h24v24H0z"/>', c: 0 }
+  let encodes = 0
+  const render = new Function('iconUris', 'encodeURIComponent', `return ${runtime[0].slice('const modelIconDataUri = '.length)}`)(
+    new WeakMap(), svg => { encodes++; return encodeURIComponent(svg) },
+  )
   for (const useMask of [true, false]) {
     const fromCatalog = dataUri(spec, useMask)
     const expectedPaint = useMask ? ' fill="#000" color="#000"' : ''
@@ -214,7 +218,12 @@ test('catalog data-URI builder stays byte-identical to the runtime modelIconData
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${spec.v}"${expectedPaint}>${spec.m}</svg>`,
     )}")`
     assert.equal(fromCatalog, expected, `catalog dataUri drifted (useMask=${useMask})`)
+    assert.equal(render(spec, useMask), expected)
+    assert.equal(render(spec, useMask), expected)
   }
+  assert.equal(encodes, 2)
+  assert.notEqual(render({ ...spec, m: '<circle/>' }, false), render(spec, false))
+  assert.equal(encodes, 3)
 })
 
 // 节假日生成物的两道护栏（scripts/generate-holidays.mjs）：

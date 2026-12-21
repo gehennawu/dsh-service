@@ -22,7 +22,8 @@ async function fixture(t) {
       : state.validation ?? { inputModalities: ['text'], reasoning: { efforts: state.efforts.map((id) => ({ id })) } },
   } }
   const ctx = { get: (key) => services[key], on: (event, callback) => { listeners.set(event, callback); return () => listeners.delete(event) }, effect: (fn) => fn() }
-  const create = () => createMainModelFallback({ ctx, dir, featureGeneration: () => state.generation, rpcTechnicalFailure: () => ({ ok: false, error: 'technical' }) })
+  const create = () => createMainModelFallback({ ctx, dir, featureGeneration: () => state.generation, rpcTechnicalFailure: () => ({ ok: false, error: 'technical' }),
+    waitForSwap: () => new Promise((resolve) => { state.wake = resolve }), notifySwap: () => state.wake?.(true) })
   const fallback = create()
   t.after(fallback.install(ctx))
   function add(id, header = {}) {
@@ -68,7 +69,10 @@ async function fixture(t) {
   const save = (id, args = { enabled: true, ...backup }) => fallback.routes['main-model-fallback-save'].handle({ sessionId: id, ...args })
   const getGlobal = (instance = fallback) => instance.routes['main-model-fallback-defaults'].handle({})
   const saveGlobal = (payload) => fallback.routes['main-model-fallback-defaults-save'].handle(payload)
-  const notices = (payload) => fallback.routes['main-model-fallback-notices'].handle(payload).value
+  const notices = (payload) => {
+    const result = fallback.routes['main-model-fallback-notices'].handle(payload)
+    return payload?.wait ? Promise.resolve(result).then((res) => res.value) : result.value
+  }
   return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices }
 }
 
@@ -237,12 +241,15 @@ test('fallback notifications only report committed successful swaps and do not r
   const failure = h.add('notify-failure')
   const { epoch, sequence } = h.notices()
   const cursor = { epoch, after: sequence }
+  const pending = h.notices({ ...cursor, wait: true })
   await h.save('notify-success')
   await h.fail(success)
   assert.deepEqual(h.notices(cursor).events, [])
   h.completeContinuation(success)
   await h.get('notify-success')
   assert.deepEqual(h.notices(cursor).events, [{ sequence: sequence + 1, primary: backup.model, backup: primary.model }])
+  assert.deepEqual((await pending).events, h.notices(cursor).events)
+  assert.deepEqual((await h.notices({ ...cursor, wait: true })).events, h.notices(cursor).events)
   assert.deepEqual(h.notices().events, [])
   await h.save('notify-failure')
   await h.fail(failure)
