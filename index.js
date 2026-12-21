@@ -7323,7 +7323,6 @@ function apply(ctx, featureConfig) {
   })
   ctx.effect(() => mainModelFallback.dispose)
   ctx.inject(['agents', 'llm'], (scope) => { mainModelFallback.install(scope) })
-  const projectSummaries = new Map()
   const rpcEndpoints = mergeRouteTables([
     coreRoutes,
     mainModelFallback.routes,
@@ -7332,16 +7331,8 @@ function apply(ctx, featureConfig) {
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
-    createProjectRoutes({ ctx, rpcFailure, onReport: report => {
-      projectSummaries.set(report.jobId, {
-        id: report.jobId,
-        categories: report.categories.map(({ name, bytes, files }) => ({ name, bytes, files })),
-        types: Array.isArray(report.types) ? report.types.slice(0, 10).map(({ name, bytes, files }) => ({ name, bytes, files })) : [],
-        partial: report.incomplete ?? report.partial,
-      })
-      if (projectSummaries.size > 24) projectSummaries.delete(projectSummaries.keys().next().value)
-    } }),
-    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText, getProject: id => projectSummaries.get(id) }),
+    createProjectRoutes({ ctx, rpcFailure }),
+    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText }),
     createModelConfigRoutes({
       ctx,
       loadPiCatalog: loadPiAiCatalog,

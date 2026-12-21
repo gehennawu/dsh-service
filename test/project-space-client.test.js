@@ -179,15 +179,14 @@ test('project space dictionary has matching zh/en keys, placeholders and categor
   }
 })
 
-test('folder picker is lazy, starts manually, polls once and sends completed report to AI', async (t) => {
+test('folder picker is lazy, starts manually, polls once and renders report', async (t) => {
   const fake = withFakeTimers(t)
   const calls = []
   const reports = []
-  const aiReports = []
   const report = reportFixture()
   let statusCalls = 0
   const harness = createHarness({
-    props: { onReport: (value) => reports.push(value), onOpenAI: (value) => aiReports.push(value) },
+    props: { onReport: (value) => reports.push(value) },
     rpcCall: async (endpoint, payload) => {
       calls.push([endpoint, payload === undefined ? payload : JSON.parse(JSON.stringify(payload))])
       if (endpoint === 'project-folders') {
@@ -247,8 +246,7 @@ test('folder picker is lazy, starts manually, polls once and sends completed rep
   await harness.findByTestId('project-rank-node_modules').props.onClick()
   await harness.flush()
   assert.ok(harness.findByTestId('project-treemap-item-dep.js'))
-  await harness.findByTestId('project-open-ai').props.onClick()
-  assert.deepEqual(aiReports, [report])
+  assert.equal(harness.findByTestId('project-open-ai'), undefined)
   const before = calls.length
   const reportCount = reports.length
   await harness.findByTestId('project-again').props.onClick()

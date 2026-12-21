@@ -52,12 +52,8 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.plugins.available': '可选清理 {size}',
     'cleanup.ai': 'AI 空间解读 · 可选',
     'cleanup.ai.systemTitle': 'AI 空间解读与清理建议（可选）',
-    'cleanup.ai.projectTitle': 'AI 空间解读（只读 · 可选）',
     'cleanup.ai.systemInfo': '仅发送分类占用、扩展名汇总和可清理项目估算，不发送路径、文件名或内容。不会自动删除文件；调用模型可能消耗额度。',
-    'cleanup.ai.projectInfo': '只发送按类别和扩展名汇总的大小与文件数，不发送项目名、路径或文件内容。建议仅供参考，不会删除项目文件；调用模型可能消耗额度。',
-    'cleanup.ai.projectResult': '项目建议 · 只读，容量不代表可释放空间',
     'cleanup.ai.empty': '没有额外建议。',
-    'cleanup.ai.partialProject': '仅分析已扫描到的部分。',
     'cleanup.ai.recommend': '推荐优先勾选 {count} 项（约 {size}）：{names}',
     'cleanup.ai.apply': '按建议勾选',
     'cleanup.ai.applied': '已勾选推荐项',
@@ -248,12 +244,8 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.plugins.available': '{size} eligible',
     'cleanup.ai': 'AI space insights · Optional',
     'cleanup.ai.systemTitle': 'AI space insights & cleanup advice (optional)',
-    'cleanup.ai.projectTitle': 'AI space insights (read-only · optional)',
     'cleanup.ai.systemInfo': 'Only category totals, file type summaries and eligible cleanup estimates are shared—never paths, filenames or contents. Nothing is deleted automatically; model calls may incur charges.',
-    'cleanup.ai.projectInfo': 'Only category and file-type totals are shared—never project names, paths or file contents. Advice is read-only and cannot delete files; model calls may incur charges.',
-    'cleanup.ai.projectResult': 'Read-only suggestions · Sizes are not potential savings',
     'cleanup.ai.empty': 'No additional suggestions.',
-    'cleanup.ai.partialProject': 'Only the scanned portion is analyzed.',
     'cleanup.ai.recommend': 'Recommended to select {count} item(s) (~{size}): {names}',
     'cleanup.ai.apply': 'Apply recommendations',
     'cleanup.ai.applied': 'Recommendations selected',
@@ -685,7 +677,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       h('p', { style: { ...hint, marginTop: 6 } }, t(remaining === null ? 'cleanup.dash.partial' : 'cleanup.dash.note')))
   }
 
-  function SpaceAdvisor({ scanId, hint, onResult, locked, project = false, resultContent = null }) {
+  function SpaceAdvisor({ scanId, hint, onResult, locked, resultContent = null }) {
     const t = useTranslation()
     const [models, setModels] = useState([])
     const [choice, select] = useState('')
@@ -711,7 +703,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       let stopped = false, timer
       const poll = async () => {
         try {
-          const res = await rpcCall('cleanup-analysis-status', { scanId, project })
+          const res = await rpcCall('cleanup-analysis-status', { scanId })
           if (!stopped && res?.ok) setLog(res.value)
         } catch { /* Progress must not interrupt analysis. */ }
         if (!stopped) timer = setTimeout(poll, 1200)
@@ -726,7 +718,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       setReason('')
       setLog(null)
       try {
-        const res = await rpcCall('cleanup-analyze', { scanId, project, provider: model.provider, model: model.id, ...(effort ? { reasoningEffort: effort } : {}), en: t('cleanup.title') === SPACE_CLEANUP_I18N.en['cleanup.title'] })
+        const res = await rpcCall('cleanup-analyze', { scanId, provider: model.provider, model: model.id, ...(effort ? { reasoningEffort: effort } : {}), en: t('cleanup.title') === SPACE_CLEANUP_I18N.en['cleanup.title'] })
         if (!res?.ok) throw new Error(res?.error)
         onResult(res.value)
         update('ready')
@@ -736,22 +728,22 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         update('failed')
       }
       try {
-        const res = await rpcCall('cleanup-analysis-status', { scanId, project })
+        const res = await rpcCall('cleanup-analysis-status', { scanId })
         if (res?.ok && res.value?.ended) setLog(res.value)
       } catch { /* Best effort only. */ }
     }
     return h('details', {
       style: svcSurfaceStyle({ padding: '10px 12px' }),
-      'data-testid': project ? 'cleanup-ai-project' : 'cleanup-ai',
+      'data-testid': 'cleanup-ai',
       onToggle: e => { if (e.currentTarget.open && state === 'idle') load() },
     },
-      h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: 13 } }, '✦ ', t(project ? 'cleanup.ai.projectTitle' : 'cleanup.ai.systemTitle')),
-      h('p', { style: { ...hint, margin: '6px 0 8px' } }, t(project ? 'cleanup.ai.projectInfo' : 'cleanup.ai.systemInfo')),
+      h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: 13 } }, '✦ ', t('cleanup.ai.systemTitle')),
+      h('p', { style: { ...hint, margin: '6px 0 8px' } }, t('cleanup.ai.systemInfo')),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
-        h('select', { 'aria-label': t('cleanup.ai.model'), 'data-testid': project ? 'project-ai-model' : 'cleanup-ai-model', disabled: busy, value: choice, style: { maxWidth: '100%', minWidth: 0, flex: '1 1 180px', padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { select(e.target.value); reset(); update('ready') } },
+        h('select', { 'aria-label': t('cleanup.ai.model'), 'data-testid': 'cleanup-ai-model', disabled: busy, value: choice, style: { maxWidth: '100%', minWidth: 0, flex: '1 1 180px', padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { select(e.target.value); reset(); update('ready') } },
           h('option', { value: '', disabled: true }, t('cleanup.ai.model')), models.map((m, i) => h('option', { key: i, value: String(i) }, m.provider + ' / ' + m.id))),
         levels.length ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, maxWidth: '100%' } }, t('cleanup.ai.level'),
-          h('select', { 'data-testid': project ? 'project-ai-effort' : 'cleanup-ai-effort', value: effort, disabled: busy, style: { minWidth: 0, padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { reset(); setEffort(e.target.value); update('ready') } },
+          h('select', { 'data-testid': 'cleanup-ai-effort', value: effort, disabled: busy, style: { minWidth: 0, padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { reset(); setEffort(e.target.value); update('ready') } },
             h('option', { value: '' }, t('cleanup.ai.default')), levels.map(level => h('option', { key: level.id, value: level.id }, level.name || level.id)))) : null,
         h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || locked || !choice || reason === 'stale', onClick: start }, t(state === 'running' ? 'cleanup.ai.wait' : state === 'failed' ? 'cleanup.ai.again' : 'cleanup.ai.start'))),
       busy ? h('progress', { 'aria-label': t('cleanup.ai'), style: { width: '100%', height: 5, marginTop: 8 } }) : null,
@@ -767,7 +759,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const translate = useTranslation()
     const [target, setTarget] = useState('system')
     const [systemAdvice, setSystemAdvice] = useState(null)
-    const [projectAdvice, setProjectAdvice] = useState(null)
     const [scan, setScan] = useState({ status: 'idle', items: [], warnings: [], cached: false })
     const [history, setHistory] = useState([])
     const [baselineIndex, setBaselineIndex] = useState(0)
@@ -1088,29 +1079,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         : h('div', null, mainItems.map(renderCompactRow)),
       actionBar)
 
-    const currentProjectAdvice = projectAdvice?.id === project?.jobId ? projectAdvice : null
-    const projectAdviceResult = !currentProjectAdvice ? null : h('div', { 'data-testid': 'project-ai-result', role: 'status', style: { marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--dsh-svc-border)', display: 'grid', gap: 6 } },
-      currentProjectAdvice.summary ? h('div', { style: { fontSize: 13, fontWeight: 600, lineHeight: 1.5, overflowWrap: 'anywhere' } }, currentProjectAdvice.summary) : null,
-      h('div', { style: { ...hint, margin: 0, fontWeight: 550 } }, translate('cleanup.ai.projectResult')),
-      currentProjectAdvice.suggestions?.length
-        ? currentProjectAdvice.suggestions.map(entry => h('div', { key: entry.name, style: { padding: '8px 10px', borderRadius: 8, border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-page-bg)', fontSize: 12, overflowWrap: 'anywhere' } },
-            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-              risk(translate, ['source', 'git', 'data', 'backup'].includes(entry.name) ? 'keep' : 'review'),
-              h('strong', null, translate('project.category.' + entry.name), ' · ', formatSize(entry.bytes))),
-            h('div', { style: { ...hint, marginTop: 3 } }, entry.note)))
-        : h('p', { style: hint }, translate('cleanup.ai.empty')))
-
-    const projectAiPanel = !project ? null : h('div', { 'data-testid': 'project-ai-panel', style: { marginTop: '10px' } },
-      (project.incomplete ?? project.partial) ? h('p', { style: { ...hint, marginBottom: 6 } }, translate('cleanup.ai.partialProject')) : null,
-      h(SpaceAdvisor, {
-        key: project.jobId,
-        project: true,
-        scanId: project.jobId,
-        hint,
-        onResult: value => setProjectAdvice({ ...value, id: project.jobId }),
-        resultContent: projectAdviceResult,
-      }))
-
     const isSystem = target === 'system'
     const isScanning = isSystem ? scan.status === 'loading' : projectSpace.busy
     const scanButtonLabel = translate(isScanning ? 'cleanup.scan.loading' : 'cleanup.rescan')
@@ -1178,7 +1146,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           projectSpace.progressBlock,
           projectSpace.terminalBlock,
           projectSpace.reportView,
-          projectAiPanel,
           !project && !projectSpace.picker.open && !projectSpace.busy && projectSpace.job.state === 'idle'
             ? h('p', { role: 'status', style: { ...hint, marginTop: '12px' } }, translate('cleanup.projectIntro'))
             : null),

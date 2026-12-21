@@ -3,7 +3,7 @@ const PROJECT_SPACE_I18N = {
   zh: {
     'project.title': '项目空间分析',
     'project.subtitle': '查看项目目录的容量与文件分布。只读统计，不修改或删除文件。',
-    'project.choose': '选择文件夹', 'project.change': '更换文件夹', 'project.again': '重新分析', 'project.ai': 'AI 分析此项目',
+    'project.choose': '选择文件夹', 'project.change': '更换文件夹', 'project.again': '重新分析',
     'project.cancel': '取消分析', 'project.cancelling': '正在取消…', 'project.prepare': '正在准备分析…',
     'project.progress': '正在分析 {name}', 'project.scanning': '正在扫描目录…',
     'project.cancelHint': '分析在后台继续执行，取消会停止扫描。',
@@ -50,7 +50,7 @@ const PROJECT_SPACE_I18N = {
   en: {
     'project.title': 'Project space',
     'project.subtitle': 'Inspect the size and file distribution of a project folder. Read-only; nothing is changed or deleted.',
-    'project.choose': 'Choose folder', 'project.change': 'Change folder', 'project.again': 'Analyze again', 'project.ai': 'Analyze with AI',
+    'project.choose': 'Choose folder', 'project.change': 'Change folder', 'project.again': 'Analyze again',
     'project.cancel': 'Cancel analysis', 'project.cancelling': 'Cancelling…', 'project.prepare': 'Preparing analysis…',
     'project.progress': 'Analyzing {name}', 'project.scanning': 'Scanning folders…',
     'project.cancelHint': 'The scan continues in the background; cancelling stops it.',
@@ -522,7 +522,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     }
   }
 
-  function ProjectSpace({ onReport, onOpenAI, hidden = false, aiPanel = null }) {
+  function ProjectSpace({ onReport, hidden = false }) {
     const t = useTranslation()
     const {
       picker, selected, job, report, busy,
@@ -541,8 +541,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
         h('p', { style: { ...hint, margin: selected && report ? '2px 0 0' : 0 } }, t('project.subtitle'))),
       h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', flex: '0 0 auto' } },
         action(selected && report ? t('project.change') : t('project.choose'), 'project-choose', () => loadFolders(), 'brandGhost', busy),
-        selected && !busy ? action(t('project.again'), 'project-again', () => begin(selected), 'ghost') : null,
-        report && onOpenAI ? action(t('project.ai'), 'project-open-ai', () => onOpenAI(report), 'ghost', busy) : null))
+        selected && !busy ? action(t('project.again'), 'project-again', () => begin(selected), 'ghost') : null))
 
     return h('section', { className: 'dsh-project-space', 'data-testid': 'project-space' },
       heading,
@@ -550,7 +549,6 @@ function createProjectSpace({ rpcCall, useTranslation }) {
       progressBlock,
       terminalBlock,
       reportView,
-      report && aiPanel ? h('div', { style: { marginTop: '10px' } }, aiPanel) : null,
       !report && !picker.open && !busy && job.state === 'idle' ? h('p', { role: 'status', style: { ...hint, marginTop: '10px' } }, t('project.noReport')) : null)
   }
 

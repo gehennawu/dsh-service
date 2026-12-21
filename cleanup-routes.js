@@ -6,7 +6,6 @@ import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/pr
 import { join, resolve } from 'node:path'
 
 const SYSTEM_CATEGORIES = new Set(['plugins', 'store', 'sessions', 'backups', 'attachments', 'pluginData', 'logs', 'other'])
-const PROJECT_CATEGORIES = new Set(['deps', 'source', 'git', 'build', 'cache', 'backup', 'temp', 'data', 'other'])
 const LOW_RISK_IDS = new Set(['modelsdev-cache', 'market-catalog-served', 'market-discovery-legacy', 'projcache-orphans'])
 const SUGGESTION_LEVELS = new Set(['low', 'review', 'keep'])
 const SAFE_EXT_RE = /^\.[a-z0-9_-]{1,16}$/i
@@ -142,7 +141,7 @@ function failureKind(error) {
   return 'provider'
 }
 
-export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText, getProject = () => undefined }) {
+export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText }) {
   let snapshot, active
   let storeLoaded = false
   let store = { latest: null, history: [] }
@@ -199,8 +198,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     return true
   }
 
-  const forRequest = payload => payload?.project === true ? getProject(payload.scanId) : snapshot
-  const invalidate = () => { snapshot = undefined; if (!active?.project) active?.abort() }
+  const invalidate = () => { snapshot = undefined; active?.abort() }
   ctx?.effect(() => () => { invalidate(); active?.abort() }, 'dsh-service cleanup analysis')
   const failure = (kind = 'model') => rpcFailure(new Error(kind))
   const status = log => ({ ...log, seconds: Math.floor(((log.ended ?? Date.now()) - log.started) / 1000) })
@@ -223,20 +221,17 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       }
     } },
     'cleanup-analysis-status': { handle: async payload => {
-      const current = forRequest(payload)
-      return current?.log && current.id === payload?.scanId ? { ok: true, value: status(current.log) } : failure('stale')
+      return snapshot?.log && snapshot.id === payload?.scanId ? { ok: true, value: status(snapshot.log) } : failure('stale')
     } },
     'cleanup-models': { handle: async () => {
       try { return { ok: true, value: await listSkillModels(ctx.get('llm')) } }
       catch { return failure() }
     } },
     'cleanup-analyze': { audit: true, handle: async payload => {
-      const project = payload?.project === true
-      const current = forRequest(payload)
+      const current = snapshot
       if (active) return failure('busy')
       if (!current || !current.id || current.id !== payload?.scanId) return failure('stale')
       const controller = active = new AbortController()
-      controller.project = project
       const log = current.log = { started: Date.now(), phase: 'collect', reasoning: 0, chars: 0, finish: '', budget: 0 }
       const fail = kind => {
         log.error = kind
@@ -251,38 +246,26 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         if (!route) return fail('model')
         const effort = payload.reasoningEffort
         if (effort !== undefined && (typeof effort !== 'string' || !route.reasoning?.efforts?.some(e => e.id === effort))) return fail('effort')
-        if (controller.signal.aborted || current !== forRequest(payload)) return fail('stale')
+        if (controller.signal.aborted || current !== snapshot) return fail('stale')
 
         const lang = payload.en === true ? 'English' : 'Simplified Chinese'
-        let systemPrompt, promptPayload, projectFacts
-        if (project) {
-          projectFacts = safeCategories(current.categories, PROJECT_CATEGORIES)
-          const topTypes = safeTypes(current.types)
-          if (!projectFacts.length) {
-            log.phase = 'complete'
-            return { ok: true, value: { summary: '', suggestions: [] } }
-          }
-          promptPayload = topTypes.length ? { categories: projectFacts, topTypes } : { categories: projectFacts }
-          systemPrompt = `Review ${current.partial ? 'partial' : 'observed'} project disk usage aggregates. Return only JSON {"summary":"...","findings":[{"index":0,"note":"..."}]}. In ${lang}: write one concise overview sentence in summary, and up to four read-only inspection suggestions referencing zero-based category indices in findings. Mention notable file types if relevant, state risks and what to verify first. Never suggest commands, deletion, paths or estimated savings. Preserve source code, Git history, data, backups and test fixtures.`
-        } else {
-          const categories = safeCategories(current.categories, SYSTEM_CATEGORIES)
-          const topTypes = safeTypes(current.types)
-          const cleanableItems = safeCleanableItems(current.cleanable)
-          if (!categories.length && !cleanableItems.length) {
-            log.phase = 'complete'
-            return { ok: true, value: { summary: '', suggestions: [], recommendedIds: [] } }
-          }
-          promptPayload = {
-            totalBytes: current.bytes,
-            allocatedBytes: current.allocated,
-            ...(current.disk ? { diskTotalBytes: current.disk.total, diskAvailableBytes: current.disk.available } : {}),
-            ...(current.partial ? { partial: true } : {}),
-            categories,
-            ...(topTypes.length ? { topTypes } : {}),
-            cleanableItems,
-          }
-          systemPrompt = `Analyze ${current.partial ? 'partial' : 'observed'} DSH system storage aggregates and whitelisted cleanable items. Return only JSON {"summary":"...","suggestions":[{"title":"...","level":"low|review|keep","note":"..."}],"recommendedIds":["..."]}. In ${lang}: give one clear summary sentence highlighting the main space drivers, and 2 to 4 concise, actionable suggestions. Use level "low" for safe cache cleanup, "review" for items needing caution (e.g. store prune or full projection cache), and "keep" for protected data (sessions, attachments, backups—suggest managing them in their dedicated pages if large). recommendedIds must only contain IDs copied verbatim from cleanableItems that you recommend selecting first (empty array if none). Never invent IDs, paths, or shell commands.`
+        const categories = safeCategories(current.categories, SYSTEM_CATEGORIES)
+        const topTypes = safeTypes(current.types)
+        const cleanableItems = safeCleanableItems(current.cleanable)
+        if (!categories.length && !cleanableItems.length) {
+          log.phase = 'complete'
+          return { ok: true, value: { summary: '', suggestions: [], recommendedIds: [] } }
         }
+        const promptPayload = {
+          totalBytes: current.bytes,
+          allocatedBytes: current.allocated,
+          ...(current.disk ? { diskTotalBytes: current.disk.total, diskAvailableBytes: current.disk.available } : {}),
+          ...(current.partial ? { partial: true } : {}),
+          categories,
+          ...(topTypes.length ? { topTypes } : {}),
+          cleanableItems,
+        }
+        const systemPrompt = `Analyze ${current.partial ? 'partial' : 'observed'} DSH system storage aggregates and whitelisted cleanable items. Return only JSON {"summary":"...","suggestions":[{"title":"...","level":"low|review|keep","note":"..."}],"recommendedIds":["..."]}. In ${lang}: give one clear summary sentence highlighting the main space drivers, and 2 to 4 concise, actionable suggestions. Use level "low" for safe cache cleanup, "review" for items needing caution (e.g. store prune or full projection cache), and "keep" for protected data (sessions, attachments, backups—suggest managing them in their dedicated pages if large). recommendedIds must only contain IDs copied verbatim from cleanableItems that you recommend selecting first (empty array if none). Never invent IDs, paths, or shell commands.`
 
         log.phase = 'waiting'
         log.budget = route.reasoning ? 16384 : 8192
@@ -300,28 +283,13 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           system: systemPrompt,
           prompt: JSON.stringify(promptPayload),
         })
-        if (controller.signal.aborted || current !== forRequest(payload)) return fail('stale')
+        if (controller.signal.aborted || current !== snapshot) return fail('stale')
         if (terminalError) return fail(terminalError)
         log.phase = 'parsing'
         log.chars = text.length
         if (text.length > 64000) return fail('format')
         const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('format')
-
-        if (project) {
-          const findings = Array.isArray(parsed.findings) ? parsed.findings : null
-          if (!findings) return fail('format')
-          const summary = cleanText(parsed.summary, 240)
-          const suggestions = new Map()
-          for (const entry of findings) {
-            if (!Number.isInteger(entry?.index) || !projectFacts[entry.index]) continue
-            const note = cleanText(entry.note, 320)
-            if (note) suggestions.set(entry.index, { ...projectFacts[entry.index], note })
-          }
-          if (findings.length && !suggestions.size) return fail('format')
-          log.phase = 'complete'
-          return { ok: true, value: { ...(summary ? { summary } : {}), suggestions: [...suggestions.values()].slice(0, 4) } }
-        }
 
         const summary = cleanText(parsed.summary, 240)
         const rawSuggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : []

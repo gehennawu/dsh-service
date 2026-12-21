@@ -358,7 +358,7 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   renderer.disposeFactory()
 })
 
-test('下拉目标切换到项目目录并使用同一「开始扫描」按钮与就地 AI 解读', async () => {
+test('下拉目标切换到项目目录并使用同一「开始扫描」按钮，不渲染项目 AI 分析', async () => {
   const calls = []
   const report = {
     jobId: 'proj-1', name: 'demo', bytes: 2048, allocated: 4096, files: 4, dirs: 2, skipped: 0, duplicates: 0,
@@ -374,9 +374,6 @@ test('下拉目标切换到项目目录并使用同一「开始扫描」按钮�
     if (endpoint === 'project-folders') return { ok: true, value: { folders: [], current: { id: 'f1', name: 'demo' }, parents: [], partial: false } }
     if (endpoint === 'project-start') return { ok: true, value: { jobId: 'proj-1' } }
     if (endpoint === 'project-status') return { ok: true, value: { state: 'done', files: 4, dirs: 2, bytes: 2048, skipped: 0, seconds: 1, report } }
-    if (endpoint === 'cleanup-models') return { ok: true, value: { models: [{ provider: 'p', id: 'm' }] } }
-    if (endpoint === 'cleanup-analyze') return { ok: true, value: { summary: '源码占全部体积。', suggestions: [{ name: 'source', bytes: 2048, note: '保留源码' }] } }
-    if (endpoint === 'cleanup-analysis-status') return { ok: true, value: { ended: 1, seconds: 1, reasoning: 0, chars: 12, budget: 8192, finish: 'stop' } }
     throw new Error('unexpected ' + endpoint)
   }, { featureSettings: { modelUsage: false, quotaLookup: false, backupMaintenance: false, taskNotifications: false, healthDiagnostics: false, sessionManager: false, skillManager: false, subagentRoute: false } })
   await openCleanupPage(renderer, false)
@@ -390,19 +387,12 @@ test('下拉目标切换到项目目录并使用同一「开始扫描」按钮�
   await renderer.flush()
   assert.ok(renderer.findByTestId('project-donut-svg'))
   assert.ok(renderer.findByTestId('project-treemap'))
-  assert.ok(renderer.findByTestId('project-ai-panel'))
-  assert.equal(calls.some(([e]) => e === 'cleanup-models'), false)
+  assert.equal(renderer.findAllByTestIdPrefix('project-ai').length, 0)
+  assert.equal(renderer.findAllByTestIdPrefix('cleanup-ai').length, 0)
+  assert.equal(calls.some(([e]) => e === 'cleanup-models' || e === 'cleanup-analyze'), false)
   const startsBefore = calls.filter(([e]) => e === 'project-start').length
   await renderer.findByTestId('cleanup-rescan').props.onClick()
   await renderer.flush()
   assert.equal(calls.filter(([e]) => e === 'project-start').length, startsBefore + 1)
-  renderer.findByTestId('cleanup-ai-project').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  assert.equal(calls.filter(([e]) => e === 'cleanup-models').length, 1)
-  renderer.findByTestId('project-ai-model').props.onChange({ target: { value: '0' } })
-  await renderer.flush()
-  await renderer.findButton('开始解读').props.onClick()
-  await renderer.flush()
-  assert.match(renderer.text('settings.section'), /源码占全部体积.*项目建议.*保留源码/)
   renderer.disposeFactory()
 })
