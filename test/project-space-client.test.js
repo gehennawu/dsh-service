@@ -402,3 +402,41 @@ test('project StorageReport shows categories, treemap and skip breakdown without
   assert.ok(harness.findByTestId('project-category-folder-src'))
   assert.match(harness.text, /60%/)
 })
+
+test('treemap tiles use border-box with zero border and conditional padding so tiles never overlap', async (t) => {
+  const report = reportFixture()
+  report.tree = {
+    name: 'wardrobe', bytes: 1050, files: 10, children: [
+      { name: 'portrait', bytes: 289, files: 2, children: [] },
+      { name: 'costume', bytes: 114, files: 2, children: [] },
+      { name: 'tiny-a', bytes: 8, files: 1, children: [] },
+      { name: 'tiny-b', bytes: 1, files: 1, children: [] },
+    ],
+  }
+  const harness = createHarness({ componentName: 'StorageReport', props: { report, system: false }, rpcCall: async () => { throw new Error('no RPC') } })
+  t.after(() => harness.unmount())
+  await harness.flush()
+  const treemap = harness.findByTestId('project-treemap')
+  assert.equal(treemap.props.style.boxSizing, 'border-box')
+  const items = treemap.props.children
+  assert.ok(items.length >= 4)
+  const boxes = items.map((item) => {
+    const s = item.props.style
+    assert.equal(s.boxSizing, 'border-box')
+    assert.equal(s.border, 0)
+    const left = parseFloat(s.left)
+    const top = parseFloat(s.top)
+    const width = parseFloat(s.width)
+    const height = parseFloat(s.height)
+    if (!item.props.children) assert.equal(s.padding, 0, 'small tiles without label must not inflate via padding')
+    return { left, top, right: left + width, bottom: top + height }
+  })
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j]
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left)
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      assert.ok(overlapX <= 1e-6 || overlapY <= 1e-6, `tiles ${i} and ${j} overlap`)
+    }
+  }
+})

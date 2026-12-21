@@ -198,7 +198,9 @@ function createProjectSpace({ rpcCall, useTranslation }) {
           categories.map((entry) => {
             const length = CIRCUMFERENCE * ((Number(entry.bytes) || 0) / (categoryTotal || 1))
             const color = CATEGORY_COLORS[entry.name] || CATEGORY_COLORS.other
-            const segment = h('circle', { key: entry.name, 'data-testid': 'project-donut-segment-' + entry.name, cx: 60, cy: 60, r: 42, fill: 'none', stroke: color, strokeWidth: 16, strokeDasharray: `${Math.max(0, length)} ${Math.max(0, CIRCUMFERENCE - length)}`, strokeDashoffset: -offset, transform: 'rotate(-90 60 60)', style: { cursor: 'pointer' }, onClick: () => chooseCategory(entry.name) }, h('title', null, categoryText(entry.name) + ': ' + formatSize(entry.bytes)))
+            const active = selectedCategory === entry.name
+            const dimmed = selectedCategory !== null && !active
+            const segment = h('circle', { key: entry.name, 'data-testid': 'project-donut-segment-' + entry.name, cx: 60, cy: 60, r: 42, fill: 'none', stroke: color, strokeWidth: active ? 19 : 16, strokeDasharray: `${Math.max(0, length)} ${Math.max(0, CIRCUMFERENCE - length)}`, strokeDashoffset: -offset, transform: 'rotate(-90 60 60)', style: { cursor: 'pointer', opacity: dimmed ? 0.42 : 1, transition: 'opacity 140ms ease, stroke-width 140ms ease' }, onClick: () => chooseCategory(entry.name) }, h('title', null, categoryText(entry.name) + ': ' + formatSize(entry.bytes)))
             offset += length
             return segment
           })),
@@ -216,18 +218,33 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     const selectedFolders = selectedEntry && Array.isArray(selectedEntry.folders)
       ? sortByBytes(selectedEntry.folders.filter((folder) => folder && typeof folder.name === 'string' && (Number(folder.bytes) || 0) > 0)).slice(0, 10)
       : []
-    const selectedDetail = !selectedEntry ? null : h('div', { 'data-testid': 'project-category-detail', style: { ...surface, marginTop: '12px', padding: '10px 12px', minWidth: 0 } },
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' } },
-        h('strong', { style: { fontSize: '13px', overflowWrap: 'anywhere' } }, categoryText(selectedEntry.name)),
-        h('span', { style: { ...hint, margin: 0, fontVariantNumeric: 'tabular-nums' } }, formatSize(selectedEntry.bytes), ' · ', percentLabel(selectedEntry.bytes, categoryTotal), ' · ', t('project.categoryFiles', { count: formatCount(selectedEntry.files) }))),
-      selectedFolders.length === 0 ? h('p', { style: hint }, t('project.categoryNoFolders')) : h('div', { style: { display: 'grid', gap: '5px', marginTop: '8px' } },
-        h('div', { style: hint }, t('project.categoryFolders')),
+    const selectedColor = selectedEntry ? (CATEGORY_COLORS[selectedEntry.name] || CATEGORY_COLORS.other) : 'var(--dsh-svc-brand)'
+    const maxFolderBytes = selectedFolders.reduce((max, folder) => Math.max(max, Number(folder.bytes) || 0), 0)
+    const rootChildrenByName = new Map(childrenOf(report.tree).map((child) => [child.name, child]))
+    const selectedDetail = !selectedEntry ? null : h('div', { 'data-testid': 'project-category-detail', style: { marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--dsh-svc-border)', minWidth: 0 } },
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' } },
+        h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 } },
+          h('span', { 'aria-hidden': true, style: { width: '10px', height: '10px', borderRadius: '50%', background: selectedColor, flex: '0 0 auto' } }),
+          h('strong', { style: { fontSize: '13px', overflowWrap: 'anywhere' } }, categoryText(selectedEntry.name)),
+          h('span', { style: { ...hint, margin: 0, fontVariantNumeric: 'tabular-nums' } }, formatSize(selectedEntry.bytes), ' · ', percentLabel(selectedEntry.bytes, categoryTotal), ' · ', t('project.categoryFiles', { count: formatCount(selectedEntry.files) }))),
+        h('button', { type: 'button', onClick: () => setSelectedCategory(null), style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '2px 4px', fontSize: '12px' } }, t('project.less'))),
+      selectedFolders.length === 0 ? h('p', { style: hint }, t('project.categoryNoFolders')) : h('div', null,
+        h('div', { style: { ...hint, margin: '0 0 6px' } }, t('project.categoryFolders')),
         selectedFolders.map((folder, index) => {
           const root = folder.name === ''
           const key = (root ? 'root' : folder.name) + '-' + index
-          return h('div', { key, 'data-testid': 'project-category-folder-' + (root ? 'root' : folder.name), style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: '8px', alignItems: 'center', fontSize: '12px' } },
-            h('span', { style: { overflowWrap: 'anywhere' } }, root ? t('project.rootFiles') : folder.name),
-            h('span', { style: { fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(folder.bytes), ' · ', percentLabel(folder.bytes, selectedEntry.bytes)))
+          const widthPct = maxFolderBytes > 0 ? Math.max(2, Math.min(100, ((Number(folder.bytes) || 0) / maxFolderBytes) * 100)) : 0
+          const treeNode = !root ? rootChildrenByName.get(folder.name) : null
+          const canDrill = Boolean(treeNode && childrenOf(treeNode).length > 0)
+          const rowInner = h('div', { style: { width: '100%', minWidth: 0 } },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '12px', marginBottom: '5px', overflowWrap: 'anywhere' } },
+              h('strong', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' } }, root ? t('project.rootFiles') : folder.name),
+              h('span', { style: { flex: '0 0 auto', fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(folder.bytes), ' · ', percentLabel(folder.bytes, selectedEntry.bytes))),
+            h('div', { 'aria-hidden': true, style: { display: 'flex', height: '6px', overflow: 'hidden', borderRadius: '6px', background: 'var(--dsh-svc-border)' } },
+              h('span', { style: { width: widthPct + '%', background: selectedColor, borderRadius: '6px' } })))
+          return canDrill
+            ? h('button', { key, type: 'button', 'data-testid': 'project-category-folder-' + folder.name, onClick: () => { setPath([folder.name]); setRankExpanded(false) }, style: { width: '100%', padding: '8px 0', border: 0, borderTop: '1px solid var(--dsh-svc-border)', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, rowInner)
+            : h('div', { key, 'data-testid': 'project-category-folder-' + (root ? 'root' : folder.name), style: { padding: '8px 0', borderTop: '1px solid var(--dsh-svc-border)' } }, rowInner)
         })))
 
     const pathCrumbs = h('div', { style: { display: 'flex', alignItems: 'center', gap: '3px', flexWrap: 'wrap', fontSize: '12px', marginBottom: '8px' } },
@@ -244,17 +261,27 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     const rest = currentChildren.slice(15)
     if (rest.length) treemapRows.push({ name: t('project.other'), bytes: rest.reduce((sum, child) => sum + (Number(child.bytes) || 0), 0), node: null, synthetic: true, count: rest.length })
     const rects = layout(sortByBytes(treemapRows))
-    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
+    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', boxSizing: 'border-box', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
       rects.map((rect, index) => {
         const color = PALETTE[index % PALETTE.length]
         const label = rect.name + ' · ' + formatSize(rect.bytes)
-        const style = { position: 'absolute', left: (rect.x / 1000 * 100) + '%', top: (rect.y / 320 * 100) + '%', width: (rect.w / 1000 * 100) + '%', height: (rect.h / 320 * 100) + '%', padding: '6px', border: '1px solid var(--dsh-svc-page-bg)', borderRadius: '5px', background: color + '26', boxShadow: 'inset 0 0 0 1px ' + color + '66', color: 'var(--dsh-svc-text)', overflow: 'hidden', textAlign: 'left', fontSize: '11px', lineHeight: 1.3, cursor: rect.node && childrenOf(rect.node).length ? 'pointer' : 'default' }
-        const content = rect.w > 120 && rect.h > 55 ? h('span', { style: { display: 'grid', gap: '2px', minWidth: 0 } },
+        const showText = rect.w > 120 && rect.h > 55
+        const canDrill = Boolean(rect.node && childrenOf(rect.node).length > 0)
+        const style = {
+          position: 'absolute', boxSizing: 'border-box', margin: 0, minWidth: 0, minHeight: 0,
+          left: (rect.x / 1000 * 100) + '%', top: (rect.y / 320 * 100) + '%',
+          width: (rect.w / 1000 * 100) + '%', height: (rect.h / 320 * 100) + '%',
+          padding: showText ? '7px 8px' : 0, border: 0, borderRadius: '5px',
+          background: color + '26', boxShadow: 'inset 0 0 0 1px var(--dsh-svc-page-bg), inset 0 0 0 2px ' + color + '66',
+          color: 'var(--dsh-svc-text)', overflow: 'hidden',
+          display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start',
+          textAlign: 'left', fontSize: '11px', lineHeight: 1.3, cursor: canDrill ? 'pointer' : 'default',
+        }
+        const content = showText ? h('span', { style: { display: 'grid', gap: '2px', minWidth: 0, maxWidth: '100%' } },
           h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, rect.name),
           h('span', { style: { opacity: 0.78, fontVariantNumeric: 'tabular-nums' } }, formatSize(rect.bytes))) : null
-        const canDrill = rect.node && childrenOf(rect.node).length > 0
         return canDrill
-          ? h('button', { key: rect.name + index, type: 'button', title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, onClick: () => { setPath([...path, rect.name]); setRankExpanded(false) }, style: { ...style, border: '1px solid var(--dsh-svc-page-bg)' } }, content)
+          ? h('button', { key: rect.name + index, type: 'button', title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, onClick: () => { setPath([...path, rect.name]); setRankExpanded(false) }, style }, content)
           : h('div', { key: rect.name + index, title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, style }, content)
       }))
     const rankingRows = currentChildren.slice(0, rankExpanded ? currentChildren.length : 12)
