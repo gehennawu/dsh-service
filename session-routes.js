@@ -36,10 +36,13 @@ export function createSessionsRoutes({
 }) {
   const archivePlans = new Map()
   const cleanupStates = new Map()
-  const ttl = 5 * 60 * 1000
+  // 大批量执行是逐项串行，固定 5 分钟会让后半段撞过期；TTL 随批量伸缩：≤50 件 5 分钟，
+  // 此后每件 +2s（263 件 ≈ 12 分钟），覆盖「预览→确认→串行执行」全程。
+  const planTtl = (count) => 5 * 60 * 1000 + (count > 50 ? (count - 50) * 2000 : 0)
   const maxIds = 500
   let disposed = false
   let executing = false
+  const archiveProgress = new Map()
   const disposeCleanup = ctx.on?.('worktree/cleanup', (info) => {
     if (disposed || typeof info?.sessionId !== 'string' || !Number.isSafeInteger(info?.cleanup?.revision)
       || !['scheduled', 'retained', 'removed', 'failed'].includes(info.cleanup.status)) return
@@ -48,7 +51,7 @@ export function createSessionsRoutes({
     if (cleanupStates.size >= 1000 && !cleanupStates.has(info.sessionId)) cleanupStates.delete(cleanupStates.keys().next().value)
     cleanupStates.set(info.sessionId, { revision: info.cleanup.revision, status: info.cleanup.status })
   })
-  ctx.effect?.(() => () => { disposed = true; if (typeof disposeCleanup === 'function') disposeCleanup(); archivePlans.clear(); cleanupStates.clear() }, 'dsh-service archive confirmations')
+  ctx.effect?.(() => () => { disposed = true; if (typeof disposeCleanup === 'function') disposeCleanup(); archivePlans.clear(); cleanupStates.clear(); archiveProgress.clear() }, 'dsh-service archive confirmations')
   const archiveFailure = (error) => ['archive-preview-unavailable', 'session-not-found', 'live-session-rejected', 'archive-plan-stale'].includes(error?.message)
     ? { ok: false, error: error.message }
     : typeof rpcTechnicalFailure === 'function' ? rpcTechnicalFailure(new Error('archive-preview-unavailable')) : { ok: false, error: 'archive-preview-unavailable' }
@@ -58,16 +61,52 @@ export function createSessionsRoutes({
     const records = await query.listSessions()
     const titles = typeof query.readTitleSnapshots === 'function' ? await query.readTitleSnapshots(ids) : []
     if (titles.some(item => item.status === 'rejected')) throw new Error('archive-preview-unavailable')
-    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds || []
-    return await Promise.all(ids.map(async (id) => {
-      const record = records.find((item) => item.header.id === id)
+    const recordsById = new Map(records.map((item) => [item.header.id, item]))
+    const titlesById = new Map(titles.map((item) => [item.sessionId, item]))
+    const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds || [])
+    return await mapWithConcurrency(ids, ARCHIVE_READ_CONCURRENCY, async (id) => {
+      const record = recordsById.get(id)
       if (!record) throw new Error('session-not-found')
       if (record.live || sessionIsLive(ctx, id)) throw new Error('live-session-rejected')
-      if (archived.includes(id)) throw new Error('archive-plan-stale')
-      const title = titles.find(item => item.sessionId === id)?.value?.title?.title
+      if (archived.has(id)) throw new Error('archive-plan-stale')
+      const title = titlesById.get(id)?.value?.title?.title
       const risk = await archiveWorktreeRisk(query, id)
       return { id, title: typeof title === 'string' ? title : id, archived: false, cwd: record.header.cwd ?? null, createdAt: record.header.createdAt ?? null, ...risk }
+    })
+  }
+  const ARCHIVE_READ_CONCURRENCY = 16
+  const mapWithConcurrency = async (items, limit, fn) => {
+    const results = new Array(items.length)
+    let cursor = 0
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++
+        results[index] = await fn(items[index], index)
+      }
     }))
+    return results
+  }
+  // 执行前的廉价整批校验：表头/标题/归档态任一变化仍整批作废；worktree 风险不在此复读
+  // （由逐项临档前的新鲜复读兜住）。比旧版的全量 readSession 复读便宜两个数量级。
+  const archiveHeaderVerify = async (planSessions) => {
+    const query = ctx.get('sessionQuery')
+    if (typeof query?.listSessions !== 'function') throw new Error('archive-preview-unavailable')
+    const records = await query.listSessions()
+    const recordsById = new Map(records.map((item) => [item.header.id, item]))
+    const titles = typeof query.readTitleSnapshots === 'function' ? await query.readTitleSnapshots(planSessions.map(item => item.id)) : []
+    if (titles.some(item => item.status === 'rejected')) throw new Error('archive-preview-unavailable')
+    const titlesById = new Map(titles.map((item) => [item.sessionId, item]))
+    const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds || [])
+    for (const expected of planSessions) {
+      const record = recordsById.get(expected.id)
+      if (!record) throw new Error('session-not-found')
+      if (record.live || sessionIsLive(ctx, expected.id)) throw new Error('live-session-rejected')
+      if (archived.has(expected.id)) throw new Error('archive-plan-stale')
+      const title = titlesById.get(expected.id)?.value?.title?.title
+      if ((typeof title === 'string' ? title : expected.id) !== expected.title
+        || (record.header.cwd ?? null) !== expected.cwd
+        || (record.header.createdAt ?? null) !== expected.createdAt) throw new Error('archive-plan-stale')
+    }
   }
   const archiveWorktreeRisk = async (query, id) => {
     if (typeof query?.readSession !== 'function') return { worktree: 'unknown' }
@@ -176,7 +215,7 @@ export function createSessionsRoutes({
         if (archivePlans.size >= 100) return { ok: false, error: 'archive-plan-limit' }
         const planId = randomUUID()
         const requiresConfirmation = sessions.some(item => item.worktree !== 'none-recorded')
-        const plan = { sessions, expiresAt: Date.now() + ttl, requiresConfirmation }
+        const plan = { sessions, expiresAt: Date.now() + planTtl(sessions.length), requiresConfirmation }
         archivePlans.set(planId, plan)
         const consequences = ['hides-session', 'removes-pin']
         if (requiresConfirmation) consequences.push('conditional-worktree-removal', 'unarchive-does-not-restore-files')
@@ -195,16 +234,21 @@ export function createSessionsRoutes({
       if (disposed || executing) return { ok: false, error: 'archive-plan-stale' }
       executing = true
       try {
-        const records = await archiveRecords(plan.sessions.map(item => item.id))
-        if (JSON.stringify(records) !== JSON.stringify(plan.sessions) || disposed) return { ok: false, error: 'archive-plan-stale' }
+        archiveProgress.set(payload.planId, { done: 0, total: plan.sessions.length })
+        // 廉价整批校验：表头/标题/归档态任一变化仍整批作废；worktree 风险不在此复读，
+        // 由逐项临档前的新鲜复读兜住——风险变化单项作废，不再连坐整批（2N 全量读替代 3N）。
+        await archiveHeaderVerify(plan.sessions)
+        if (disposed) return { ok: false, error: 'archive-plan-stale' }
         const registry = ctx.get('workspaceRegistry')
         if (typeof registry?.archiveSession !== 'function') return { ok: false, error: 'workspace-unavailable' }
+        const progress = archiveProgress.get(payload.planId)
         const results = []
-        for (const item of records) {
+        for (const item of plan.sessions) {
           if (disposed) { results.push({ id: item.id, archived: false, error: 'archive-plan-stale' }); continue }
           try {
             // 批量逐项 await：前一项执行期间，后一项的日志或运行态还可能变化。
-            const risk = records.length > 1 ? await archiveWorktreeRisk(ctx.get('sessionQuery'), item.id) : item
+            // 临档前的新鲜风险复读是安全底线，单件也不跳过（submit 复读语义由测试钉死）。
+            const risk = await archiveWorktreeRisk(ctx.get('sessionQuery'), item.id)
             if (withoutConfirmation && risk.worktree !== 'none-recorded') {
               results.push({ id: item.id, archived: false, error: 'archive-confirmation-required' })
               continue
@@ -224,16 +268,24 @@ export function createSessionsRoutes({
             results.push({ id: item.id, archived: true, cleanup: cleanupStates.get(item.id) ?? { status: 'unknown' } })
           } catch (error) {
             results.push({ id: item.id, archived: false, error: error?.name === 'WorkspaceActiveSessionError' ? 'active-session-rejected' : error?.name === 'WorkspaceUnknownSessionError' ? 'session-not-found' : 'archive-result-unknown' })
+          } finally {
+            if (progress) progress.done = results.length
           }
         }
         return { ok: true, value: { results } }
       } catch (error) { return archiveFailure(error) }
-      finally { executing = false }
+      finally { executing = false; archiveProgress.delete(payload.planId) }
     } },
     'sessions-archive-status': { feature: 'sessionManager', handle: async (payload) => {
       if (!Array.isArray(payload?.ids) || payload.ids.length > maxIds || payload.ids.some(id => typeof id !== 'string' || !id)) return { ok: false, error: 'invalid-session-ids' }
       const archived = ctx.get('workspaceRegistry')?.archivedSessionIds || []
       return { ok: true, value: { items: [...new Set(payload.ids)].map(id => ({ id, archived: archived.includes(id), cleanup: archived.includes(id) ? cleanupStates.get(id) ?? { status: 'unknown' } : { status: 'unknown' } })) } }
+    } },
+    'sessions-archive-progress': { feature: 'sessionManager', handle: async (payload) => {
+      if (typeof payload?.planId !== 'string' || payload.planId === '') return { ok: false, error: 'unknown-archive-plan' }
+      const progress = archiveProgress.get(payload.planId)
+      if (!progress) return { ok: false, error: 'unknown-archive-plan' }
+      return { ok: true, value: { done: progress.done, total: progress.total } }
     } },
     'sessions-unarchive': { feature: 'sessionManager', audit: true, handle: async (payload, rpcEndpoint) => {
       const id = typeof payload?.id === 'string' ? payload.id : ''

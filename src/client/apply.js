@@ -3205,6 +3205,7 @@
         const [archivingId, setArchivingId] = useState('')
         const [unarchivingId, setUnarchivingId] = useState('')
         const [archiveError, setArchiveError] = useState('')
+        const [archiveProgress, setArchiveProgress] = useState(null)
         const [archivePlan, setArchivePlan] = useState(null)
         const [archiveResults, setArchiveResults] = useState([])
         const [archiveAnnouncement, setArchiveAnnouncement] = useState('')
@@ -3612,6 +3613,28 @@
         const executeArchive = async (plan, withoutConfirmation) => {
           setArchiveError('')
           setArchiveResults([])
+          // 批量执行期间轮询宿主进度（单件归档很快，不轮询）；落定即停并清空展示。
+          let progressClosed = true
+          const generationAtStart = archiveGeneration.current
+          const pollProgress = () => {
+            if (progressClosed || archiveGeneration.current !== generationAtStart) return
+            void (async () => {
+              try {
+                const res = await rpcCall('sessions-archive-progress', { planId: plan.planId })
+                if (progressClosed || archiveGeneration.current !== generationAtStart) return
+                if (res?.ok && res.value && Number.isSafeInteger(res.value.done) && Number.isSafeInteger(res.value.total)) {
+                  setArchiveProgress({ done: res.value.done, total: res.value.total })
+                }
+              } catch (_) {}
+              if (progressClosed || archiveGeneration.current !== generationAtStart) return
+              ctx.timer.timeout(pollProgress, 800)
+            })()
+          }
+          if (Array.isArray(plan.sessions) && plan.sessions.length > 1) {
+            progressClosed = false
+            setArchiveProgress({ done: 0, total: plan.sessions.length })
+            pollProgress()
+          }
           let results = null
           try {
             const res = await rpcCall('sessions-archive', withoutConfirmation
@@ -3628,6 +3651,9 @@
           } catch (_) {
             await reconcileArchiveOutcome(plan)
             return
+          } finally {
+            progressClosed = true
+            setArchiveProgress(null)
           }
           if (results !== null) settleArchiveResults(plan, results)
         }
@@ -4748,6 +4774,7 @@
           React.createElement('span', { role: 'status', 'aria-live': 'polite', 'data-testid': 'sessions-archive-announcement', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, archiveAnnouncement),
           archiveError !== '' ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, archiveError + (list?.canUnarchive !== false ? '' : (' · ' + translate('sessions.oneWayHint')))) : null,
           exportError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, exportError) : null,
+          archiveProgress !== null ? React.createElement('p', { 'data-testid': 'sessions-archive-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.progress', { done: archiveProgress.done, total: archiveProgress.total })) : null,
           batchResult !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-result', style: { ...hint, color: 'var(--dsw-alias-state-success-primary)' } }, batchResult) : null,
           batchError !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, batchError) : null,
           // 老宿主提示：仅子代理开启但本次列表没有携带任何 subagent 标志 → 不是真的没有

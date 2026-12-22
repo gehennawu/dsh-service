@@ -175,7 +175,31 @@ test('archive confirmation rejects a changed title without consulting the stale 
   assert.deepEqual(f.calls, [])
 })
 
-test('archive confirmation rejects a changed log even when persistence exposes no revision', async () => {
+test('batch archive reads each log twice, exposes live progress, and clears it when done', async () => {
+  const f = fixture()
+  let reads = 0
+  f.services.sessionQuery.readSession = async () => { reads += 1; return { inheritedEventCount: 0, events: [] } }
+  const gates = { a: null, b: null }
+  f.registry.archiveSession = async (id) => { await new Promise((resolve) => { gates[id] = resolve }) }
+  const plan = await f.invoke('sessions-archive-plan', { ids: ['a', 'b'] })
+  assert.equal(reads, 2, 'plan reads each log once')
+  const executing = f.invoke('sessions-archive', { planId: plan.value.planId })
+  const progressNow = await f.invoke('sessions-archive-progress', { planId: plan.value.planId })
+  assert.deepEqual(progressNow.value, { done: 0, total: 2 })
+  await new Promise((resolve) => setImmediate(resolve))
+  gates.a()
+  await new Promise((resolve) => setImmediate(resolve))
+  const progressHalf = await f.invoke('sessions-archive-progress', { planId: plan.value.planId })
+  assert.equal(progressHalf.value.done, 1, 'progress advances as items settle')
+  gates.b()
+  await new Promise((resolve) => setImmediate(resolve))
+  const result = await executing
+  assert.equal(result.value.results.every((item) => item.archived), true)
+  assert.equal((await f.invoke('sessions-archive-progress', { planId: plan.value.planId })).error, 'unknown-archive-plan', 'progress record is dropped when execution finishes')
+  assert.equal(reads, 4, 'each log is read twice (plan + per-item), not three times')
+})
+
+test('archive one-click submit downgrades a changed log to per-item refusal', async () => {
   const f = fixture({ persistenceListSnapshots: async service => service.listSnapshots() })
   f.services.sessionPersistence = { async listSnapshots() { return [{ header: { id: 'a' } }] } }
   let snapshot = { inheritedEventCount: 0, events: [] }
@@ -183,7 +207,9 @@ test('archive confirmation rejects a changed log even when persistence exposes n
   const plan = await f.invoke('sessions-archive-plan', { ids: ['a'] })
   assert.equal(plan.value.requiresConfirmation, false)
   snapshot = { inheritedEventCount: 0, events: [{ type: 'plugin:worktree/created', seq: 1, ignorable: true, data: { path: '/new', branch: 'topic', baseCommit: 'abc', repositoryRoot: '/repo' } }] }
-  assert.equal((await f.invoke('sessions-archive', { planId: plan.value.planId, withoutConfirmation: true })).error, 'archive-plan-stale')
+  const result = await f.invoke('sessions-archive', { planId: plan.value.planId, withoutConfirmation: true })
+  assert.equal(result.value.results[0].archived, false)
+  assert.equal(result.value.results[0].error, 'archive-confirmation-required', 'a risk appearing after preview must not archive without explicit confirmation')
   assert.deepEqual(f.calls, [])
 })
 
@@ -204,7 +230,9 @@ test('archive confirmation rejects a log change landing between the preview read
   const plan = await f.invoke('sessions-archive-plan', { ids: ['a'] })
   assert.equal(plan.value.sessions[0].worktree, 'none-recorded')
   snapshot = { inheritedEventCount: 0, events: [{ type: 'plugin:worktree/created', seq: 1, ignorable: true, data: { path: '/new', branch: 'topic', baseCommit: 'abc', repositoryRoot: '/repo' } }] }
-  assert.equal((await f.invoke('sessions-archive', { planId: plan.value.planId })).error, 'archive-plan-stale')
+  const revalidated = await f.invoke('sessions-archive', { planId: plan.value.planId })
+  assert.equal(revalidated.value.results[0].archived, false)
+  assert.equal(revalidated.value.results[0].error, 'archive-plan-stale', 'a risk change is caught per item at submit')
   assert.deepEqual(f.calls, [])
 })
 
@@ -223,7 +251,9 @@ test('archive confirmation rechecks identity state and disposal after awaits', a
     return { inheritedEventCount: 0, events: [] }
   }
   const disposedPlan = await disposed.invoke('sessions-archive-plan', { ids: ['a'] })
-  assert.equal((await disposed.invoke('sessions-archive', { planId: disposedPlan.value.planId })).error, 'archive-plan-stale')
+  const disposedResult = await disposed.invoke('sessions-archive', { planId: disposedPlan.value.planId })
+  assert.equal(disposedResult.value.results[0].archived, false)
+  assert.equal(disposedResult.value.results[0].error, 'archive-plan-stale', 'disposal detected during the submit re-read still refuses the archive')
   assert.deepEqual(disposed.calls, [])
 })
 
@@ -277,7 +307,9 @@ test('archive candidate follows strict owned records and is revalidated', async 
   assert.equal(plan.value.sessions[0].worktree, 'candidate')
   assert.deepEqual(plan.value.sessions[0].worktreeCandidate, candidate)
   snapshot.events[3].data = { ...candidate, path: '/changed' }
-  assert.equal((await f.invoke('sessions-archive', { planId: plan.value.planId })).error, 'archive-plan-stale')
+  const strictRevalidated = await f.invoke('sessions-archive', { planId: plan.value.planId })
+  assert.equal(strictRevalidated.value.results[0].archived, false)
+  assert.equal(strictRevalidated.value.results[0].error, 'archive-plan-stale')
   assert.deepEqual(f.calls, [])
   snapshot.events = [record(1, candidate)]
   assert.equal((await f.invoke('sessions-archive-plan', { ids: ['a'] })).value.sessions[0].worktree, 'none-recorded')

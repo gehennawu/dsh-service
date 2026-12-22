@@ -13118,6 +13118,57 @@ test('session manager overview charts filter the list and prune batch selections
   assert.equal(renderer.hasTest('sessions-row-ov-arch'), true, 'total metric cell clears chart filters without touching the scope')
 })
 
+test('session manager batch archive shows live progress while the host executes', async () => {
+  let releaseArchive = null
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-list': (payload) => {
+      const scope = payload?.scope || 'all'
+      if (scope !== 'all') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
+      return { ok: true, value: { available: true, items: [
+        { id: 'pg-a', title: 'Progress A', cwd: '/workspace', createdAt: 3000, live: false, persisted: true, archived: false, bytes: 100 },
+        { id: 'pg-b', title: 'Progress B', cwd: '/workspace', createdAt: 2000, live: false, persisted: true, archived: false, bytes: 200 },
+      ], archivedIds: [], deleted: [] } }
+    },
+    'sessions-archive': (payload) => new Promise((resolve) => {
+      releaseArchive = () => resolve({ ok: true, value: { results: payload.planId.replace('archive:', '').split(',').map(id => ({ id, archived: true, cleanup: { status: 'unknown' } })) } })
+    }),
+    'sessions-archive-progress': (payload) => ({ ok: true, value: { done: 1, total: payload.planId.replace('archive:', '').split(',').length } }),
+  }))
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.flush()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+
+  // 全选两行 → 归档 → 确认模态 → 确认执行（RPC 人为挂起）
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-archive').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-archive-modal'), true)
+  await renderer.findByTestId('sessions-archive-confirm').props.onClick()
+  await renderer.flush()
+
+  // 执行在途：进度行出现并随轮询更新；落定后进度清除、结果摘要出现
+  assert.equal(renderer.hasTest('sessions-archive-progress'), true)
+  const progressNode = renderer.findByTestId('sessions-archive-progress')
+  const progressText = Array.isArray(progressNode.children) ? progressNode.children.join('') : String(progressNode.children)
+  assert.match(progressText, /正在归档 1\/2/)
+  releaseArchive()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-archive-progress'), false, 'progress line clears when execution settles')
+  assert.equal(renderer.hasTest('sessions-tag-archived-pg-a'), true, 'settled archive syncs row archived tags')
+  const announcement = renderer.findByTestId('sessions-archive-announcement')
+  const announcementText = Array.isArray(announcement.children) ? announcement.children.join('') : String(announcement.children)
+  assert.match(announcementText, /2\/2/, 'all-success settles via the live announcement, not a result block')
+})
+
 test('session manager shows a legacy-host hint when the subagent filter finds no flags in the list', async () => {
   const legacyList = {
     available: true,
