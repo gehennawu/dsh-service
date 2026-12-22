@@ -4,20 +4,22 @@
 // 规格与验收：docs/planning/space-cleanup.md。
 
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readdir, readFile, realpath, unlink, rmdir } from 'node:fs/promises'
+import { lstat, opendir, readdir, readFile, realpath, unlink, rmdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve, sep, dirname } from 'node:path'
 import { COMMITTED_RESTORE_PREFIX, RESTORE_PLAN_ID_RE } from './backup-integrity.js'
 import { pluginStorage } from './plugin-storage.js'
 import { scanSystemSpace } from './project-space.js'
+import { createScanControl } from './scan-coordinator.js'
 
 const PLAN_TTL_MS = 5 * 60 * 1000
 const MAX_PLAN_ITEMS = 32
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 const AGE = Object.freeze({ restorePlan: HOUR, cacheFile: DAY, log: 30 * DAY, tmpEntry: DAY, sharedEntry: 7 * DAY, repoCopy: HOUR })
-const WALK_CONCURRENCY = 64
 const PACKAGE_JSON_MAX_BYTES = 64 * 1024
+
+const PASSIVE_CONTROL = createScanControl()
 
 const GROUP_ORDER = ['residue', 'store', 'cache', 'thirdparty', 'tmp']
 const ITEM_GROUP = Object.freeze({
@@ -65,58 +67,146 @@ function isKnownItemId(id) {
   return typeof id === 'string' && (Object.hasOwn(ITEM_GROUP, id) || PRUNE_ID_RE.test(id))
 }
 
-async function canonical(path) {
-  try { return await realpath(path) === resolve(path) } catch { return false }
+async function canonical(path, control = PASSIVE_CONTROL) {
+  control.check()
+  let result = false
+  try { result = await realpath(path) === resolve(path) } catch (_) {}
+  control.check()
+  return result
 }
 
-/** 递归测量：只计常规文件；符号链接既不计也不跟随；不可读条目跳过。返回逐文件记录供删除阶段复核。 */
-async function measureTree(root, strict = false) {
-  const files = []
+// 流式遍历：只计常规文件；符号链接既不计也不跟随；逐批等待在途 stat 结束再抛出首个错误。
+async function walkTree(root, strict, control, onFile) {
   let bytes = 0
-  const queue = [root]
-  while (queue.length) {
-    await Promise.all(queue.splice(-WALK_CONCURRENCY).map(async (path) => {
-      let info
-      try { info = await lstat(path) } catch (error) { if (strict) throw error; return }
-      if (info.isSymbolicLink()) {
-        if (strict) throw new Error('item-changed')
-        return
-      }
-      if (info.isDirectory()) {
-        let entries
-        try { entries = await readdir(path, { withFileTypes: true }) } catch (error) { if (strict) throw error; return }
-        for (const entry of entries) queue.push(join(path, entry.name))
-        return
-      }
-      if (!info.isFile()) { if (strict) throw new Error('item-changed'); return }
-      bytes += info.size
-      files.push({ path, size: info.size, mtimeMs: info.mtimeMs, nlink: info.nlink, ino: info.ino, ctimeMs: info.ctimeMs })
-    }))
+  let count = 0
+  const record = (path, info) => {
+    bytes += info.size
+    count += 1
+    onFile?.(path, info)
   }
-  files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
-  return { bytes, count: files.length, files }
+  const visit = async (directory) => {
+    control.check()
+    let handle
+    try { handle = await opendir(directory) } catch (error) {
+      control.check()
+      if (error?.name === 'AbortError') throw error
+      if (strict) throw error
+      return
+    }
+    try {
+      let batch = []
+      const flush = async () => {
+        if (batch.length === 0) return
+        const entries = batch
+        batch = []
+        for (const entry of entries) await control.step()
+        const settled = await Promise.allSettled(entries.map(async entry => {
+          const path = join(directory, entry.name)
+          return { path, info: await control.stat(path) }
+        }))
+        control.check()
+        const checked = []
+        let failure
+        for (const result of settled) {
+          if (result.status === 'fulfilled') checked.push(result.value)
+          else {
+            const error = result.reason
+            if (error?.name === 'AbortError') failure ??= error
+            else if (strict) failure ??= error
+          }
+        }
+        if (failure !== undefined) throw failure
+        for (const item of checked) {
+          const { path, info } = item
+          if (info.isSymbolicLink()) { if (strict) throw new Error('item-changed'); continue }
+          if (info.isDirectory()) { await visit(path); continue }
+          if (!info.isFile()) { if (strict) throw new Error('item-changed'); continue }
+          record(path, info)
+        }
+      }
+      for (;;) {
+        control.check()
+        const entry = await handle.read()
+        if (entry === null) break
+        batch.push(entry)
+        if (batch.length >= control.concurrency) await flush()
+      }
+      await flush()
+    } finally {
+      await handle.close().catch(() => {})
+    }
+  }
+  await control.step()
+  let rootInfo
+  try { rootInfo = await control.stat(root) } catch (error) {
+    control.check()
+    if (error?.name === 'AbortError') throw error
+    if (strict) throw error
+    return { bytes: 0, count: 0 }
+  }
+  if (!rootInfo.isSymbolicLink()) {
+    if (rootInfo.isDirectory()) await visit(root)
+    else if (rootInfo.isFile()) record(root, rootInfo)
+    else if (strict) throw new Error('item-changed')
+  } else if (strict) throw new Error('item-changed')
+  return { bytes, count }
 }
 
-async function listDirectories(path) {
+/** 只读测量：只计常规文件；符号链接既不计也不跟随；不可读条目跳过。返回逐文件记录供计划/删除阶段复核。 */
+async function measureTree(root, strict = false, budget = null) {
+  const control = budget?.pluginConcurrency ? budget : createScanControl(budget)
+  const files = []
+  const { bytes, count } = await walkTree(root, strict, control, (path, info) => {
+    files.push({ path, size: info.size, mtimeMs: info.mtimeMs, nlink: info.nlink, ino: info.ino, ctimeMs: info.ctimeMs })
+  })
+  files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  return { bytes, count, files }
+}
+
+async function listDirectories(path, control = PASSIVE_CONTROL) {
+  control.check()
   try {
     const entries = await readdir(path, { withFileTypes: true })
-    return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).map((entry) => entry.name).sort()
-  } catch (_) {
+    const names = []
+    for (const entry of entries) {
+      await control.step()
+      if (entry.isDirectory() && !entry.isSymbolicLink()) names.push(entry.name)
+    }
+    return names.sort()
+  } catch (error) {
+    control.check()
+    if (error?.name === 'AbortError') throw error
     return []
   }
 }
 
-async function readRegularFileInfo(path) {
+async function readRegularFileInfoRaw(path, control) {
   try {
-    const info = await lstat(path)
+    const info = await control.stat(path)
     return info.isFile() && !info.isSymbolicLink() ? info : null
-  } catch (_) {
+  } catch (error) {
+    control.check()
+    if (error?.name === 'AbortError') throw error
     return null
   }
 }
 
-async function pathExists(path) {
-  try { await lstat(path); return true } catch (error) { return error.code !== 'ENOENT' }
+async function readRegularFileInfo(path, control = PASSIVE_CONTROL) {
+  await control.step()
+  return readRegularFileInfoRaw(path, control)
+}
+
+async function pathExistsRaw(path, control) {
+  try { await control.stat(path); return true } catch (error) {
+    control.check()
+    if (error?.name === 'AbortError') throw error
+    return error.code !== 'ENOENT'
+  }
+}
+
+async function pathExists(path, control = PASSIVE_CONTROL) {
+  await control.step()
+  return pathExistsRaw(path, control)
 }
 
 /** realpath 后断言 target 仍在 root 下（root 自身不算）；任何一个解析失败都按越界处理。 */
@@ -142,66 +232,81 @@ function displayOf(path, { dshHome, dshHomeLabel, tmpDir }) {
  * @param {(ctx: object, argv: string[]) => Promise<{ exitCode: number, signal: string|null, stdout: string, stderr: string }>} options.runCommandResult 白名单命令执行器。
  * @param {string} options.pluginPackage 本插件包名（/tmp 仓库副本按 package.json.name 内容验证）。
  */
-function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStaging, collectActiveWork, runCommandResult, pluginPackage, now = Date.now, tmpDir = tmpdir(), homeDir = homedir() }) {
+function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStaging, collectActiveWork, runCommandResult, pluginPackage, now = Date.now, tmpDir = tmpdir(), homeDir = homedir(), includeTmp = false }) {
   const dshHomeLabel = resolve(dshHome) === join(homeDir, '.dsh') ? '~/.dsh' : '$DSH_HOME'
   const display = (path) => displayOf(path, { dshHome, dshHomeLabel, tmpDir })
   const plans = new Map()
 
   // ── 各条目扫描：返回内部条目 { id, group, kind, bytes, count, detail, targets|storeDir, allowedRoot, requiresIdle? } ──
 
-  async function scanRestorePlanOrphans() {
+  async function scanRestorePlanOrphans(control = PASSIVE_CONTROL, summaryOnly = false) {
     const backupsDir = join(dshHome, 'backups')
-    if (!await canonical(backupsDir) || await pathExists(join(dshHome, 'dsh-service-restore-journal.json'))) return null
+    if (!await canonical(backupsDir, control) || await pathExists(join(dshHome, 'dsh-service-restore-journal.json'), control)) return null
     const active = activeRestoreStaging()
     const targets = []
+    const directories = new Set()
     let bytes = 0
     let count = 0
     let oldestMs = null
     let entries
-    try { entries = await readdir(backupsDir, { withFileTypes: true }) } catch (_) { return null }
+    try { entries = await readdir(backupsDir, { withFileTypes: true }) } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; return null }
     for (const entry of entries) {
+      await control.step()
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue
       const match = /^\.restore-(plan)-(.+)$/.exec(entry.name)
       if (match === null || !RESTORE_PLAN_ID_RE.test(match[2])) continue
       const dir = join(backupsDir, entry.name)
       if (active.has(dir)) continue
-      if (await pathExists(join(backupsDir, `.restore-rollback-${match[2]}`))) continue
-      if (await pathExists(join(dshHome, `${COMMITTED_RESTORE_PREFIX}${match[2]}`))) continue
-      const dirInfo = await lstat(dir).catch(() => null)
+      if (await pathExists(join(backupsDir, `.restore-rollback-${match[2]}`), control)) continue
+      if (await pathExists(join(dshHome, `${COMMITTED_RESTORE_PREFIX}${match[2]}`), control)) continue
+      let dirInfo = null
+      try { dirInfo = await control.stat(dir) } catch (error) { control.check(); if (error?.name === 'AbortError') throw error }
       if (dirInfo === null || dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) continue
       if (now() - dirInfo.mtimeMs < AGE.restorePlan) continue
-      const measured = await measureTree(dir)
+      let measured
+      if (summaryOnly) {
+        measured = await walkTree(dir, false, control, (filePath) => {
+          directories.add(filePath.slice(backupsDir.length + 1).split(sep)[0])
+        })
+      } else {
+        measured = await measureTree(dir, false, control)
+      }
       bytes += measured.bytes
       count += measured.count
       oldestMs = oldestMs === null ? dirInfo.mtimeMs : Math.min(oldestMs, dirInfo.mtimeMs)
-      for (const file of measured.files) targets.push({ path: file.path, kind: 'file', size: file.size })
+      if (!summaryOnly) for (const file of measured.files) targets.push({ path: file.path, kind: 'file', size: file.size })
     }
-    if (targets.length === 0) return null
+    if (count === 0) return null
     return {
-      id: 'restore-plan-orphans', group: 'residue', kind: 'files', bytes, count, targets, allowedRoot: dshHome,
-      detail: { displayPath: display(backupsDir), directories: new Set(targets.map(t => t.path.slice(backupsDir.length + 1).split(sep)[0])).size, oldestAgeHours: Math.max(0, Math.floor((now() - oldestMs) / HOUR)) },
+      id: 'restore-plan-orphans', group: 'residue', kind: 'files', bytes, count, targets, allowedRoot: dshHome, pathHint: backupsDir,
+      detail: { displayPath: display(backupsDir), directories: summaryOnly ? directories.size : new Set(targets.map(t => t.path.slice(backupsDir.length + 1).split(sep)[0])).size, oldestAgeHours: Math.max(0, Math.floor((now() - oldestMs) / HOUR)) },
     }
   }
 
-  async function scanProjcache() {
+  async function scanProjcache(control = PASSIVE_CONTROL) {
     const projcacheDir = join(dshHome, PROJCACHE_DIR)
     const sessionsDir = join(dshHome, 'sessions')
-    if (!await canonical(projcacheDir) || !await canonical(sessionsDir)) return null
+    if (!await canonical(projcacheDir, control) || !await canonical(sessionsDir, control)) return null
     let files
-    try { files = await readdir(projcacheDir, { withFileTypes: true }) } catch (_) { return null }
+    try { files = await readdir(projcacheDir, { withFileTypes: true }) } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; return null }
     const live = new Set()
     try {
       for (const workspace of await readdir(sessionsDir, { withFileTypes: true })) {
+        await control.step()
         if (workspace.isSymbolicLink()) return null
         if (!workspace.isDirectory()) continue
-        for (const name of await readdir(join(sessionsDir, workspace.name))) live.add(name)
+        for (const name of await readdir(join(sessionsDir, workspace.name))) {
+          await control.step()
+          live.add(name)
+        }
       }
-    } catch { return null }
+    } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; return null }
     const all = []
     const orphans = []
     for (const entry of files) {
+      await control.step()
       if (!entry.isFile() || !/^[a-zA-Z0-9-]+\.json$/.test(entry.name)) continue
-      const info = await readRegularFileInfo(join(projcacheDir, entry.name))
+      const info = await readRegularFileInfoRaw(join(projcacheDir, entry.name), control)
       if (info === null) continue
       const record = { path: join(projcacheDir, entry.name), kind: 'file', size: info.size }
       all.push(record)
@@ -221,32 +326,35 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     }
   }
 
-  async function scanModelsdev() {
+  async function scanModelsdev(control = PASSIVE_CONTROL) {
     const path = join(dshHome, 'dsh-service-modelsdev.json')
-    const info = await readRegularFileInfo(path)
+    const info = await readRegularFileInfo(path, control)
     if (info === null) return null
     return { id: 'modelsdev-cache', group: 'residue', kind: 'files', bytes: info.size, count: 1, targets: [{ path, kind: 'file', size: info.size }], allowedRoot: dshHome, detail: { displayPath: display(path) } }
   }
 
-  async function scanDshCache() {
+  async function scanDshCache(control = PASSIVE_CONTROL) {
     const cacheDir = join(dshHome, 'cache', 'attachments', 'request-images')
-    if (!await canonical(cacheDir)) return null
-    const measured = await measureTree(cacheDir)
-    const targets = measured.files.filter((file) => now() - file.mtimeMs >= AGE.cacheFile).map((file) => ({ path: file.path, kind: 'file', size: file.size }))
+    if (!await canonical(cacheDir, control)) return null
+    const targets = []
+    const measured = await walkTree(cacheDir, false, control, (path, file) => {
+      if (now() - file.mtimeMs >= AGE.cacheFile) targets.push({ path, kind: 'file', size: file.size })
+    })
     if (targets.length === 0) return null
     const bytes = targets.reduce((sum, item) => sum + item.size, 0)
     return { id: 'dsh-cache', group: 'residue', kind: 'files', bytes, count: targets.length, targets, allowedRoot: dshHome, detail: { displayPath: display(cacheDir), skipped: measured.count - targets.length } }
   }
 
-  async function scanStartupLogs() {
+  async function scanStartupLogs(control = PASSIVE_CONTROL) {
     const logsDir = join(dshHome, 'logs')
-    if (!await canonical(logsDir)) return null
+    if (!await canonical(logsDir, control)) return null
     let entries
-    try { entries = await readdir(logsDir, { withFileTypes: true }) } catch (_) { return null }
+    try { entries = await readdir(logsDir, { withFileTypes: true }) } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; return null }
     const targets = []
     for (const entry of entries) {
+      await control.step()
       if (!entry.isFile() || !/^startup-.*\.log$/.test(entry.name)) continue
-      const info = await readRegularFileInfo(join(logsDir, entry.name))
+      const info = await readRegularFileInfoRaw(join(logsDir, entry.name), control)
       if (info === null || now() - info.mtimeMs < AGE.log) continue
       targets.push({ path: join(logsDir, entry.name), kind: 'file', size: info.size })
     }
@@ -255,23 +363,25 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     return { id: 'startup-logs', group: 'residue', kind: 'files', bytes, count: targets.length, targets, allowedRoot: dshHome, detail: { displayPath: display(logsDir), retentionDays: AGE.log / DAY } }
   }
 
-  async function profileDirectories() {
+  async function profileDirectories(control = PASSIVE_CONTROL) {
     const root = join(dshHome, 'profiles')
-    return await canonical(root) ? (await listDirectories(root)).filter(name => name !== 'node_modules') : []
+    return await canonical(root, control) ? (await listDirectories(root, control)).filter(name => name !== 'node_modules') : []
   }
 
-  async function scanPluginManagerLogs(warnings) {
+  async function scanPluginManagerLogs(warnings, control = PASSIVE_CONTROL) {
     const targets = []
     let profileCount = 0
-    for (const profile of await profileDirectories()) {
+    for (const profile of await profileDirectories(control)) {
       const managerDir = join(dshHome, 'profiles', profile, '.plugin-manager')
-      if (!await canonical(managerDir)) continue
-      if (await pathExists(join(managerDir, 'run.json'))) {
+      if (!await canonical(managerDir, control)) continue
+      if (await pathExists(join(managerDir, 'run.json'), control)) {
         warnings.push({ code: 'profile-busy', profile })
         continue
       }
-      const measured = await measureTree(join(managerDir, 'logs'))
-      const stale = measured.files.filter((file) => now() - file.mtimeMs >= AGE.log).map((file) => ({ path: file.path, kind: 'file', size: file.size }))
+      const stale = []
+      await walkTree(join(managerDir, 'logs'), false, control, (path, file) => {
+        if (now() - file.mtimeMs >= AGE.log) stale.push({ path, kind: 'file', size: file.size })
+      })
       if (stale.length === 0) continue
       profileCount += 1
       targets.push(...stale)
@@ -282,20 +392,20 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
   }
 
   /** store 事实源：各 profile 的 node_modules/.modules.yaml（pnpm 写入的 JSON）；解析失败只告警不猜。 */
-  async function discoverStores(warnings) {
+  async function discoverStores(warnings, control = PASSIVE_CONTROL) {
     const stores = new Map()
-    for (const profile of await profileDirectories()) {
+    for (const profile of await profileDirectories(control)) {
       const modulesFile = join(dshHome, 'profiles', profile, 'node_modules', '.modules.yaml')
-      if (!await canonical(modulesFile) || !await readRegularFileInfo(modulesFile)) continue
+      if (!await canonical(modulesFile, control) || !await readRegularFileInfo(modulesFile, control)) continue
       let raw
-      try { raw = await readFile(modulesFile, 'utf8') } catch (_) { continue }
+      try { raw = await readFile(modulesFile, 'utf8'); control.check() } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; continue }
       let parsed
       try { parsed = JSON.parse(raw) } catch (_) {
         warnings.push({ code: 'store-unreadable', profile })
         continue
       }
       const storeDir = typeof parsed?.storeDir === 'string' && resolve(parsed.storeDir) === parsed.storeDir ? parsed.storeDir : null
-      if (storeDir !== join(dshHome, '.pnpm-store', 'v11') || !await canonical(storeDir) || !await canonical(join(storeDir, 'files'))) {
+      if (storeDir !== join(dshHome, '.pnpm-store', 'v11') || !await canonical(storeDir, control) || !await canonical(join(storeDir, 'files'), control)) {
         warnings.push({ code: 'store-unreadable', profile })
         continue
       }
@@ -305,11 +415,13 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     return [...stores.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([storeDir, profiles], index) => ({ storeDir, profiles, index }))
   }
 
-  async function scanStores(warnings) {
+  async function scanStores(warnings, control = PASSIVE_CONTROL, summaryOnly = false) {
     const items = []
-    for (const store of await discoverStores(warnings)) {
+    for (const store of await discoverStores(warnings, control)) {
       let reclaim
-      try { reclaim = await measureStoreReclaim(store.storeDir) } catch {
+      try { reclaim = await measureStoreReclaim(store.storeDir, control, summaryOnly) } catch (error) {
+        control.check()
+        if (error?.name === 'AbortError') throw error
         warnings.push({ code: 'store-unreadable', profile: store.profiles.join(', ') })
         continue
       }
@@ -334,45 +446,72 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
   }
 
   /** pnpm 同一裁决规则：`files/` 下 nlink==1 的文件是孤儿（pnpm 的 prune() 原样 unlink）；`tmp/` 整目录计入。 */
-  async function measureStoreReclaim(storeDir) {
-    if (!await canonical(storeDir)) throw new Error('item-changed')
-    for (const entry of await readdir(storeDir, { withFileTypes: true })) {
+  async function measureStoreReclaim(storeDir, control = PASSIVE_CONTROL, summaryOnly = false) {
+    if (!await canonical(storeDir, control)) throw new Error('item-changed')
+    let entries
+    try { entries = await readdir(storeDir, { withFileTypes: true }) } catch (error) { control.check(); throw error }
+    for (const entry of entries) {
+      await control.step()
       if (entry.isSymbolicLink() || entry.name === 'links') throw new Error('item-changed')
     }
-    const files = await measureTree(join(storeDir, 'files'), true)
+    const filesDir = join(storeDir, 'files')
     const tmpPath = join(storeDir, 'tmp')
-    const tmp = await pathExists(tmpPath) ? await measureTree(tmpPath, true) : { bytes: 0, count: 0, files: [] }
-    const signature = createHash('sha256').update(JSON.stringify([files.files, tmp.files])).digest('hex')
-    const orphanFiles = files.files.filter((file) => file.nlink === 1)
-    const orphanBytes = orphanFiles.reduce((sum, file) => sum + file.size, 0)
-    return { signature, orphanBytes, orphanFiles: orphanFiles.length, referencedBytes: files.bytes - orphanBytes, tmpBytes: tmp.bytes, count: orphanFiles.length + tmp.count }
+    let orphanBytes = 0
+    let orphanFiles = 0
+    if (summaryOnly) {
+      const files = await walkTree(filesDir, true, control, (_path, file) => {
+        if (file.nlink === 1) { orphanBytes += file.size; orphanFiles += 1 }
+      })
+      const tmp = await pathExists(tmpPath, control) ? await walkTree(tmpPath, true, control) : { bytes: 0, count: 0 }
+      return { orphanBytes, orphanFiles, referencedBytes: files.bytes - orphanBytes, tmpBytes: tmp.bytes, count: orphanFiles + tmp.count }
+    }
+    const fileRecords = []
+    const files = await walkTree(filesDir, true, control, (path, file) => {
+      fileRecords.push({ path, size: file.size, mtimeMs: file.mtimeMs, nlink: file.nlink, ino: file.ino, ctimeMs: file.ctimeMs })
+      if (file.nlink === 1) { orphanBytes += file.size; orphanFiles += 1 }
+    })
+    const tmpRecords = []
+    const tmp = await pathExists(tmpPath, control)
+      ? await walkTree(tmpPath, true, control, (path, file) => tmpRecords.push({ path, size: file.size, mtimeMs: file.mtimeMs, nlink: file.nlink, ino: file.ino, ctimeMs: file.ctimeMs }))
+      : { bytes: 0, count: 0 }
+    const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+    fileRecords.sort(byPath)
+    tmpRecords.sort(byPath)
+    const signature = createHash('sha256').update(JSON.stringify([fileRecords, tmpRecords])).digest('hex')
+    return { signature, orphanBytes, orphanFiles, referencedBytes: files.bytes - orphanBytes, tmpBytes: tmp.bytes, count: orphanFiles + tmp.count }
   }
 
-  async function scanMarket() {
+  async function scanMarket(control = PASSIVE_CONTROL) {
     const items = []
     const servedDir = join(dshHome, 'dsh-market', 'catalog-served', 'v1')
-    const servedInfo = await lstat(servedDir).catch(() => null)
-    if (servedInfo?.isDirectory() && await canonical(servedDir)) {
+    await control.step()
+    const servedInfo = await control.stat(servedDir).catch(error => { control.check(); if (error?.name === 'AbortError') throw error; return null })
+    if (servedInfo?.isDirectory() && await canonical(servedDir, control)) {
       const targets = []
-      for (const name of await readdir(servedDir)) {
+      let names
+      try { names = await readdir(servedDir) } catch (error) { control.check(); throw error }
+      for (const name of names) {
+        await control.step()
         if (!/^[a-f0-9]{16}\.json$/.test(name)) continue
         const path = join(servedDir, name)
-        const info = await readRegularFileInfo(path)
+        const info = await readRegularFileInfoRaw(path, control)
         if (info) targets.push({ path, kind: 'file', size: info.size })
       }
       if (targets.length) items.push({ id: 'market-catalog-served', group: 'thirdparty', kind: 'files', bytes: targets.reduce((n, t) => n + t.size, 0), count: targets.length, targets, allowedRoot: dshHome, detail: { displayPath: display(servedDir), plugin: 'dshmarket' } })
     }
     const legacy = []
     const logs = []
-    for (const profile of await profileDirectories()) {
+    for (const profile of await profileDirectories(control)) {
       const marketDir = join(dshHome, 'profiles', profile, '.dsh-market')
-      if (!await canonical(marketDir)) continue
+      if (!await canonical(marketDir, control)) continue
       for (const name of MARKET_DISCOVERY_FILES) {
-        const info = await readRegularFileInfo(join(marketDir, name))
+        await control.step()
+        const info = await readRegularFileInfoRaw(join(marketDir, name), control)
         if (info !== null) legacy.push({ path: join(marketDir, name), kind: 'file', size: info.size })
       }
       for (const name of MARKET_LOG_FILES) {
-        const info = await readRegularFileInfo(join(marketDir, name))
+        await control.step()
+        const info = await readRegularFileInfoRaw(join(marketDir, name), control)
         if (info !== null) logs.push({ path: join(marketDir, name), kind: 'file', size: info.size })
       }
     }
@@ -382,27 +521,35 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     return items
   }
 
-  async function scanTmp() {
+  async function scanTmp(control = PASSIVE_CONTROL) {
     let entries
-    try { entries = await readdir(tmpDir, { withFileTypes: true }) } catch (_) { return { copies: null, residue: null } }
+    try { entries = await readdir(tmpDir, { withFileTypes: true }) } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; return { copies: null, residue: null } }
     const excluded = new Set()
     for (const candidate of [loadedPluginDir, process.cwd()]) {
-      try { excluded.add(await realpath(candidate)) } catch (_) {}
+      try {
+        const real = await realpath(candidate)
+        control.check()
+        excluded.add(real)
+      } catch (error) { control.check(); if (error?.name === 'AbortError') throw error }
     }
     const copies = []
     const residue = []
     for (const entry of entries) {
+      await control.step()
       const path = join(tmpDir, entry.name)
       const isDir = entry.isDirectory() && !entry.isSymbolicLink()
       const isFile = entry.isFile() && !entry.isSymbolicLink()
       if (isDir) {
         // 仓库副本按内容验证：顶层 package.json.name 必须等于本插件包名；不按前缀猜。
-        const name = await readPackageName(path)
+        const name = await readPackageName(path, control)
         if (name === pluginPackage) {
           let real
-          try { real = await realpath(path) } catch (_) { continue }
+          try {
+            real = await realpath(path)
+            control.check()
+          } catch (error) { control.check(); if (error?.name === 'AbortError') throw error; continue }
           if (excluded.has(real)) continue
-          const info = await lstat(path).catch(() => null)
+          const info = await control.stat(path).catch(error => { control.check(); if (error?.name === 'AbortError') throw error; return null })
           if (info === null || now() - info.mtimeMs < AGE.repoCopy) continue
           copies.push(path)
           continue
@@ -410,47 +557,52 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
       }
       const dirRule = isDir ? TMP_DIR_PATTERNS.find(([pattern]) => pattern.test(entry.name)) : undefined
       if (dirRule !== undefined) {
-        const info = await lstat(path).catch(() => null)
+        const info = await control.stat(path).catch(error => { control.check(); if (error?.name === 'AbortError') throw error; return null })
         if (info !== null && now() - info.mtimeMs >= AGE[dirRule[2]]) residue.push({ path, kind: 'dir' })
         continue
       }
       if (entry.name === SHARED_VERIFY_DIR && isDir) {
-        const measured = await measureTree(path)
-        for (const file of measured.files) {
-          if (now() - file.mtimeMs >= AGE.sharedEntry) residue.push({ path: file.path, kind: 'file' })
-        }
+        await walkTree(path, false, control, (filePath, file) => {
+          if (now() - file.mtimeMs >= AGE.sharedEntry) residue.push({ path: filePath, kind: 'file' })
+        })
         continue
       }
       if (isFile && TMP_FILE_PATTERNS.some(([pattern]) => pattern.test(entry.name))) {
-        const info = await lstat(path).catch(() => null)
+        const info = await control.stat(path).catch(error => { control.check(); if (error?.name === 'AbortError') throw error; return null })
         if (info !== null && now() - info.mtimeMs >= AGE.tmpEntry) residue.push({ path, kind: 'file' })
       }
     }
     return { copies: copies.length === 0 ? null : copies, residue: residue.length === 0 ? null : residue }
   }
 
-  async function readPackageName(dir) {
+  async function readPackageName(dir, control = PASSIVE_CONTROL) {
     try {
       const file = join(dir, 'package.json')
-      const info = await lstat(file)
+      await control.step()
+      const info = await control.stat(file)
       if (!info.isFile() || info.size > PACKAGE_JSON_MAX_BYTES) return null
-      return JSON.parse(await readFile(file, 'utf8'))?.name ?? null
-    } catch (_) {
+      const name = JSON.parse(await readFile(file, 'utf8'))?.name ?? null
+      control.check()
+      return name
+    } catch (error) {
+      control.check()
+      if (error?.name === 'AbortError') throw error
       return null
     }
   }
 
-  async function measureTargets(targets) {
+  async function measureTargets(targets, control = PASSIVE_CONTROL) {
     let bytes = 0
     let count = 0
     for (const target of targets) {
       if (target.kind === 'file') {
-        const info = await lstat(target.path).catch(() => null)
+        await control.step()
+        const info = await control.stat(target.path).catch(error => { control.check(); if (error?.name === 'AbortError') throw error; return null })
         if (info === null || !info.isFile() || info.isSymbolicLink()) continue
         bytes += info.size
         count += 1
       } else {
-        const measured = await measureTree(target.path)
+        const measured = await walkTree(target.path, false, control)
         bytes += measured.bytes
         count += measured.count
       }
@@ -458,54 +610,56 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     return { bytes, count }
   }
 
-  async function scanInternal(includeTmp = true) {
+  async function scanInternal(includeTmp = true, control = PASSIVE_CONTROL, summaryOnly = false) {
+    control.check()
     const warnings = []
     const items = []
     const push = (item) => { if (item !== null) items.push(item) }
-    push(await scanRestorePlanOrphans())
-    const projcache = await scanProjcache()
+    push(await scanRestorePlanOrphans(control, summaryOnly))
+    const projcache = await scanProjcache(control)
     if (projcache !== null) {
       push(projcache.orphan)
       push(projcache.all)
     }
-    push(await scanModelsdev())
-    push(await scanDshCache())
-    push(await scanStartupLogs())
-    push(await scanPluginManagerLogs(warnings))
-    for (const item of await scanStores(warnings)) items.push(item)
-    for (const item of await scanMarket()) items.push(item)
-    const tmp = includeTmp ? await scanTmp() : { copies: null, residue: null }
+    push(await scanModelsdev(control))
+    push(await scanDshCache(control))
+    push(await scanStartupLogs(control))
+    push(await scanPluginManagerLogs(warnings, control))
+    for (const item of await scanStores(warnings, control, summaryOnly)) items.push(item)
+    for (const item of await scanMarket(control)) items.push(item)
+    const tmp = includeTmp ? await scanTmp(control) : { copies: null, residue: null }
     if (tmp.copies !== null) {
       const targets = tmp.copies.map((path) => ({ path, kind: 'dir' }))
-      const measured = await measureTargets(targets)
+      const measured = await measureTargets(targets, control)
       push({ id: 'tmp-repo-copies', group: 'tmp', kind: 'files', bytes: measured.bytes, count: measured.count, targets, allowedRoot: tmpDir, detail: { displayPath: display(tmpDir), directories: targets.length } })
     }
     if (tmp.residue !== null) {
-      const measured = await measureTargets(tmp.residue)
+      const measured = await measureTargets(tmp.residue, control)
       push({ id: 'tmp-script-residue', group: 'tmp', kind: 'files', bytes: measured.bytes, count: measured.count, targets: tmp.residue, allowedRoot: tmpDir, detail: { displayPath: display(tmpDir), entries: tmp.residue.length } })
     }
     items.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || Object.keys(ITEM_GROUP).indexOf(a.id.replace(/:\d+$/, '')) - Object.keys(ITEM_GROUP).indexOf(b.id.replace(/:\d+$/, '')))
     // 可用性在扫描期先给一次（例如正在安装插件），计划期再按同一规则重判。
     for (const item of items) {
-      const reason = await unavailableReason(item, warnings)
+      const reason = await unavailableReason(item, warnings, control)
       if (reason !== null) { item.available = false; item.unavailableReason = reason }
     }
     return { items, warnings }
   }
 
-  async function unavailableReason(item, warnings) {
+  async function unavailableReason(item, warnings, control = PASSIVE_CONTROL) {
+    control.check()
     if (item.group === 'tmp') return 'scan-only'
     if (item.requiresIdle === true && collectActiveWork(ctx).hasActive) return 'active-work'
     if (item.kind === 'pnpm-prune') {
       if (collectActiveWork(ctx).hasActive) return 'active-work'
       // 首次安装时可能还没有 .modules.yaml，保守检查所有 profile。
-      for (const profile of await profileDirectories()) {
-        if (await pathExists(join(dshHome, 'profiles', profile, '.plugin-manager', 'run.json'))) {
+      for (const profile of await profileDirectories(control)) {
+        if (await pathExists(join(dshHome, 'profiles', profile, '.plugin-manager', 'run.json'), control)) {
           warnings.push({ code: 'profile-busy', profile })
           return 'plugin-operation-running'
         }
       }
-      if (await resolvePnpm() === null) return 'pnpm-missing'
+      if (await resolvePnpm() === null) { control.check(); return 'pnpm-missing' }
     }
     return null
   }
@@ -518,7 +672,7 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
 
   function publicItem(item) {
     const { id, group, kind, bytes, count, detail, available, unavailableReason } = item
-    const path = item.storeDir ?? item.targets?.[0]?.path
+    const path = item.storeDir ?? item.targets?.[0]?.path ?? item.pathHint
     const inHome = typeof path === 'string' && path.startsWith(dshHome + sep) && group !== 'tmp'
     const folder = inHome ? path.slice(dshHome.length + 1).split(sep)[0] : null
     return { id, group, kind, bytes, count, detail, folder, available: available !== false, ...(unavailableReason !== undefined ? { unavailableReason } : {}) }
@@ -526,15 +680,30 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
 
   const lifecycle = new AbortController()
   let scanning
-  async function collectScan() {
+  async function collectScan(budget) {
+    const control = createScanControl(budget, lifecycle.signal)
     const scannedAt = new Date(now()).toISOString()
-    const [{ items, warnings }, system] = await Promise.all([scanInternal(), scanSystemSpace(dshHome, lifecycle.signal).catch(() => null)])
-    const plugins = await pluginStorage(dshHome, await profileDirectories(), items, homeDir)
+    let system = null
+    try { system = await scanSystemSpace(dshHome, control.signal, { budget: control }) } catch (error) {
+      control.check()
+      if (error?.name === 'AbortError') throw error
+    }
+    const { items, warnings } = await scanInternal(includeTmp, control, true)
+    const plugins = await pluginStorage(dshHome, await profileDirectories(control), items, homeDir, control)
     return { scannedAt, items: items.map(publicItem), warnings, plugins, system }
   }
-  function scan() {
-    scanning ??= collectScan().finally(() => { scanning = null })
+  function scan(budget) {
+    scanning ??= collectScan(budget).finally(() => { scanning = null })
     return scanning
+  }
+
+  async function isBusy() {
+    if (activeRestoreStaging().size > 0) return true
+    if (await pathExists(join(dshHome, 'dsh-service-restore-journal.json'))) return true
+    for (const profile of await profileDirectories()) {
+      if (await pathExists(join(dshHome, 'profiles', profile, '.plugin-manager', 'run.json'))) return true
+    }
+    return false
   }
 
   function validateIds(payload) {
@@ -679,7 +848,7 @@ function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStagin
     committing = true
     try { return await commit(payload) } finally { committing = false }
   }
-  return { scan, plan, commit: serializedCommit, dispose }
+  return { scan, plan, commit: serializedCommit, dispose, isBusy }
 }
 
 export { AGE, GROUP_ORDER, ITEM_GROUP, MAX_PLAN_ITEMS, PLAN_TTL_MS, PRUNE_ID_RE, TMP_DIR_PATTERNS, TMP_FILE_PATTERNS, createSpaceCleanup, isKnownItemId, measureTree }

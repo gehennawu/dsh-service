@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -416,4 +416,175 @@ test('unavailable workspace registry and symlinked registered roots fail closed'
   const none = await noRegistry['project-folders'].handle({})
   assert.deepEqual(none.value.folders, [])
   assert.equal(none.value.partial, true)
+})
+
+test('project scans acquire one coordinator budget, use its step/stat hooks and release once', async (t) => {
+  const root = await tempRoot(t)
+  await writeFile(join(root, 'a.txt'), 'a')
+  await writeFile(join(root, 'b.txt'), 'b')
+  let current = null
+  const acquires = []
+  let steps = 0
+  let stats = 0
+  let releases = 0
+  const coordinator = {
+    acquire(kind) {
+      acquires.push(kind)
+      if (current) return null
+      const controller = new AbortController()
+      const budget = {
+        signal: controller.signal,
+        async step() { steps += 1 },
+        async stat(path) { stats += 1; return lstat(path) },
+        cancel() { controller.abort(new Error('scan-cancelled')) },
+        release() { releases += 1; if (current === budget) current = null },
+      }
+      current = budget
+      return budget
+    },
+  }
+  const routes = makeRoutes(t, [{ id: 'ws-1', path: root, title: 'Hooks' }], undefined, { coordinator })
+  const token = (await routes['project-folders'].handle({})).value.folders[0].id
+  const invalid = await routes['project-start'].handle({ id: 'not-a-token' })
+  assert.equal(invalid.error.message, 'project-folder-unknown')
+  assert.deepEqual(acquires, [])
+
+  const started = await routes['project-start'].handle({ id: token })
+  assert.equal(started.ok, true)
+  assert.deepEqual(acquires, ['project'])
+  const status = await waitDone(routes, started.value.jobId)
+  assert.equal(status.state, 'done')
+  assert.equal(steps, 2)
+  assert.ok(stats >= 2)
+  assert.equal(releases, 1)
+})
+
+test('project scan reports project-busy while a budget is active and cancels without early release', async (t) => {
+  const root = await tempRoot(t)
+  await writeFile(join(root, 'a.txt'), 'a')
+  let current = null
+  let releases = 0
+  let releaseDone
+  const released = new Promise((resolve) => { releaseDone = resolve })
+  let startedStep
+  const stepStarted = new Promise((resolve) => { startedStep = resolve })
+  let openGate
+  const gate = new Promise((resolve) => { openGate = resolve })
+  const coordinator = {
+    acquire() {
+      if (current) return null
+      const controller = new AbortController()
+      const budget = {
+        signal: controller.signal,
+        async step() {
+          startedStep()
+          await gate
+          controller.signal.throwIfAborted()
+        },
+        async stat(path) { return lstat(path) },
+        cancel() { controller.abort(new Error('scan-cancelled')) },
+        release() { releases += 1; if (current === budget) current = null; releaseDone() },
+      }
+      current = budget
+      return budget
+    },
+  }
+  const routes = makeRoutes(t, [{ id: 'ws-1', path: root, title: 'Cancel' }], undefined, { coordinator })
+  const token = (await routes['project-folders'].handle({})).value.folders[0].id
+  const first = await routes['project-start'].handle({ id: token })
+  assert.equal(first.ok, true)
+  await stepStarted
+  const busy = await routes['project-start'].handle({ id: token })
+  assert.equal(busy.ok, false)
+  assert.equal(busy.error.message, 'project-busy')
+  const cancelled = await routes['project-cancel'].handle({ jobId: first.value.jobId })
+  assert.equal(cancelled.ok, true)
+  assert.equal(releases, 0, 'cancelling must not release the slot before the walker exits')
+  openGate()
+  await released
+  const status = await waitDone(routes, first.value.jobId)
+  assert.equal(status.state, 'cancelled')
+  assert.equal(releases, 1)
+})
+
+test('project scan marks coordinator timeout and entry-limit failures with their error codes', async (t) => {
+  for (const reason of ['scan-timeout', 'scan-limit']) {
+    const root = await tempRoot(t, `dsh-project-${reason}-`)
+    await writeFile(join(root, 'a.txt'), 'a')
+    let releases = 0
+    const coordinator = {
+      acquire() {
+        const controller = new AbortController()
+        return {
+          signal: controller.signal,
+          async step() { controller.abort(new Error(reason)); controller.signal.throwIfAborted() },
+          async stat(path) { return lstat(path) },
+          cancel() { controller.abort(new Error('scan-cancelled')) },
+          release() { releases += 1 },
+        }
+      },
+    }
+    const routes = makeRoutes(t, [{ id: 'ws-1', path: root, title: 'Timeout' }], undefined, { coordinator })
+    const token = (await routes['project-folders'].handle({})).value.folders[0].id
+    const started = await routes['project-start'].handle({ id: token })
+    const status = await waitDone(routes, started.value.jobId)
+    assert.equal(status.state, 'failed')
+    assert.equal(status.error, reason)
+    assert.equal(status.report, undefined)
+    assert.equal(releases, 1)
+  }
+})
+
+test('project routes retain only the latest two completed reports', async (t) => {
+  const root = await tempRoot(t)
+  await writeFile(join(root, 'a.txt'), 'a')
+  const routes = makeRoutes(t, [{ id: 'ws-1', path: root, title: 'Reports' }])
+  const token = (await routes['project-folders'].handle({})).value.folders[0].id
+  const ids = []
+  for (let i = 0; i < 3; i += 1) {
+    const started = await routes['project-start'].handle({ id: token })
+    assert.equal(started.ok, true)
+    const status = await waitDone(routes, started.value.jobId)
+    assert.equal(status.state, 'done')
+    ids.push(started.value.jobId)
+  }
+  assert.equal((await routes['project-status'].handle({ jobId: ids[0] })).error.message, 'project-job-unknown')
+  assert.equal((await routes['project-status'].handle({ jobId: ids[1] })).value.state, 'done')
+  assert.equal((await routes['project-status'].handle({ jobId: ids[2] })).value.state, 'done')
+})
+
+test('system scan accepts a supplied budget and uses its step/stat hooks', async (t) => {
+  const home = await tempRoot(t, 'dsh-system-budget-hooks-')
+  await writeFile(join(home, 'file.txt'), 'x')
+  let steps = 0
+  let stats = 0
+  const controller = new AbortController()
+  const budget = {
+    signal: controller.signal,
+    async step() { steps += 1 },
+    async stat(path) { stats += 1; return lstat(path) },
+    cancel() { controller.abort(new Error('scan-cancelled')) },
+    release() {},
+  }
+  const report = await scanSystemSpace(home, undefined, { budget })
+  assert.equal(report.files, 1)
+  assert.equal(report.bytes, 1)
+  assert.equal(steps, 1)
+  assert.ok(stats >= 2)
+})
+
+test('system scan propagates coordinator timeout and cancellation', async (t) => {
+  const home = await tempRoot(t, 'dsh-system-budget-abort-')
+  await writeFile(join(home, 'file.txt'), 'x')
+  for (const reason of ['scan-timeout', 'scan-cancelled', 'scan-limit']) {
+    const controller = new AbortController()
+    const budget = {
+      signal: controller.signal,
+      async step() { controller.abort(new Error(reason)); controller.signal.throwIfAborted() },
+      async stat(path) { return lstat(path) },
+      cancel() { controller.abort(new Error('scan-cancelled')) },
+      release() {},
+    }
+    await assert.rejects(() => scanSystemSpace(home, undefined, { budget }), (error) => error.message === reason)
+  }
 })

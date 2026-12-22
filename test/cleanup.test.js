@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -27,7 +27,7 @@ const itemById = (items, id) => items.find((item) => item.id === id)
 
 // ── 直接构造夹具：扫描/计划/提交的纯逻辑面 ──
 
-function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new Set(), spawn } = {}) {
+function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new Set(), spawn, includeTmp = false } = {}) {
   const calls = []
   const ctx = createStrictContext({
     services: {
@@ -54,6 +54,7 @@ function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new 
     },
     pluginPackage: PLUGIN_PACKAGE,
     tmpDir,
+    includeTmp,
   })
   return { spaceCleanup, calls }
 }
@@ -205,7 +206,7 @@ test('cleanup scan is read-only and lists only whitelisted entries with correct 
   const { tmpDir, copy, svc, svcIso, chain, shared } = await seedTmp(t, dshHome)
   await writeFile(join(busyProfile, '.plugin-manager', 'run.json'), '{}')
   const before = JSON.stringify(await measureTree(dshHome))
-  const { spaceCleanup } = makeCleanup({ dshHome, tmpDir })
+  const { spaceCleanup } = makeCleanup({ dshHome, tmpDir, includeTmp: true })
   const scan = await spaceCleanup.scan()
   assert.equal(JSON.stringify(await measureTree(dshHome)), before, 'scan must not touch the home')
   assert.ok(scan.system.bytes > 0 && scan.system.disk.total > 0)
@@ -443,4 +444,103 @@ test('measureTree never follows symlinks and skips unreadable entries', async (t
   const measured = await measureTree(root)
   assert.equal(measured.count, 1)
   assert.equal(measured.bytes, 10)
+})
+
+test('measureTree honors manual/background concurrency and invokes step per entry', async (t) => {
+  const root = await tempDir(t, 'dsh-service-cleanup-budget-')
+  for (let i = 0; i < 40; i += 1) await writeFile(join(root, `f${i}`), 'x')
+  for (const [background, expected] of [[false, 16], [true, 4]]) {
+    let steps = 0, active = 0, max = 0
+    const budget = {
+      signal: new AbortController().signal,
+      background,
+      async step() { steps += 1 },
+      async stat(path) {
+        active += 1
+        max = Math.max(max, active)
+        await new Promise(resolve => setTimeout(resolve, 2))
+        try { return await lstat(path) } finally { active -= 1 }
+      },
+    }
+    const measured = await measureTree(root, false, budget)
+    assert.equal(measured.count, 40)
+    assert.equal(measured.bytes, 40)
+    assert.equal(max, expected)
+    assert.ok(steps >= 41)
+  }
+})
+
+test('scan uses caller budget for cached stats and stops on cancellation; isBusy checks recovery and plugin operations', async t => {
+  const { dshHome, busyProfile } = await seedHome(t)
+  const { tmpDir } = await seedTmp(t, dshHome)
+  const { spaceCleanup } = makeCleanup({ dshHome, tmpDir })
+  const seen = []
+  const cache = new Map()
+  let steps = 0
+  const budget = {
+    signal: new AbortController().signal,
+    background: true,
+    async step() { steps += 1 },
+    async stat(path) {
+      seen.push(path)
+      if (cache.has(path)) return cache.get(path)
+      const info = await lstat(path)
+      cache.set(path, info)
+      return info
+    },
+  }
+  const scanned = await spaceCleanup.scan(budget)
+  assert.ok(scanned.system.bytes > 0)
+  assert.ok(steps > 0)
+  assert.equal(scanned.items.some(item => item.group === 'tmp'), false, 'production scan skips tmp by default')
+  assert.ok(seen.includes(join(dshHome, 'dsh-service-modelsdev.json')))
+  await writeFile(join(dshHome, 'dsh-service-modelsdev.json'), 'm'.repeat(12345))
+  const freshPlan = await spaceCleanup.plan({ ids: ['modelsdev-cache'] })
+  assert.equal(freshPlan.items[0].bytes, 12345, 'planning must not reuse cached scan stats')
+  assert.equal(await spaceCleanup.isBusy(), false)
+  await writeFile(join(busyProfile, '.plugin-manager', 'run.json'), '{}')
+  assert.equal(await spaceCleanup.isBusy(), true)
+  await rm(join(busyProfile, '.plugin-manager', 'run.json'))
+  await writeFile(join(dshHome, 'dsh-service-restore-journal.json'), '{}')
+  assert.equal(await spaceCleanup.isBusy(), true)
+  await rm(join(dshHome, 'dsh-service-restore-journal.json'))
+  const staging = makeCleanup({ dshHome, tmpDir, activeStaging: new Set([join(dshHome, 'backups', '.restore-plan-x')]) })
+  assert.equal(await staging.spaceCleanup.isBusy(), true)
+
+  const controller = new AbortController()
+  let calls = 0
+  const cancelBudget = {
+    signal: controller.signal,
+    background: true,
+    async step() {
+      calls += 1
+      if (calls === 5) controller.abort(new Error('scan-cancelled'))
+    },
+    stat: path => lstat(path),
+  }
+  await assert.rejects(spaceCleanup.scan(cancelBudget), /scan-cancelled|abort/i)
+})
+
+test('measureTree waits for all in-flight stats before surfacing a strict batch failure', async t => {
+  const root = await tempDir(t, 'dsh-service-cleanup-batch-failure-')
+  for (let i = 0; i < 4; i += 1) await writeFile(join(root, `f${i}`), 'x')
+  let active = 0
+  const budget = {
+    signal: new AbortController().signal,
+    async step() {},
+    stat(path) {
+      active += 1
+      const failed = path === join(root, 'f0')
+      return new Promise((resolve, reject) => {
+        setTimeout(async () => {
+          try {
+            if (failed) throw new Error('strict-stat-failed')
+            resolve(await lstat(path))
+          } catch (error) { reject(error) } finally { active -= 1 }
+        }, failed ? 2 : 25)
+      })
+    },
+  }
+  await assert.rejects(measureTree(root, true, budget), /strict-stat-failed/)
+  assert.equal(active, 0, 'all launched stat calls settle before rejection')
 })

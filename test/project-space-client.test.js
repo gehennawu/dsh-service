@@ -310,6 +310,46 @@ test('running scan can be cancelled and failed progress can be retried', async (
   assert.match(harness.text, /已取消分析/)
 })
 
+test('project busy and failed scan timeout or limit show concise reasons', async (t) => {
+  const busy = createHarness({
+    rpcCall: async (endpoint) => {
+      if (endpoint === 'project-folders') return { ok: true, value: { folders: [], current: { id: 'd1', name: 'demo' }, parents: [], partial: false } }
+      if (endpoint === 'project-start') return { ok: false, error: 'project-busy' }
+      throw new Error('unexpected ' + endpoint)
+    },
+  })
+  t.after(() => busy.unmount())
+  await busy.findByTestId('project-choose').props.onClick()
+  await busy.flush()
+  await busy.findByTestId('project-select-here').props.onClick()
+  await busy.flush()
+  assert.ok(busy.findByTestId('project-failed'))
+  assert.match(busy.text, /已有项目扫描正在运行/)
+
+  let failure = 'scan-timeout', jobs = 0
+  const timedOut = createHarness({
+    rpcCall: async (endpoint) => {
+      if (endpoint === 'project-folders') return { ok: true, value: { folders: [], current: { id: 'd1', name: 'demo' }, parents: [], partial: false } }
+      if (endpoint === 'project-start') return { ok: true, value: { jobId: 'job-' + (++jobs) } }
+      if (endpoint === 'project-status') return { ok: true, value: { state: 'failed', error: failure, seconds: 2 } }
+      throw new Error('unexpected ' + endpoint)
+    },
+  })
+  t.after(() => timedOut.unmount())
+  await timedOut.findByTestId('project-choose').props.onClick()
+  await timedOut.flush()
+  await timedOut.findByTestId('project-select-here').props.onClick()
+  await timedOut.flush()
+  assert.match(timedOut.text, /扫描超时，未生成报告/)
+  assert.equal(timedOut.findByTestId('project-failed').props.role, 'alert')
+  assert.equal(timedOut.findAllByTestId('project-retry-progress').length, 0, 'a terminal failure is not mistaken for a progress read failure')
+  failure = 'scan-limit'
+  await timedOut.findByTestId('project-again').props.onClick()
+  await timedOut.flush()
+  assert.match(timedOut.text, /已达到扫描资源限制/)
+  assert.equal(jobs, 2)
+})
+
 function systemReportFixture(overrides = {}) {
   return {
     name: 'DSH storage', bytes: 100000, allocated: 120000, eligible: 23456, files: 158295, dirs: 42,

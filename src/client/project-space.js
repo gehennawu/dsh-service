@@ -41,6 +41,11 @@ const PROJECT_SPACE_I18N = {
     'project.category.other': '其他',
     'project.error.start': '无法开始分析，请重试。', 'project.error.folders': '无法读取文件夹。',
     'project.error.status': '无法获取分析进度。', 'project.error.cancel': '无法取消分析，请稍后再试。',
+    'project.error.project-busy': '已有项目扫描正在运行，请稍后再试。', 'project.error.busy': '已有项目扫描正在运行，请稍后再试。',
+    'project.error.timeout': '扫描超时，未生成报告。', 'project.error.scan-timeout': '扫描超时，未生成报告。',
+    'project.error.limit': '已达到扫描资源限制，未生成报告。', 'project.error.scan-limit': '已达到扫描资源限制，未生成报告。',
+    'project.error.incomplete': '扫描未完成，未生成报告。', 'project.error.scan-incomplete': '扫描未完成，未生成报告。',
+    'project.error.failed': '分析失败，请重试或选择其他文件夹。',
     'project.error.generic': '操作失败，请重试。',
   },
   en: {
@@ -84,6 +89,11 @@ const PROJECT_SPACE_I18N = {
     'project.category.other': 'Other',
     'project.error.start': 'Could not start analysis. Try again.', 'project.error.folders': 'Could not read folders.',
     'project.error.status': 'Could not fetch analysis progress.', 'project.error.cancel': 'Could not cancel analysis. Try again.',
+    'project.error.project-busy': 'Another project scan is running. Try again later.', 'project.error.busy': 'Another project scan is running. Try again later.',
+    'project.error.timeout': 'Scan timed out. No report was generated.', 'project.error.scan-timeout': 'Scan timed out. No report was generated.',
+    'project.error.limit': 'Scan resource limit reached. No report was generated.', 'project.error.scan-limit': 'Scan resource limit reached. No report was generated.',
+    'project.error.incomplete': 'Scan did not finish. No report was generated.', 'project.error.scan-incomplete': 'Scan did not finish. No report was generated.',
+    'project.error.failed': 'Analysis failed. Try again or choose another folder.',
     'project.error.generic': 'The operation failed. Try again.',
   },
 }
@@ -405,8 +415,8 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
         if (!mounted.current) return
         if (typeof value?.jobId !== 'string' || !value.jobId) throw new Error('generic')
         setJob({ state: 'running', jobId: value.jobId, name: folder.name, files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
-      } catch {
-        if (mounted.current) setJob({ state: 'failed', name: folder.name, error: 'start', files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
+      } catch (failure) {
+        if (mounted.current) setJob({ state: 'failed', name: folder.name, error: typeof failure?.message === 'string' && failure.message ? failure.message : 'start', files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
       }
     }
     const cancel = async () => {
@@ -430,8 +440,13 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
         try {
           const value = await call('project-status', { jobId: job.jobId })
           if (stopped || !mounted.current) return
-          const state = ['running', 'done', 'cancelled', 'failed'].includes(value?.state) ? value.state : 'failed'
-          setJob({ ...value, state, jobId: job.jobId, name: job.name, error: state === 'failed' ? 'status' : null })
+          const rawState = value?.state
+          const state = ['running', 'done', 'cancelled', 'failed'].includes(rawState) ? rawState : 'failed'
+          const failure = value?.error ?? value?.failureCode ?? value?.code
+          const failureCode = typeof failure === 'string' && failure ? failure
+            : failure && typeof failure === 'object' ? (failure.code || failure.kind || 'failed')
+              : rawState === 'timeout' ? 'timeout' : 'failed'
+          setJob({ ...value, state, jobId: job.jobId, name: job.name, error: state === 'failed' ? failureCode : null })
           if (state === 'running') cancel = ctx.timer.timeout(tick, 450)
           if (state === 'done' && value?.report) {
             setReport(value.report)
@@ -488,7 +503,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
       ? h('p', { role: 'status', 'data-testid': 'project-cancelled', style: { ...hint, marginTop: '10px' } }, t('project.cancelled'))
       : job.state === 'failed'
         ? h('div', { role: 'alert', 'data-testid': 'project-failed', style: { ...surface, padding: '10px', marginTop: '10px', color: 'var(--dsh-svc-danger)', fontSize: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
-            h('span', null, job.error === 'status' ? t('project.statusFailed') : job.error === 'start' ? errorText('start') : t('project.failed')),
+            h('span', null, job.error === 'status' ? t('project.statusFailed') : job.error ? errorText(job.error) : t('project.failed')),
             job.error === 'status' && job.jobId ? action(t('project.retryProgress'), 'project-retry-progress', () => setJob((previous) => ({ ...previous, state: 'running', error: null })), 'ghost') : null)
         : null
 

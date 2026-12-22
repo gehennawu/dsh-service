@@ -134,6 +134,12 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.risk.unknown': '未确认',
     'cleanup.scan.loading': '正在扫描…',
     'cleanup.scan.failed': '扫描失败',
+    'cleanup.scan.background': '后台定时扫描中',
+    'cleanup.scan.cancel': '取消扫描',
+    'cleanup.scan.cancelling': '正在取消…',
+    'cleanup.scan.cancellingHint': '已请求取消，等待当前读取结束，原报告会保留。',
+    'cleanup.scan.cancelled': '已取消扫描，保留原报告。',
+    'cleanup.scan.keepOld': '未更新报告，上次结果仍可使用。',
     'cleanup.empty': '没有发现可清理的内容。',
     'cleanup.scannedAt': '扫描于 {time}',
     'cleanup.scannedAtCached': '最近扫描 {time}（历史记录）',
@@ -246,6 +252,11 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.error.plugin-operation-running': '插件安装进行中，请稍后再试。',
     'cleanup.error.pnpm-missing': '找不到插件安装工具 pnpm，无法清理安装缓存。',
     'cleanup.error.generic': '操作失败，请重试。',
+    'cleanup.error.scan-cancelled': '已取消扫描，保留原报告。',
+    'cleanup.error.scan-timeout': '扫描超时，已保留原报告。',
+    'cleanup.error.scan-limit': '已达到扫描资源限制，已保留原报告。',
+    'cleanup.error.scan-busy': '已有扫描或高负载任务，请稍后重试。',
+    'cleanup.error.scan-incomplete': '扫描结果不完整，未更新原报告。',
   },
   en: {
     'tabs.cleanup': 'Space cleanup',
@@ -376,6 +387,12 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.risk.unknown': 'Unverified',
     'cleanup.scan.loading': 'Scanning…',
     'cleanup.scan.failed': 'Scan failed',
+    'cleanup.scan.background': 'Background scheduled scan running',
+    'cleanup.scan.cancel': 'Cancel scan',
+    'cleanup.scan.cancelling': 'Cancelling…',
+    'cleanup.scan.cancellingHint': 'Cancel requested. The current read is stopping; the previous report is retained.',
+    'cleanup.scan.cancelled': 'Scan cancelled. Previous report retained.',
+    'cleanup.scan.keepOld': 'The report was not updated; the previous result is still available.',
     'cleanup.empty': 'Nothing to clean up was found.',
     'cleanup.scannedAt': 'Scanned at {time}',
     'cleanup.scannedAtCached': 'Last scan {time} (saved)',
@@ -488,6 +505,11 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.error.plugin-operation-running': 'A plugin install is in progress; try again later.',
     'cleanup.error.pnpm-missing': 'The package manager (pnpm) is unavailable. Installation files cannot be cleaned.',
     'cleanup.error.generic': 'The operation failed; try again.',
+    'cleanup.error.scan-cancelled': 'Scan cancelled. The previous report is retained.',
+    'cleanup.error.scan-timeout': 'Scan timed out. The previous report is retained.',
+    'cleanup.error.scan-limit': 'Scan resource limit reached. The previous report is retained.',
+    'cleanup.error.scan-busy': 'A scan or heavy task is running. Try again later.',
+    'cleanup.error.scan-incomplete': 'The scan was incomplete; the previous report was not replaced.',
   },
 }
 
@@ -1062,12 +1084,25 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const [settingsError, setSettingsError] = useState(null)
     const manualScanStarted = React.useRef(false)
     const [newResult, setNewResult] = useState(false)
+    const [activeRun, setActiveRun] = useState(null)
+    const [manualScanning, setManualScanning] = useState(false)
+    const [cancelling, setCancelling] = useState(false)
+    const [scanNotice, setScanNotice] = useState(null)
+    const [serverNextAt, setServerNextAt] = useState(null)
+    const mounted = React.useRef(true)
+    const scanBusy = manualScanning || activeRun !== null
 
     const projectSpace = useProjectSpace()
     const project = projectSpace.report
 
+    useEffect(() => {
+      mounted.current = true
+      return () => { mounted.current = false }
+    }, [])
+
     const showSaved = value => {
       const latest = value.latest
+      if (Object.hasOwn(value, 'nextAt')) setServerNextAt(Number.isFinite(value.nextAt) ? value.nextAt : null)
       setEstimate(value.estimate ?? null)
       setHistory(Array.isArray(value.history) ? value.history : [])
       setBaselineIndex(0)
@@ -1075,9 +1110,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         items: Array.isArray(latest.items) ? latest.items : [], warnings: Array.isArray(latest.warnings) ? latest.warnings : [] })
     }
     const loadLatest = async () => {
-      if (busy || plan || scan.status === 'loading') return
+      if (busy || plan || scanBusy) return
       setBusy(true)
       setError(null)
+      setScanNotice(null)
       try {
         const res = await rpcCall('cleanup-history', {})
         if (!res?.ok || !res.value) throw new Error()
@@ -1092,31 +1128,66 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       finally { setBusy(false) }
     }
 
-    // 只检查标识，不自动替换用户正在查看的结果或触发模型请求。
+    // 同一条轻量版本检查：手动启动先 150ms 查找运行标识，扫描中 700ms，
+    // 空闲时沿用每分钟检查；页面不可见时停表，恢复可见立即补查一次。
     useEffect(() => {
-      setNewResult(false)
-      if (target !== 'system' || !scan.scanId) return
-      let stopped = false, cancel, checking = false
+      if (target !== 'system') return
+      let stopped = false, timer, checking = false, unsupported = false, firstManual = true
+      const currentRunId = activeRun?.id
+      const delay = () => {
+        if (activeRun?.id) return 700
+        if (manualScanning) return firstManual ? 150 : 700
+        // 临近计划时刻补查一次，否则短任务可能在两次分钟级检查之间已结束。
+        const until = serverNextAt - Date.now()
+        return until > 0 ? Math.min(60000, until + 500) : 60000
+      }
+      const arm = milliseconds => {
+        if (stopped || unsupported) return
+        timer?.()
+        timer = ctx.timer.timeout(check, milliseconds)
+      }
       const check = async () => {
-        if (stopped || checking || (typeof document !== 'undefined' && document.hidden)) return
+        timer = undefined
+        if (stopped || checking || unsupported || (typeof document !== 'undefined' && document.hidden)) return
         checking = true
-        cancel?.()
+        firstManual = false
         try {
           const res = await rpcCall('cleanup-scan-version', {})
-          if (stopped || res?.error === 'unknown-endpoint') return
-          if (res?.ok) setNewResult(!!res.value?.scanId && res.value.scanId !== scan.scanId)
+          if (stopped) return
+          if (res?.error === 'unknown-endpoint' || res?.error === 'unsupported') { unsupported = true; return }
+          if (res?.ok) {
+            if (Object.hasOwn(res.value ?? {}, 'nextAt')) setServerNextAt(Number.isFinite(res.value.nextAt) ? res.value.nextAt : null)
+            if (res.value?.scanId && res.value.scanId !== scan.scanId) setNewResult(true)
+            if (res.value?.running?.id) {
+              setActiveRun(previous => previous?.id === res.value.running.id ? previous : res.value.running)
+              if (res.value.running.id !== currentRunId) setCancelling(false)
+            } else {
+              setActiveRun(previous => previous?.id ? null : previous)
+              setCancelling(false)
+            }
+          }
         } catch { /* 临时断线不影响当前报告 */ }
         finally { checking = false }
-        if (!stopped) cancel = ctx.timer.timeout(check, 60000)
+        if (!stopped && !unsupported && !(typeof document !== 'undefined' && document.hidden)) arm(delay())
       }
-      cancel = ctx.timer.timeout(check, 60000)
-      if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', check)
+      const onVisibility = () => {
+        if (typeof document !== 'undefined' && document.hidden) {
+          timer?.()
+          timer = undefined
+        } else if (!checking && !timer) arm(0)
+      }
+      arm(delay())
+      if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
       return () => {
         stopped = true
-        cancel?.()
-        if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', check)
+        timer?.()
+        if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
       }
-    }, [target, scan.scanId])
+    }, [target, scan.scanId, activeRun?.id, scanBusy, serverNextAt])
+
+    useEffect(() => {
+      setNewResult(false)
+    }, [target])
 
     // 进入页面只读取本地已保存的最近扫描记录和历史列表，绝不自动触发磁盘扫描。
     useEffect(() => {
@@ -1131,6 +1202,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
             setSettings(loadedSettings)
           }
           if (manualScanStarted.current) return
+          if (res.value.running?.id) setActiveRun(res.value.running)
           showSaved(res.value)
         } catch { /* 旧宿主或无历史记录时保持空态 */ }
       }
@@ -1172,6 +1244,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         const res = await rpcCall('cleanup-settings-save', payload)
         if (!res || res.ok === false) throw new Error(typeof res?.error === 'string' ? res.error : 'generic')
         setSettings(cleanupSettingsFrom(res.value?.settings) ?? { ...payload, intervalHours: payload.intervalMinutes / 60 })
+        if (Object.hasOwn(res.value ?? {}, 'nextAt')) setServerNextAt(Number.isFinite(res.value.nextAt) ? res.value.nextAt : null)
         setEstimate(res.value?.estimate ?? null)
         if (Array.isArray(res.value?.history)) {
           // 页面打开期间可能已有新的定时快照，不能拿当前扫描自身或更晚的记录当基准。
@@ -1189,27 +1262,61 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     }
 
     const runSystemScan = async () => {
-      if (busy || plan || scan.status === 'loading') return
+      if (busy || plan || scanBusy) return
       manualScanStarted.current = true
-      setScan({ status: 'loading', items: [], warnings: [], cached: false })
+      setManualScanning(true)
+      setCancelling(false)
+      setScanNotice(null)
+      setNewResult(false)
       setError(null)
-      setSystemAdvice(null)
       try {
         const res = await rpcCall('cleanup-scan', {})
         if (!res || res.ok === false) throw new Error(res?.error || 'generic')
+        if (!mounted.current) return
         setEstimate(res.value?.estimate ?? null)
         setSelected(new Set())
         setExpanded(new Set())
         setPlan(null)
         setResults(null)
+        setActiveRun(null)
+        setCancelling(false)
+        setScanNotice(null)
+        setNewResult(false)
+        setSystemAdvice(null)
         if (Array.isArray(res.value?.history)) {
           setHistory(res.value.history)
           setBaselineIndex(0)
         }
         setScan({ status: 'ready', cached: false, items: Array.isArray(res.value?.items) ? res.value.items : [], warnings: Array.isArray(res.value?.warnings) ? res.value.warnings : [], scannedAt: res.value?.scannedAt, plugins: res.value?.plugins, scanId: res.value?.scanId, system: res.value?.system, eligibleBytes: res.value?.eligibleBytes })
       } catch (failure) {
-        setScan({ status: 'failed', items: [], warnings: [], cached: false })
-        setError(errorMessage(translate, failure?.message))
+        if (mounted.current) {
+          const code = typeof failure?.message === 'string' && failure.message ? failure.message : 'generic'
+          setScanNotice({ code, kind: code === 'scan-cancelled' ? 'neutral' : 'danger' })
+        }
+      } finally {
+        if (mounted.current) {
+          setManualScanning(false)
+          setActiveRun(null)
+          setCancelling(false)
+        }
+      }
+    }
+
+    const cancelSystemScan = async () => {
+      const runId = activeRun?.id
+      if (!runId || cancelling) return
+      setCancelling(true)
+      setScanNotice(null)
+      try {
+        const res = await rpcCall('cleanup-scan-cancel', { scanId: runId })
+        if (!res || res.ok === false) throw new Error(res?.error || 'generic')
+        if (mounted.current && !manualScanning) setScanNotice({ code: 'scan-cancelled', kind: 'neutral' })
+      } catch (failure) {
+        if (mounted.current) {
+          setCancelling(false)
+          const code = typeof failure?.message === 'string' && failure.message ? failure.message : 'generic'
+          setScanNotice({ code, kind: 'danger' })
+        }
       }
     }
 
@@ -1248,7 +1355,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const selectedBytes = selectedItems.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0)
 
     const preview = async () => {
-      if (selectedItems.length === 0 || busy) return
+      if (selectedItems.length === 0 || busy || scanBusy) return
       setBusy(true)
       setError(null)
       try {
@@ -1444,7 +1551,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     },
       h('span', { 'data-testid': 'cleanup-selected', style: { fontSize: '13px', fontWeight: selectedItems.length ? 650 : 450, color: selectedItems.length ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', fontVariantNumeric: 'tabular-nums' } },
         selectedItems.length ? translate('cleanup.selected', { count: selectedItems.length, size: formatSize(selectedBytes) }) : translate('cleanup.list.emptyHint')),
-      h('button', { type: 'button', className: svcButtonClass('dangerGhost', 'sm'), 'data-testid': 'cleanup-preview', disabled: busy || selectedItems.length === 0, onClick: preview },
+      h('button', { type: 'button', className: svcButtonClass('dangerGhost', 'sm'), 'data-testid': 'cleanup-preview', disabled: busy || scanBusy || selectedItems.length === 0, onClick: preview },
         busy && plan === null
           ? translate('cleanup.previewing')
           : selectedItems.length > 0
@@ -1468,10 +1575,12 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       actionBar)
 
     const isSystem = target === 'system'
-    const isScanning = isSystem ? scan.status === 'loading' : projectSpace.busy
+    const scanActive = isSystem && scanBusy
+    const backgroundScan = scanActive && activeRun?.background === true && !manualScanning
+    const isScanning = isSystem ? scanActive : projectSpace.busy
     const scanButtonLabel = translate(isScanning ? 'cleanup.scan.loading' : 'cleanup.rescan')
     const scanButtonDisabled = isSystem
-      ? (busy || plan !== null || scan.status === 'loading')
+      ? (busy || plan !== null || scanActive)
       : projectSpace.busy
 
     const toolbar = h('div', {
@@ -1483,7 +1592,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           'aria-label': translate('cleanup.target.label'),
           'data-testid': 'cleanup-target',
           value: target,
-          onChange: e => setTarget(e.target.value),
+          onChange: e => { setTarget(e.target.value); setNewResult(false) },
           style: { padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-content-bg)', color: 'var(--dsh-svc-text)', fontSize: '13px', fontWeight: 550, maxWidth: '100%' },
         },
           h('option', { value: 'system' }, translate('cleanup.target.system')),
@@ -1518,7 +1627,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       maxWidth: '100%',
     }
     const intervalLabel = draft => `${draft.interval} ${translate('cleanup.settings.' + draft.unit)}`
-    const nextDate = settings?.enabled && upcoming(settings)
+    const nextDate = settings?.enabled && (serverNextAt !== null ? new Date(serverNextAt) : upcoming(settings))
     const settingsLocked = settingsBusy || busy || !!plan
     const settingsButton = { display: 'flex', alignItems: 'center', minHeight: 44, background: 'transparent', border: 0, padding: 0, color: 'var(--dsh-svc-text)', cursor: settingsLocked ? 'default' : 'pointer', opacity: settingsLocked ? 0.6 : 1 }
     const settingsBlock = isSystem && settings !== null ? h('section', {
@@ -1606,20 +1715,45 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       cleanupListCard,
       systemAdvisorBlock)
 
+    const scanNoticeText = scanNotice === null ? null
+      : scanNotice.code === 'scan-cancelled' ? translate('cleanup.scan.cancelled')
+        : errorMessage(translate, scanNotice.code) + (scan.status === 'ready' && scanNotice.code === 'generic' ? ' ' + translate('cleanup.scan.keepOld') : '')
+    const scanNoticeBlock = isSystem && scanNoticeText !== null ? h('p', {
+      role: scanNotice.kind === 'danger' ? 'alert' : 'status',
+      'data-testid': scanNotice.kind === 'danger' ? 'cleanup-scan-error' : 'cleanup-scan-cancelled',
+      style: { ...hint, marginTop: '8px', color: scanNotice.kind === 'danger' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-text-muted)' },
+    }, scanNoticeText) : null
+    const scanProgressBlock = scanActive ? h('section', {
+      role: 'status',
+      'aria-live': 'polite',
+      'data-testid': 'cleanup-scan-progress',
+      style: { ...surface, padding: '12px 14px', marginTop: '10px' },
+    },
+      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+        h('strong', { style: { fontSize: 13 } }, translate(backgroundScan ? 'cleanup.scan.background' : 'cleanup.scan.loading')),
+        activeRun?.id ? h('button', {
+          type: 'button',
+          className: svcButtonClass('dangerGhost', 'sm'),
+          'data-testid': 'cleanup-scan-cancel',
+          disabled: cancelling,
+          onClick: cancelSystemScan,
+        }, translate(cancelling ? 'cleanup.scan.cancelling' : 'cleanup.scan.cancel')) : null),
+      h('progress', { 'aria-label': translate('cleanup.scan.loading'), style: { width: '100%', height: 6, margin: '8px 0 0' } }),
+      cancelling ? h('p', { style: hint }, translate('cleanup.scan.cancellingHint')) : null,
+      scan.status === 'ready' ? h('p', { style: hint }, translate('cleanup.scan.keepOld')) : null) : null
+
     return h('div', { 'data-testid': 'cleanup-root' },
       h(SvcSectionHeader, { title: translate('cleanup.title') }),
       toolbar,
       settingsBlock,
       isSystem ? h('div', { 'data-testid': 'cleanup-system-view' },
-        newResult && scan.status === 'ready' ? h('div', { role: 'status', style: { ...hint, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
+        scanNoticeBlock,
+        scanProgressBlock,
+        newResult ? h('div', { role: 'status', style: { ...hint, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
           translate('cleanup.newResult'),
-          h('button', { type: 'button', 'data-testid': 'cleanup-load-latest', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || !!plan, onClick: loadLatest }, translate('cleanup.loadLatest'))) : null,
+          h('button', { type: 'button', 'data-testid': 'cleanup-load-latest', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || !!plan || scanBusy, onClick: loadLatest }, translate('cleanup.loadLatest'))) : null,
         resultsBlock,
         scan.status === 'idle' ? h('p', { 'data-testid': 'cleanup-idle-hint', role: 'status', style: { ...hint, marginTop: '12px' } }, translate(settings === null ? 'cleanup.introManual' : 'cleanup.intro')) : null,
-        scan.status === 'loading' ? h('div', { style: { ...surface, padding: '12px 14px', marginTop: '10px' } },
-          h('p', { style: { ...hint, margin: '0 0 8px' } }, translate('cleanup.scan.loading')),
-          h('progress', { 'aria-label': translate('cleanup.scan.loading'), style: { width: '100%', height: 6 } })) : null,
-        scan.status === 'failed' ? h('p', { role: 'alert', style: { ...hint, marginTop: '10px', color: 'var(--dsh-svc-danger)' } }, error || translate('cleanup.scan.failed')) : null,
         scan.status === 'ready' && scan.system
           ? h(SystemDashboard, { system: scan.system, scannedAt: scan.scannedAt, items: mainItems, selectedItems, eligibleTotal: eligibleTotalBytes, plugins, history, baselineIndex, onBaselineChange: setBaselineIndex, hint, middleSlot: systemMainActionArea })
           : null,

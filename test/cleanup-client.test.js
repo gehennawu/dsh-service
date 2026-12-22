@@ -38,9 +38,13 @@ function createCleanupRenderer(overrides = {}) {
     calls.push([endpoint, payload])
     if (endpoint === 'health') return { ok: true, value: {} }
     if (endpoint === 'cleanup-history') return { ok: true, value: overrides.history ?? { latest: null, history: [] } }
-    if (endpoint === 'cleanup-scan-version') return { ok: true, value: { scanId: overrides.history?.latest?.scanId } }
+    if (endpoint === 'cleanup-scan-version') {
+      if (typeof overrides.version === 'function') return overrides.version()
+      return { ok: true, value: overrides.version ?? { scanId: overrides.history?.latest?.scanId, running: overrides.history?.running ?? null } }
+    }
+    if (endpoint === 'cleanup-scan-cancel') return overrides.cancel?.({ scanId: payload.scanId }) ?? { ok: true, value: {} }
     if (endpoint === 'cleanup-settings-save') return { ok: true, value: { settings: { ...payload, intervalHours: payload.intervalMinutes / 60 }, history: [] } }
-    if (endpoint === 'cleanup-scan') return { ok: true, value: overrides.scan ?? scanValue() }
+    if (endpoint === 'cleanup-scan') return overrides.scanCall ? overrides.scanCall(payload) : { ok: true, value: overrides.scan ?? scanValue() }
     if (endpoint === 'cleanup-models') return { ok: true, value: { models: [{ provider: 'p', id: 'm', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] } }
     if (endpoint === 'cleanup-analyze') return overrides.analyze ?? rpcError('budget')
     if (endpoint === 'cleanup-analysis-status') return { ok: true, value: { ended: 1, seconds: 8, reasoning: 600, chars: 0, budget: 16384, finish: 'max-tokens' } }
@@ -828,6 +832,166 @@ test('后台扫描仅提示，原页面仍解读原记录，点击加载不扫�
   assert.equal(calls.filter(([e]) => e === 'cleanup-analyze').length, 1)
   assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
   renderer.disposeFactory()
+})
+
+test('手动扫描可取消，取消后保留原报告、勾选和已选目标，不留下短轮询', async () => {
+  let resolveScan
+  const pending = new Promise(resolve => { resolveScan = resolve })
+  let version = { scanId: 'scan-1', running: null }
+  const { renderer, calls } = createCleanupRenderer({
+    history: { latest: scanValue(), history: [] },
+    version: () => ({ ok: true, value: version }),
+    scanCall: () => pending,
+  })
+  try {
+    await openCleanupPage(renderer, false)
+    const priorStamp = nodeText(renderer.findByTestId('cleanup-scanned-at'))
+    renderer.findByTestId('cleanup-check-restore-plan-orphans').props.onChange()
+    await renderer.flush()
+    renderer.findByTestId('cleanup-rescan').props.onClick()
+    await renderer.flush()
+    assert.ok(renderer.findByTestId('cleanup-scan-progress'))
+    assert.equal(hasTestId(renderer, 'cleanup-scan-cancel'), false, 'wait for the host-issued running id')
+    version = { scanId: 'scan-1', running: { id: 'run-1', background: false } }
+    await renderer.advanceTimer(150)
+    assert.equal(renderer.findByTestId('cleanup-scan-cancel').props.disabled, false)
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-progress')), /正在扫描/)
+    assert.doesNotMatch(nodeText(renderer.findByTestId('cleanup-scan-progress')), /后台定时/)
+    assert.equal(renderer.findByTestId('cleanup-preview').props.disabled, true)
+    assert.ok(renderer.pendingTimerDelays().includes(700))
+    assert.ok(renderer.findByTestId('cleanup-list-card'), 'old report remains visible during scanning')
+    version = { scanId: 'scan-1', running: null }
+    renderer.findByTestId('cleanup-scan-cancel').props.onClick()
+    await renderer.flush()
+    assert.deepEqual(calls.find(([endpoint]) => endpoint === 'cleanup-scan-cancel')[1], { scanId: 'run-1' })
+    assert.equal(renderer.findByTestId('cleanup-scan-cancel').props.disabled, true)
+    assert.match(renderer.text(), /正在取消/)
+    resolveScan(rpcError('scan-cancelled'))
+    await renderer.flush()
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-cancelled')), /已取消扫描，保留原报告/)
+    assert.equal(renderer.findByTestId('cleanup-check-restore-plan-orphans').props.checked, true)
+    assert.equal(renderer.findByTestId('cleanup-preview').props.disabled, false)
+    assert.equal(hasTestId(renderer, 'cleanup-scan-progress'), false)
+    assert.ok(renderer.findByTestId('cleanup-list-card'))
+    assert.equal(nodeText(renderer.findByTestId('cleanup-scanned-at')), priorStamp)
+    assert.equal(calls.filter(([endpoint]) => endpoint === 'cleanup-scan').length, 1)
+    assert.equal(renderer.pendingTimerDelays().includes(700), false)
+  } finally {
+    renderer.disposeFactory()
+  }
+})
+
+test('后台扫描显示可取消提示，取消后保留旧报告；新快照手动加载后才替换', async () => {
+  let version = { scanId: 'scan-1', running: { id: 'bg-1', background: true } }
+  const history = { latest: scanValue(), history: [], running: version.running }
+  const { renderer, calls } = createCleanupRenderer({
+    history,
+    version: () => ({ ok: true, value: version }),
+  })
+  try {
+    await openCleanupPage(renderer, false)
+    const priorStamp = nodeText(renderer.findByTestId('cleanup-scanned-at'))
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-progress')), /后台定时扫描中/)
+    version = { scanId: 'scan-1', running: null }
+    renderer.findByTestId('cleanup-scan-cancel').props.onClick()
+    await renderer.flush()
+    assert.deepEqual(calls.find(([endpoint]) => endpoint === 'cleanup-scan-cancel')[1], { scanId: 'bg-1' })
+    await renderer.advanceTimer(700)
+    assert.equal(hasTestId(renderer, 'cleanup-scan-progress'), false)
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-cancelled')), /已取消扫描/)
+    assert.equal(nodeText(renderer.findByTestId('cleanup-scanned-at')), priorStamp)
+    history.latest = { ...scanValue(), scanId: 'scan-2', scannedAt: '2026-12-23T01:00:00Z' }
+    version = { scanId: 'scan-2', running: { id: 'bg-2', background: true }, nextAt: 1900000000000 }
+    await renderer.advanceTimer(60000)
+    assert.ok(renderer.findByTestId('cleanup-load-latest'))
+    assert.equal(nodeText(renderer.findByTestId('cleanup-scanned-at')), priorStamp, 'new background result is not loaded automatically')
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-progress')), /后台定时扫描中/)
+    // A new background scan is active, so loading waits until it finishes.
+    assert.equal(renderer.findByTestId('cleanup-load-latest').props.disabled, true)
+    version = { scanId: 'scan-2', running: null }
+    await renderer.advanceTimer(700)
+    await renderer.findByTestId('cleanup-load-latest').props.onClick()
+    await renderer.flush()
+    assert.notEqual(nodeText(renderer.findByTestId('cleanup-scanned-at')), priorStamp)
+    assert.equal(hasTestId(renderer, 'cleanup-load-latest'), false)
+    assert.equal(calls.filter(([endpoint]) => endpoint === 'cleanup-scan').length, 0)
+  } finally {
+    renderer.disposeFactory()
+  }
+})
+
+test('系统扫描错误保留原报告并按错误码显示简明原因', async () => {
+  for (const [code, pattern] of [['scan-timeout', /扫描超时，已保留原报告/], ['scan-limit', /资源限制.*保留原报告/], ['scan-busy', /已有扫描或高负载任务/], ['scan-incomplete', /不完整.*未更新原报告/]]) {
+    const { renderer } = createCleanupRenderer({
+      history: { latest: scanValue(), history: [] },
+      scanCall: async () => rpcError(code),
+    })
+    try {
+      await openCleanupPage(renderer, false)
+      const priorStamp = nodeText(renderer.findByTestId('cleanup-scanned-at'))
+      renderer.findByTestId('cleanup-rescan').props.onClick()
+      await renderer.flush()
+      assert.match(nodeText(renderer.findByTestId('cleanup-scan-error')), pattern)
+      assert.ok(renderer.findByTestId('cleanup-list-card'))
+      assert.equal(nodeText(renderer.findByTestId('cleanup-scanned-at')), priorStamp)
+    } finally {
+      renderer.disposeFactory()
+    }
+  }
+})
+
+test('没有旧报告时也能从后台扫描提示加载最新结果', async () => {
+  let version = { scanId: null, running: { id: 'bg-empty', background: true } }
+  const history = { latest: null, history: [], running: version.running }
+  const { renderer, calls } = createCleanupRenderer({
+    history,
+    version: () => ({ ok: true, value: version }),
+  })
+  try {
+    await openCleanupPage(renderer, false)
+    assert.equal(hasTestId(renderer, 'cleanup-list-card'), false)
+    assert.match(nodeText(renderer.findByTestId('cleanup-scan-progress')), /后台定时扫描中/)
+    version = { scanId: 'fresh-1', running: null, nextAt: 1900000000000 }
+    history.latest = { ...scanValue(), scanId: 'fresh-1' }
+    await renderer.advanceTimer(700)
+    assert.ok(renderer.findByTestId('cleanup-load-latest'))
+    assert.equal(hasTestId(renderer, 'cleanup-list-card'), false, 'completion does not replace an empty page automatically')
+    await renderer.findByTestId('cleanup-load-latest').props.onClick()
+    await renderer.flush()
+    assert.ok(renderer.findByTestId('cleanup-list-card'))
+    assert.equal(hasTestId(renderer, 'cleanup-load-latest'), false)
+    assert.equal(calls.filter(([endpoint]) => endpoint === 'cleanup-scan').length, 0)
+  } finally {
+    renderer.disposeFactory()
+  }
+})
+
+test('旧宿主不支持运行标识或取消端点时仍可正常扫描，不显示取消入口', async () => {
+  let resolves = 0
+  let resolveScan
+  const { renderer, calls } = createCleanupRenderer({
+    version: () => ({ ok: false, error: 'unknown-endpoint' }),
+    scanCall: () => new Promise(resolve => {
+      resolveScan = resolve
+    }),
+  })
+  try {
+    await openCleanupPage(renderer, false)
+    renderer.findByTestId('cleanup-rescan').props.onClick()
+    await renderer.flush()
+    await renderer.advanceTimer(150)
+    assert.ok(calls.some(([endpoint]) => endpoint === 'cleanup-scan-version'))
+    assert.equal(hasTestId(renderer, 'cleanup-scan-cancel'), false)
+    resolveScan({ ok: true, value: { ...scanValue(), scanId: 'old-host-new' } })
+    await renderer.flush()
+    resolves += 1
+    assert.equal(resolves, 1)
+    assert.equal(calls.some(([endpoint]) => endpoint === 'cleanup-scan-cancel'), false)
+    assert.equal(hasTestId(renderer, 'cleanup-scan-progress'), false)
+    assert.ok(renderer.findByTestId('cleanup-list-card'))
+  } finally {
+    renderer.disposeFactory()
+  }
 })
 
 test('下拉目标切换到项目目录并使用同一「开始扫描」按钮，不渲染项目 AI 分析', async () => {

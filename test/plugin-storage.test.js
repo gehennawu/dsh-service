@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, writeFile, symlink, rm, realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, symlink, rm, realpath, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pluginStorage } from '../plugin-storage.js'
@@ -121,4 +121,49 @@ test('profiles share data once; unknown packages, links and local creations neve
   assert.deepEqual(ssh.cleanupIds, [])
   assert.equal(next.rows.find(r => r.name === 'dshmarket').logBytes, 58)
   assert.doesNotMatch(JSON.stringify(next), /private|one\.log|system-user/)
+})
+
+test('plugin walk uses budget stat/step with manual/background concurrency and propagates cancellation', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'plugin-storage-budget-'))
+  t.after(async () => {
+    assert.equal(await realpath(home), home)
+    assert.ok(home.startsWith(join(tmpdir(), 'plugin-storage-budget-')))
+    await rm(home, { recursive: true })
+  })
+  const profile = join(home, 'profiles/web')
+  const pkg = join(profile, 'node_modules/@demo/walk')
+  await mkdir(pkg, { recursive: true })
+  await writeFile(join(profile, 'package.json'), JSON.stringify({ dependencies: { '@demo/walk': '1' } }))
+  await writeFile(join(pkg, 'package.json'), '{}')
+  for (let i = 0; i < 30; i += 1) await writeFile(join(pkg, `f${i}`), 'x')
+  for (const [background, expected] of [[false, 8], [true, 4]]) {
+    let steps = 0, active = 0, max = 0
+    const budget = {
+      signal: new AbortController().signal,
+      background,
+      async step() { steps += 1 },
+      async stat(path) {
+        active += 1
+        max = Math.max(max, active)
+        await new Promise(resolve => setTimeout(resolve, 2))
+        try { return await lstat(path) } finally { active -= 1 }
+      },
+    }
+    const { rows } = await pluginStorage(home, ['web'], [], join(home, 'user'), budget)
+    assert.equal(rows.find(row => row.name === '@demo/walk').installBytes, 32)
+    assert.equal(max, expected)
+    assert.ok(steps > 30)
+  }
+  const controller = new AbortController()
+  let calls = 0
+  const cancelBudget = {
+    signal: controller.signal,
+    background: true,
+    async step() {
+      calls += 1
+      if (calls === 3) controller.abort(new Error('plugin-cancel'))
+    },
+    stat: path => lstat(path),
+  }
+  await assert.rejects(pluginStorage(home, ['web'], [], join(home, 'user'), cancelBudget), /plugin-cancel|abort/i)
 })

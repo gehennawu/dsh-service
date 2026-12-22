@@ -11786,8 +11786,8 @@ test('空间清理：端点经 dispatcher 注册，扫描只读、计划/提交�
   const scanned = await handler('cleanup-scan', {})
   assert.equal(scanned.ok, true, JSON.stringify(scanned))
   const ids = scanned.value.items.map((item) => item.id)
-  // projcache-all 与孤儿同在：唯一一条记录既是孤儿也是「全部记录」的一部分（分组序 residue → store → cache → tmp）。
-  assert.deepEqual(ids, ['projcache-orphans', 'modelsdev-cache', 'pnpm-store-prune', 'projcache-all', 'tmp-script-residue'])
+  // 生产扫描不枚举系统临时目录；投影缓存孤儿仍属于全部记录。
+  assert.deepEqual(ids, ['projcache-orphans', 'modelsdev-cache', 'pnpm-store-prune', 'projcache-all'])
   assert.ok(!JSON.stringify(scanned.value).includes(dshHome), 'display paths never leak the absolute home')
   assert.equal(await readFile(join(dshHome, 'dsh-service-modelsdev.json'), 'utf8'), '{}')
 
@@ -11796,7 +11796,7 @@ test('空间清理：端点经 dispatcher 注册，扫描只读、计划/提交�
   assert.deepEqual(await handler('cleanup-plan', { ids: [] }), { ok: false, error: 'cleanup-nothing-selected' })
   assert.deepEqual(await handler('cleanup-commit', { planId: 'forged' }), { ok: false, error: 'cleanup-plan-unknown' })
 
-  assert.equal(scanned.value.items.at(-1).unavailableReason, 'scan-only')
+  assert.deepEqual(await handler('cleanup-plan', { ids: ['tmp-script-residue'] }), { ok: false, error: 'cleanup-item-unavailable' })
   const plan = await handler('cleanup-plan', { ids: ['modelsdev-cache', 'projcache-orphans', 'pnpm-store-prune'] })
   assert.equal(plan.ok, true, JSON.stringify(plan))
   assert.equal(plan.value.items.length, 3)
@@ -11816,5 +11816,5 @@ test('空间清理：端点经 dispatcher 注册，扫描只读、计划/提交�
   assert.equal(await readFile(join(dshHome, 'dsh-service-quota.json'), 'utf8'), '{"keep":true}')
   assert.equal((await readdir(join(dshHome, 'sessions', '--w--', 'session-1'))).length, 1, 'sessions untouched')
   const rescanned = await rawHandler('cleanup-scan', {})
-  assert.deepEqual(rescanned.value.items.map((item) => item.id), ['tmp-script-residue'])
+  assert.deepEqual(rescanned.value.items.map((item) => item.id), [])
 })

@@ -32,6 +32,7 @@
     "space-cleanup.js",
     "plugin-storage.js",
     "cleanup-routes.js",
+    "scan-coordinator.js",
     "project-space.js",
     "model-workbench.js",
     "model-workbench-routes.js",

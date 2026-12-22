@@ -3,11 +3,11 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 import { lstat, opendir, readdir, realpath, statfs } from 'node:fs/promises'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
+import { createScanCoordinator } from './scan-coordinator.js'
 
 const TOKEN_KEY = randomBytes(32)
 const MAX_FOLDERS = 200
-const MAX_ACTIVE_JOBS = 2
-const MAX_JOBS = 24
+const MAX_COMPLETED_REPORTS = 2
 const MAX_SCAN_ENTRIES = 1000000
 const MAX_TREE_RECORDS = 60000
 const MAX_TREE_NODES = 12000
@@ -38,7 +38,16 @@ const TEMP_EXTENSIONS = /\.(?:tmp|temp)$/i
 const BACKUP_SUFFIX = /~$/
 
 const isAbort = (signal) => signal.aborted
-const abortError = () => {
+const combineSignals = (budget, signal) => {
+  const budgetSignal = budget?.signal
+  if (!budgetSignal) return signal ?? { aborted: false }
+  if (!signal || budgetSignal === signal) return budgetSignal
+  return typeof AbortSignal.any === 'function' && budgetSignal instanceof AbortSignal && signal instanceof AbortSignal
+    ? AbortSignal.any([budgetSignal, signal])
+    : budgetSignal
+}
+const abortError = (signal) => {
+  if (signal?.reason instanceof Error) return signal.reason
   const error = new Error('project-scan-cancelled')
   error.name = 'AbortError'
   return error
@@ -231,19 +240,24 @@ const publicStatus = (job) => {
     bytes: job.bytes,
     skipped: job.skipped,
     seconds: Math.round(Math.max(0, end - job.startedAt) / 100) / 10,
+    ...(job.state === 'failed' && job.error !== undefined ? { error: job.error } : {}),
     ...(job.report === undefined ? {} : { report: job.report }),
   }
 }
 
-async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null, signal, job = null, entryBudget = MAX_SCAN_ENTRIES, expectedDevice, failureCode }) {
-  const activeSignal = signal ?? { aborted: false }
+async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null, signal, job = null, entryBudget = MAX_SCAN_ENTRIES, expectedDevice, failureCode, budget = null }) {
+  const activeSignal = combineSignals(budget, signal)
+  const readStat = typeof budget?.stat === 'function' ? (path) => budget.stat(path) : lstat
+  const step = typeof budget?.step === 'function' ? () => budget.step() : null
+  if (isAbort(activeSignal)) throw abortError(activeSignal)
   let rootInfo
   try {
-    rootInfo = await lstat(rootPath)
+    rootInfo = await readStat(rootPath)
     if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error(failureCode)
     if (expectedDevice !== undefined && rootInfo.dev !== expectedDevice) throw new Error(failureCode)
     if (await realpath(rootPath) !== rootPath) throw new Error(failureCode)
   } catch (error) {
+    if (isAbort(activeSignal)) throw abortError(activeSignal)
     if (error?.message === failureCode) throw error
     throw new Error(failureCode)
   }
@@ -283,16 +297,18 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
   let budgetExhausted = false
   let priorityHandled = false
   const visit = async (dirPath, relativeDir, depth, node) => {
-    if (isAbort(activeSignal)) throw abortError()
+    if (isAbort(activeSignal)) throw abortError(activeSignal)
     if (budgetExhausted) return { bytes: 0, files: 0 }
     let real
     try {
       real = await realpath(dirPath)
     } catch (error) {
+      if (isAbort(activeSignal)) throw abortError(activeSignal)
       if (depth === 0) throw new Error(failureCode)
       skip(fsFailureReason(error))
       return { bytes: 0, files: 0 }
     }
+    if (isAbort(activeSignal)) throw abortError(activeSignal)
     if (real !== resolve(dirPath)) {
       if (depth === 0) throw new Error(failureCode)
       skip('link', false)
@@ -302,9 +318,14 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
     try {
       dir = await opendir(dirPath)
     } catch (error) {
+      if (isAbort(activeSignal)) throw abortError(activeSignal)
       if (depth === 0) throw new Error(failureCode)
       skip(fsFailureReason(error))
       return { bytes: 0, files: 0 }
+    }
+    if (isAbort(activeSignal)) {
+      await dir.close().catch(() => {})
+      throw abortError(activeSignal)
     }
     const local = { bytes: 0, files: 0 }
     try {
@@ -312,12 +333,15 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
       if (depth === 0 && priorityChild !== null && relativeDir === '') {
         const childPath = join(dirPath, priorityChild)
         let priorityInfo = null
-        try { priorityInfo = await lstat(childPath) } catch { /* 正常遍历会处理错误 */ }
+        try { priorityInfo = await readStat(childPath) } catch {
+          if (isAbort(activeSignal)) throw abortError(activeSignal)
+        }
         if (priorityInfo !== null && !priorityInfo.isSymbolicLink() && priorityInfo.isDirectory() && priorityInfo.dev === device) {
           if (entriesSeen >= entryBudget) {
             budgetExhausted = true
             skip('limit')
           } else {
+            if (step) await step()
             entriesSeen += 1
             priorityHandled = true
             stats.dirs += 1
@@ -341,7 +365,7 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
         }
       }
       for await (const entry of dir) {
-        if (isAbort(activeSignal)) throw abortError()
+        if (isAbort(activeSignal)) throw abortError(activeSignal)
         if (budgetExhausted) break
         if (depth === 0 && priorityHandled && entry.name === priorityChild) continue
         if (entriesSeen >= entryBudget) {
@@ -349,17 +373,19 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
           skip('limit')
           break
         }
+        if (step) await step()
         entriesSeen += 1
-        if ((entriesSeen & 63) === 0) {
+        if (!step && (entriesSeen & 63) === 0) {
           await new Promise((resolveTick) => setImmediate(resolveTick))
-          if (isAbort(activeSignal)) throw abortError()
+          if (isAbort(activeSignal)) throw abortError(activeSignal)
         }
         const childPath = join(dirPath, entry.name)
         const childRelative = relativeDir === '' ? entry.name : relativeDir + '/' + entry.name
         let info
         try {
-          info = await lstat(childPath)
+          info = await readStat(childPath)
         } catch (error) {
+          if (isAbort(activeSignal)) throw abortError(activeSignal)
           skip(fsFailureReason(error))
           continue
         }
@@ -427,7 +453,7 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
     } finally {
       await dir.close().catch(() => {})
     }
-    if (isAbort(activeSignal)) throw abortError()
+    if (isAbort(activeSignal)) throw abortError(activeSignal)
     return local
   }
   const root = await visit(rootPath, '', 0, rootNode)
@@ -456,12 +482,13 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
 
 const PROJECT_CATEGORY_FOR = { names: CATEGORY_NAMES, classify: categoryFor }
 
-async function scanFolder(folder, signal, job, entryBudget = MAX_SCAN_ENTRIES) {
+async function scanFolder(folder, budget, job, entryBudget = MAX_SCAN_ENTRIES) {
   return scanTree({
     rootPath: folder.target,
     rootName: folder.name,
     categoryFor: PROJECT_CATEGORY_FOR,
-    signal,
+    signal: budget?.signal,
+    budget,
     job,
     entryBudget,
     expectedDevice: folder.device,
@@ -516,10 +543,15 @@ async function diskStats(rootPath) {
 export async function scanSystemSpace(home, signal, options = {}) {
   if (typeof home !== 'string' || home === '') throw new Error('system-scan-failed')
   const rootPath = resolve(home)
+  const budget = options.budget ?? null
+  const activeSignal = combineSignals(budget, signal)
+  const readStat = typeof budget?.stat === 'function' ? (path) => budget.stat(path) : lstat
+  if (isAbort(activeSignal)) throw abortError(activeSignal)
   try {
-    const info = await lstat(rootPath)
+    const info = await readStat(rootPath)
     if (!info.isDirectory() || info.isSymbolicLink() || await realpath(rootPath) !== rootPath) throw new Error('system-scan-failed')
   } catch (error) {
+    if (isAbort(activeSignal)) throw abortError(activeSignal)
     if (error?.message === 'system-scan-failed') throw error
     throw new Error('system-scan-failed')
   }
@@ -532,13 +564,21 @@ export async function scanSystemSpace(home, signal, options = {}) {
     job: options.job ?? null,
     entryBudget: options.entryBudget ?? MAX_SCAN_ENTRIES,
     failureCode: 'system-scan-failed',
+    budget,
   })
-  return { ...report, disk: await diskStats(rootPath) }
+  if (isAbort(activeSignal)) throw abortError(activeSignal)
+  const disk = await diskStats(rootPath)
+  if (isAbort(activeSignal)) throw abortError(activeSignal)
+  return { ...report, disk }
 }
 
-export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget = MAX_SCAN_ENTRIES }) {
+export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget = MAX_SCAN_ENTRIES, coordinator = createScanCoordinator() }) {
   const jobs = new Map()
   const failure = (code) => rpcFailure(new Error(code))
+  const pruneCompleted = () => {
+    const completed = [...jobs].filter(([, job]) => job.state !== 'running')
+    for (const [id] of completed.slice(0, Math.max(0, completed.length - MAX_COMPLETED_REPORTS))) jobs.delete(id)
+  }
 
   async function listRoots() {
     const registry = ctx?.get?.('workspaceRegistry')
@@ -676,13 +716,9 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
     try {
       if (typeof payload?.id !== 'string') return failure('project-folder-unknown')
       const folder = await resolveFolder(payload.id)
-      let active = 0
-      for (const job of jobs.values()) if (job.state === 'running') active += 1
-      if (active >= MAX_ACTIVE_JOBS) return failure('project-busy')
-      for (const [id, job] of jobs) {
-        if (jobs.size < MAX_JOBS) break
-        if (job.state !== 'running') jobs.delete(id)
-      }
+      const budget = coordinator.acquire('project')
+      if (!budget) return failure('project-busy')
+      pruneCompleted()
       const jobId = randomUUID()
       const job = {
         id: jobId,
@@ -693,14 +729,16 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
         dirs: 0,
         bytes: 0,
         skipped: 0,
-        controller: new AbortController(),
+        budget,
+        error: undefined,
         report: undefined,
       }
       jobs.set(jobId, job)
       void (async () => {
         try {
-          const report = await scanFolder(folder, job.controller.signal, job, scanEntryBudget)
+          const report = await scanFolder(folder, budget, job, scanEntryBudget)
           if (job.state !== 'running') return
+          if (budget.signal?.aborted) throw budget.signal.reason ?? new Error('scan-cancelled')
           job.state = 'done'
           job.endedAt = Date.now()
           job.report = { ...report, jobId }
@@ -712,9 +750,14 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
           }
         } catch (error) {
           if (job.state === 'running') {
-            job.state = error?.name === 'AbortError' || job.controller.signal.aborted ? 'cancelled' : 'failed'
+            const reason = budget.signal?.reason
+            job.state = reason?.message === 'scan-cancelled' || (reason === undefined && error?.name === 'AbortError') ? 'cancelled' : 'failed'
+            if (job.state === 'failed' && (reason?.message === 'scan-timeout' || reason?.message === 'scan-limit')) job.error = reason.message
             job.endedAt = Date.now()
           }
+        } finally {
+          budget.release?.()
+          pruneCompleted()
         }
       })()
       return { ok: true, value: { jobId } }
@@ -736,7 +779,7 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
     if (job.state === 'running') {
       job.state = 'cancelled'
       job.endedAt = Date.now()
-      job.controller.abort()
+      job.budget?.cancel?.()
     }
     return { ok: true, value: {} }
   }
@@ -746,7 +789,7 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
       if (job.state === 'running') {
         job.state = 'cancelled'
         job.endedAt = Date.now()
-        job.controller.abort()
+        job.budget?.cancel?.()
       }
     }
     jobs.clear()

@@ -1,5 +1,6 @@
 // 只读清单：不导入插件、不解析安装源，不把发现的目录交给删除器。
-import { lstat, readdir, realpath, readFile } from 'node:fs/promises'
+import { opendir, readdir, realpath, readFile } from 'node:fs/promises'
+import { createScanControl } from './scan-coordinator.js'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -19,79 +20,140 @@ const profileFiles = new Map([
   ['dshmarket', ['state.json', 'pending-rows.json', 'pending-updates.json', 'pending-checkout-links.json', 'presets.json', 'discovery-compatibility-v1.json.journal', 'discovery-github-compatibility-v1.json.journal'].map(key => `.dsh-market/${key}`)],
 ])
 
-async function manifest(dir) {
+function rethrowAbort(error, control) {
+  if (error?.name === 'AbortError' || control.signal?.aborted) {
+    control.check()
+    throw error
+  }
+}
+
+async function manifest(dir, control) {
   const path = join(dir, 'package.json')
+  await control.step()
   if (await realpath(path) !== path) throw new Error('linked-manifest')
-  const info = await lstat(path)
+  control.check()
+  const info = await control.stat(path)
   if (!info.isFile() || info.size > 1024 * 1024) throw new Error('invalid-manifest')
-  return JSON.parse(await readFile(path, 'utf8'))
+  const text = await readFile(path, 'utf8')
+  control.check()
+  return JSON.parse(text)
 }
 
 // 只统计安装目录本身，不计嵌套依赖、符号链接、其他挂载点或工作区。
-async function directoryBytes(root, device) {
+async function directoryBytes(root, device, control) {
   let bytes = 0
-  const pending = [root]
-  let budget = 50000
-  while (pending.length) {
-    const dir = pending.pop()
-    if (await realpath(dir) !== dir) throw new Error('linked-directory')
-    const entries = await readdir(dir, { withFileTypes: true })
-    if ((budget -= entries.length) < 0) throw new Error('too-large')
-    for (let i = 0; i < entries.length; i += 32) {
-      await Promise.all(entries.slice(i, i + 32).map(async entry => {
-        if (entry.isSymbolicLink() || entry.name === 'node_modules' || entry.name === '.git') return
-        const path = join(dir, entry.name)
-        const info = await lstat(path)
-        if (info.dev !== device) return
-        if (info.isDirectory()) pending.push(path)
-        if (info.isFile()) bytes += info.size
-      }))
+  let seen = 0
+  const visit = async dir => {
+    control.check()
+    const real = await realpath(dir)
+    control.check()
+    if (real !== dir) throw new Error('linked-directory')
+    let handle
+    try { handle = await opendir(dir) } catch (error) { control.check(); throw error }
+    try {
+      let batch = []
+      const flush = async () => {
+        if (batch.length === 0) return
+        const entries = batch
+        batch = []
+        for (const entry of entries) await control.step()
+        const directories = []
+        const settled = await Promise.allSettled(entries.map(async entry => {
+          if (entry.isSymbolicLink() || entry.name === 'node_modules' || entry.name === '.git') return
+          const path = join(dir, entry.name)
+          const info = await control.stat(path)
+          if (info.dev !== device) return
+          return { path, info }
+        }))
+        control.check()
+        let failure
+        const files = []
+        for (const result of settled) {
+          if (result.status === 'rejected') { failure ??= result.reason; continue }
+          if (result.value === undefined) continue
+          const { path, info } = result.value
+          if (info.isDirectory()) directories.push(path)
+          if (info.isFile()) files.push(info.size)
+        }
+        if (failure !== undefined) throw failure
+        for (const size of files) bytes += size
+        for (const path of directories) await visit(path)
+      }
+      for (;;) {
+        control.check()
+        const entry = await handle.read()
+        if (entry === null) break
+        if (++seen > 50000) throw new Error('too-large')
+        batch.push(entry)
+        if (batch.length >= control.pluginConcurrency) await flush()
+      }
+      await flush()
+    } finally {
+      await handle.close().catch(() => {})
     }
   }
+  await visit(root)
   return bytes
 }
 
-async function installation(path, source) {
+async function installation(path, source, control) {
+  await control.step()
   if (source === 'link') return { source, bytes: null }
   try {
-    const info = await lstat(path)
-    if (info.isSymbolicLink() || await realpath(path) !== path) return { source: 'link', bytes: null }
+    const info = await control.stat(path)
+    const real = await realpath(path)
+    control.check()
+    if (info.isSymbolicLink() || real !== path) return { source: 'link', bytes: null }
     if (!info.isDirectory()) throw new Error('not-directory')
-    const pkg = await manifest(path)
-    return { source, bytes: await directoryBytes(path, info.dev), version: /^[0-9][\w.+-]{0,63}$/.test(pkg.version) ? String(pkg.version) : null }
-  } catch { return { source, bytes: null } }
+    const pkg = await manifest(path, control)
+    return { source, bytes: await directoryBytes(path, info.dev, control), version: /^[0-9][\w.+-]{0,63}$/.test(pkg.version) ? String(pkg.version) : null }
+  } catch (error) {
+    rethrowAbort(error, control)
+    return { source, bytes: null }
+  }
 }
 
-async function knownBytes(roots, files) {
+async function knownBytes(roots, files, control) {
   let bytes = 0
   for (const root of roots) for (const file of files) {
     const path = join(root, file)
+    await control.step()
     try {
       if (await realpath(path) !== path) return null
-      const info = await lstat(path)
+      control.check()
+      const info = await control.stat(path)
       if (!info.isFile()) return null
       bytes += info.size
-    } catch (error) { if (error.code !== 'ENOENT') return null }
+    } catch (error) {
+      rethrowAbort(error, control)
+      if (error.code !== 'ENOENT') return null
+    }
   }
   return bytes
 }
 
 // SSH 插件默认以系统用户目录为根，而非 DSH_HOME。记录可能包含终端内容，只读文件元数据。
-async function sshRecords(userHome) {
+async function sshRecords(userHome, control) {
   const root = join(userHome, '.dsh')
   const dir = join(root, 'ssh-ops-logs')
-  const journal = await knownBytes([root], ['ssh-ops-transfer-journal.json'])
+  const journal = await knownBytes([root], ['ssh-ops-transfer-journal.json'], control)
   let logs = 0
   try {
     if (await realpath(dir) !== dir) return null
+    control.check()
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.isFile() && /\.(json|log)$/.test(entry.name)) logs += (await lstat(join(dir, entry.name))).size
+      await control.step()
+      if (entry.isFile() && /\.(json|log)$/.test(entry.name)) logs += (await control.stat(join(dir, entry.name))).size
     }
-  } catch (error) { if (error.code !== 'ENOENT') return null }
+  } catch (error) {
+    rethrowAbort(error, control)
+    if (error.code !== 'ENOENT') return null
+  }
   return journal === null ? null : journal + logs
 }
 
-export async function pluginStorage(home, profiles, items, userHome = homedir()) {
+export async function pluginStorage(home, profiles, items, userHome = homedir(), budget = undefined) {
+  const control = budget?.pluginConcurrency ? budget : createScanControl(budget)
   const rows = new Map()
   let partial = false
   function add(name, install) {
@@ -99,37 +161,44 @@ export async function pluginStorage(home, profiles, items, userHome = homedir())
     rows.get(name).installs.push(install)
   }
   for (const profile of profiles) {
+    await control.step()
     const dir = join(home, 'profiles', profile)
     let pkg
-    try { pkg = await manifest(dir) } catch { partial = true; continue }
+    try { pkg = await manifest(dir, control) } catch (error) { rethrowAbort(error, control); partial = true; continue }
     const deps = { ...pkg.optionalDependencies, ...pkg.dependencies }
     for (const [name, spec] of Object.entries(deps)) {
+      await control.step()
       if (name.startsWith('@deepseek-ai/')) continue
       if (!packageName.test(name) || name.length > 214 || typeof spec !== 'string') { partial = true; continue }
       const source = spec.startsWith('link:') ? 'link' : spec.startsWith('file:') ? 'file' : 'package'
       const path = join(dir, 'node_modules', name)
-      add(name, { profile, ...await installation(path, source) })
+      add(name, { profile, ...await installation(path, source, control) })
     }
     const created = join(dir, 'created-plugins')
     try {
       if (await realpath(created) !== created) { partial = true; continue }
+      control.check()
       for (const entry of await readdir(created, { withFileTypes: true })) {
+        await control.step()
         if (!entry.isDirectory() || !/^[\da-f-]{36}$/i.test(entry.name)) continue
         const path = join(created, entry.name)
         const name = `@dsh-local/view-${entry.name}`
         if (Object.hasOwn(deps, name)) continue
         try {
-          if ((await manifest(path)).name === name) add(name, { profile, ...await installation(path, 'created') })
-        } catch { partial = true }
+          if ((await manifest(path, control)).name === name) add(name, { profile, ...await installation(path, 'created', control) })
+        } catch (error) { rethrowAbort(error, control); partial = true }
       }
-    } catch (error) { if (error.code !== 'ENOENT') partial = true }
+    } catch (error) {
+      rethrowAbort(error, control)
+      if (error.code !== 'ENOENT') partial = true
+    }
   }
   for (const row of rows.values()) {
     const roots = row.installs.map(({ profile }) => join(home, 'profiles', profile))
-    const shared = await knownBytes([home], homeFiles.get(row.name) ?? [])
-    const local = await knownBytes(roots, profileFiles.get(row.name) ?? [])
+    const shared = await knownBytes([home], homeFiles.get(row.name) ?? [], control)
+    const local = await knownBytes(roots, profileFiles.get(row.name) ?? [], control)
     row.dataBytes = shared === null || local === null || !(homeFiles.has(row.name) || profileFiles.has(row.name)) ? null : shared + local
-    if (row.name === 'dsh-ssh-ops') row.recordBytes = await sshRecords(userHome)
+    if (row.name === 'dsh-ssh-ops') row.recordBytes = await sshRecords(userHome, control)
     const candidates = items.filter(item => item.detail?.plugin === row.name || (row.name === service && item.id === 'modelsdev-cache'))
     row.cacheBytes = candidates.filter(i => !i.id.endsWith('-logs')).reduce((sum, i) => sum + i.bytes, 0)
     row.logBytes = candidates.filter(i => i.id.endsWith('-logs')).reduce((sum, i) => sum + i.bytes, 0)

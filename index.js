@@ -23,6 +23,7 @@ import { createSubagentRoutes } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
 import { createBackupRoutes } from './backup-routes.js'
 import { createCleanupRoutes } from './cleanup-routes.js'
+import { createScanCoordinator } from './scan-coordinator.js'
 import { createProjectRoutes } from './project-space.js'
 import { createSpaceCleanup } from './space-cleanup.js'
 import { createModelConfigRoutes } from './model-config-routes.js'
@@ -6182,8 +6183,10 @@ function apply(ctx, featureConfig) {
   const permissionPlans = new Map()
   const downloadTokens = new Map()
   let backupOperation = Promise.resolve()
+  let backupQueueSize = 0
   const withBackupLock = (operation) => {
-    const current = backupOperation.then(operation, operation)
+    backupQueueSize++
+    const current = backupOperation.then(operation, operation).finally(() => { backupQueueSize-- })
     backupOperation = current.catch(() => {})
     return current
   }
@@ -6214,6 +6217,7 @@ function apply(ctx, featureConfig) {
   })
   // 空间清理：只读扫描 → 两段式计划/提交；pnpm store prune 经 runCommandResult 白名单通道。
   // 目标全部由宿主按固定规则重新解析，浏览器只回传条目 id（规格：docs/planning/space-cleanup.md）。
+  const scanCoordinator = createScanCoordinator({ timer: ctx.get('timer') })
   const spaceCleanup = createSpaceCleanup({
     ctx,
     dshHome,
@@ -7331,8 +7335,9 @@ function apply(ctx, featureConfig) {
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
-    createProjectRoutes({ ctx, rpcFailure }),
-    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText }),
+    createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
+    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText,
+      coordinator: scanCoordinator, hostBusy: () => backupQueueSize > 0 || collectActiveWork(ctx).hasActive }),
     createModelConfigRoutes({
       ctx,
       loadPiCatalog: loadPiAiCatalog,

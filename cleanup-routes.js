@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { SYSTEM_CATEGORY_NAMES } from './project-space.js'
+import { createScanCoordinator } from './scan-coordinator.js'
 import { isKnownItemId, ITEM_GROUP } from './space-cleanup.js'
 
 const SYSTEM_CATEGORIES = new Set(SYSTEM_CATEGORY_NAMES)
@@ -213,7 +214,8 @@ function failureKind(error) {
   return 'provider'
 }
 
-export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText }) {
+export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText,
+  coordinator = createScanCoordinator(), hostBusy = () => false }) {
   let snapshot, active
   const snapshots = new Map()
   const remember = value => {
@@ -230,6 +232,8 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   let loading
   let writes = Promise.resolve()
   let pendingScan
+  let running
+  const runningInfo = () => running ? { id: running.id, background: running.background } : null
   let committing = false
   let store = { latest: null, history: [], settings: DEFAULT_SETTINGS }
   let disposed = false, generation = 0, cancelTimer, nextAt = null
@@ -335,18 +339,28 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     if (disposed || !store.settings.enabled) return
     const now = Date.now()
     nextAt = nextScanTime(store.settings, now)
-    const due = nextAt
+    let due = nextAt
+    const following = due + Math.round(store.settings.intervalHours * HOUR)
     const tick = async () => {
       if (disposed || own !== generation) return
       if (Date.now() < due) return schedule()
+      let retry = true
       try {
-        if (!active && !committing && !pendingScan) await scan(own)
-      } finally {
-        if (!disposed && own === generation) armTimer()
-      }
+        const busy = active || committing || pendingScan || coordinator.busy || hostBusy() || await spaceCleanup.isBusy?.()
+        if (!busy && !disposed && own === generation && !pendingScan && !committing && !coordinator.busy) {
+          const result = await scan(own)
+          retry = (result?.error?.message ?? result?.error) === 'scan-busy'
+        }
+      } catch { /* 无法判断繁忙状态时推迟，不能影响正常工作 */ }
+      if (disposed || own !== generation) return
+      if (retry && Date.now() + 60000 < following) {
+        nextAt = due = Date.now() + 60000
+        schedule()
+      } else armTimer()
     }
     function schedule() {
       // 分段等待，避免 Node 定时器超过 32 位上限时立即触发。
+      cancelTimer?.()
       const delay = Math.min(24 * HOUR, Math.max(1, due - Date.now()))
       const timer = ctx?.get('timer')
       if (timer?.timeout) cancelTimer = timer.timeout(tick, delay)
@@ -360,7 +374,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   }
   ctx?.effect(() => {
     void ensureStoreLoaded().then(armTimer)
-    return () => { disposed = true; cancelTimer?.(); invalidate() }
+    return () => { disposed = true; cancelTimer?.(); running?.cancel(); invalidate() }
   }, 'dsh-service cleanup analysis and scan schedule')
   const failure = (kind = 'model') => rpcFailure(new Error(kind))
   const status = log => ({ ...log, seconds: Math.floor(((log.ended ?? Date.now()) - log.started) / 1000) })
@@ -369,10 +383,21 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
 
   function scan(scheduledGeneration) {
     if (pendingScan) return pendingScan
+    if (disposed || committing) return failure('scan-busy')
+    const budget = coordinator.acquire(scheduledGeneration === undefined ? 'system' : 'scheduled')
+    if (!budget) return failure('scan-busy')
+    running = budget
     const request = serialize(async () => {
-      if (disposed || (scheduledGeneration !== undefined && (scheduledGeneration !== generation || active))) return failure('stale')
-      const value = await spaceCleanup.scan()
-      if (disposed || (scheduledGeneration !== undefined && (scheduledGeneration !== generation || active || !value.system))) return failure('stale')
+      budget.signal.throwIfAborted()
+      if (disposed || (budget.background && (scheduledGeneration !== generation || active || hostBusy()))) return failure('scan-busy')
+      let value
+      try { value = await spaceCleanup.scan(budget) }
+      catch (error) { throw budget.signal.reason ?? error }
+      budget.signal.throwIfAborted()
+      if (disposed) return failure('scan-cancelled')
+      if (!value.system || value.system.incomplete) return failure('scan-incomplete')
+      // 发布快照前关闭取消窗口；此后只剩原子落盘。
+      running = undefined
       if (store.latest) pushHistory(store.latest)
       store.latest = {
         scannedAt: value.scannedAt || new Date().toISOString(),
@@ -386,7 +411,11 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       pruneSnapshots()
       await saveStore()
       return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history: store.history, estimate: historyEstimate(store) } }
-    }).finally(() => { if (pendingScan === request) pendingScan = undefined })
+    }).finally(() => {
+      if (running === budget) running = undefined
+      budget.release()
+      if (pendingScan === request) pendingScan = undefined
+    })
     pendingScan = request
     return request
   }
@@ -408,11 +437,11 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     }) },
     'cleanup-scan-version': { handle: async () => {
       await ensureStoreLoaded()
-      return { ok: true, value: { scanId: snapshot?.id ?? null } }
+      return { ok: true, value: { scanId: snapshot?.id ?? null, running: runningInfo(), nextAt } }
     } },
     'cleanup-history': { handle: async () => {
       try {
-        await writes
+        if (!running) await writes
         await ensureStoreLoaded()
         let latest = null
         if (store.latest) {
@@ -421,7 +450,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           }
           latest = { ...store.latest, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id }
         }
-        return { ok: true, value: { latest, history: visibleHistory(), settings: store.settings, nextAt, estimate: historyEstimate(store) } }
+        return { ok: true, value: { latest, history: visibleHistory(), settings: store.settings, nextAt, running: runningInfo(), estimate: historyEstimate(store) } }
       } catch (error) {
         return rpcFailure(error)
       }
@@ -522,19 +551,29 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       } finally { log.ended = Date.now(); active = undefined }
     } },
     'cleanup-scan': { handle: () => scan() },
+    'cleanup-scan-cancel': { audit: true, handle: async payload => {
+      if (!running || running.id !== payload?.scanId) return failure('stale')
+      running.cancel()
+      return { ok: true, value: {} }
+    } },
     'cleanup-plan': { audit: true, handle: async (payload) => {
+      const slot = coordinator.acquire('plan')
+      if (!slot) return failure('scan-busy')
       try {
         return { ok: true, value: await spaceCleanup.plan(payload) }
       } catch (error) {
         return rpcFailure(error)
-      }
+      } finally { slot.release() }
     } },
     'cleanup-commit': { audit: true, handle: (payload) => {
       if (committing) return failure('cleanup-busy')
       committing = true
       pendingScan = undefined
       return serialize(async () => {
-        const value = await spaceCleanup.commit(payload)
+        const slot = coordinator.acquire('commit')
+        if (!slot) return failure('scan-busy')
+        let value
+        try { value = await spaceCleanup.commit(payload) } finally { slot.release() }
         invalidate()
         // 清理完成后将清理前的最近记录归档到历史，同时清空待选缓存以免下次重进误展示刚删掉的旧项
         if (store.latest) {

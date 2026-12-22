@@ -139,7 +139,7 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
 
   const routes1 = makeRoutes()
   // 初次为空
-  assert.deepEqual((await routes1['cleanup-history'].handle()).value, { latest: null, history: [], estimate: null, nextAt: null, settings: { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 } })
+  assert.deepEqual((await routes1['cleanup-history'].handle()).value, { latest: null, history: [], estimate: null, nextAt: null, running: null, settings: { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 } })
   // 第 1 次手动扫描：保存 latest，暂无历史
   const s1 = (await routes1['cleanup-scan'].handle()).value
   assert.equal(s1.scannedAt, '2026-12-21T01:00:00.000Z')
@@ -255,7 +255,7 @@ test('定时扫描默认关闭，严格校验、重启恢复、间隔调度、�
     await rm(home, { recursive: true })
   })
   const timers = new Set()
-  let scans = 0, dispose
+  let scans = 0, dispose, busy = true, installing = true
   const start = () => createCleanupRoutes({
     ctx: createStrictContext({
       services: { timer: { timeout(callback, delay) {
@@ -266,7 +266,9 @@ test('定时扫描默认关闭，严格校验、重启恢复、间隔调度、�
       properties: { effect(fn) { dispose = fn() } },
     }),
     dshHome: home, rpcFailure: e => ({ ok: false, error: e.message }),
-    spaceCleanup: { async scan() {
+    hostBusy: () => busy,
+    spaceCleanup: { isBusy: async () => installing, async scan(budget) {
+      assert.equal(budget.background, true)
       const age = [72, 12, 6, 2][scans++]
       return { scannedAt: new Date(Date.now() - age * 3600000).toISOString(), system: { bytes: scans, categories: [] }, items: [] }
     } },
@@ -286,7 +288,17 @@ test('定时扫描默认关闭，严格校验、重启恢复、间隔调度、�
   assert.equal(old.delay, 2 * 3600000)
   t.mock.timers.tick(old.delay + 1234)
   await old.callback()
-  assert.equal([...timers][0].delay, 6 * 3600000 - 1234)
+  assert.equal(scans, 0)
+  busy = false
+  for (const expected of [0, 1]) {
+    const [retry] = timers
+    assert.equal(retry.delay, 60000)
+    t.mock.timers.tick(retry.delay)
+    await retry.callback()
+    assert.equal(scans, expected)
+    installing = false
+  }
+  assert.equal([...timers][0].delay, 6 * 3600000 - 1234 - 120000)
   assert.equal(scans, 1)
   assert.equal(timers.size, 1)
   dispose()
