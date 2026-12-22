@@ -293,6 +293,41 @@ test('cleanup plan rejects empty, unknown, oversized and unavailable selections 
   await assert.rejects(spaceCleanup.commit({ planId: 'never-planned' }), /cleanup-plan-unknown/)
 })
 
+test('cleanup plan and commit preflights share the scan budget but never use the scan stat cache', async (t) => {
+  const { dshHome, uuidA } = await seedHome(t)
+  const { tmpDir } = await seedTmp(t, dshHome)
+  const { spaceCleanup, calls } = makeCleanup({ dshHome, tmpDir })
+  // 不用缓存：stat 桩一旦被调用即失败，预检仍必须成功，并经过预算的 step 计数。
+  let steps = 0
+  const plan = await spaceCleanup.plan({ ids: ['modelsdev-cache'] }, {
+    background: false, signal: new AbortController().signal,
+    step: async () => { steps += 1 },
+    stat: async () => { throw new Error('preflight must not use the scan stat cache') },
+  })
+  assert.ok(steps > 0, 'the preflight walks through the budget step counter')
+  assert.equal(plan.items.length, 1)
+  // 预算中止（条目上限）：计划阶段以 scan-limit 失败，不留下计划。
+  const abortingStep = () => {
+    const controller = new AbortController()
+    const error = Object.assign(new Error('scan-limit'), { name: 'AbortError' })
+    return { background: false, signal: controller.signal, step: async () => { controller.abort(error); controller.signal.throwIfAborted() } }
+  }
+  await assert.rejects(spaceCleanup.plan({ ids: ['modelsdev-cache'] }, abortingStep()), /scan-limit/)
+  // 信号已中止（超时/取消）：提交按条失败且不删除文件。
+  const timedOut = new AbortController()
+  timedOut.abort(Object.assign(new Error('scan-timeout'), { name: 'AbortError' }))
+  const committed = await spaceCleanup.commit({ planId: plan.planId }, { background: false, signal: timedOut.signal })
+  assert.deepEqual(committed.results.map((result) => [result.id, result.ok, result.error]), [['modelsdev-cache', false, 'item-changed']])
+  assert.equal(committed.totalFreedBytes, 0)
+  await readFile(join(dshHome, 'dsh-service-modelsdev.json'))
+  // 复核扫描途中预算中止：同样按条失败，暂存目录原样保留。
+  const staged = await spaceCleanup.plan({ ids: ['restore-plan-orphans'] })
+  const guarded = await spaceCleanup.commit({ planId: staged.planId }, abortingStep())
+  assert.deepEqual(guarded.results.map((result) => [result.id, result.ok, result.error]), [['restore-plan-orphans', false, 'item-changed']])
+  await readFile(join(dshHome, 'backups', `.restore-plan-${uuidA}`, 'sessions.bin'))
+  assert.deepEqual(calls, [], 'no prune subprocess was started')
+})
+
 test('cleanup plan and commit delete exactly the planned files, respect guards, and report freed bytes', async (t) => {
   const { dshHome, storeDir, profile, uuidA, uuidB, uuidC } = await seedHome(t)
   const { tmpDir, copy, svc, chain, other } = await seedTmp(t, dshHome)

@@ -803,9 +803,9 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
   }
 
   return {
-    'project-folders': { handle: projectFolders },
-    'project-start': { handle: projectStart },
-    'project-status': { handle: projectStatus },
-    'project-cancel': { handle: projectCancel },
+    'project-folders': { feature: 'spaceCleanup', handle: projectFolders },
+    'project-start': { feature: 'spaceCleanup', handle: projectStart },
+    'project-status': { feature: 'spaceCleanup', handle: projectStatus },
+    'project-cancel': { feature: 'spaceCleanup', handle: projectCancel },
   }
 }

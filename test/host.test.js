@@ -2878,7 +2878,7 @@ test('legacy settings.register stays authoritative when a host exposes both regi
 test('feature settings namespace defaults on and disabled capabilities hot-enable through public Host seams', async () => {
   const routes = []
   const { handler, registeredSettings, updateFeatureSettings } = createHost({
-    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
+    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
     services: {
       webServer: {
         register(route) {
@@ -2939,11 +2939,13 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
 
-  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write']) {
+  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write', 'cleanup-settings-save', 'cleanup-scan-version', 'cleanup-history', 'cleanup-scan', 'cleanup-scan-cancel', 'cleanup-plan', 'cleanup-commit', 'project-folders', 'project-start', 'project-status', 'project-cancel']) {
     assert.deepEqual(await handler(endpoint, {}), { ok: false, error: 'feature-disabled' }, endpoint)
   }
 
-  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, fileEditor: true })
+  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, fileEditor: true })
+  assert.notDeepEqual(await handler('cleanup-history', {}), { ok: false, error: 'feature-disabled' })
+  assert.notDeepEqual(await handler('project-folders', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('permissions-plan', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('permissions-deep', {}), { ok: false, error: 'feature-disabled' })

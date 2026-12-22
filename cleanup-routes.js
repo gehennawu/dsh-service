@@ -372,7 +372,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
   }
 
   return {
-    'cleanup-settings-save': { audit: true, handle: payload => serialize(async () => {
+    'cleanup-settings-save': { feature: 'spaceCleanup', audit: true, handle: payload => serialize(async () => {
       const settings = parseSettings(payload)
       if (!settings) return failure('bad-payload')
       if (settings.enabled && settings.startAt === undefined) {
@@ -385,11 +385,11 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
       armTimer()
       return { ok: true, value: { settings, history: store.history, nextAt, estimate: historyEstimate(store) } }
     }) },
-    'cleanup-scan-version': { handle: async () => {
+    'cleanup-scan-version': { feature: 'spaceCleanup', handle: async () => {
       await ensureStoreLoaded()
       return { ok: true, value: { scanId: snapshot?.id ?? null, running: runningInfo(), nextAt } }
     } },
-    'cleanup-history': { handle: async () => {
+    'cleanup-history': { feature: 'spaceCleanup', handle: async () => {
       try {
         await writes
         await ensureStoreLoaded()
@@ -405,22 +405,22 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
         return rpcFailure(error)
       }
     } },
-    'cleanup-scan': { handle: () => scan() },
-    'cleanup-scan-cancel': { audit: true, handle: async payload => {
+    'cleanup-scan': { feature: 'spaceCleanup', handle: () => scan() },
+    'cleanup-scan-cancel': { feature: 'spaceCleanup', audit: true, handle: async payload => {
       if (!running || running.id !== payload?.scanId) return failure('stale')
       running.cancel()
       return { ok: true, value: {} }
     } },
-    'cleanup-plan': { audit: true, handle: async (payload) => {
+    'cleanup-plan': { feature: 'spaceCleanup', audit: true, handle: async (payload) => {
       const slot = coordinator.acquire('plan')
       if (!slot) return failure('scan-busy')
       try {
-        return { ok: true, value: await spaceCleanup.plan(payload) }
+        return { ok: true, value: await spaceCleanup.plan(payload, slot) }
       } catch (error) {
         return rpcFailure(error)
       } finally { slot.release() }
     } },
-    'cleanup-commit': { audit: true, handle: (payload) => {
+    'cleanup-commit': { feature: 'spaceCleanup', audit: true, handle: (payload) => {
       if (committing) return failure('cleanup-busy')
       if (running?.background) return failure('scan-busy')
       committing = true
@@ -430,7 +430,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
         const slot = coordinator.acquire('commit')
         if (!slot) return failure('scan-busy')
         let value
-        try { value = await spaceCleanup.commit(payload) } finally { slot.release() }
+        try { value = await spaceCleanup.commit(payload, slot) } finally { slot.release() }
         const allFailed = Array.isArray(value?.results) && value.results.length > 0 && value.results.every(r => r && r.ok === false)
         if (!allFailed) {
           commitSeq++

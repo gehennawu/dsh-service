@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldLoop, setTimeout as pause } from 'node:timers/promises'
 
 // 各阶段共用预算；预览、执行等未提供预算的路径只使用实时 lstat。
-export function createScanControl(budget, baseSignal) {
+// `cache:false` 供清理预检/提交使用：复用预算的条目上限、让出、超时与取消，但不复用 stat 缓存——
+// 删除前的身份复核必须基于实时 lstat。
+export function createScanControl(budget, baseSignal, { cache = true } = {}) {
   const signals = [baseSignal, budget?.signal].filter(Boolean)
   const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0]
   const background = budget?.background === true
@@ -21,7 +23,7 @@ export function createScanControl(budget, baseSignal) {
     },
     async stat(path) {
       check()
-      try { return await (budget?.stat ? budget.stat(path) : lstat(path)) }
+      try { return await (cache && budget?.stat ? budget.stat(path) : lstat(path)) }
       finally { check() }
     },
   }

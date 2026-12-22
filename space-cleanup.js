@@ -718,10 +718,18 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
     return unique
   }
 
+  // 清理预检/提交复用协调器槽位的预算（条目上限、让出、超时与取消），但不使用扫描缓存——
+  // 身份复核必须实时 lstat。未提供预算时退回被动控制（单测与无协调器路径）。
+  function preflightControl(budget) {
+    return budget ? createScanControl(budget, lifecycle.signal, { cache: false }) : PASSIVE_CONTROL
+  }
+
   /** 计划 = 重新扫描 + 按 id 取当前条目；浏览器拿到的只有展示字段，目标路径只留在宿主内存。 */
-  async function plan(payload) {
+  async function plan(payload, budget) {
+    const control = preflightControl(budget)
+    control.check()
     const ids = validateIds(payload)
-    const { items, warnings } = await scanInternal(false)
+    const { items, warnings } = await scanInternal(false, control)
     const byId = new Map(items.map((item) => [item.id, item]))
     const chosen = []
     for (const id of ids) {
@@ -739,7 +747,7 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
     if (orphanItem !== undefined && allItem !== undefined) {
       const orphanPaths = new Set(orphanItem.targets.map((target) => target.path))
       allItem.targets = allItem.targets.filter((target) => !orphanPaths.has(target.path))
-      Object.assign(allItem, await measureTargets(allItem.targets))
+      Object.assign(allItem, await measureTargets(allItem.targets, control))
     }
     const planId = randomUUID()
     const expiresAt = now() + PLAN_TTL_MS
@@ -766,32 +774,34 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
     return [info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.nlink].join(':')
   }
 
-  async function verify(item) {
+  async function verify(item, control = PASSIVE_CONTROL) {
     if (item.group === 'tmp') throw new Error('item-changed')
     if (item.kind === 'pnpm-prune') {
-      const store = (await discoverStores([])).find(s => s.storeDir === item.storeDir)
+      const store = (await discoverStores([], control)).find(s => s.storeDir === item.storeDir)
       if (!store || JSON.stringify(store.profiles) !== JSON.stringify(item.profiles)) throw new Error('item-changed')
       return
     }
     let eligible
-    if (item.id === 'restore-plan-orphans') eligible = await scanRestorePlanOrphans()
-    else if (item.id === 'projcache-orphans') eligible = (await scanProjcache())?.orphan
-    else if (item.id === 'plugin-manager-logs') eligible = await scanPluginManagerLogs([])
+    if (item.id === 'restore-plan-orphans') eligible = await scanRestorePlanOrphans(control)
+    else if (item.id === 'projcache-orphans') eligible = (await scanProjcache(control))?.orphan
+    else if (item.id === 'plugin-manager-logs') eligible = await scanPluginManagerLogs([], control)
     else eligible = item
     const paths = new Set(eligible?.targets.map(t => t.path))
     for (const target of item.targets) {
+      control.check()
       if (!paths.has(target.path) || await identity(target, item.allowedRoot ?? dshHome) !== target.identity) throw new Error('item-changed')
     }
   }
 
-  async function commitItem(item) {
-    await verify(item)
-    const reason = await unavailableReason(item, [])
+  async function commitItem(item, control = PASSIVE_CONTROL) {
+    control.check()
+    await verify(item, control)
+    const reason = await unavailableReason(item, [], control)
     if (reason !== null) return { id: item.id, ok: false, freedBytes: 0, count: 0, error: reason }
     if (item.kind === 'pnpm-prune') {
-      const before = await measureStoreReclaim(item.storeDir)
+      const before = await measureStoreReclaim(item.storeDir, control)
       if (before.signature !== item.signature) throw new Error('item-changed')
-      const unavailable = await unavailableReason(item, [])
+      const unavailable = await unavailableReason(item, [], control)
       if (unavailable) return { id: item.id, ok: false, freedBytes: 0, count: 0, error: unavailable }
       // pnpm 11 默认也清共享注册表缓存；将其限定在本次本就要清理的 store 临时区。
       const outcome = await runCommandResult(ctx, ['pnpm', 'store', 'prune', '--store-dir', item.storeDir, `--config.cache-dir=${join(item.storeDir, 'tmp')}`])
@@ -820,17 +830,18 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
     return result
   }
 
-  async function commit(payload) {
+  async function commit(payload, budget) {
     const planId = payload?.planId
     if (typeof planId !== 'string' || planId === '') throw new Error('cleanup-plan-unknown')
     const record = plans.get(planId)
     if (record === undefined) throw new Error('cleanup-plan-unknown')
     plans.delete(planId)
     if (now() > record.expiresAt) throw new Error('cleanup-plan-expired')
+    const control = preflightControl(budget)
     const results = []
     for (const item of record.items) {
       try {
-        results.push(await commitItem(item))
+        results.push(await commitItem(item, control))
       } catch (error) {
         results.push({ id: item.id, ok: false, freedBytes: 0, count: 0, error: 'item-changed' })
       }
@@ -844,10 +855,10 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
   }
 
   let committing = false
-  async function serializedCommit(payload) {
+  async function serializedCommit(payload, budget) {
     if (committing) throw new Error('cleanup-busy')
     committing = true
-    try { return await commit(payload) } finally { committing = false }
+    try { return await commit(payload, budget) } finally { committing = false }
   }
   return { scan, plan, commit: serializedCommit, dispose, isBusy }
 }

@@ -1,7 +1,6 @@
 // 项目空间分析（只读）。分片与 space-cleanup.js 共用客户端工厂作用域，不直接访问宿主或文件系统。
 const PROJECT_SPACE_I18N = {
   zh: {
-    'project.title': '项目空间分析',
     'project.subtitle': '查看项目目录的容量与文件分布。只读统计，不修改或删除文件。',
     'project.choose': '选择文件夹', 'project.change': '更换文件夹', 'project.again': '重新分析',
     'project.cancel': '取消分析', 'project.cancelling': '正在取消…', 'project.prepare': '正在准备分析…',
@@ -19,7 +18,6 @@ const PROJECT_SPACE_I18N = {
     'project.total': '总占用', 'project.allocated': '实际分配', 'project.files': '文件', 'project.dirs': '文件夹',
     'project.skipped': '已跳过', 'project.seconds': '用时 {seconds} 秒',
     'project.eligible': '可清理', 'project.diskFree': '磁盘剩余',
-    'project.treeTrimmed': '目录树仅展示主要文件夹，容量统计完整。',
     'project.treeTrimmedIncomplete': '目录树仅展示主要文件夹；部分目录未统计，结果可能不完整。',
     'project.rootFiles': '根目录文件', 'project.categoryFolders': '主要一级目录', 'project.categoryNoFolders': '暂无目录明细。',
     'project.categoryFiles': '{count} 个文件',
@@ -27,7 +25,7 @@ const PROJECT_SPACE_I18N = {
     'project.partialReport': '部分目录未统计，总占用可能偏低。',
     'project.categories': '空间分布', 'project.categoriesHint': '点击分类查看主要一级目录。',
     'project.more': '展开其余 {count} 项', 'project.less': '收起',
-    'project.tree': '空间占用方块图', 'project.treeHint': '点击文件夹查看下一级，面积代表容量。',
+    'project.tree': '空间占用方块图',
     'project.ranking': '文件夹排行', 'project.rankingHint': '点击文件夹下钻查看。',
     'project.emptyFolder': '没有可统计的子项', 'project.other': '其他',
     'project.category.deps': '项目依赖', 'project.category.source': '项目源码',
@@ -49,7 +47,6 @@ const PROJECT_SPACE_I18N = {
     'project.error.generic': '操作失败，请重试。',
   },
   en: {
-    'project.title': 'Project space',
     'project.subtitle': 'Inspect the size and file distribution of a project folder. Read-only; nothing is changed or deleted.',
     'project.choose': 'Choose folder', 'project.change': 'Change folder', 'project.again': 'Analyze again',
     'project.cancel': 'Cancel analysis', 'project.cancelling': 'Cancelling…', 'project.prepare': 'Preparing analysis…',
@@ -67,7 +64,6 @@ const PROJECT_SPACE_I18N = {
     'project.total': 'Total', 'project.allocated': 'Allocated', 'project.files': 'Files', 'project.dirs': 'Folders',
     'project.skipped': 'Skipped', 'project.seconds': 'Took {seconds}s',
     'project.eligible': 'Cleanable', 'project.diskFree': 'Disk free',
-    'project.treeTrimmed': 'The directory map shows major folders only; size totals are complete.',
     'project.treeTrimmedIncomplete': 'The directory map is abbreviated and some folders were skipped; totals may be lower.',
     'project.rootFiles': 'Files in root', 'project.categoryFolders': 'Top-level folders in this category', 'project.categoryNoFolders': 'No folder breakdown available.',
     'project.categoryFiles': '{count} files',
@@ -75,7 +71,7 @@ const PROJECT_SPACE_I18N = {
     'project.partialReport': 'Some folders were skipped; total size may be lower.',
     'project.categories': 'Space by category', 'project.categoriesHint': 'Click a category to inspect its top folders.',
     'project.more': 'Show {count} more', 'project.less': 'Show less',
-    'project.tree': 'Space treemap', 'project.treeHint': 'Click a folder to go deeper. Area represents size.',
+    'project.tree': 'Space treemap',
     'project.ranking': 'Folder ranking', 'project.rankingHint': 'Click a folder to drill down.',
     'project.emptyFolder': 'No measurable items here', 'project.other': 'Other',
     'project.category.deps': 'Dependencies', 'project.category.source': 'Source code',
