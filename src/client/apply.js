@@ -2914,6 +2914,16 @@
         if (typeof value !== 'number' || value <= 0) return translate('sessions.status.unavailableTime')
         try { return new Date(value).toLocaleString() } catch (_) { return String(value) }
       }
+      // 会话总览（图形区）：月份桶键按本地时区取 YYYY-MM；调色板与 project-space 方块图同源。
+      function sessionMonthKey(value) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return ''
+        const date = new Date(value)
+        return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
+      }
+      const SESSIONS_OVERVIEW_PALETTE = ['#4f8cff', '#22a884', '#9b7bf5', '#f3a83b', '#26b8c9', '#d886bd', '#e6c84f', '#ee6b6e', '#8b98a8']
+      const SESSIONS_MONTH_WINDOW = 12
+      // 空 cwd 项目的筛选哨兵：'' 已被「未激活」占用；真实 cwd 不会包含 NUL 字符。
+      const SESSIONS_NO_CWD_FILTER = '\u0000'
       function highlightSessionSnippet(text, query, keyPrefix) {
         const source = typeof text === 'string' ? text : ''
         const tokens = typeof query === 'string' ? query.trim().split(/\s+/).filter(Boolean) : []
@@ -3136,6 +3146,13 @@
         // 子代理正交筛选（toggle，非第四 scope）：all/archived 下叠加过滤 subagent 行；
         // deleted 墓碑记录无该标志，chip 在该视图隐藏但状态保留（切回即恢复）。
         const [subagentOnly, setSubagentOnly] = useState(false)
+        // v2.x 会话总览（图形区）：图表筛选（项目/月份）是列表的正交过滤维度——
+        // 只作用于普通列表视图，不进搜索命中视图；切 scope 时与搜索词一并清空；
+        // 批量模式不退出，选择集由裁剪 effect 自动收敛。
+        const [overviewOpen, setOverviewOpen] = useState(true)
+        const [projectFilter, setProjectFilter] = useState('')
+        const [monthFilter, setMonthFilter] = useState('')
+        const clearOverviewFilters = () => { setProjectFilter(''); setMonthFilter('') }
         const [sort, setSort] = useState('createdDesc')      // createdDesc | createdAsc | title | project
         // v1.4.x：按项目分区默认折叠——展开集合按项目路径记忆于组件 state（切换筛选/排序保留，
         // 面板重开回默认折叠；初始恒空 = 全折叠）。
@@ -3285,6 +3302,7 @@
           setBatchError('')
           invalidateSearch()
           setSearch('')
+          clearOverviewFilters()
           setDetail(null)
           setClearPlan(null)
           setClearError('')
@@ -3848,6 +3866,10 @@
           let items = (Array.isArray(list.items) ? list.items : []).slice()
           // 仅子代理：客户端本地过滤（老宿主无 subagent 字段时无行可命中，视图为空不报错）。
           if (subagentOnly) items = items.filter((item) => item.subagent === true)
+          // 总览图表筛选：项目 = 会话 cwd 精确匹配；月份 = 本地时区创建月。正交叠加，
+          // 空字符串 = 未激活（不进入过滤，避免对未激活态做无谓遍历）。
+          if (projectFilter !== '') items = items.filter((item) => (projectFilter === SESSIONS_NO_CWD_FILTER ? String(item.cwd || '') === '' : String(item.cwd || '') === projectFilter))
+          if (monthFilter !== '') items = items.filter((item) => sessionMonthKey(item.createdAt) === monthFilter)
           if (sort === 'createdAsc') items.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
           else if (sort === 'title') items.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
           // v1.4.x：按项目排序——项目即会话 cwd（行内展示的工作区路径）；同项目内保持默认
@@ -3859,8 +3881,8 @@
         // 体积补查、选择和详情交互不改变列表顺序，仅缓存最近一次筛选结果。
         const listViewRef = useRef(null)
         const lastView = listViewRef.current
-        if (!lastView || lastView.list !== list || lastView.filter !== filter || lastView.sort !== sort || lastView.subagentOnly !== subagentOnly) {
-          listViewRef.current = { list, filter, sort, subagentOnly, items: computeVisibleItems() }
+        if (!lastView || lastView.list !== list || lastView.filter !== filter || lastView.sort !== sort || lastView.subagentOnly !== subagentOnly || lastView.projectFilter !== projectFilter || lastView.monthFilter !== monthFilter) {
+          listViewRef.current = { list, filter, sort, subagentOnly, projectFilter, monthFilter, items: computeVisibleItems() }
         }
         const view = listViewRef.current
         const visibleItems = view.items
@@ -3921,7 +3943,7 @@
             const next = current.filter((id) => allowed.has(id))
             return next.length === current.length ? current : next
           })
-        }, [list, filter, batchMode, subagentOnly])
+        }, [list, filter, batchMode, subagentOnly, projectFilter, monthFilter])
         const enterBatchMode = () => {
           setBatchMode(true)
           setSelectedIds([])
@@ -4444,6 +4466,173 @@
               deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null)
         }
 
+        // ─── 会话总览（图形区，2026-12-22）：指标条 + 项目圆环 + 按月柱状 ────────
+        // facet 语义：聚合当前 scope 全量条目，不受 subagentOnly/图表筛选影响（计数恒定）。
+        const overviewData = (() => {
+          if (filter === 'deleted' || list === null || !Array.isArray(list.items) || list.items.length === 0) return null
+          const items = list.items
+          const projectCounts = new Map()
+          let live = 0
+          let archived = 0
+          let subagents = 0
+          let loadedBytes = 0
+          let missingBytes = 0
+          for (const item of items) {
+            const project = String(item.cwd || '')
+            projectCounts.set(project, (projectCounts.get(project) || 0) + 1)
+            if (item.live === true) live += 1
+            if (item.archived === true) archived += 1
+            if (item.subagent === true) subagents += 1
+            const bytes = bytesById[item.id]
+            if (typeof bytes === 'number' && Number.isFinite(bytes)) loadedBytes += bytes
+            else missingBytes += 1
+          }
+          const now = new Date()
+          const months = []
+          for (let index = SESSIONS_MONTH_WINDOW - 1; index >= 0; index -= 1) {
+            const cursor = new Date(now.getFullYear(), now.getMonth() - index, 1)
+            months.push({ key: cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0'), count: 0 })
+          }
+          let earlier = 0
+          for (const item of items) {
+            const key = sessionMonthKey(item.createdAt)
+            const bucket = months.find((month) => month.key === key)
+            if (bucket !== undefined) bucket.count += 1
+            else if (key !== '') earlier += 1
+          }
+          if (earlier > 0) months.unshift({ key: 'earlier', count: earlier })
+          const projects = [...projectCounts.entries()]
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+          return { total: items.length, live, archived, subagents, loadedBytes, missingBytes, projects, months }
+        })()
+        // 圆环分段：数量前 8 + 「其他」聚合（其他不可点击——它不是单一项目）。
+        const overviewDonutSegments = (() => {
+          if (overviewData === null) return []
+          const top = overviewData.projects.slice(0, 8).map((entry, index) => ({
+            key: entry.name,
+            label: entry.name === '' ? translate('sessions.projectGroup.noCwd') : entry.name,
+            count: entry.count,
+            color: SESSIONS_OVERVIEW_PALETTE[index % SESSIONS_OVERVIEW_PALETTE.length],
+            actionable: true,
+          }))
+          const rest = overviewData.projects.slice(8)
+          if (rest.length > 0) top.push({ key: '__other__', label: translate('sessions.overview.other'), count: rest.reduce((sum, entry) => sum + entry.count, 0), color: SESSIONS_OVERVIEW_PALETTE[8], actionable: false })
+          return top
+        })()
+        const overviewFilterKey = (segment) => segment.key === '' ? SESSIONS_NO_CWD_FILTER : segment.key
+        const overviewChips = []
+        if (projectFilter !== '') overviewChips.push({ kind: 'project', label: translate('sessions.overview.chipProject', { name: projectFilter === SESSIONS_NO_CWD_FILTER ? translate('sessions.projectGroup.noCwd') : projectFilter }), clear: () => setProjectFilter('') })
+        if (monthFilter !== '') overviewChips.push({ kind: 'month', label: translate('sessions.overview.chipMonth', { month: monthFilter === 'earlier' ? translate('sessions.overview.earlier') : monthFilter }), clear: () => setMonthFilter('') })
+        const renderSessionsOverview = () => {
+          if (overviewData === null) return null
+          const metricLabelStyle = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' }
+          const metricValueStyle = { fontSize: '15px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }
+          const metricCardStyle = { flex: '1 1 96px', minWidth: '96px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start' }
+          const metricNode = (testId, label, value, action, onClick) => onClick === undefined
+            ? React.createElement('div', { key: testId, 'data-testid': testId, style: { ...metricCardStyle, cursor: 'default' } },
+                React.createElement('span', { style: metricLabelStyle }, label),
+                React.createElement('span', { style: metricValueStyle }, value))
+            : React.createElement('button', { key: testId, type: 'button', 'data-testid': testId, title: action, 'aria-label': action, onClick, style: { ...metricCardStyle, cursor: 'pointer', textAlign: 'left', font: 'inherit' } },
+                React.createElement('span', { style: metricLabelStyle }, label),
+                React.createElement('span', { style: metricValueStyle }, value))
+          const DONUT_CIRCUMFERENCE = 2 * Math.PI * 42
+          const donutTotal = overviewDonutSegments.reduce((sum, segment) => sum + segment.count, 0)
+          let donutOffset = 0
+          const donutSegments = overviewDonutSegments.map((segment) => {
+            const length = donutTotal > 0 ? (segment.count / donutTotal) * DONUT_CIRCUMFERENCE : 0
+            const node = { ...segment, length, offset: donutOffset }
+            donutOffset += length
+            return node
+          })
+          const monthMax = overviewData.months.reduce((max, month) => Math.max(max, month.count), 0)
+          const overviewTitleNode = React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: overviewOpen ? '8px' : '0' } },
+            React.createElement('span', { style: { fontSize: '13px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('sessions.overview.title')),
+            overviewOpen ? React.createElement('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('sessions.overview.hint')) : null,
+            React.createElement('button', {
+              type: 'button',
+              'data-testid': 'sessions-overview-toggle',
+              'aria-expanded': String(overviewOpen),
+              'aria-label': translate(overviewOpen ? 'sessions.overview.hide' : 'sessions.overview.show'),
+              title: translate(overviewOpen ? 'sessions.overview.hide' : 'sessions.overview.show'),
+              onClick: () => setOverviewOpen(!overviewOpen),
+              style: { marginLeft: 'auto', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', cursor: 'pointer', padding: '2px 6px', borderRadius: '4px' },
+            }, overviewOpen ? '▾' : '▸'))
+          const metricsNode = React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+            metricNode('sessions-overview-metric-total', translate('sessions.overview.total'), String(overviewData.total), translate('sessions.overview.actionTotal'), clearOverviewFilters),
+            metricNode('sessions-overview-metric-active', translate('sessions.overview.active'), String(overviewData.live)),
+            metricNode('sessions-overview-metric-archived', translate('sessions.overview.archived'), String(overviewData.archived), translate('sessions.overview.actionArchived'), () => changeFilter(filter === 'all' ? 'archived' : 'all')),
+            metricNode('sessions-overview-metric-subagent', translate('sessions.overview.subagent'), String(overviewData.subagents), translate('sessions.overview.actionSubagent'), () => setSubagentOnly(!subagentOnly)),
+            React.createElement('div', { key: 'bytes', 'data-testid': 'sessions-overview-metric-bytes', style: { ...metricCardStyle, cursor: 'default' } },
+              React.createElement('span', { style: metricLabelStyle }, translate('sessions.overview.bytes')),
+              React.createElement('span', { style: metricValueStyle }, formatBytes(overviewData.loadedBytes)),
+              overviewData.missingBytes > 0 ? React.createElement('span', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('sessions.overview.bytesPending', { count: overviewData.missingBytes })) : null))
+          const chartsNode = React.createElement('div', { style: { display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'stretch', marginTop: '10px' } },
+            React.createElement('div', { 'data-testid': 'sessions-overview-projects', style: { flex: '1 1 260px', minWidth: 0 } },
+              React.createElement('p', { style: { ...hint, margin: '0 0 6px' } }, translate('sessions.overview.projects')),
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' } },
+                React.createElement('svg', { viewBox: '0 0 120 120', width: 150, height: 150, role: 'img', 'aria-label': translate('sessions.overview.projects'), 'data-testid': 'sessions-overview-donut', style: { flexShrink: 0 } },
+                  React.createElement('circle', { cx: 60, cy: 60, r: 42, fill: 'none', stroke: 'var(--dsw-alias-border-l1)', strokeWidth: 16 }),
+                  donutSegments.map((segment) => {
+                    const filterKey = overviewFilterKey(segment)
+                    const active = segment.actionable && projectFilter !== '' && projectFilter === filterKey
+                    const dimmed = segment.actionable && projectFilter !== '' && !active
+                    return React.createElement('circle', {
+                      key: segment.key === '' ? '__nocwd__' : segment.key,
+                      'data-testid': 'sessions-overview-donut-segment-' + (segment.key === '' ? 'nocwd' : segment.key === '__other__' ? 'other' : segment.key),
+                      cx: 60, cy: 60, r: 42, fill: 'none',
+                      stroke: segment.color,
+                      strokeWidth: active ? 19 : 16,
+                      strokeDasharray: Math.max(0, segment.length) + ' ' + Math.max(0, DONUT_CIRCUMFERENCE - segment.length),
+                      strokeDashoffset: -segment.offset,
+                      transform: 'rotate(-90 60 60)',
+                      style: { cursor: segment.actionable ? 'pointer' : 'default', opacity: dimmed ? 0.42 : 1, transition: 'opacity 140ms ease, stroke-width 140ms ease' },
+                      onClick: segment.actionable ? () => setProjectFilter(projectFilter === filterKey ? '' : filterKey) : undefined,
+                    }, React.createElement('title', null, segment.label + ': ' + segment.count))
+                  })),
+                React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '140px', flex: '1 1 140px' } },
+                  donutSegments.map((segment) => {
+                    const filterKey = overviewFilterKey(segment)
+                    const active = segment.actionable && projectFilter === filterKey
+                    const legendChildren = [
+                      React.createElement('span', { key: 'dot', style: { width: '9px', height: '9px', borderRadius: '50%', background: segment.color, flexShrink: 0 } }),
+                      React.createElement('span', { key: 'label', style: { flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' } }, segment.label),
+                      React.createElement('span', { key: 'count', style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(segment.count)),
+                    ]
+                    return segment.actionable
+                      ? React.createElement('button', { key: 'legend-' + (segment.key === '' ? '__nocwd__' : segment.key), type: 'button', 'data-testid': 'sessions-overview-legend-' + (segment.key === '' ? 'nocwd' : segment.key), onClick: () => setProjectFilter(active ? '' : filterKey), title: segment.label, style: { ...chipButton, display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', padding: '3px 8px', borderRadius: '6px', fontWeight: active ? 700 : 400, color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)' } }, legendChildren)
+                      : React.createElement('div', { key: 'legend-' + segment.key, style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', padding: '3px 8px', borderRadius: '6px', color: 'var(--dsw-alias-label-secondary)' } }, legendChildren)
+                  })))),
+            React.createElement('div', { 'data-testid': 'sessions-overview-months', style: { flex: '1 1 240px', minWidth: 0 } },
+              React.createElement('p', { style: { ...hint, margin: '0 0 6px' } }, translate('sessions.overview.months')),
+              React.createElement('div', { style: { display: 'flex', alignItems: 'flex-end', gap: '6px', overflowX: 'auto', paddingBottom: '2px' } },
+                overviewData.months.map((month) => {
+                  const active = monthFilter === month.key
+                  const height = monthMax > 0 && month.count > 0 ? Math.round(10 + 54 * (month.count / monthMax)) : 3
+                  return React.createElement('button', {
+                    key: month.key,
+                    type: 'button',
+                    'data-testid': 'sessions-overview-month-' + month.key,
+                    'aria-pressed': String(active),
+                    title: (month.key === 'earlier' ? translate('sessions.overview.earlier') : month.key) + ': ' + month.count,
+                    onClick: () => setMonthFilter(active ? '' : month.key),
+                    style: { flex: '0 0 auto', minWidth: '32px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', padding: '4px 4px 2px', border: 0, background: 'transparent', cursor: 'pointer', borderRadius: '6px' },
+                  },
+                    React.createElement('span', { style: { fontSize: '10.5px', color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(month.count)),
+                    React.createElement('span', { style: { display: 'block', width: '22px', height: height + 'px', borderRadius: '4px 4px 2px 2px', background: active ? 'var(--dsh-svc-brand)' : 'rgba(79, 140, 255, 0.45)', transition: 'height 140ms ease, background 140ms ease' } }),
+                    React.createElement('span', { style: { fontSize: '10px', color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' } }, month.key === 'earlier' ? translate('sessions.overview.earlier') : month.key))
+                }))))
+          return React.createElement('div', { 'data-testid': 'sessions-overview', style: { margin: '0 0 10px', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-3)' } },
+            overviewTitleNode,
+            overviewOpen ? metricsNode : null,
+            overviewOpen ? chartsNode : null,
+            overviewChips.length > 0 ? React.createElement('div', { 'data-testid': 'sessions-overview-chips', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: overviewOpen ? '8px' : '0' } },
+              overviewChips.map((chip) => React.createElement('button', { key: chip.kind, type: 'button', 'data-testid': 'sessions-overview-chip-' + chip.kind, onClick: chip.clear, title: chip.label, style: { ...chipButton, display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', padding: '2px 8px', borderRadius: '999px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } },
+                chip.label,
+                React.createElement('span', { 'aria-hidden': true, style: { fontSize: '12px', lineHeight: 1 } }, '×'))),
+              React.createElement('button', { type: 'button', 'data-testid': 'sessions-overview-chip-clear', onClick: clearOverviewFilters, style: { ...chipButton, fontSize: '11.5px', padding: '2px 8px', borderRadius: '999px', color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.overview.chipClear'))) : null)
+        }
+
         const navSwitch = React.createElement(SvcShortcutToggle, {
           testId: 'sessions-nav-switch',
           label: translate('sessions.navToggle'),
@@ -4470,8 +4659,9 @@
               'data-testid': 'sessions-batch-toggle',
               'data-variant': batchMode ? 'primary' : 'neutral',
               className: svcButtonClass(batchMode ? 'primary' : 'neutral', 'sm'),
-              onClick: batchMode ? exitBatchMode : enterBatchMode,
+            onClick: batchMode ? exitBatchMode : enterBatchMode,
             }, translate(batchMode ? 'sessions.batch.exit' : 'sessions.batch.enter')) : null),
+          detail === null && filter !== 'deleted' && search.trim() === '' ? renderSessionsOverview() : null,
           detail === null && batchMode ? React.createElement('div', { 'data-testid': 'sessions-batch-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-3)' } },
             React.createElement('button', { type: 'button', 'data-testid': 'sessions-select-all', className: svcButtonClass('row'), disabled: visibleSelectableIds.length === 0 || batchWorking !== '' || deleting || clearing, onClick: toggleSelectAll },
               translate(allVisibleSelected ? 'sessions.batch.clearAll' : unshownSelectableCount > 0 ? 'sessions.batch.selectAllHidden' : 'sessions.batch.selectAll', { count: visibleSelectableIds.length, hidden: unshownSelectableCount })),

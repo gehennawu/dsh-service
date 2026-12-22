@@ -279,6 +279,7 @@ After the main model reports exhausted quota and the turn ends, the plugin attem
 ![Session manager](./screenshots/session-manager_en.png)
 
 - **Browse** running, cold and archived sessions with workspace, event count and size. Sort by time / title or group by project; Archived is the default view.
+- **Visual overview**: a collapsible overview block at the top of the panel — metric tiles (sessions / live / archived / subagents / total size), a per-project donut and a per-month bar chart. Click a segment, legend row or month bar to filter the list (click again to clear); the "Sessions" tile clears chart filters at once, while the "Archived" and "Subagents" tiles toggle their matching filters. Chart counts always reflect the full current scope, and chart filters clear automatically when the view or search changes.
 - **Show more** reveals sessions and search results in batches of 50. Select all applies to the entire filtered list, including rows not yet displayed. Check the selection count before a batch action.
 - **Details** offer paged Markdown transcripts and collapsible system / tool events; returning preserves list scroll position.
 - **Subagents** can be filtered or selected in bulk; plain forks are not misclassified as subagents.

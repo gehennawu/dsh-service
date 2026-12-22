@@ -12960,6 +12960,149 @@ test('session manager identifies subagent sessions with a badge, a subagent-only
   assert.equal(renderer.hasTest('sessions-filter-subagent'), false, 'the subagent qualifier stays hidden in the deleted view')
 })
 
+test('session manager overview charts filter the list and prune batch selections', async () => {
+  const now = new Date()
+  const monthKeyOf = (value) => { const date = new Date(value); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') }
+  const thisMonth = new Date(now.getFullYear(), now.getMonth(), 15, 12).getTime()
+  const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12).getTime()
+  const thisKey = monthKeyOf(thisMonth)
+  const prevKey = monthKeyOf(prevMonth)
+  const overviewItems = [
+    { id: 'ov-live', title: 'Overview live', cwd: '/p1', createdAt: thisMonth, live: true, persisted: true, archived: false, subagent: false },
+    { id: 'ov-arch', title: 'Overview archived', cwd: '/p1', createdAt: prevMonth, live: false, persisted: true, archived: true, subagent: false },
+    { id: 'ov-sub', title: 'Overview subagent', cwd: '/p2', createdAt: prevMonth, live: false, persisted: true, archived: false, subagent: true },
+    { id: 'ov-old', title: 'Overview old', cwd: '/p3', createdAt: 3000, live: false, persisted: true, archived: false, subagent: false },
+  ]
+  const overviewValue = { available: true, items: overviewItems, archivedIds: ['ov-arch'], deleted: [] }
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-list': (payload) => {
+      const scope = payload?.scope || 'all'
+      if (scope === 'archived') return { ok: true, value: { ...overviewValue, items: overviewItems.filter((item) => item.archived) } }
+      if (scope === 'deleted') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
+      return { ok: true, value: overviewValue }
+    },
+    'sessions-bytes': () => ({ ok: true, value: { bytes: { 'ov-live': 1024, 'ov-arch': 2048, 'ov-sub': 512, 'ov-old': 256 } } }),
+  }))
+  const rowIds = () => renderer.findAllByTestIdPrefix('sessions-row-').filter((node) => !/^sessions-row-(view|export|archive|unarchive|delete|clear)-/.test(node.props['data-testid'])).map((node) => node.props['data-testid'])
+  const metricText = (testId) => {
+    const value = renderer.findByTestId(testId).children[1]
+    return Array.isArray(value.children) ? value.children.join('') : String(value.children)
+  }
+
+  await renderer.load()
+  renderer.mount('settings.section')
+  await renderer.flush()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
+  await renderer.flush()
+
+  // 默认仅归档视图：总览只聚合当前 scope（1 项），不提前暴露全量
+  assert.equal(metricText('sessions-overview-metric-total'), '1')
+
+  // 切「全部」：指标五格 = facet 全量聚合（不受任何筛选影响）
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+  assert.equal(metricText('sessions-overview-metric-total'), '4')
+  assert.equal(metricText('sessions-overview-metric-active'), '1')
+  assert.equal(metricText('sessions-overview-metric-archived'), '1')
+  assert.equal(metricText('sessions-overview-metric-subagent'), '1')
+  assert.equal(metricText('sessions-overview-metric-bytes'), '3.8 KB')
+
+  // 圆环分段 + 图例 + 月份柱（12 个月窗口 + 更早桶）都在场
+  assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p1'), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p2'), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p3'), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-month-' + thisKey), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-month-' + prevKey), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-month-earlier'), undefined)
+
+  // 点圆环分段：列表只剩该项目行，项目 chip 出现
+  await renderer.findByTestId('sessions-overview-donut-segment-/p1').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 2, 'project segment filters the rows')
+  assert.notEqual(renderer.findByTestId('sessions-overview-chip-project'), undefined)
+
+  // 叠加月份柱（交集语义）：上月 → 只剩 ov-arch；再点同柱取消月份
+  await renderer.findByTestId('sessions-overview-month-' + prevKey).props.onClick()
+  await renderer.flush()
+  assert.deepEqual(rowIds(), ['sessions-row-ov-arch'])
+  assert.notEqual(renderer.findByTestId('sessions-overview-chip-month'), undefined)
+  await renderer.findByTestId('sessions-overview-month-' + prevKey).props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 2, 'clicking the active month bar clears the month filter')
+
+  // 图例按钮同语义：点 /p2 → 只剩子代理行；再点取消
+  await renderer.findByTestId('sessions-overview-legend-/p2').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(rowIds(), ['sessions-row-ov-sub'])
+  await renderer.findByTestId('sessions-overview-legend-/p2').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 4)
+
+  // chip × 清除对应筛选；「清除图表筛选」一键全清
+  await renderer.findByTestId('sessions-overview-donut-segment-/p1').props.onClick()
+  await renderer.findByTestId('sessions-overview-month-' + prevKey).props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-overview-chip-project').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 2, 'project chip clears only the project filter')
+  assert.equal(renderer.hasTest('sessions-overview-chip-project'), false)
+  assert.notEqual(renderer.findByTestId('sessions-overview-chip-month'), undefined)
+  await renderer.findByTestId('sessions-overview-chip-clear').props.onClick()
+  await renderer.flush()
+  assert.equal(rowIds().length, 4)
+  assert.equal(renderer.hasTest('sessions-overview-chips'), false, 'chip row disappears when no chart filter is active')
+
+  // 折叠：图表与指标都收起，再展开恢复
+  await renderer.findByTestId('sessions-overview-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-overview-donut'), false, 'collapsing hides the charts')
+  assert.equal(renderer.hasTest('sessions-overview-metric-total'), false, 'collapsing hides the metrics')
+  await renderer.findByTestId('sessions-overview-toggle').props.onClick()
+  await renderer.flush()
+  assert.notEqual(renderer.findByTestId('sessions-overview-metric-total'), undefined)
+
+  // 批量态：图表筛选不退出批量、选择集自动裁剪
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('sessions-select-ov-live').props.onChange({ target: { checked: true } })
+  renderer.findByTestId('sessions-select-ov-arch').props.onChange({ target: { checked: true } })
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-selected-count').children[0], '已选择 2 项')
+  await renderer.findByTestId('sessions-overview-month-' + prevKey).props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-batch-bar'), true, 'chart filters do not exit batch mode')
+  assert.equal(renderer.findByTestId('sessions-selected-count').children[0], '已选择 1 项', 'rows hidden by chart filters are pruned from the selection')
+  await renderer.findByTestId('sessions-overview-chip-clear').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-selected-count').children[0], '已选择 1 项', 'pruning is destructive: clearing the filter does not restore rows hidden at selection time')
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+
+  // 切 scope 与搜索词同批清空图表筛选
+  await renderer.findByTestId('sessions-overview-month-' + prevKey).props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-filter-archived').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-overview-chip-month'), false, 'changing scope clears chart filters')
+
+  // 指标格点击：已归档格切换 scope；子代理格 toggle 正交筛选；总会话格清除图表筛选
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-overview-metric-archived').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-row-ov-live'), false, 'archived metric cell switches to the archived scope')
+  assert.equal(renderer.hasTest('sessions-row-ov-arch'), true)
+  renderer.findByTestId('sessions-overview-metric-subagent').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-row-ov-arch'), false, 'subagent metric cell toggles the subagent qualifier')
+  renderer.findByTestId('sessions-overview-metric-subagent').props.onClick()
+  renderer.findByTestId('sessions-overview-metric-total').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-row-ov-arch'), true, 'total metric cell clears chart filters without touching the scope')
+})
+
 test('session manager shows a legacy-host hint when the subagent filter finds no flags in the list', async () => {
   const legacyList = {
     available: true,
