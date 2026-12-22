@@ -19,16 +19,12 @@ const PROJECT_SPACE_I18N = {
     'project.total': '总占用', 'project.allocated': '实际分配', 'project.files': '文件', 'project.dirs': '文件夹',
     'project.skipped': '已跳过', 'project.seconds': '用时 {seconds} 秒',
     'project.eligible': '可清理', 'project.diskFree': '磁盘剩余',
-    'project.skippedCount': '已跳过 {count} 项',
-    'project.skippedReasons': '跳过原因（{count}）',
-    'project.skip.link': '符号链接（不跟随）', 'project.skip.permission': '权限不足或读取失败',
-    'project.skip.device': '其他设备或挂载点', 'project.skip.limit': '超过扫描上限', 'project.skip.other': '其他',
     'project.treeTrimmed': '目录树仅展示主要文件夹，容量统计完整。',
     'project.treeTrimmedIncomplete': '目录树仅展示主要文件夹；部分目录未统计，结果可能不完整。',
     'project.rootFiles': '根目录文件', 'project.categoryFolders': '主要一级目录', 'project.categoryNoFolders': '暂无目录明细。',
     'project.categoryFiles': '{count} 个文件',
     'project.local': '本层文件及未展开部分',
-    'project.duplicates': '已排除 {count} 次硬链接重复计量（同一文件只算一次）', 'project.partialReport': '部分目录未统计，总占用可能偏低。',
+    'project.partialReport': '部分目录未统计，总占用可能偏低。',
     'project.categories': '空间分布', 'project.categoriesHint': '点击分类查看主要一级目录。',
     'project.more': '展开其余 {count} 项', 'project.less': '收起',
     'project.tree': '空间占用方块图', 'project.treeHint': '点击文件夹查看下一级，面积代表容量。',
@@ -66,16 +62,12 @@ const PROJECT_SPACE_I18N = {
     'project.total': 'Total', 'project.allocated': 'Allocated', 'project.files': 'Files', 'project.dirs': 'Folders',
     'project.skipped': 'Skipped', 'project.seconds': 'Took {seconds}s',
     'project.eligible': 'Cleanable', 'project.diskFree': 'Disk free',
-    'project.skippedCount': '{count} skipped',
-    'project.skippedReasons': 'Skipped ({count})',
-    'project.skip.link': 'Symlinks (not followed)', 'project.skip.permission': 'Permission or read errors',
-    'project.skip.device': 'Other devices or mounts', 'project.skip.limit': 'Scan limit reached', 'project.skip.other': 'Other',
     'project.treeTrimmed': 'The directory map shows major folders only; size totals are complete.',
     'project.treeTrimmedIncomplete': 'The directory map is abbreviated and some folders were skipped; totals may be lower.',
     'project.rootFiles': 'Files in root', 'project.categoryFolders': 'Top-level folders in this category', 'project.categoryNoFolders': 'No folder breakdown available.',
     'project.categoryFiles': '{count} files',
     'project.local': 'Direct files and omitted folders',
-    'project.duplicates': '{count} extra hard links excluded (each file counted once)', 'project.partialReport': 'Some folders were skipped; total size may be lower.',
+    'project.partialReport': 'Some folders were skipped; total size may be lower.',
     'project.categories': 'Space by category', 'project.categoriesHint': 'Click a category to inspect its top folders.',
     'project.more': 'Show {count} more', 'project.less': 'Show less',
     'project.tree': 'Space treemap', 'project.treeHint': 'Click a folder to go deeper. Area represents size.',
@@ -106,7 +98,6 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
     attachments: '#f3a83b', pluginData: '#d886bd', logs: '#b07a57',
   }
   const PALETTE = ['#4f8cff', '#22a884', '#9b7bf5', '#f3a83b', '#26b8c9', '#d886bd', '#e6c84f', '#ee6b6e', '#8b98a8']
-  const SKIP_REASONS = ['link', 'permission', 'device', 'limit', 'other']
   const formatSize = (value) => {
     let bytes = Math.max(0, Number(value) || 0)
     if (bytes < 1024) return Math.round(bytes) + ' B'
@@ -316,21 +307,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
           h('div', { style: { fontSize: '12px', fontWeight: 650, marginBottom: '4px' } }, t('project.ranking')),
           h('p', { style: { ...hint, marginBottom: '6px' } }, t('project.rankingHint')), ranking)))
 
-    const skippedCount = Math.max(0, Number(report.skipped) || 0)
-    const rawReasons = report.skippedReasons && typeof report.skippedReasons === 'object' ? report.skippedReasons : {}
-    const reasons = SKIP_REASONS.map((key) => ({ key, count: Math.max(0, Number(rawReasons[key]) || 0) })).filter((entry) => entry.count > 0)
-    const reasonsTotal = reasons.reduce((sum, entry) => sum + entry.count, 0)
-    const skippedDisplay = skippedCount || reasonsTotal
-    const skippedDetails = reasons.length === 0 ? null : h('details', { key: 'skipped', 'data-testid': 'project-skipped-details', style: { ...hint, margin: 0 } },
-      h('summary', { style: { cursor: 'pointer' } }, t('project.skippedReasons', { count: formatCount(skippedDisplay) })),
-      h('div', { style: { display: 'grid', gap: '3px', marginTop: '5px' } }, reasons.map((entry) => h('div', { key: entry.key, 'data-testid': 'project-skip-' + entry.key }, t('project.skip.' + entry.key) + ' · ' + formatCount(entry.count)))))
-    const duplicates = Math.max(0, Number(report.duplicates) || 0)
-    const metaItems = []
-    if (duplicates > 0) metaItems.push(h('span', { key: 'duplicates', style: { ...hint, margin: 0 } }, t('project.duplicates', { count: formatCount(duplicates) })))
-    if (skippedDetails) metaItems.push(skippedDetails)
-    else if (skippedCount > 0 && system) metaItems.push(h('span', { key: 'skipped', style: { ...hint, margin: 0 } }, t('project.skippedCount', { count: formatCount(skippedCount) })))
-    if (incomplete) metaItems.push(h('span', { key: 'incomplete', role: 'status', style: { ...hint, margin: 0, color: 'var(--dsh-svc-warning)' } }, t('project.partialReport')))
-    const meta = metaItems.length === 0 ? null : h('div', { 'data-testid': 'project-meta', style: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginTop: '6px' } }, metaItems)
+    const meta = incomplete ? h('div', { role: 'status', 'data-testid': 'project-meta', style: { ...hint, marginTop: 6, color: 'var(--dsh-svc-warning)' } }, t('project.partialReport')) : null
 
     const statRows = system ? [
       ['total', t('project.total'), formatSize(report.bytes)],

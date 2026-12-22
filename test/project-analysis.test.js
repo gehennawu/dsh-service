@@ -125,8 +125,11 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
     ctx: makeContext(),
     dshHome: home,
     rpcFailure: e => ({ ok: false, error: e.message }),
-    listSkillModels: async () => ({ models: [] }),
-    collectLlmText: async () => '{}',
+    listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
+    collectLlmText: async (_, { prompt }) => {
+      assert.equal(JSON.parse(prompt).totalBytes, 1500)
+      return JSON.stringify({ summary: 'first', suggestions: [{ title: 'a', note: '1' }, { title: 'b', note: '2' }] })
+    },
     spaceCleanup: {
       scan: async () => scans[round++],
       plan: async () => ({ planId: 'p1', items: [], totalBytes: 0 }),
@@ -149,7 +152,8 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   assert.equal(round, 1)
   assert.equal(loaded.latest.scannedAt, '2026-12-21T01:00:00.000Z')
   assert.equal(loaded.latest.system.bytes, 1500)
-  assert.ok(loaded.latest.scanId)
+  assert.equal(loaded.latest.scanId, s1.scanId)
+  assert.equal((await routes2['cleanup-scan-version'].handle()).value.scanId, s1.scanId)
   assert.deepEqual(loaded.history, [])
 
   // 第 2 次手动扫描：先自动把第 1 次归档进 history
@@ -162,6 +166,8 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   assert.equal(s2.history[0].eligibleBytes, 600)
   assert.equal(s2.history[0].categories.store, 600)
   assert.equal(s2.history[0].folders['.pnpm-store'], 600)
+  const firstPayload = { scanId: s1.scanId, provider: 'p', model: 'm' }
+  assert.equal((await makeRoutes()['cleanup-analyze'].handle(firstPayload)).value.summary, 'first')
 
   // 提交清理后：将清理前（第 2 次）自动归档进 history，清空 latest 避免重进展示旧清理项
   await routes2['cleanup-commit'].handle({ planId: 'p1' })
@@ -177,6 +183,7 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   assert.equal(s3.history.length, 2)
   assert.equal(s3.history[0].bytes, 1100)
   assert.equal(s3.history[1].bytes, 1500)
+  assert.equal((await makeRoutes()['cleanup-analyze'].handle(firstPayload)).error, 'stale')
 })
 
 test('冷启动并发读取、扫描和清理顺序一致，归档保留临时文件及第 16 个目录', async t => {

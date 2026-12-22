@@ -1,7 +1,7 @@
 // 空间清理（cleanup）的 RPC 端点：只读扫描 + 最近扫描记录与历史对比 + AI 空间解读 + 两段式计划/提交。
 // 依赖显式注入（工厂解构名单即本模块完整依赖面）；变更类端点带 audit，只挂 loopback channel。
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { SYSTEM_CATEGORY_NAMES } from './project-space.js'
@@ -43,7 +43,7 @@ const HISTORY_MAX_FOLDERS = 200
 const HISTORY_MAX_FILE_BYTES = 4 * 1024 * 1024
 
 function historyEstimate(store) {
-  const samples = store.history.length ? store.history : [summarizeScan(store.latest)].filter(Boolean)
+  const samples = store.history.length ? store.history : [summarizeScan(store.latest, true)].filter(Boolean)
   if (!samples.length) return null
   const baseBytes = Buffer.byteLength(JSON.stringify({ version: 1, ...store, history: [] }))
   const entryBytes = (Buffer.byteLength(JSON.stringify(samples)) - 1) / samples.length
@@ -94,7 +94,7 @@ function calcEligibleBytes(items) {
   return inside.reduce((sum, item) => sum + (item.id === 'projcache-all' ? Math.max(0, Number(item.bytes) - orphans) : Number(item.bytes)), 0)
 }
 
-function summarizeScan(record) {
+function summarizeScan(record, includeAnalysis = false) {
   if (!record || typeof record.scannedAt !== 'string' || !record.scannedAt) return null
   const system = record.system
   if (!system || !Number.isFinite(Number(system.bytes))) return null
@@ -107,6 +107,7 @@ function summarizeScan(record) {
   const incomplete = Boolean(system.incomplete ?? system.partial)
   return {
     scannedAt: record.scannedAt,
+    ...(includeAnalysis ? { analysis: packAnalysis(buildSnapshot(record)) } : {}),
     bytes: Math.max(0, Math.trunc(Number(system.bytes) || 0)),
     allocated: Math.max(0, Math.trunc(Number(system.allocated) || 0)),
     eligibleBytes: Math.max(0, Math.trunc(calcEligibleBytes(record.items))),
@@ -143,6 +144,7 @@ function sanitizeHistoryEntry(raw) {
   }
   return {
     scannedAt: raw.scannedAt,
+    ...(raw.analysis ? { analysis: packAnalysis(restoreAnalysis(raw)) } : {}),
     bytes: Math.trunc(Number(raw.bytes)),
     allocated: Number.isFinite(Number(raw.allocated)) ? Math.max(0, Math.trunc(Number(raw.allocated))) : 0,
     eligibleBytes: Number.isFinite(Number(raw.eligibleBytes)) ? Math.max(0, Math.trunc(Number(raw.eligibleBytes))) : 0,
@@ -157,10 +159,9 @@ function sanitizeHistoryEntry(raw) {
   }
 }
 
-function buildSnapshot(value, id = randomUUID()) {
+function buildSnapshot(value) {
   const system = value?.system
-  return {
-    id,
+  const data = {
     scannedAt: value?.scannedAt,
     bytes: Number.isSafeInteger(system?.bytes) ? system.bytes : 0,
     allocated: Number.isSafeInteger(system?.allocated) ? system.allocated : 0,
@@ -172,6 +173,33 @@ function buildSnapshot(value, id = randomUUID()) {
     types: safeTypes(system?.types),
     cleanable: safeCleanableItems(value?.items),
   }
+  // 同一份扫描在宿主重启后仍有相同标识；仅用于关联只读解读，不是删除授权。
+  return { ...data, id: createHash('sha256').update(JSON.stringify(data)).digest('hex') }
+}
+
+// 只补充历史摘要缺少的聚合字段，不保存 AI 输出、进度、路径或清理计划。
+function packAnalysis(data) {
+  return {
+    total: data.disk?.total,
+    files: data.categories.map(c => [c.name, c.files]),
+    types: data.types.map(t => [t.name, t.bytes, t.files]),
+    items: data.cleanable.map(i => [i.id, i.group, i.bytes, i.count]),
+  }
+}
+
+function restoreAnalysis(entry) {
+  const rows = list => Array.isArray(list) ? list.filter(Array.isArray) : []
+  const { total, files, types, items } = entry.analysis
+  return buildSnapshot({
+    scannedAt: entry.scannedAt,
+    system: {
+      bytes: entry.bytes, allocated: entry.allocated, incomplete: entry.incomplete,
+      disk: { total, available: entry.diskAvailable },
+      categories: rows(files).map(([name, count]) => ({ name, files: count, bytes: entry.categories?.[name] })),
+      types: rows(types).map(([name, bytes, files]) => ({ name, bytes, files })),
+    },
+    items: rows(items).map(([id, group, bytes, count]) => ({ id, group, bytes, count, available: true })),
+  })
 }
 
 function failureKind(error) {
@@ -187,6 +215,18 @@ function failureKind(error) {
 
 export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText }) {
   let snapshot, active
+  const snapshots = new Map()
+  const remember = value => {
+    const data = buildSnapshot(value)
+    snapshots.set(data.id, data)
+    return data
+  }
+  const pruneSnapshots = () => {
+    const retained = new Set(retain(store.history, store.settings).map(entry => entry.scannedAt))
+    for (const [id, data] of snapshots) {
+      if (data !== snapshot && !retained.has(data.scannedAt)) snapshots.delete(id)
+    }
+  }
   let loading
   let writes = Promise.resolve()
   let pendingScan
@@ -225,6 +265,14 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         : null
       const settings = parseSettings(parsed.settings) ?? DEFAULT_SETTINGS
       store = { latest, history: retain(history, settings), settings }
+      if (latest && !disposed) {
+        for (const entry of store.history) {
+          if (!entry.analysis) continue
+          const data = restoreAnalysis(entry)
+          snapshots.set(data.id, data)
+        }
+        snapshot = remember(latest)
+      }
     } catch { /* 缺失或损坏时视为空历史 */ }
     return store
   }
@@ -271,14 +319,14 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   }
 
   function pushHistory(record) {
-    const entry = summarizeScan(record)
+    const entry = summarizeScan(record, true)
     if (!entry) return false
     const filtered = store.history.filter(existing => existing.scannedAt !== entry.scannedAt)
     store.history = retain([entry, ...filtered], store.settings)
     return true
   }
 
-  const invalidate = () => { snapshot = undefined; active?.abort() }
+  const invalidate = () => { snapshot = undefined; snapshots.clear(); active?.abort() }
   function armTimer() {
     const own = ++generation
     cancelTimer?.()
@@ -326,8 +374,6 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       const value = await spaceCleanup.scan()
       if (disposed || (scheduledGeneration !== undefined && (scheduledGeneration !== generation || active || !value.system))) return failure('stale')
       if (store.latest) pushHistory(store.latest)
-      invalidate()
-      snapshot = buildSnapshot(value)
       store.latest = {
         scannedAt: value.scannedAt || new Date().toISOString(),
         items: Array.isArray(value.items) ? value.items : [],
@@ -335,7 +381,9 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         plugins: value.plugins ?? null,
         system: value.system ?? null,
       }
+      snapshot = remember(store.latest)
       store.history = visibleHistory()
+      pruneSnapshots()
       await saveStore()
       return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history: store.history, estimate: historyEstimate(store) } }
     }).finally(() => { if (pendingScan === request) pendingScan = undefined })
@@ -354,9 +402,14 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       const next = { ...store, settings, history: retain(visibleHistory(), settings) }
       if (!await saveStore(next)) return failure('cleanup-settings-write')
       store = next
+      pruneSnapshots()
       armTimer()
       return { ok: true, value: { settings, history: store.history, nextAt, estimate: historyEstimate(store) } }
     }) },
+    'cleanup-scan-version': { handle: async () => {
+      await ensureStoreLoaded()
+      return { ok: true, value: { scanId: snapshot?.id ?? null } }
+    } },
     'cleanup-history': { handle: async () => {
       try {
         await writes
@@ -364,7 +417,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         let latest = null
         if (store.latest) {
           if (!snapshot || snapshot.scannedAt !== store.latest.scannedAt) {
-            snapshot = buildSnapshot(store.latest)
+            snapshot = remember(store.latest)
           }
           latest = { ...store.latest, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id }
         }
@@ -374,14 +427,17 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       }
     } },
     'cleanup-analysis-status': { handle: async payload => {
-      return snapshot?.log && snapshot.id === payload?.scanId ? { ok: true, value: status(snapshot.log) } : failure('stale')
+      const current = snapshots.get(payload?.scanId)
+      return current?.log ? { ok: true, value: status(current.log) } : failure('stale')
     } },
     'cleanup-models': { handle: async () => {
       try { return { ok: true, value: await listSkillModels(ctx.get('llm')) } }
       catch { return failure() }
     } },
     'cleanup-analyze': { audit: true, handle: async payload => {
-      const current = snapshot
+      await ensureStoreLoaded()
+      pruneSnapshots()
+      const current = snapshots.get(payload?.scanId)
       if (active) return failure('busy')
       if (!current || !current.id || current.id !== payload?.scanId) return failure('stale')
       const controller = active = new AbortController()
@@ -399,7 +455,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         if (!route) return fail('model')
         const effort = payload.reasoningEffort
         if (effort !== undefined && (typeof effort !== 'string' || !route.reasoning?.efforts?.some(e => e.id === effort))) return fail('effort')
-        if (controller.signal.aborted || current !== snapshot) return fail('stale')
+        if (controller.signal.aborted) return fail('stale')
 
         const lang = payload.en === true ? 'English' : 'Simplified Chinese'
         const { categories, types: topTypes, cleanable: cleanableItems } = current
@@ -431,7 +487,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           system: systemPrompt,
           prompt: JSON.stringify(promptPayload),
         })
-        if (controller.signal.aborted || current !== snapshot) return fail('stale')
+        if (controller.signal.aborted) return fail('stale')
         if (terminalError) return fail(terminalError)
         log.phase = 'parsing'
         log.chars = text.length
@@ -483,6 +539,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         // 清理完成后将清理前的最近记录归档到历史，同时清空待选缓存以免下次重进误展示刚删掉的旧项
         if (store.latest) {
           pushHistory(store.latest)
+          store.history = store.history.map(({ analysis, ...summary }) => summary)
           store.latest = null
           await saveStore()
         }

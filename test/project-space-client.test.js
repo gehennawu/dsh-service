@@ -245,7 +245,7 @@ test('folder picker is lazy, starts manually, polls once and renders report', as
   assert.equal(harness.findByTestId('project-types-section'), undefined)
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
   assert.match(harness.text, /实际分配.*1\.2 KB/)
-  assert.match(harness.text, /已排除 2 次硬链接重复计量/)
+  assert.doesNotMatch(harness.text, /硬链接重复计量/)
   assert.match(harness.text, /部分目录未统计/)
   assert.match(harness.text, /项目依赖/)
   assert.ok(harness.findByTestId('project-treemap-item-src'))
@@ -364,7 +364,7 @@ test('shared StorageReport shows system cards, right panel, lazy sections, folde
   assert.equal(harness.findByTestId('project-types-section'), undefined)
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
   assert.doesNotMatch(text, /\.hidden-type/)
-  assert.match(text, /跳过原因（5）.*符号链接（不跟随） · 2.*权限不足或读取失败 · 1/)
+  assert.doesNotMatch(text, /跳过原因|符号链接|硬链接重复计量/)
   assert.match(text, /目录树仅展示主要文件夹，容量统计完整/)
   assert.doesNotMatch(text, /部分目录未统计/)
   await harness.findByTestId('project-category-backups').props.onClick()
@@ -397,7 +397,7 @@ test('shared StorageReport warns when tree is trimmed and files were also skippe
   assert.doesNotMatch(harness.text, /容量统计完整/)
 })
 
-test('project StorageReport shows categories, treemap and skip breakdown without file-type or largest-file lists', async (t) => {
+test('project StorageReport shows categories and treemap without skip breakdown or file lists', async (t) => {
   const report = reportFixture()
   report.skippedReasons = { link: 1 }
   report.categories[0].folders = [{ name: 'src', bytes: 600 }]
@@ -407,7 +407,7 @@ test('project StorageReport shows categories, treemap and skip breakdown without
   assert.match(harness.text, /空间分布.*项目源码.*空间占用方块图/)
   assert.equal(harness.findByTestId('project-types-section'), undefined)
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
-  assert.match(harness.text, /跳过原因（1）.*符号链接（不跟随） · 1/)
+  assert.doesNotMatch(harness.text, /跳过原因|符号链接|硬链接重复计量/)
   await harness.findByTestId('project-category-source').props.onClick()
   await harness.flush()
   assert.ok(harness.findByTestId('project-category-folder-src'))

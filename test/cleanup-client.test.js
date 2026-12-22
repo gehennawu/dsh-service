@@ -38,6 +38,7 @@ function createCleanupRenderer(overrides = {}) {
     calls.push([endpoint, payload])
     if (endpoint === 'health') return { ok: true, value: {} }
     if (endpoint === 'cleanup-history') return { ok: true, value: overrides.history ?? { latest: null, history: [] } }
+    if (endpoint === 'cleanup-scan-version') return { ok: true, value: { scanId: overrides.history?.latest?.scanId } }
     if (endpoint === 'cleanup-settings-save') return { ok: true, value: { settings: { ...payload, intervalHours: payload.intervalMinutes / 60 }, history: [] } }
     if (endpoint === 'cleanup-scan') return { ok: true, value: overrides.scan ?? scanValue() }
     if (endpoint === 'cleanup-models') return { ok: true, value: { models: [{ provider: 'p', id: 'm', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] } }
@@ -64,6 +65,9 @@ test('自动扫描只在确认后保存，设置不会触发扫描、清理或�
   assert.equal(control('enabled').role, 'switch')
   assert.equal(control('enabled')['aria-checked'], false)
   assert.equal(control('summary')['aria-haspopup'], 'dialog')
+  const summary = () => nodeText(renderer.findByTestId('cleanup-settings-summary'))
+  assert.match(summary(), /定时扫描.*已关闭.*保留 100 条.*设置/)
+  assert.doesNotMatch(summary(), /下次：/)
   assert.equal(hasTestId(renderer, 'cleanup-settings-panel'), false)
   control('enabled').onClick()
   await renderer.flush()
@@ -92,8 +96,10 @@ test('自动扫描只在确认后保存，设置不会触发扫描、清理或�
   await renderer.flush()
   assert.equal(control('enabled')['aria-checked'], true)
   assert.match(nodeText(renderer.findByTestId('cleanup-settings-next')), /2099-12-21 08:00/)
+  assert.match(summary(), /已开启.*每 5 小时.*下次：2099-12-21 08:00.*保留 50 条/)
   control('summary').onClick()
   await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-settings-confirm')), /确认保存/)
   control('interval').onChange({ target: { value: '6' } })
   control('date').onChange({ target: { value: '2099-12-21' } })
   control('time').onChange({ target: { value: '08:00' } })
@@ -111,6 +117,7 @@ test('自动扫描只在确认后保存，设置不会触发扫描、清理或�
     ['cleanup-settings-save', { enabled: true, intervalMinutes: 360, startAt: new Date('2099-12-21T08:00:00').getTime(), retentionMode: 'days', retentionValue: 14 }],
   ])
   assert.match(nodeText(renderer.findByTestId('cleanup-settings-status')), /已开启.*6 小时/)
+  assert.match(summary(), /保留 14 天/)
   control('enabled').onClick()
   await renderer.flush()
   await control('confirm').onClick()
@@ -796,6 +803,30 @@ test('AI 分析进度轮询使用 ctx.timer.timeout，并随分析完成取消',
   await renderer.flush()
   assert.ok(renderer.findByTestId('cleanup-ai-result'))
   assert.equal(renderer.pendingTimerDelays().includes(1200), false)
+  renderer.disposeFactory()
+})
+
+test('后台扫描仅提示，原页面仍解读原记录，点击加载不扫描也不重复调用模型', async () => {
+  const history = { latest: scanValue(), history: [] }
+  const { renderer, calls } = createCleanupRenderer({ history, analyze: rpcError('stale') })
+  await openCleanupPage(renderer, false)
+  history.latest = { ...scanValue(), scanId: 'new', scannedAt: '2026-12-23T02:00:00Z' }
+  await renderer.advanceTimer(60000)
+  assert.ok(renderer.findByTestId('cleanup-load-latest'))
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 1)
+  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
+  await renderer.flush()
+  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
+  await renderer.flush()
+  await renderer.findButton('开始解读').props.onClick()
+  await renderer.flush()
+  assert.equal(calls.find(([e]) => e === 'cleanup-analyze')[1].scanId, 'scan-1')
+  await renderer.findByTestId('cleanup-ai-latest').props.onClick()
+  await renderer.flush()
+  assert.equal(hasTestId(renderer, 'cleanup-load-latest'), false)
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
+  assert.equal(calls.filter(([e]) => e === 'cleanup-analyze').length, 1)
+  assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
   renderer.disposeFactory()
 })
 

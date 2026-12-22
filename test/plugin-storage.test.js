@@ -42,16 +42,18 @@ test('analysis validates effort, reports safe progress and distinguishes failure
   }
 })
 
-test('analysis binds the scan and model and invalidates after rescan', async () => {
+test('analysis stays bound to the displayed scan across rescans and expires on cleanup', async () => {
   let calls = 0
+  let bytes = 500
   const routes = createCleanupRoutes({ ctx: makeContext(),
-    spaceCleanup: { scan: async () => ({
+    spaceCleanup: { commit: async () => ({ results: [] }), scan: async () => ({
       items: [{ id: 'modelsdev-cache', group: 'residue', bytes: 100, count: 1, available: true, detail: { displayPath: '/private/SECRET' } }],
-      system: { bytes: 500, allocated: 512, categories: [{ name: 'other', bytes: 500, files: 1 }], types: [] },
+      system: { bytes, allocated: 512, categories: [{ name: 'other', bytes, files: 1 }], types: [] },
     }) },
     listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }), rpcFailure: () => ({ ok: false }),
     collectLlmText: async (_, { prompt }) => {
       calls++
+      assert.equal(JSON.parse(prompt).totalBytes, 500)
       assert.doesNotMatch(prompt, /SECRET|private/)
       return '{"summary":"ok","suggestions":[{"title":"t","level":"low","note":"n"},{"title":"t2","level":"review","note":"n2"}],"recommendedIds":["modelsdev-cache","../../bad"]}'
     } })
@@ -64,9 +66,13 @@ test('analysis binds the scan and model and invalidates after rescan', async () 
   assert.equal(result.ok, true)
   assert.deepEqual(result.value.recommendedIds, ['modelsdev-cache'])
   assert.equal(calls, 1)
+  bytes = 900
   await routes['cleanup-scan'].handle()
+  assert.equal((await run(payload)).ok, true)
+  assert.equal((await routes['cleanup-analysis-status'].handle(payload)).value.phase, 'complete')
+  await routes['cleanup-commit'].handle({ planId: 'mock' })
   assert.equal((await run(payload)).ok, false)
-  assert.equal(calls, 1)
+  assert.equal(calls, 2)
 })
 
 test('profiles share data once; unknown packages, links and local creations never grant deletion', async t => {

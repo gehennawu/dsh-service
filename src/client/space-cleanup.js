@@ -15,7 +15,10 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.intro': '点击「开始扫描」查看空间占用与可清理项目。自动扫描默认关闭；开启后仅在宿主运行时按间隔扫描，不会自动勾选、删除文件或调用 AI。',
     'cleanup.introManual': '点击「开始扫描」查看空间占用与可清理项目。不会自动扫描；默认不勾选任何项目，核对清单并确认后才会删除文件。',
     'cleanup.projectIntro': '选择项目目录后点击「开始扫描」，只读查看目录容量与文件分布，不会修改或删除文件。',
-    'cleanup.settings.title': '间隔与历史保留',
+    'cleanup.settings.title': '设置',
+    'cleanup.settings.frequency': '每 {interval}',
+    'cleanup.settings.keepCount': '保留 {value} 条',
+    'cleanup.settings.keepDays': '保留 {value} 天',
     'cleanup.settings.on': '已开启',
     'cleanup.settings.off': '已关闭',
     'cleanup.settings.enabled': '定时扫描',
@@ -109,7 +112,11 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.ai.complete': '解读完成',
     'cleanup.ai.error.effort': '模型不支持此思考程度，请刷新模型列表。',
     'cleanup.ai.error.model': '模型不可用，请刷新模型列表。',
-    'cleanup.ai.error.stale': '扫描已失效，请先重新扫描空间占用。',
+    'cleanup.ai.error.stale': '当前记录已不可用，请加载最新结果或重新扫描。',
+    'cleanup.newResult': '有新的扫描结果',
+    'cleanup.loadLatest': '加载最新结果',
+    'cleanup.noLatest': '暂无可用记录，请重新扫描。',
+    'cleanup.reloadFailed': '加载失败，请重试。',
     'cleanup.ai.error.busy': '已有分析正在运行，请稍后再试。',
     'cleanup.ai.error.quota': '模型额度不足，请检查余额或更换模型。',
     'cleanup.ai.error.limit': '模型服务限流，请稍后重试。',
@@ -250,7 +257,10 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.intro': 'Click Start scan to inspect disk usage and eligible cleanup items. Scheduled scans are off by default; when enabled they run at the selected interval only while the host is running and never select or delete files or call AI.',
     'cleanup.introManual': 'Click Start scan to inspect disk usage and eligible cleanup items. Scans are never automatic. Nothing is selected by default; files are deleted only after confirmation.',
     'cleanup.projectIntro': 'Choose a project folder and click Start scan for a read-only storage breakdown. Nothing is modified or deleted.',
-    'cleanup.settings.title': 'Interval & retention',
+    'cleanup.settings.title': 'Settings',
+    'cleanup.settings.frequency': 'Every {interval}',
+    'cleanup.settings.keepCount': 'Keep {value} scans',
+    'cleanup.settings.keepDays': 'Keep {value} days',
     'cleanup.settings.on': 'On',
     'cleanup.settings.off': 'Off',
     'cleanup.settings.enabled': 'Scheduled scans',
@@ -344,7 +354,11 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.ai.complete': 'Analysis complete',
     'cleanup.ai.error.effort': 'Unsupported reasoning effort. Reload models.',
     'cleanup.ai.error.model': 'Model unavailable. Reload models.',
-    'cleanup.ai.error.stale': 'Scan expired. Run Start scan first.',
+    'cleanup.ai.error.stale': 'This record is unavailable. Load the latest result or scan again.',
+    'cleanup.newResult': 'A newer scan is available',
+    'cleanup.loadLatest': 'Load latest result',
+    'cleanup.noLatest': 'No saved result available. Run a new scan.',
+    'cleanup.reloadFailed': 'Could not load the result. Try again.',
     'cleanup.ai.error.busy': 'Analysis already running. Try again later.',
     'cleanup.ai.error.quota': 'Insufficient quota. Check your balance or switch models.',
     'cleanup.ai.error.limit': 'Rate limited. Retry later.',
@@ -896,7 +910,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       h('p', { style: { ...hint, marginTop: 6 } }, t(remaining === null ? 'cleanup.dash.partial' : 'cleanup.dash.note')))
   }
 
-  function SpaceAdvisor({ scanId, hint, onResult, locked, resultContent = null }) {
+  function SpaceAdvisor({ scanId, hint, onResult, loadLatest, locked, resultContent = null }) {
     const t = useTranslation()
     const [models, setModels] = useState([])
     const [choice, select] = useState('')
@@ -969,6 +983,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       state === 'running' && log ? h('div', { role: 'status', style: hint }, t('cleanup.ai.' + log.phase), ' · ', log.seconds, 's') : null,
       state === 'failed' ? h('div', { role: 'alert', style: { ...hint, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', color: 'var(--dsh-svc-danger)' } },
         h('span', null, t(reason ? 'cleanup.ai.error.' + reason : 'cleanup.ai.fail')),
+        reason === 'stale' ? h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), disabled: locked, onClick: loadLatest, 'data-testid': 'cleanup-ai-latest' }, t('cleanup.loadLatest')) : null,
         !choice || ['model', 'effort'].includes(reason) ? h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), onClick: () => { select(''); setModels([]); load() } }, t('cleanup.ai.retry')) : null) : null,
       log ? h('details', { style: hint }, h('summary', { style: { cursor: 'pointer' } }, t('cleanup.ai.log')), t('cleanup.ai.stats', { ...log, finish: log.finish || '—' }), log.error ? ' · ' + log.error : null) : null,
       resultContent)
@@ -1046,9 +1061,62 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const [settingsBusy, setSettingsBusy] = useState(false)
     const [settingsError, setSettingsError] = useState(null)
     const manualScanStarted = React.useRef(false)
+    const [newResult, setNewResult] = useState(false)
 
     const projectSpace = useProjectSpace()
     const project = projectSpace.report
+
+    const showSaved = value => {
+      const latest = value.latest
+      setEstimate(value.estimate ?? null)
+      setHistory(Array.isArray(value.history) ? value.history : [])
+      setBaselineIndex(0)
+      if (latest) setScan({ ...latest, status: 'ready', cached: true,
+        items: Array.isArray(latest.items) ? latest.items : [], warnings: Array.isArray(latest.warnings) ? latest.warnings : [] })
+    }
+    const loadLatest = async () => {
+      if (busy || plan || scan.status === 'loading') return
+      setBusy(true)
+      setError(null)
+      try {
+        const res = await rpcCall('cleanup-history', {})
+        if (!res?.ok || !res.value) throw new Error()
+        if (!res.value.latest) { setError(translate('cleanup.noLatest')); return }
+        setSelected(new Set())
+        setExpanded(new Set())
+        setSystemAdvice(null)
+        setResults(null)
+        setNewResult(false)
+        showSaved(res.value)
+      } catch { setError(translate('cleanup.reloadFailed')) }
+      finally { setBusy(false) }
+    }
+
+    // 只检查标识，不自动替换用户正在查看的结果或触发模型请求。
+    useEffect(() => {
+      setNewResult(false)
+      if (target !== 'system' || !scan.scanId) return
+      let stopped = false, cancel, checking = false
+      const check = async () => {
+        if (stopped || checking || (typeof document !== 'undefined' && document.hidden)) return
+        checking = true
+        cancel?.()
+        try {
+          const res = await rpcCall('cleanup-scan-version', {})
+          if (stopped || res?.error === 'unknown-endpoint') return
+          if (res?.ok) setNewResult(!!res.value?.scanId && res.value.scanId !== scan.scanId)
+        } catch { /* 临时断线不影响当前报告 */ }
+        finally { checking = false }
+        if (!stopped) cancel = ctx.timer.timeout(check, 60000)
+      }
+      cancel = ctx.timer.timeout(check, 60000)
+      if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', check)
+      return () => {
+        stopped = true
+        cancel?.()
+        if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', check)
+      }
+    }, [target, scan.scanId])
 
     // 进入页面只读取本地已保存的最近扫描记录和历史列表，绝不自动触发磁盘扫描。
     useEffect(() => {
@@ -1063,24 +1131,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
             setSettings(loadedSettings)
           }
           if (manualScanStarted.current) return
-          setEstimate(res.value.estimate ?? null)
-          const savedHistory = Array.isArray(res.value.history) ? res.value.history : []
-          setHistory(savedHistory)
-          setBaselineIndex(0)
-          const latest = res.value.latest
-          if (latest && typeof latest === 'object') {
-            setScan({
-              status: 'ready',
-              cached: true,
-              items: Array.isArray(latest.items) ? latest.items : [],
-              warnings: Array.isArray(latest.warnings) ? latest.warnings : [],
-              scannedAt: latest.scannedAt,
-              plugins: latest.plugins,
-              scanId: latest.scanId,
-              system: latest.system,
-              eligibleBytes: latest.eligibleBytes,
-            })
-          }
+          showSaved(res.value)
         } catch { /* 旧宿主或无历史记录时保持空态 */ }
       }
       loadSaved()
@@ -1368,6 +1419,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           h(SpaceAdvisor, {
             key: scan.scanId,
             scanId: scan.scanId,
+            loadLatest,
             hint,
             locked: busy || !!plan,
             onResult: value => setSystemAdvice({ ...value, scanId: scan.scanId }),
@@ -1467,26 +1519,38 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     }
     const intervalLabel = draft => `${draft.interval} ${translate('cleanup.settings.' + draft.unit)}`
     const nextDate = settings?.enabled && upcoming(settings)
+    const settingsLocked = settingsBusy || busy || !!plan
+    const settingsButton = { display: 'flex', alignItems: 'center', minHeight: 44, background: 'transparent', border: 0, padding: 0, color: 'var(--dsh-svc-text)', cursor: settingsLocked ? 'default' : 'pointer', opacity: settingsLocked ? 0.6 : 1 }
     const settingsBlock = isSystem && settings !== null ? h('section', {
       'data-testid': 'cleanup-settings',
-      style: { ...surface, padding: '8px 12px', marginTop: '8px', minWidth: 0, fontSize: 12 },
+      style: { ...surface, display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', marginTop: 8, minWidth: 0 },
     },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 12px' } },
         h('button', {
           type: 'button', role: 'switch', 'aria-checked': settings.enabled,
           'aria-label': translate('cleanup.settings.enabled'), 'data-testid': 'cleanup-settings-enabled',
-          disabled: settingsBusy || busy || !!plan,
+          disabled: settingsLocked,
           'aria-haspopup': 'dialog', onClick: () => openSettings(!settings.enabled),
-          style: { display: 'inline-flex', alignItems: 'center', gap: 9, minHeight: 38, background: 'transparent', border: 0, padding: 0, color: 'var(--dsh-svc-text)', cursor: 'pointer', fontSize: 14, fontWeight: 650 },
+          style: { ...settingsButton, flex: 'none' },
         }, h('svg', { 'aria-hidden': true, width: 48, height: 26, viewBox: '0 0 48 26', style: { flex: 'none', width: 48, height: 26 } },
           h('rect', { width: 48, height: 26, rx: 13, fill: settings.enabled ? '#159669' : '#737d90', style: { transition: 'fill 150ms' } }),
-          h('circle', { cx: 13, cy: 13, r: 10, fill: '#fff', style: { transform: `translateX(${settings.enabled ? 22 : 0}px)`, transition: 'transform 150ms' } })),
-        translate('cleanup.settings.enabled'),
-        h('span', { 'data-testid': 'cleanup-settings-status', style: { fontSize: 12, fontWeight: 500, color: 'var(--dsh-svc-text-muted)' } },
-          translate(settings.enabled ? 'cleanup.settings.on' : 'cleanup.settings.off'), settings.enabled ? ' · ' + intervalLabel(cleanupSettingsDraft(settings)) : null)),
-        nextDate ? h('span', { style: { ...hint, margin: 0 }, 'data-testid': 'cleanup-settings-next' }, translate('cleanup.settings.next', { time: `${localDate(nextDate)} ${localTime(nextDate)}` })) : null,
-        h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), 'aria-haspopup': 'dialog', disabled: settingsBusy || busy || !!plan, 'data-testid': 'cleanup-settings-summary', onClick: () => openSettings(settings.enabled) },
-          translate('cleanup.settings.title')))) : null
+          h('circle', { cx: 13, cy: 13, r: 10, fill: '#fff', style: { transform: `translateX(${settings.enabled ? 22 : 0}px)`, transition: 'transform 150ms' } }))),
+        h('button', {
+          type: 'button', 'aria-haspopup': 'dialog', disabled: settingsLocked, 'data-testid': 'cleanup-settings-summary',
+          onClick: () => openSettings(settings.enabled),
+          style: { ...settingsButton, flex: 1, minWidth: 0, textAlign: 'left', gap: 10, whiteSpace: 'normal' },
+        },
+          h('span', { 'data-testid': 'cleanup-settings-status', style: { flex: 1, minWidth: 0, display: 'grid', gap: 4, lineHeight: 1.4 } },
+            h('span', { style: { display: 'flex', alignItems: 'center', gap: '3px 8px', flexWrap: 'wrap' } },
+              h('strong', { style: { fontSize: 14 } }, translate('cleanup.settings.enabled')),
+              h('span', { style: { fontSize: 11, fontWeight: 600, borderRadius: 99, padding: '2px 7px', color: settings.enabled ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', background: settings.enabled ? 'rgba(21,150,105,.18)' : 'rgba(128,128,128,.14)' } },
+                translate(settings.enabled ? 'cleanup.settings.on' : 'cleanup.settings.off'))),
+            h('span', { style: { ...hint, margin: 0, display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontVariantNumeric: 'tabular-nums' } },
+              settings.enabled ? h('span', null, translate('cleanup.settings.frequency', { interval: intervalLabel(cleanupSettingsDraft(settings)) })) : null,
+              nextDate ? h('span', { 'data-testid': 'cleanup-settings-next' }, translate('cleanup.settings.next', { time: `${localDate(nextDate)} ${localTime(nextDate)}` })) : null,
+              h('span', null, translate(settings.retentionMode === 'days' ? 'cleanup.settings.keepDays' : 'cleanup.settings.keepCount', { value: settings.retentionValue })))),
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600, color: 'var(--dsh-svc-brand)' } },
+            translate('cleanup.settings.title'), h('svg', { 'aria-hidden': true, width: 14, height: 14, viewBox: '0 0 16 16' },
+              h('path', { d: 'M6 3l5 5-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }))))) : null
     const settingsFields = settingsDraft && h('div', { 'data-testid': 'cleanup-settings-panel', style: { display: 'grid', gap: 12, margin: '8px 0', fontSize: 13 } },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
           h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
@@ -1547,6 +1611,9 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       toolbar,
       settingsBlock,
       isSystem ? h('div', { 'data-testid': 'cleanup-system-view' },
+        newResult && scan.status === 'ready' ? h('div', { role: 'status', style: { ...hint, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
+          translate('cleanup.newResult'),
+          h('button', { type: 'button', 'data-testid': 'cleanup-load-latest', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || !!plan, onClick: loadLatest }, translate('cleanup.loadLatest'))) : null,
         resultsBlock,
         scan.status === 'idle' ? h('p', { 'data-testid': 'cleanup-idle-hint', role: 'status', style: { ...hint, marginTop: '12px' } }, translate(settings === null ? 'cleanup.introManual' : 'cleanup.intro')) : null,
         scan.status === 'loading' ? h('div', { style: { ...surface, padding: '12px 14px', marginTop: '10px' } },
