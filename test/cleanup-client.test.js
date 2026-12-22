@@ -1032,3 +1032,142 @@ test('下拉目标切换到项目目录并使用同一「开始扫描」按钮�
   assert.equal(calls.filter(([e]) => e === 'project-start').length, startsBefore + 1)
   renderer.disposeFactory()
 })
+
+test('回归修复：关闭定时扫描不卡过期时间、确认钮非危险红、状态与层级/英文标点/插件排行/趋势当前点均正确', async () => {
+  const soonStart = Date.now() + 20 * 1000
+  const settings = { enabled: true, intervalHours: 24, startAt: soonStart, retentionMode: 'count', retentionValue: 100 }
+  const system = {
+    name: 'DSH', bytes: 2000, allocated: 2200, files: 100, dirs: 10, skipped: 0, duplicates: 0,
+    disk: { total: 5000, free: 3000, available: 2500 },
+    categories: completeSystemCategories({ store: 1200, sessions: 800 }),
+    tree: { name: 'DSH', bytes: 2000, children: [{ name: '.pnpm-store', bytes: 1200, children: [] }, { name: 'sessions', bytes: 800, children: [] }] },
+    types: [], largest: [],
+  }
+  const items = [
+    { id: 'projcache-all', group: 'cache', kind: 'files', bytes: 400, count: 2, folder: 'storages', available: true },
+    { id: 'projcache-orphans', group: 'residue', kind: 'files', bytes: 100, count: 1, folder: 'storages', available: true },
+    { id: 'market-logs', group: 'thirdparty', kind: 'files', bytes: 150, count: 1, folder: 'profiles', available: false, unavailableReason: 'active-work' },
+  ]
+  const plugins = {
+    rows: [
+      { name: 'dshmarket', cleanupIds: ['market-logs'], installs: [], dataBytes: 20, installBytes: 30, cacheBytes: 0, logBytes: 150 },
+    ],
+  }
+  const historyList = [
+    { scannedAt: '2026-12-21T01:00:00.000Z', bytes: 1900, allocated: 2000, eligibleBytes: 400, files: 95, dirs: 10, categories: completeCategoryMap({ store: 1100, sessions: 800 }), folders: { '.pnpm-store': 1100, sessions: 800 }, categoriesComplete: true, foldersComplete: true },
+    { scannedAt: '2026-12-20T01:00:00.000Z', bytes: 1800, allocated: 1900, eligibleBytes: 300, files: 90, dirs: 10, categories: completeCategoryMap({ store: 1000, sessions: 800 }), folders: { '.pnpm-store': 1000, sessions: 800 }, categoriesComplete: true, foldersComplete: true },
+  ]
+  const latest = { scanId: 'reg-1', scannedAt: '2026-12-21T02:00:00.000Z', eligibleBytes: 400, warnings: [], items, system, plugins }
+  const { renderer, calls } = createCleanupRenderer({
+    history: { latest, history: historyList, settings },
+    analyze: { ok: true, value: { summary: 'ok', suggestions: [{ title: 'a', level: 'low', note: 'n1' }, { title: 'b', level: 'keep', note: 'n2' }], recommendedIds: ['projcache-all', 'projcache-orphans'] } },
+  })
+  await openCleanupPage(renderer, false)
+
+  // 1) 布局层级：可清理清单与 AI 解读位于空间分布/方块图之前，历史对比位于方块图之后
+  const fullText = renderer.text('settings.section')
+  assert.ok(fullText.indexOf('AI 空间解读') < fullText.indexOf('可清理项目'))
+  assert.ok(fullText.indexOf('可清理项目') < fullText.indexOf('空间分布'))
+  assert.ok(fullText.indexOf('空间占用方块图') < fullText.indexOf('空间占用历史对比'))
+  // 可清理项目卡片有明确边框与表面背景
+  assert.ok(renderer.findByTestId('cleanup-list-card').props.style.border)
+
+  // 2) 趋势图「本次」节点支持悬停/聚焦查看详情，且保持不可点击
+  const currentDot = renderer.findByTestId('history-trend-current')
+  assert.equal(currentDot.props.onClick, undefined)
+  assert.equal(currentDot.props.role, undefined)
+  currentDot.props.onMouseEnter()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-history-trend-detail')), /本次.*1\.95 KB/)
+  currentDot.props.onMouseLeave()
+  await renderer.flush()
+
+  // 3) 关闭定时扫描：不展示间隔/时间输入框，确认按钮为 primary（非 danger），且即使原 startAt 在当前分钟内仍可顺利保存
+  renderer.findByTestId('cleanup-settings-enabled').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('cleanup-settings-confirm').props['data-variant'], 'primary')
+  assert.equal(hasTestId(renderer, 'cleanup-settings-interval'), false)
+  assert.equal(hasTestId(renderer, 'cleanup-settings-time'), false)
+  await renderer.findByTestId('cleanup-settings-confirm').props.onClick()
+  await renderer.flush()
+  const savedPayload = calls.find(([e]) => e === 'cleanup-settings-save')[1]
+  assert.equal(savedPayload.enabled, false)
+  assert.equal(savedPayload.startAt, undefined)
+  assert.equal(renderer.findByTestId('cleanup-settings-enabled').props['aria-checked'], false)
+
+  // 4) 不可用日志不得混入插件排行「用户数据」
+  renderer.findByTestId('cleanup-plugin-ranking-toggle').props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-ranked-dshmarket')), /用户数据 20 B/)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('cleanup-ranked-dshmarket')), /用户数据 170 B/)
+
+  // 5) 同时勾选孤儿与全部会话缓存时展示「已包含在全部会话缓存中」提示，切目标再切回保留分类展开态与 AI 已加载模型
+  renderer.findByTestId('cleanup-select-all').props.onClick()
+  renderer.findByTestId('project-category-store').props.onClick()
+  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
+  await renderer.flush()
+  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-item-projcache-orphans')), /已包含在全部会话缓存中/)
+  renderer.findByTestId('cleanup-target').props.onChange({ target: { value: 'project' } })
+  await renderer.flush()
+  renderer.findByTestId('cleanup-target').props.onChange({ target: { value: 'system' } })
+  await renderer.flush()
+  assert.ok(renderer.findByTestId('project-category-detail'), 'category detail preserved across target switch')
+  assert.equal(renderer.findByTestId('cleanup-ai-model').props.value, '0', 'AI model choice preserved across target switch')
+
+  // 6) 英文界面不含硬编码中文标点
+  renderer.setLocale('en')
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-preview')), /Review cleanup \(400 B\)/)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('cleanup-preview')), /[（）]/)
+  renderer.disposeFactory()
+})
+
+test('回归修复：全失败提交保留原报告；手动扫描遇忙不清除后台扫描态；后台扫描期间确认弹层禁确认但允许取消', async () => {
+  let version = { scanId: 'scan-1', running: { id: 'bg-9', background: true } }
+  const { renderer } = createCleanupRenderer({
+    history: { latest: scanValue(), history: [], running: version.running },
+    version: () => ({ ok: true, value: version }),
+    scanCall: async () => rpcError('scan-busy'),
+  })
+  await openCleanupPage(renderer, false)
+  // 后台扫描进行中：进度条和取消按钮可见
+  assert.ok(renderer.findByTestId('cleanup-scan-progress'))
+  assert.ok(renderer.findByTestId('cleanup-scan-cancel'))
+  // 后台扫描结束后先打开确认弹窗，再模拟新后台扫描启动
+  version = { scanId: 'scan-1', running: null }
+  await renderer.advanceTimer(700)
+  renderer.findByTestId('cleanup-check-restore-plan-orphans').props.onChange()
+  await renderer.flush()
+  await renderer.findByTestId('cleanup-preview').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('cleanup-confirm').props.disabled, false)
+  version = { scanId: 'scan-1', running: { id: 'bg-10', background: true } }
+  await renderer.advanceTimer(60000)
+  assert.equal(renderer.findByTestId('cleanup-confirm').props.disabled, true)
+  assert.equal(renderer.findByTestId('cleanup-cancel').props.disabled, false)
+  renderer.findByTestId('cleanup-cancel').props.onClick()
+  await renderer.flush()
+  assert.equal(hasTestId(renderer, 'cleanup-confirm-modal'), false)
+  renderer.disposeFactory()
+
+  // 全部条目失败的清理提交不清空原扫描视图
+  const allFail = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'health') return { ok: true, value: {} }
+    if (endpoint === 'cleanup-history') return { ok: true, value: { latest: scanValue(), history: [] } }
+    if (endpoint === 'cleanup-plan') return { ok: true, value: { planId: 'p1', expiresAt: '2099-01-01T00:00:00Z', totalBytes: 1024, items: [{ id: 'restore-plan-orphans', group: 'residue', kind: 'files', bytes: 1024, count: 1, consequence: 'cleanup.consequence.restore-plan-orphans' }] } }
+    if (endpoint === 'cleanup-commit') return { ok: true, value: { totalFreedBytes: 0, results: [{ id: 'restore-plan-orphans', ok: false, freedBytes: 0, count: 0, error: 'item-changed' }] } }
+    return { ok: true, value: {} }
+  }, { featureSettings: { modelUsage: false, quotaLookup: false, backupMaintenance: false, taskNotifications: false, healthDiagnostics: false, sessionManager: false, skillManager: false, subagentRoute: false } })
+  await openCleanupPage(allFail, false)
+  allFail.findByTestId('cleanup-check-restore-plan-orphans').props.onChange()
+  await allFail.flush()
+  await allFail.findByTestId('cleanup-preview').props.onClick()
+  await allFail.flush()
+  await allFail.findByTestId('cleanup-confirm').props.onClick()
+  await allFail.flush()
+  assert.ok(allFail.findByTestId('cleanup-result'))
+  assert.ok(allFail.findByTestId('cleanup-list-card'), 'all-failed commit retains the current scan list')
+  allFail.disposeFactory()
+})

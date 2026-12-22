@@ -160,7 +160,8 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   const s2 = (await routes2['cleanup-scan'].handle()).value
   assert.equal(s2.scannedAt, '2026-12-21T02:00:00.000Z')
   assert.equal(s2.history.length, 1)
-  assert.equal(s2.estimate.entryBytes, Buffer.byteLength(JSON.stringify(s2.history[0])) + 1)
+  assert.equal(s2.history[0].analysis, undefined, 'RPC history omits host-only analysis blob')
+  assert.ok(s2.estimate.entryBytes > Buffer.byteLength(JSON.stringify(s2.history[0])) + 1)
   assert.equal(s2.history[0].scannedAt, '2026-12-21T01:00:00.000Z')
   assert.equal(s2.history[0].bytes, 1500)
   assert.equal(s2.history[0].eligibleBytes, 600)
@@ -337,4 +338,69 @@ test('固定起点：重启跳过错过的计划，45 分钟间隔不累积耗�
   const settings = { startAt, intervalHours: 0.75 }
   assert.equal(nextScanTime(settings, startAt - 1), startAt)
   assert.equal(nextScanTime(settings, startAt + 47 * 60000), startAt + 90 * 60000)
+})
+
+test('扫描期间保存设置不阻塞，全失败提交保留快照，首次漏扫仍返回只读结果且不污染基线', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'cleanup-fixes-'))
+  t.after(async () => {
+    assert.equal(await realpath(home), home)
+    assert.ok(home.startsWith(join(tmpdir(), 'cleanup-fixes-')))
+    await rm(home, { recursive: true })
+  })
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let mode = 'partial'
+  let commitResults = [{ id: 'modelsdev-cache', ok: false, freedBytes: 0, count: 0, error: 'item-changed' }]
+  const routes = createCleanupRoutes({
+    ctx: makeContext(),
+    dshHome: home,
+    rpcFailure: e => ({ ok: false, error: e.message }),
+    spaceCleanup: {
+      async scan() {
+        if (mode === 'wait') {
+          entered.resolve()
+          await release.promise
+        }
+        return {
+          scannedAt: mode === 'partial' ? '2026-12-22T01:00:00.000Z' : '2026-12-22T02:00:00.000Z',
+          items: [{ id: 'modelsdev-cache', group: 'residue', kind: 'files', bytes: 512, count: 1, folder: 'dsh-service-modelsdev.json', available: true }],
+          warnings: [],
+          system: { name: 'DSH', bytes: 1000, allocated: 1000, files: 2, dirs: 1, incomplete: mode === 'partial', categories: [], tree: { name: 'DSH', bytes: 1000, children: [] } },
+        }
+      },
+      async commit() { return { results: commitResults, totalFreedBytes: 0 } },
+    },
+  })
+  // 1) 无已有完整快照时，首次漏扫仍返回只读结果供清理，但不持久化为 store.latest
+  const firstPartial = await routes['cleanup-scan'].handle()
+  assert.equal(firstPartial.ok, true)
+  assert.equal(firstPartial.value.system.incomplete, true)
+  assert.equal(firstPartial.value.eligibleBytes, 512)
+  assert.equal((await routes['cleanup-history'].handle()).value.latest, null)
+
+  // 2) 慢扫描进行中，保存设置立即完成不被阻塞
+  mode = 'wait'
+  const slowScan = routes['cleanup-scan'].handle()
+  await entered.promise
+  const savedSettings = await routes['cleanup-settings-save'].handle({ enabled: false, intervalMinutes: 60, retentionMode: 'count', retentionValue: 50 })
+  assert.equal(savedSettings.ok, true)
+  assert.equal(savedSettings.value.settings.retentionValue, 50)
+  release.resolve()
+  const completed = await slowScan
+  assert.equal(completed.ok, true)
+  assert.equal((await routes['cleanup-history'].handle()).value.latest.scanId, completed.value.scanId)
+
+  // 3) 全部条目失败的 commit 不清空/不归档 store.latest
+  const failedCommit = await routes['cleanup-commit'].handle({ planId: 'p1' })
+  assert.equal(failedCommit.ok, true)
+  assert.equal((await routes['cleanup-history'].handle()).value.latest.scanId, completed.value.scanId)
+  assert.deepEqual((await routes['cleanup-history'].handle()).value.history, [])
+
+  // 4) 部分成功则正常归档并清空 latest
+  commitResults = [{ id: 'modelsdev-cache', ok: true, freedBytes: 512, count: 1 }]
+  const okCommit = await routes['cleanup-commit'].handle({ planId: 'p2' })
+  assert.equal(okCommit.ok, true)
+  const after = (await routes['cleanup-history'].handle()).value
+  assert.equal(after.latest, null)
+  assert.equal(after.history.length, 1)
 })

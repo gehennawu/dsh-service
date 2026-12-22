@@ -121,6 +121,8 @@
         cancelLabel,
         confirmTestId,
         confirmLabel,
+        confirmVariant = 'danger',
+        confirmDisabled = false,
         busy = false,
         onCancel,
         onConfirm,
@@ -162,7 +164,7 @@
               : null,
             React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px', flexWrap: 'wrap' } },
               React.createElement('button', { type: 'button', 'data-testid': cancelTestId, className: svcButtonClass('ghost', 'sm'), disabled: busy, onClick: onCancel }, cancelLabel),
-              React.createElement('button', { type: 'button', 'data-testid': confirmTestId, className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: busy, onClick: onConfirm }, confirmLabel))))
+              React.createElement('button', { type: 'button', 'data-testid': confirmTestId, className: svcButtonClass(confirmVariant, 'sm'), 'data-variant': confirmVariant, disabled: busy || confirmDisabled, onClick: onConfirm }, confirmLabel))))
       }
       // v0.39 徽标工厂：状态/标签统一 pill 语言（10px 字 + 语义淡色底 + 语义文字）。
       const svcBadgeStyle = (tone, extra) => Object.assign({

@@ -198,9 +198,11 @@
           '[data-dshsvc-root] button:focus-visible,[data-dshsvc-root] [role="switch"]:focus-visible,[data-dshsvc-root] select:focus-visible,[data-dshsvc-root] input:focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px;border-radius:var(--dsh-svc-radius-control)}',
           '[data-dshsvc-root] select{background-color:var(--dsh-svc-content-bg);color:var(--dsh-svc-text)}',
           '[data-dshsvc-root] select option,[data-dshsvc-root] select optgroup{background-color:var(--dsh-svc-content-bg);color:var(--dsh-svc-text)}',
-          'body[data-ds-dark-theme] [data-dshsvc-root] select{color-scheme:dark}',
+          'body[data-ds-dark-theme] [data-dshsvc-root] select,body[data-ds-dark-theme] [data-dshsvc-root] input[type="date"],body[data-ds-dark-theme] [data-dshsvc-root] input[type="time"]{color-scheme:dark}',
           '[data-dshsvc-root] .dshsvc-cleanup-row{transition:background var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-cleanup-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
+          '[data-dshsvc-root] .dshsvc-cleanup-drill{transition:background var(--dsh-svc-dur-fast,120ms) ease;border-radius:6px}',
+          '[data-dshsvc-root] .dshsvc-cleanup-drill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '@media (prefers-reduced-motion:reduce){[data-dshsvc-root] *,[data-dshsvc-root] *::before,[data-dshsvc-root] *::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important}}',
           // v1.4.x：按项目分区头可点击——hover 背景提示可展开/收起。
           '[data-testid^="sessions-project-header-"]{transition:background var(--dsh-svc-dur-fast,120ms)}',

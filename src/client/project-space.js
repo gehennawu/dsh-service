@@ -164,16 +164,24 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
   }
 
   // 共用渲染 Hook：ProjectSpace 直接调用，StorageReport 作为组件入口。两者都保持稳定 Hook 顺序。
-  function useStorageReportView({ report, system = false, rightPanel = null, folderStatus = null, overviewCards = null, middleSlot = null, extraDetails = null }) {
+  function useStorageReportView({ report, system = false, rightPanel = null, folderStatus = null, overviewCards = null, actionSlot = null, middleSlot = null, extraDetails = null, viewStateRef = null }) {
     const t = useTranslation()
-    const [path, setPath] = useState([])
-    const [rankExpanded, setRankExpanded] = useState(false)
-    const [selectedCategory, setSelectedCategory] = useState(null)
+    const savedState = viewStateRef?.current && viewStateRef.current.tree === report?.tree ? viewStateRef.current : null
+    const [path, setPath] = useState(() => savedState?.path ?? [])
+    const [rankExpanded, setRankExpanded] = useState(() => savedState?.rankExpanded ?? false)
+    const [selectedCategory, setSelectedCategory] = useState(() => savedState?.selectedCategory ?? null)
+    const lastTree = useRef(report?.tree)
+    const treeSectionRef = useRef(null)
     useEffect(() => {
+      if (lastTree.current === report?.tree) return
+      lastTree.current = report?.tree
       setPath([])
       setRankExpanded(false)
       setSelectedCategory(null)
     }, [report?.tree, system])
+    if (viewStateRef) {
+      viewStateRef.current = { tree: report?.tree, path, rankExpanded, selectedCategory }
+    }
     if (!report) return null
 
     const surface = svcSurfaceStyle()
@@ -205,8 +213,8 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
             offset += length
             return segment
           })),
-        h('div', { style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', textAlign: 'center', pointerEvents: 'none' } },
-          h('strong', { style: { fontSize: '20px', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' } }, formatSize(totalBytes)), h('span', { style: { ...hint, margin: 0 } }, t('project.total')))),
+        h('div', { style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', textAlign: 'center', pointerEvents: 'none', padding: '0 14px' } },
+          h('strong', { style: { fontSize: '17px', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', maxWidth: '100%' } }, formatSize(totalBytes)), h('span', { style: { ...hint, margin: 0 } }, t('project.total')))),
       h('div', { style: { display: 'grid', gap: '5px', flex: '1 1 240px', minWidth: 0, maxWidth: rightPanel ? '380px' : '480px' } }, categories.map((entry) => {
         const color = CATEGORY_COLORS[entry.name] || CATEGORY_COLORS.other
         const active = selectedCategory === entry.name
@@ -239,13 +247,15 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
           const canDrill = Boolean(treeNode && childrenOf(treeNode).length > 0)
           const rowInner = h('div', { style: { width: '100%', minWidth: 0 } },
             h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '12px', marginBottom: '5px', overflowWrap: 'anywhere' } },
-              h('strong', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' } }, root ? t('project.rootFiles') : folder.name),
+              h('strong', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+                root ? t('project.rootFiles') : folder.name,
+                canDrill ? h('span', { 'aria-hidden': true, style: { color: 'var(--dsh-svc-brand)', fontSize: '11px' } }, '▸') : null),
               h('span', { style: { flex: '0 0 auto', fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(folder.bytes), ' · ', percentLabel(folder.bytes, selectedEntry.bytes))),
             h('div', { 'aria-hidden': true, style: { display: 'flex', height: '6px', overflow: 'hidden', borderRadius: '6px', background: 'var(--dsh-svc-border)' } },
               h('span', { style: { width: widthPct + '%', background: selectedColor, borderRadius: '6px' } })))
           return canDrill
-            ? h('button', { key, type: 'button', 'data-testid': 'project-category-folder-' + folder.name, onClick: () => { setPath([folder.name]); setRankExpanded(false) }, style: { width: '100%', padding: '8px 0', border: 0, borderTop: '1px solid var(--dsh-svc-border)', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, rowInner)
-            : h('div', { key, 'data-testid': 'project-category-folder-' + (root ? 'root' : folder.name), style: { padding: '8px 0', borderTop: '1px solid var(--dsh-svc-border)' } }, rowInner)
+            ? h('button', { key, type: 'button', className: 'dshsvc-cleanup-drill', 'data-testid': 'project-category-folder-' + folder.name, onClick: () => { setPath([folder.name]); setRankExpanded(false); treeSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }) }, style: { width: '100%', padding: '8px 4px', border: 0, borderTop: '1px solid var(--dsh-svc-border)', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, rowInner)
+            : h('div', { key, 'data-testid': 'project-category-folder-' + (root ? 'root' : folder.name), style: { padding: '8px 4px', borderTop: '1px solid var(--dsh-svc-border)' } }, rowInner)
         })))
 
     const pathCrumbs = h('div', { style: { display: 'flex', alignItems: 'center', gap: '3px', flexWrap: 'wrap', fontSize: '12px', marginBottom: '8px' } },
@@ -266,47 +276,47 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
       rects.map((rect, index) => {
         const color = PALETTE[index % PALETTE.length]
         const label = rect.name + ' · ' + formatSize(rect.bytes)
-        const showText = rect.w > 120 && rect.h > 55
+        const showText = rect.w > 135 && rect.h > 60
         const canDrill = Boolean(rect.node && childrenOf(rect.node).length > 0)
         const style = {
           position: 'absolute', boxSizing: 'border-box', margin: 0, minWidth: 0, minHeight: 0,
           left: (rect.x / 1000 * 100) + '%', top: (rect.y / 320 * 100) + '%',
           width: (rect.w / 1000 * 100) + '%', height: (rect.h / 320 * 100) + '%',
-          padding: showText ? '7px 8px' : 0, border: 0, borderRadius: '5px',
+          padding: showText ? '5px 7px' : 0, border: 0, borderRadius: '5px',
           background: color + '26', boxShadow: 'inset 0 0 0 1px var(--dsh-svc-page-bg), inset 0 0 0 2px ' + color + '66',
           color: 'var(--dsh-svc-text)', overflow: 'hidden',
           display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start',
           textAlign: 'left', fontSize: '11px', lineHeight: 1.3, cursor: canDrill ? 'pointer' : 'default',
         }
         const content = showText ? h('span', { style: { display: 'grid', gap: '2px', minWidth: 0, maxWidth: '100%' } },
-          h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, rect.name),
+          h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, rect.name, canDrill ? ' ▸' : ''),
           h('span', { style: { opacity: 0.78, fontVariantNumeric: 'tabular-nums' } }, formatSize(rect.bytes))) : null
         return canDrill
           ? h('button', { key: rect.name + index, type: 'button', title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, onClick: () => { setPath([...path, rect.name]); setRankExpanded(false) }, style }, content)
           : h('div', { key: rect.name + index, title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, style }, content)
       }))
     const rankingRows = currentChildren.slice(0, rankExpanded ? currentChildren.length : 12)
-    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { style: { display: 'grid', gap: '6px', maxHeight: rankExpanded ? 'none' : '350px', overflow: rankExpanded ? 'visible' : 'auto' } },
+    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { style: { display: 'grid', gap: '6px' } },
       rankingRows.map((child) => {
         const drillable = childrenOf(child).length > 0
         const percent = Math.max(1, Math.min(100, ((Number(child.bytes) || 0) / ((Number(current.bytes) || 0) || 1)) * 100))
         const rootStatus = path.length === 0 && typeof folderStatus === 'function' ? folderStatus(child.name) : null
         const inner = h('span', { style: { display: 'grid', gap: '4px', width: '100%', minWidth: 0 } },
           h('span', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' } },
-            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' } }, child.name),
+            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' } }, child.name, drillable ? h('span', { 'aria-hidden': true, style: { color: 'var(--dsh-svc-brand)', marginLeft: '4px', fontSize: '11px' } }, '▸') : null),
             h('span', { style: { flex: '0 0 auto', fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(child.bytes))),
           h('span', { 'aria-hidden': true, style: { display: 'block', height: '4px', background: 'var(--dsh-svc-border)', borderRadius: '2px', overflow: 'hidden' } },
             h('span', { style: { display: 'block', width: percent + '%', height: '100%', background: 'var(--dsh-svc-brand)', borderRadius: '2px', opacity: 0.75 } })))
         const row = drillable
-          ? h('button', { ...(rootStatus ? {} : { key: child.name }), type: 'button', 'data-testid': 'project-rank-' + child.name, onClick: () => { setPath([...path, child.name]); setRankExpanded(false) }, style: { width: '100%', padding: '4px 2px', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, inner)
-          : h('div', { ...(rootStatus ? {} : { key: child.name }), 'data-testid': 'project-rank-' + child.name, style: { padding: '4px 2px', width: '100%', minWidth: 0 } }, inner)
+          ? h('button', { ...(rootStatus ? {} : { key: child.name }), type: 'button', className: 'dshsvc-cleanup-drill', 'data-testid': 'project-rank-' + child.name, onClick: () => { setPath([...path, child.name]); setRankExpanded(false) }, style: { width: '100%', padding: '4px 4px', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, inner)
+          : h('div', { ...(rootStatus ? {} : { key: child.name }), 'data-testid': 'project-rank-' + child.name, style: { padding: '4px 4px', width: '100%', minWidth: 0 } }, inner)
         return rootStatus ? h('div', { key: child.name, style: { minWidth: 0 } }, row, rootStatus) : row
       }),
       currentChildren.length > 12 ? h('button', { type: 'button', 'data-testid': 'project-rank-toggle', onClick: () => setRankExpanded((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '4px 0', fontSize: '12px', textAlign: 'left' } }, rankExpanded ? t('project.less') : t('project.more', { count: currentChildren.length - 12 })) : null)
 
     const treeTrimmed = report.treeTrimmed === true
     const incomplete = typeof report.incomplete === 'boolean' ? report.incomplete : report.partial === true
-    const directoryBlock = h('section', { 'data-testid': 'project-tree-section', style: { ...surface, padding: '14px' } },
+    const directoryBlock = h('section', { ref: treeSectionRef, 'data-testid': 'project-tree-section', style: { ...surface, padding: '14px' } },
       h('div', { style: sectionTitle }, t('project.tree')),
       h('p', { style: { ...hint, marginBottom: '8px' } }, t('project.treeHint')),
       treeTrimmed ? h('p', { role: 'status', 'data-testid': 'project-tree-trimmed', style: { ...hint, marginBottom: '8px', marginTop: 0, color: 'var(--dsh-svc-text-muted)' } }, t(incomplete ? 'project.treeTrimmedIncomplete' : 'project.treeTrimmed')) : null,
@@ -354,7 +364,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
       extraList.map((node, index) => h('div', { key: index, style: index > 0 ? { borderTop: '1px solid var(--dsh-svc-border)' } : undefined }, node)))
 
     const bottom = h('div', { style: { display: 'grid', gap: '10px', marginTop: '10px' } }, directoryBlock, middleSlot, moreDetails)
-    return h('div', { 'data-testid': system ? 'system-storage-report' : 'project-report', className: 'dsh-storage-report' }, overview, meta, topGrid, bottom)
+    return h('div', { 'data-testid': system ? 'system-storage-report' : 'project-report', className: 'dsh-storage-report' }, overview, meta, actionSlot ? h('div', { style: { marginTop: '10px' } }, actionSlot) : null, topGrid, bottom)
   }
 
   function StorageReport(props) {
@@ -369,6 +379,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
     const [report, setReport] = useState(null)
     const [cancelling, setCancelling] = useState(false)
     const mounted = useRef(true)
+    const previousReport = useRef(null)
     const reportHandler = useRef(onReport)
     reportHandler.current = onReport
     useEffect(() => {
@@ -406,6 +417,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
       if (!folder?.id || job.state === 'starting' || job.state === 'running' || job.state === 'cancelling') return
       setSelected({ id: folder.id, name: folder.name })
       setPicker((previous) => ({ ...previous, open: false }))
+      previousReport.current = report
       setReport(null)
       reportHandler.current?.(null)
       setCancelling(false)
@@ -416,7 +428,13 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
         if (typeof value?.jobId !== 'string' || !value.jobId) throw new Error('generic')
         setJob({ state: 'running', jobId: value.jobId, name: folder.name, files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
       } catch (failure) {
-        if (mounted.current) setJob({ state: 'failed', name: folder.name, error: typeof failure?.message === 'string' && failure.message ? failure.message : 'start', files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
+        if (mounted.current) {
+          if (previousReport.current) {
+            setReport(previousReport.current)
+            reportHandler.current?.(previousReport.current)
+          }
+          setJob({ state: 'failed', name: folder.name, error: typeof failure?.message === 'string' && failure.message ? failure.message : 'start', files: 0, dirs: 0, bytes: 0, skipped: 0, seconds: 0 })
+        }
       }
     }
     const cancel = async () => {
@@ -426,9 +444,10 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
         await call('project-cancel', { jobId: job.jobId })
         if (mounted.current) setJob((previous) => ({ ...previous, error: null }))
       } catch {
-        if (mounted.current) setJob((previous) => ({ ...previous, error: 'cancel' }))
-      } finally {
-        if (mounted.current) setCancelling(false)
+        if (mounted.current) {
+          setCancelling(false)
+          setJob((previous) => ({ ...previous, error: 'cancel' }))
+        }
       }
     }
 
@@ -446,14 +465,22 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
           const failureCode = typeof failure === 'string' && failure ? failure
             : failure && typeof failure === 'object' ? (failure.code || failure.kind || 'failed')
               : rawState === 'timeout' ? 'timeout' : 'failed'
+          if (state !== 'running') setCancelling(false)
           setJob({ ...value, state, jobId: job.jobId, name: job.name, error: state === 'failed' ? failureCode : null })
           if (state === 'running') cancel = ctx.timer.timeout(tick, 450)
           if (state === 'done' && value?.report) {
+            previousReport.current = null
             setReport(value.report)
             reportHandler.current?.(value.report)
+          } else if ((state === 'cancelled' || state === 'failed') && previousReport.current) {
+            setReport(previousReport.current)
+            reportHandler.current?.(previousReport.current)
           }
         } catch {
-          if (!stopped && mounted.current) setJob((previous) => ({ ...previous, state: 'failed', error: 'status' }))
+          if (!stopped && mounted.current) {
+            setCancelling(false)
+            setJob((previous) => ({ ...previous, state: 'failed', error: 'status' }))
+          }
         }
       }
       tick()

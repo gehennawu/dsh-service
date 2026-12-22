@@ -491,3 +491,29 @@ test('treemap tiles use border-box with zero border and conditional padding so t
     }
   }
 })
+
+test('re-scan failure restores previous project report instead of wiping it', async (t) => {
+  const report = reportFixture()
+  let startCount = 0
+  const harness = createHarness({
+    rpcCall: async (endpoint) => {
+      if (endpoint === 'project-folders') return { ok: true, value: { folders: [], current: { id: 'd1', name: 'dsh-service' }, parents: [], partial: false } }
+      if (endpoint === 'project-start') {
+        startCount += 1
+        return startCount === 1 ? { ok: true, value: { jobId: 'job-ok' } } : { ok: false, error: 'project-busy' }
+      }
+      if (endpoint === 'project-status') return { ok: true, value: { state: 'done', files: 5, dirs: 3, bytes: 1000, skipped: 0, seconds: 1, report } }
+      throw new Error('unexpected ' + endpoint)
+    },
+  })
+  t.after(() => harness.unmount())
+  await harness.findByTestId('project-choose').props.onClick()
+  await harness.flush()
+  await harness.findByTestId('project-select-here').props.onClick()
+  await harness.flush()
+  assert.ok(harness.findByTestId('project-donut-svg'))
+  await harness.findByTestId('project-again').props.onClick()
+  await harness.flush()
+  assert.ok(harness.findByTestId('project-failed'))
+  assert.ok(harness.findByTestId('project-donut-svg'), 'previous report is restored when re-scan fails')
+})

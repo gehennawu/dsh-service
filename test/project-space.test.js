@@ -588,3 +588,35 @@ test('system scan propagates coordinator timeout and cancellation', async (t) =>
     await assert.rejects(() => scanSystemSpace(home, undefined, { budget }), (error) => error.message === reason)
   }
 })
+
+test('transient ENOENT during system scan does not mark scan incomplete and project-folders sorts before truncating', async (t) => {
+  const home = await tempRoot(t, 'dsh-enoent-')
+  await writeFile(join(home, 'keep.txt'), 'hello')
+  await writeFile(join(home, 'vanish.tmp'), 'bye')
+  const budget = {
+    signal: new AbortController().signal,
+    async step() {},
+    async stat(path) {
+      if (path.endsWith('vanish.tmp')) {
+        const err = new Error('ENOENT')
+        err.code = 'ENOENT'
+        throw err
+      }
+      return lstat(path)
+    },
+  }
+  const report = await scanSystemSpace(home, undefined, { budget })
+  assert.equal(report.incomplete, false)
+  assert.equal(report.files, 1)
+  assert.equal(report.bytes, 5)
+
+  const wide = await tempRoot(t, 'dsh-wide-folders-')
+  for (let i = 205; i >= 0; i -= 1) await mkdir(join(wide, `dir-${String(i).padStart(3, '0')}`))
+  const routes = makeRoutes(t, [{ id: 'ws-wide', path: wide, title: 'Wide' }])
+  const rootToken = (await routes['project-folders'].handle({})).value.folders[0].id
+  const listed = (await routes['project-folders'].handle({ id: rootToken })).value
+  assert.equal(listed.partial, true)
+  assert.equal(listed.folders.length, 200)
+  assert.equal(listed.folders[0].name, 'dir-000')
+  assert.equal(listed.folders.at(-1).name, 'dir-199')
+})

@@ -305,6 +305,7 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
     } catch (error) {
       if (isAbort(activeSignal)) throw abortError(activeSignal)
       if (depth === 0) throw new Error(failureCode)
+      if (error?.code === 'ENOENT') return { bytes: 0, files: 0 }
       skip(fsFailureReason(error))
       return { bytes: 0, files: 0 }
     }
@@ -320,6 +321,7 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
     } catch (error) {
       if (isAbort(activeSignal)) throw abortError(activeSignal)
       if (depth === 0) throw new Error(failureCode)
+      if (error?.code === 'ENOENT') return { bytes: 0, files: 0 }
       skip(fsFailureReason(error))
       return { bytes: 0, files: 0 }
     }
@@ -386,6 +388,7 @@ async function scanTree({ rootPath, rootName, categoryFor, priorityChild = null,
           info = await readStat(childPath)
         } catch (error) {
           if (isAbort(activeSignal)) throw abortError(activeSignal)
+          if (error?.code === 'ENOENT') continue
           skip(fsFailureReason(error))
           continue
         }
@@ -668,6 +671,7 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
       } catch {
         partial = true
       }
+      entries.sort((a, b) => a.name.localeCompare(b.name))
       const folders = []
       for (const entry of entries) {
         if (folders.length >= MAX_FOLDERS) {

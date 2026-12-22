@@ -232,8 +232,9 @@ function displayOf(path, { dshHome, dshHomeLabel, tmpDir }) {
  * @param {(ctx: object, argv: string[]) => Promise<{ exitCode: number, signal: string|null, stdout: string, stderr: string }>} options.runCommandResult 白名单命令执行器。
  * @param {string} options.pluginPackage 本插件包名（/tmp 仓库副本按 package.json.name 内容验证）。
  */
-function createSpaceCleanup({ ctx, dshHome, loadedPluginDir, activeRestoreStaging, collectActiveWork, runCommandResult, pluginPackage, now = Date.now, tmpDir = tmpdir(), homeDir = homedir(), includeTmp = false }) {
-  const dshHomeLabel = resolve(dshHome) === join(homeDir, '.dsh') ? '~/.dsh' : '$DSH_HOME'
+function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeRestoreStaging, collectActiveWork, runCommandResult, pluginPackage, now = Date.now, tmpDir = tmpdir(), homeDir = homedir(), includeTmp = false }) {
+  const dshHome = resolve(rawDshHome)
+  const dshHomeLabel = dshHome === join(homeDir, '.dsh') ? '~/.dsh' : '$DSH_HOME'
   const display = (path) => displayOf(path, { dshHome, dshHomeLabel, tmpDir })
   const plans = new Map()
 

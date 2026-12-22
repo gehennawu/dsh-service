@@ -165,6 +165,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.history.legendBaseline': '对比基准',
     'cleanup.history.legendCurrent': '本次扫描',
     'cleanup.history.current': '本次',
+    'cleanup.history.outsideTrend': '所选基准早于最近 30 次趋势范围',
     'cleanup.history.vsPrev': '较上次 {delta}',
     'cleanup.group.residue': '临时文件和旧记录',
     'cleanup.group.store': '插件安装缓存',
@@ -221,10 +222,14 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.detail.skipped': '保留最近生成的 {count} 个文件',
     'cleanup.detail.dirs': '{count} 个文件夹 · 最早的副本距今 {hours} 小时',
     'cleanup.selected': '已选 {count} 项 · 预计可释放 {size}',
+    'cleanup.includedInAll': '已包含在全部会话缓存中',
+    'cleanup.listSeparator': '、',
     'cleanup.preview': '查看清理清单',
+    'cleanup.previewWithSize': '查看清理清单（{size}）',
     'cleanup.previewing': '正在核对文件…',
     'cleanup.confirm.title': '确认清理',
     'cleanup.confirm.body': '将清理以下 {count} 项，预计释放 {size}。删除后无法撤销，请先核对清单。',
+    'cleanup.confirm.scanBusy': '扫描正在进行，请等待结束或取消扫描后再清理。',
     'cleanup.confirm': '确认清理',
     'cleanup.cancel': '取消',
     'cleanup.committing': '正在清理…',
@@ -418,6 +423,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.history.legendBaseline': 'Baseline',
     'cleanup.history.legendCurrent': 'Current scan',
     'cleanup.history.current': 'Current',
+    'cleanup.history.outsideTrend': 'Selected baseline is older than the 30-scan trend window',
     'cleanup.history.vsPrev': 'vs prev {delta}',
     'cleanup.group.residue': 'Temporary files and old records',
     'cleanup.group.store': 'Plugin installation cache',
@@ -474,10 +480,14 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.detail.skipped': 'Keeping {count} newer files',
     'cleanup.detail.dirs': '{count} folders · Oldest copy: {hours} hours ago',
     'cleanup.selected': '{count} selected · Estimated space to free: {size}',
+    'cleanup.includedInAll': 'Included in all-sessions cache',
+    'cleanup.listSeparator': ', ',
     'cleanup.preview': 'Review cleanup',
+    'cleanup.previewWithSize': 'Review cleanup ({size})',
     'cleanup.previewing': 'Checking files…',
     'cleanup.confirm.title': 'Confirm cleanup',
     'cleanup.confirm.body': 'Cleaning these {count} items could free about {size}. Check the list first. Deletion cannot be undone.',
+    'cleanup.confirm.scanBusy': 'A scan is running. Wait for it to finish or cancel it before cleaning.',
     'cleanup.confirm': 'Confirm cleanup',
     'cleanup.cancel': 'Cancel',
     'cleanup.committing': 'Cleaning up…',
@@ -584,6 +594,12 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
   function HistoryCompare({ system, scannedAt, eligibleTotal, history, baselineIndex, onBaselineChange, hint }) {
     const t = useTranslation()
     const [hoveredTrend, setHoveredTrend] = useState(null)
+    const trendScrollRef = React.useRef(null)
+    const trendPointCount = Array.isArray(history) && history.length >= 2 ? Math.min(history.length, 30) + 1 : 0
+    useEffect(() => {
+      const el = trendScrollRef.current
+      if (el && typeof el.scrollWidth === 'number') el.scrollLeft = el.scrollWidth
+    }, [trendPointCount])
     if (!system || !Array.isArray(history) || history.length === 0) return null
     const safeIndex = baselineIndex >= 0 && baselineIndex < history.length ? baselineIndex : 0
     const baseline = history[safeIndex]
@@ -660,7 +676,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       if (abs >= 1024) return (abs / 1024).toFixed(2) + ' KB'
       return (Math.round(abs * 10) / 10) + ' B'
     }
-    const chartWidth = 720
+    const chartWidth = Math.max(420, Math.min(720, Math.round(160 + trendPoints.length * 22)))
     const chartHeight = 210
     const chartLeft = 78
     const chartRight = 28
@@ -705,7 +721,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           h('span', { style: { color: 'var(--dsh-svc-text-muted)', fontSize: 11 } }, formatSize(row.before), ' → ', formatSize(row.after)),
           deltaBadge(t, row.delta)))))
 
-    return h('section', { 'data-testid': 'cleanup-history-compare', style: { ...surface, padding: '12px 14px', marginBottom: '10px', minWidth: 0 } },
+    return h('section', { 'data-testid': 'cleanup-history-compare', style: { ...surface, padding: '12px 14px', minWidth: 0 } },
       h('div', { style: { ...lineStyle, marginBottom: 10 } },
         h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
           h('strong', { style: { fontSize: 13 } }, t('cleanup.history.title')),
@@ -754,20 +770,21 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
             t('cleanup.history.legendBaseline')),
           h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
             h('span', { 'aria-hidden': true, style: { width: 8, height: 8, borderRadius: '50%', background: '#159669', display: 'inline-block' } }),
-            t('cleanup.history.legendCurrent'))),
+            t('cleanup.history.legendCurrent')),
+          safeIndex >= 30 ? h('span', { 'data-testid': 'cleanup-history-outside-trend', style: { color: 'var(--dsh-svc-warning)' } }, t('cleanup.history.outsideTrend')) : null),
         h('div', {
           role: 'status',
           'aria-live': 'polite',
           'data-testid': 'cleanup-history-trend-detail',
           style: { ...hint, margin: '0 0 4px', minHeight: 17, fontSize: 11, color: activeTrendPoint ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)' },
         }, trendDetail),
-        h('div', { 'data-testid': 'cleanup-history-trend-scroll', style: { maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', WebkitOverflowScrolling: 'touch', paddingBottom: 2 } },
+        h('div', { ref: trendScrollRef, 'data-testid': 'cleanup-history-trend-scroll', style: { maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', WebkitOverflowScrolling: 'touch', paddingBottom: 2 } },
           h('svg', {
             'data-testid': 'history-trend-svg',
             viewBox: `0 0 ${chartWidth} ${chartHeight}`,
             role: 'group',
             'aria-label': t('cleanup.history.trendAria', { count: trendPoints.length }),
-            style: { display: 'block', width: '100%', minWidth: 720, height: 'auto', overflow: 'visible' },
+            style: { display: 'block', width: '100%', minWidth: chartWidth, height: 'auto', overflow: 'visible' },
           },
             h('g', { 'data-testid': 'history-trend-yaxis' },
               yTicks.map((tick, index) => {
@@ -799,9 +816,23 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               const isHovered = activeTrendIndex === index
               const label = pointLabelText(point)
               if (point.current) {
-                return h('g', { key: 'trend-current', transform: `translate(${px},${py})`, 'data-testid': 'history-trend-current', 'aria-label': label, style: { pointerEvents: 'none' } },
-                  h('circle', { r: 6, style: { fill: '#159669', stroke: 'var(--dsh-svc-content-bg)', strokeWidth: 2 } }),
-                  h('circle', { r: 2.2, style: { fill: '#fff' } }))
+                return h('g', {
+                  key: 'trend-current',
+                  transform: `translate(${px},${py})`,
+                  tabIndex: 0,
+                  focusable: 'true',
+                  'data-testid': 'history-trend-current',
+                  'aria-label': label,
+                  onMouseEnter: () => setHoveredTrend(index),
+                  onMouseLeave: () => setHoveredTrend(previous => previous === index ? null : previous),
+                  onFocus: () => setHoveredTrend(index),
+                  onBlur: () => setHoveredTrend(previous => previous === index ? null : previous),
+                  style: { cursor: 'default', outline: 'none' },
+                },
+                  h('circle', { r: 14, style: { fill: 'transparent' } }),
+                  isHovered ? h('circle', { r: 9.5, style: { fill: 'none', stroke: '#159669', strokeWidth: 1.5, opacity: 0.55 } }) : null,
+                  h('circle', { r: 6, style: { fill: '#159669', stroke: 'var(--dsh-svc-content-bg)', strokeWidth: 2, pointerEvents: 'none' } }),
+                  h('circle', { r: 2.2, style: { fill: '#fff', pointerEvents: 'none' } }))
               }
               return h('g', {
                 key: 'trend-point-' + point.historyIndex,
@@ -841,8 +872,8 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       const related = items.filter(i => i.available !== false && row.cleanupIds.includes(i.id))
       const cache = sumBytes(related.filter(i => !i.id.endsWith('-logs')))
       const history = sumBytes(related) - cache
-      const measured = (row.dataBytes ?? 0) + (row.recordBytes ?? 0) + row.cacheBytes + row.logBytes
-      const parts = [row.installBytes ?? 0, Math.max(0, measured - history - cache), cache, history]
+      const userData = (row.dataBytes ?? 0) + (row.recordBytes ?? 0)
+      const parts = [row.installBytes ?? 0, userData, cache, history]
       return { name: row.name, parts, total: parts.reduce((a, b) => a + b, 0), eligible: cache + history, linked: row.installBytes === null }
     }).sort((a, b) => (sort === 'byEligible' ? b.eligible - a.eligible : 0) || b.total - a.total || a.name.localeCompare(b.name))
     const max = rows.reduce((n, row) => Math.max(n, row.total), 0)
@@ -863,7 +894,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           h('div', { style: hint }, row.parts.map((bytes, i) => bytes ? labels[i] + ' ' + formatSize(bytes) : i === 0 && row.linked ? t('cleanup.plugins.unknown') : '').filter(Boolean).join(' · '))))) : null)
   }
 
-  function SystemDashboard({ system, scannedAt, items, selectedItems, eligibleTotal, plugins, history, baselineIndex, onBaselineChange, hint, middleSlot }) {
+  function SystemDashboard({ system, scannedAt, items, selectedItems, eligibleTotal, plugins, history, baselineIndex, onBaselineChange, hint, actionSlot, viewStateRef }) {
     const t = useTranslation()
     if (!system) return null
     const inside = item => item.available !== false && item.group !== 'tmp' && !!item.folder
@@ -924,23 +955,32 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         rightPanel: null,
         folderStatus,
         overviewCards,
-        middleSlot: h('div', null,
-          h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint }),
-          middleSlot),
+        actionSlot,
+        middleSlot: h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint }),
         extraDetails: plugins.length ? h(PluginRanking, { plugins, items, hint }) : null,
+        viewStateRef,
       }),
-      h('p', { style: { ...hint, marginTop: 6 } }, t(remaining === null ? 'cleanup.dash.partial' : 'cleanup.dash.note')))
+      h('p', { style: { ...hint, marginTop: 6 } }, t(system.incomplete ? 'cleanup.dash.partial' : 'cleanup.dash.note')))
   }
 
-  function SpaceAdvisor({ scanId, hint, onResult, loadLatest, locked, resultContent = null }) {
+  function SpaceAdvisor({ scanId, hint, onResult, loadLatest, locked, resultContent = null, memoryRef = null }) {
     const t = useTranslation()
-    const [models, setModels] = useState([])
-    const [choice, select] = useState('')
-    const [effort, setEffort] = useState('')
+    const mem = memoryRef?.current
+    const [models, setModels] = useState(() => Array.isArray(mem?.models) ? mem.models : [])
+    const [choice, select] = useState(() => mem?.choice ?? '')
+    const [effort, setEffort] = useState(() => mem?.effort ?? '')
     const [reason, setReason] = useState('')
     const [log, setLog] = useState(null)
     const levels = models[choice]?.reasoning?.efforts ?? []
-    const [state, update] = useState('idle')
+    const [state, update] = useState(() => (Array.isArray(mem?.models) && mem.models.length > 0 ? 'ready' : 'idle'))
+    const mounted = React.useRef(true)
+    useEffect(() => {
+      mounted.current = true
+      return () => { mounted.current = false }
+    }, [])
+    useEffect(() => {
+      if (memoryRef) memoryRef.current = { ...(memoryRef.current || {}), models, choice, effort }
+    }, [models, choice, effort])
     const busy = state === 'loading' || state === 'running'
     const reset = () => { setEffort(''); setLog(null); setReason('') }
     const load = async () => {
@@ -948,10 +988,11 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       update('loading')
       try {
         const res = await rpcCall('cleanup-models', {})
+        if (!mounted.current) return
         if (!res?.ok || !res.value?.models?.length) throw new Error()
         setModels(res.value.models)
         update('ready')
-      } catch { update('failed') }
+      } catch { if (mounted.current) update('failed') }
     }
     useEffect(() => {
       if (state !== 'running') return
@@ -959,9 +1000,9 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       const poll = async () => {
         try {
           const res = await rpcCall('cleanup-analysis-status', { scanId })
-          if (!stopped && res?.ok) setLog(res.value)
+          if (!stopped && mounted.current && res?.ok) setLog(res.value)
         } catch { /* Progress must not interrupt analysis. */ }
-        if (!stopped) cancel = ctx.timer.timeout(poll, 1200)
+        if (!stopped && mounted.current) cancel = ctx.timer.timeout(poll, 1200)
       }
       cancel = ctx.timer.timeout(poll, 800)
       return () => { stopped = true; cancel?.() }
@@ -976,21 +1017,26 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         const res = await rpcCall('cleanup-analyze', { scanId, provider: model.provider, model: model.id, ...(effort ? { reasoningEffort: effort } : {}), en: t('cleanup.title') === SPACE_CLEANUP_I18N.en['cleanup.title'] })
         if (!res?.ok) throw new Error(res?.error)
         onResult(res.value)
-        update('ready')
+        if (mounted.current) update('ready')
       } catch (failure) {
+        if (!mounted.current) return
         const code = failure?.message
         if (Object.hasOwn(SPACE_CLEANUP_I18N.en, 'cleanup.ai.error.' + code)) setReason(code)
         update('failed')
       }
       try {
         const res = await rpcCall('cleanup-analysis-status', { scanId })
-        if (res?.ok && res.value?.ended) setLog(res.value)
+        if (mounted.current && res?.ok && res.value?.ended) setLog(res.value)
       } catch { /* Best effort only. */ }
     }
     return h('details', {
       style: svcSurfaceStyle({ padding: '10px 12px' }),
       'data-testid': 'cleanup-ai',
-      onToggle: e => { if (e.currentTarget.open && state === 'idle') load() },
+      open: mem?.open || undefined,
+      onToggle: e => {
+        if (memoryRef) memoryRef.current = { ...(memoryRef.current || {}), open: Boolean(e.currentTarget.open) }
+        if (e.currentTarget.open && state === 'idle') load()
+      },
     },
       h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: 13 } }, '✦ ', t('cleanup.ai.systemTitle')),
       h('p', { style: { ...hint, margin: '6px 0 8px' } }, t('cleanup.ai.systemInfo')),
@@ -1041,6 +1087,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       const minutes = Number(draft.interval) * units[draft.unit]
       if (!Number.isInteger(minutes) || minutes < 15 || minutes > 43200) return draft
       next = new Date((Math.floor(Date.now() / 60000) + minutes) * 60000)
+    } else {
+      // 分钟级输入会截断秒数；若已落在当前分钟内则向上取整至下一分钟，避免立即保存误触发过期校验。
+      const minFuture = (Math.floor(Date.now() / 60000) + 1) * 60000
+      if (next.getTime() < minFuture) next = new Date(minFuture)
     }
     return { ...draft, date: localDate(next), time: localTime(next), startAt: next.getTime() }
   }
@@ -1059,9 +1109,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const retentionValue = Number(raw)
     const max = retentionLimit(retentionMode)
     if (!Number.isInteger(retentionValue) || retentionValue < 1 || retentionValue > max) return null
+    if (!draft.enabled) return { enabled: false, intervalMinutes, retentionMode, retentionValue }
     const next = new Date(`${draft.date}T${draft.time}:00`)
     if (!Number.isFinite(next.getTime()) || next <= new Date() || localDate(next) !== draft.date || localTime(next) !== draft.time) return 'badTime'
-    return { enabled: draft.enabled, intervalMinutes, retentionMode, retentionValue, startAt: next.getTime() }
+    return { enabled: true, intervalMinutes, retentionMode, retentionValue, startAt: next.getTime() }
   }
 
   function CleanupSection() {
@@ -1090,6 +1141,8 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const [scanNotice, setScanNotice] = useState(null)
     const [serverNextAt, setServerNextAt] = useState(null)
     const mounted = React.useRef(true)
+    const advisorMemoryRef = React.useRef({ models: [], choice: '', effort: '', open: false })
+    const systemViewStateRef = React.useRef(null)
     const scanBusy = manualScanning || activeRun !== null
 
     const projectSpace = useProjectSpace()
@@ -1269,6 +1322,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       setScanNotice(null)
       setNewResult(false)
       setError(null)
+      let keepActiveRun = false
       try {
         const res = await rpcCall('cleanup-scan', {})
         if (!res || res.ok === false) throw new Error(res?.error || 'generic')
@@ -1291,13 +1345,16 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       } catch (failure) {
         if (mounted.current) {
           const code = typeof failure?.message === 'string' && failure.message ? failure.message : 'generic'
+          if (code === 'scan-busy') keepActiveRun = true
           setScanNotice({ code, kind: code === 'scan-cancelled' ? 'neutral' : 'danger' })
         }
       } finally {
         if (mounted.current) {
           setManualScanning(false)
-          setActiveRun(null)
-          setCancelling(false)
+          if (!keepActiveRun) {
+            setActiveRun(null)
+            setCancelling(false)
+          }
         }
       }
     }
@@ -1369,19 +1426,23 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       }
     }
     const commit = async () => {
-      if (plan === null || busy) return
+      if (plan === null || busy || scanBusy) return
       setBusy(true)
       setError(null)
       try {
         const res = await rpcCall('cleanup-commit', { planId: plan.planId })
         if (!res || res.ok === false) throw new Error(res?.error || 'generic')
-        setResults(res.value.results ?? [])
+        const commitResults = res.value.results ?? []
+        const allFailed = commitResults.length > 0 && commitResults.every((entry) => entry && entry.ok === false)
+        setResults(commitResults)
         setEstimate(res.value.estimate ?? null)
         setPlan(null)
-        setSelected(new Set())
-        setExpanded(new Set())
-        setSystemAdvice(null)
-        setScan({ status: 'idle', items: [], warnings: [] })
+        if (!allFailed) {
+          setSelected(new Set())
+          setExpanded(new Set())
+          setSystemAdvice(null)
+          setScan({ status: 'idle', items: [], warnings: [] })
+        }
       } catch (failure) {
         setError(errorMessage(translate, failure?.message))
         setPlan(null)
@@ -1429,6 +1490,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const renderCompactRow = (item) => {
       const disabled = item.available === false
       const checked = selected.has(item.id) && !disabled
+      const coveredByAll = item.id === 'projcache-orphans' && selected.has('projcache-all') && !disabled
       const isOpen = expanded.has(item.id)
       const level = itemRisk(item)
       const [barColor] = palette[level] || palette.review
@@ -1453,7 +1515,8 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '13px', fontWeight: 650, color: 'var(--dsh-svc-text)' } },
                 h('span', null, translate('cleanup.item.' + baseId(item.id))),
                 risk(translate, level),
-                categoryLabel ? tag(categoryLabel) : null),
+                categoryLabel ? tag(categoryLabel) : null,
+                coveredByAll ? tag(translate('cleanup.includedInAll')) : null),
               h('span', {
                 role: disabled ? 'status' : undefined,
                 'data-testid': 'cleanup-summary-' + item.id,
@@ -1510,7 +1573,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               translate('cleanup.ai.recommend', {
                 count: recommendedItems.length,
                 size: formatSize(recommendedBytes),
-                names: recommendedItems.map(item => translate('cleanup.item.' + baseId(item.id))).join('、'),
+                names: recommendedItems.map(item => translate('cleanup.item.' + baseId(item.id))).join(translate('cleanup.listSeparator')),
               })),
             h('button', {
               type: 'button',
@@ -1522,13 +1585,14 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         : null)
 
     const systemAdvisorBlock = scan.status === 'ready' && scan.scanId && (scan.system || mainItems.length > 0)
-      ? h('div', { style: { marginTop: '10px' } },
+      ? h('div', null,
           h(SpaceAdvisor, {
             key: scan.scanId,
             scanId: scan.scanId,
             loadLatest,
             hint,
             locked: busy || !!plan,
+            memoryRef: advisorMemoryRef,
             onResult: value => setSystemAdvice({ ...value, scanId: scan.scanId }),
             resultContent: systemAdviceResult,
           }))
@@ -1555,10 +1619,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         busy && plan === null
           ? translate('cleanup.previewing')
           : selectedItems.length > 0
-            ? translate('cleanup.preview') + '（' + formatSize(selectedBytes) + '）'
+            ? translate('cleanup.previewWithSize', { size: formatSize(selectedBytes) })
             : translate('cleanup.preview')))
 
-    const cleanupListCard = scan.status !== 'ready' ? null : h('section', { 'data-testid': 'cleanup-list-card', style: { ...card, padding: 0, overflow: 'hidden' } },
+    const cleanupListCard = scan.status !== 'ready' ? null : h('section', { 'data-testid': 'cleanup-list-card', style: { ...surface, padding: 0, overflow: 'hidden' } },
       h('div', { style: { padding: '12px 14px', display: 'grid', gap: '8px' } },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' } },
@@ -1629,39 +1693,38 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const intervalLabel = draft => `${draft.interval} ${translate('cleanup.settings.' + draft.unit)}`
     const nextDate = settings?.enabled && (serverNextAt !== null ? new Date(serverNextAt) : upcoming(settings))
     const settingsLocked = settingsBusy || busy || !!plan
-    const settingsButton = { display: 'flex', alignItems: 'center', minHeight: 44, background: 'transparent', border: 0, padding: 0, color: 'var(--dsh-svc-text)', cursor: settingsLocked ? 'default' : 'pointer', opacity: settingsLocked ? 0.6 : 1 }
+    const settingsButton = { display: 'flex', alignItems: 'center', minHeight: 32, background: 'transparent', border: 0, padding: 0, color: 'var(--dsh-svc-text)', cursor: settingsLocked ? 'default' : 'pointer', opacity: settingsLocked ? 0.6 : 1 }
     const settingsBlock = isSystem && settings !== null ? h('section', {
       'data-testid': 'cleanup-settings',
-      style: { ...surface, display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', marginTop: 8, minWidth: 0 },
+      style: { ...surface, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', marginTop: 8, minWidth: 0 },
     },
-        h('button', {
-          type: 'button', role: 'switch', 'aria-checked': settings.enabled,
-          'aria-label': translate('cleanup.settings.enabled'), 'data-testid': 'cleanup-settings-enabled',
+        h(SvcSwitch, {
+          checked: settings.enabled,
           disabled: settingsLocked,
-          'aria-haspopup': 'dialog', onClick: () => openSettings(!settings.enabled),
-          style: { ...settingsButton, flex: 'none' },
-        }, h('svg', { 'aria-hidden': true, width: 48, height: 26, viewBox: '0 0 48 26', style: { flex: 'none', width: 48, height: 26 } },
-          h('rect', { width: 48, height: 26, rx: 13, fill: settings.enabled ? '#159669' : '#737d90', style: { transition: 'fill 150ms' } }),
-          h('circle', { cx: 13, cy: 13, r: 10, fill: '#fff', style: { transform: `translateX(${settings.enabled ? 22 : 0}px)`, transition: 'transform 150ms' } }))),
+          testId: 'cleanup-settings-enabled',
+          ariaLabel: translate('cleanup.settings.enabled'),
+          ariaCheckedBoolean: true,
+          onClick: () => openSettings(!settings.enabled),
+        }),
         h('button', {
           type: 'button', 'aria-haspopup': 'dialog', disabled: settingsLocked, 'data-testid': 'cleanup-settings-summary',
           onClick: () => openSettings(settings.enabled),
-          style: { ...settingsButton, flex: 1, minWidth: 0, textAlign: 'left', gap: 10, whiteSpace: 'normal' },
+          style: { ...settingsButton, flex: 1, minWidth: 0, textAlign: 'left', gap: 8, whiteSpace: 'normal' },
         },
-          h('span', { 'data-testid': 'cleanup-settings-status', style: { flex: 1, minWidth: 0, display: 'grid', gap: 4, lineHeight: 1.4 } },
-            h('span', { style: { display: 'flex', alignItems: 'center', gap: '3px 8px', flexWrap: 'wrap' } },
-              h('strong', { style: { fontSize: 14 } }, translate('cleanup.settings.enabled')),
-              h('span', { style: { fontSize: 11, fontWeight: 600, borderRadius: 99, padding: '2px 7px', color: settings.enabled ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', background: settings.enabled ? 'rgba(21,150,105,.18)' : 'rgba(128,128,128,.14)' } },
+          h('span', { 'data-testid': 'cleanup-settings-status', style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 10px', lineHeight: 1.4 } },
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              h('strong', { style: { fontSize: 13 } }, translate('cleanup.settings.enabled')),
+              h('span', { style: { fontSize: 11, fontWeight: 600, borderRadius: 99, padding: '1px 7px', color: settings.enabled ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', background: settings.enabled ? 'rgba(21,150,105,.18)' : 'rgba(128,128,128,.14)' } },
                 translate(settings.enabled ? 'cleanup.settings.on' : 'cleanup.settings.off'))),
-            h('span', { style: { ...hint, margin: 0, display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontVariantNumeric: 'tabular-nums' } },
+            h('span', { style: { ...hint, margin: 0, display: 'inline-flex', flexWrap: 'wrap', gap: '2px 10px', fontVariantNumeric: 'tabular-nums' } },
               settings.enabled ? h('span', null, translate('cleanup.settings.frequency', { interval: intervalLabel(cleanupSettingsDraft(settings)) })) : null,
               nextDate ? h('span', { 'data-testid': 'cleanup-settings-next' }, translate('cleanup.settings.next', { time: `${localDate(nextDate)} ${localTime(nextDate)}` })) : null,
               h('span', null, translate(settings.retentionMode === 'days' ? 'cleanup.settings.keepDays' : 'cleanup.settings.keepCount', { value: settings.retentionValue })))),
-          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600, color: 'var(--dsh-svc-brand)' } },
-            translate('cleanup.settings.title'), h('svg', { 'aria-hidden': true, width: 14, height: 14, viewBox: '0 0 16 16' },
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: 'var(--dsh-svc-brand)', flex: '0 0 auto' } },
+            translate('cleanup.settings.title'), h('svg', { 'aria-hidden': true, width: 13, height: 13, viewBox: '0 0 16 16' },
               h('path', { d: 'M6 3l5 5-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }))))) : null
     const settingsFields = settingsDraft && h('div', { 'data-testid': 'cleanup-settings-panel', style: { display: 'grid', gap: 12, margin: '8px 0', fontSize: 13 } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
+        settingsDraft.enabled ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
           h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
             translate('cleanup.settings.interval'),
             h('input', { type: 'number', min: settingsDraft.unit === 'minutes' ? 15 : 1, max: 43200 / units[settingsDraft.unit], step: 1,
@@ -1672,11 +1735,11 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               style: { ...settingsControl, width: 82 },
             })),
           h('select', { 'aria-label': translate('cleanup.settings.unit'), 'data-testid': 'cleanup-settings-unit', style: settingsControl, value: settingsDraft.unit, disabled: settingsBusy,
-            onChange: e => changeSettingsDraft({ unit: e.target.value }) }, Object.keys(units).map(unit => h('option', { key: unit, value: unit }, translate('cleanup.settings.' + unit))))),
-        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+            onChange: e => changeSettingsDraft({ unit: e.target.value }) }, Object.keys(units).map(unit => h('option', { key: unit, value: unit }, translate('cleanup.settings.' + unit))))) : null,
+        settingsDraft.enabled ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
           h('label', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } }, translate('cleanup.settings.start'),
             h('input', { type: 'time', 'data-testid': 'cleanup-settings-time', value: settingsDraft.time, disabled: settingsBusy, style: settingsControl, onChange: e => changeSettingsDraft({ time: e.target.value }) })),
-          h('input', { type: 'date', min: localDate(new Date()), 'aria-label': translate('cleanup.settings.start'), 'data-testid': 'cleanup-settings-date', value: settingsDraft.date, disabled: settingsBusy, style: settingsControl, onChange: e => changeSettingsDraft({ date: e.target.value }) })),
+          h('input', { type: 'date', min: localDate(new Date()), 'aria-label': translate('cleanup.settings.start'), 'data-testid': 'cleanup-settings-date', value: settingsDraft.date, disabled: settingsBusy, style: settingsControl, onChange: e => changeSettingsDraft({ date: e.target.value }) })) : null,
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
           h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
             translate('cleanup.settings.retention'),
@@ -1709,11 +1772,9 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
             size: formatSize(Math.min(estimatedBytes, estimate.maxBytes)),
           }) : translate('cleanup.settings.noSample')) : null)
 
-    const systemMainActionArea = h('div', null,
-      error !== null ? h('p', { role: 'alert', 'data-testid': 'cleanup-error', style: { ...hint, margin: '0 0 8px', color: 'var(--dsh-svc-danger)' } }, error) : null,
-      scan.warnings.map((warning, index) => h('p', { key: index, role: 'status', style: { ...hint, margin: '0 0 8px', color: 'var(--dsh-svc-warning)' }, 'data-testid': 'cleanup-warning-' + warning.code }, translate('cleanup.warning.' + warning.code, warning))),
-      cleanupListCard,
-      systemAdvisorBlock)
+    const systemMainActionArea = h('div', { style: { display: 'grid', gap: '10px' } },
+      systemAdvisorBlock,
+      cleanupListCard)
 
     const scanNoticeText = scanNotice === null ? null
       : scanNotice.code === 'scan-cancelled' ? translate('cleanup.scan.cancelled')
@@ -1752,16 +1813,17 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         newResult ? h('div', { role: 'status', style: { ...hint, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
           translate('cleanup.newResult'),
           h('button', { type: 'button', 'data-testid': 'cleanup-load-latest', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || !!plan || scanBusy, onClick: loadLatest }, translate('cleanup.loadLatest'))) : null,
+        error !== null ? h('p', { role: 'alert', 'data-testid': 'cleanup-error', style: { ...hint, marginTop: '8px', color: 'var(--dsh-svc-danger)' } }, error) : null,
+        scan.status === 'ready' ? scan.warnings.map((warning, index) => h('p', { key: index, role: 'status', style: { ...hint, marginTop: '8px', color: 'var(--dsh-svc-warning)' }, 'data-testid': 'cleanup-warning-' + warning.code }, translate('cleanup.warning.' + warning.code, warning))) : null,
         resultsBlock,
         scan.status === 'idle' ? h('p', { 'data-testid': 'cleanup-idle-hint', role: 'status', style: { ...hint, marginTop: '12px' } }, translate(settings === null ? 'cleanup.introManual' : 'cleanup.intro')) : null,
         scan.status === 'ready' && scan.system
-          ? h(SystemDashboard, { system: scan.system, scannedAt: scan.scannedAt, items: mainItems, selectedItems, eligibleTotal: eligibleTotalBytes, plugins, history, baselineIndex, onBaselineChange: setBaselineIndex, hint, middleSlot: systemMainActionArea })
+          ? h(SystemDashboard, { system: scan.system, scannedAt: scan.scannedAt, items: mainItems, selectedItems, eligibleTotal: eligibleTotalBytes, plugins, history, baselineIndex, onBaselineChange: setBaselineIndex, hint, actionSlot: systemMainActionArea, viewStateRef: systemViewStateRef })
           : null,
         scan.status === 'ready' && !scan.system ? h('div', { style: { marginTop: '10px' } },
           h('p', { role: 'status', style: { ...hint, margin: '0 0 8px' } }, translate('cleanup.disk.failed')),
           systemMainActionArea,
-          plugins.length ? h('section', { style: { ...surface, padding: '4px 14px', marginTop: '10px', minWidth: 0 } }, h(PluginRanking, { plugins, items: mainItems, hint })) : null) : null,
-        scan.status !== 'ready' && scan.status !== 'failed' && error !== null ? h('p', { role: 'alert', 'data-testid': 'cleanup-error', style: { ...hint, marginTop: '10px', color: 'var(--dsh-svc-danger)' } }, error) : null)
+          plugins.length ? h('section', { style: { ...surface, padding: '4px 14px', marginTop: '10px', minWidth: 0 } }, h(PluginRanking, { plugins, items: mainItems, hint })) : null) : null)
       : h('section', { className: 'dsh-project-space', 'data-testid': 'project-space' },
           projectSpace.pickerBlock,
           projectSpace.progressBlock,
@@ -1774,11 +1836,13 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         testId: 'cleanup-confirm-modal',
         titleId: 'cleanup-confirm-title',
         title: translate('cleanup.confirm.title'),
-        confirmLabel: translate('cleanup.confirm'),
+        confirmLabel: translate(busy ? 'cleanup.committing' : 'cleanup.confirm'),
         cancelLabel: translate('cleanup.cancel'),
         confirmTestId: 'cleanup-confirm',
         cancelTestId: 'cleanup-cancel',
         busy,
+        confirmDisabled: scanBusy,
+        error: scanBusy ? translate('cleanup.confirm.scanBusy') : null,
         onCancel: () => { if (!busy) setPlan(null) },
         onConfirm: commit,
         children: h('div', null,
@@ -1792,6 +1856,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         titleId: 'cleanup-settings-confirm-title',
         title: translate('cleanup.settings.confirm.title'),
         confirmLabel: translate(settingsBusy ? 'cleanup.settings.saving' : settingsDraft.enabled === settings.enabled ? 'cleanup.settings.confirm.save' : settingsDraft.enabled ? 'cleanup.settings.confirm.enable' : 'cleanup.settings.confirm.disable'),
+        confirmVariant: 'primary',
         cancelLabel: translate('cleanup.settings.confirm.cancel'),
         confirmTestId: 'cleanup-settings-confirm',
         cancelTestId: 'cleanup-settings-cancel',

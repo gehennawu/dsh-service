@@ -233,6 +233,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   let writes = Promise.resolve()
   let pendingScan
   let running
+  let commitSeq = 0
   const runningInfo = () => running ? { id: running.id, background: running.background } : null
   let committing = false
   let store = { latest: null, history: [], settings: DEFAULT_SETTINGS }
@@ -380,6 +381,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   const status = log => ({ ...log, seconds: Math.floor(((log.ended ?? Date.now()) - log.started) / 1000) })
 
   const visibleHistory = () => retain(store.history, store.settings).filter(entry => entry.scannedAt !== store.latest?.scannedAt)
+  const publicHistory = (list = visibleHistory()) => list.map(({ analysis, ...summary }) => summary)
 
   function scan(scheduledGeneration) {
     if (pendingScan) return pendingScan
@@ -387,31 +389,56 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     const budget = coordinator.acquire(scheduledGeneration === undefined ? 'system' : 'scheduled')
     if (!budget) return failure('scan-busy')
     running = budget
-    const request = serialize(async () => {
-      budget.signal.throwIfAborted()
-      if (disposed || (budget.background && (scheduledGeneration !== generation || active || hostBusy()))) return failure('scan-busy')
-      let value
-      try { value = await spaceCleanup.scan(budget) }
-      catch (error) { throw budget.signal.reason ?? error }
-      budget.signal.throwIfAborted()
-      if (disposed) return failure('scan-cancelled')
-      if (!value.system || value.system.incomplete) return failure('scan-incomplete')
-      // 发布快照前关闭取消窗口；此后只剩原子落盘。
-      running = undefined
-      if (store.latest) pushHistory(store.latest)
-      store.latest = {
-        scannedAt: value.scannedAt || new Date().toISOString(),
-        items: Array.isArray(value.items) ? value.items : [],
-        warnings: Array.isArray(value.warnings) ? value.warnings : [],
-        plugins: value.plugins ?? null,
-        system: value.system ?? null,
+    const request = (async () => {
+      try {
+        await ensureStoreLoaded()
+        budget.signal.throwIfAborted()
+        if (disposed || (budget.background && (scheduledGeneration !== generation || active || hostBusy()))) return failure('scan-busy')
+        const seq = commitSeq
+        let value
+        try { value = await spaceCleanup.scan(budget) }
+        catch (error) { throw budget.signal.reason ?? error }
+        budget.signal.throwIfAborted()
+        if (disposed) return failure('scan-cancelled')
+        // 仅发布快照与原子落盘进写队列，不阻塞扫描期间的设置保存。
+        return await serialize(async () => {
+          budget.signal.throwIfAborted()
+          if (disposed || commitSeq !== seq) return failure('scan-cancelled')
+          const incomplete = !value.system || value.system.incomplete
+          if (incomplete) {
+            if (store.latest || budget.background) return failure('scan-incomplete')
+            // 首次扫描无已有完整快照时允许返回只读结果供查看与清理，但不覆盖持久化的完整基线。
+            running = undefined
+            const record = {
+              scannedAt: value.scannedAt || new Date().toISOString(),
+              items: Array.isArray(value.items) ? value.items : [],
+              warnings: Array.isArray(value.warnings) ? value.warnings : [],
+              plugins: value.plugins ?? null,
+              system: value.system ?? null,
+            }
+            const partialSnap = remember(record)
+            return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(record.items), scanId: partialSnap.id, history: publicHistory(), estimate: historyEstimate(store) } }
+          }
+          // 发布快照前关闭取消窗口；此后只剩原子落盘。
+          running = undefined
+          if (store.latest) pushHistory(store.latest)
+          store.latest = {
+            scannedAt: value.scannedAt || new Date().toISOString(),
+            items: Array.isArray(value.items) ? value.items : [],
+            warnings: Array.isArray(value.warnings) ? value.warnings : [],
+            plugins: value.plugins ?? null,
+            system: value.system ?? null,
+          }
+          snapshot = remember(store.latest)
+          store.history = visibleHistory()
+          pruneSnapshots()
+          await saveStore()
+          return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history: publicHistory(store.history), estimate: historyEstimate(store) } }
+        })
+      } catch (error) {
+        return rpcFailure(error)
       }
-      snapshot = remember(store.latest)
-      store.history = visibleHistory()
-      pruneSnapshots()
-      await saveStore()
-      return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history: store.history, estimate: historyEstimate(store) } }
-    }).finally(() => {
+    })().finally(() => {
       if (running === budget) running = undefined
       budget.release()
       if (pendingScan === request) pendingScan = undefined
@@ -433,7 +460,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       store = next
       pruneSnapshots()
       armTimer()
-      return { ok: true, value: { settings, history: store.history, nextAt, estimate: historyEstimate(store) } }
+      return { ok: true, value: { settings, history: publicHistory(store.history), nextAt, estimate: historyEstimate(store) } }
     }) },
     'cleanup-scan-version': { handle: async () => {
       await ensureStoreLoaded()
@@ -441,7 +468,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     } },
     'cleanup-history': { handle: async () => {
       try {
-        if (!running) await writes
+        await writes
         await ensureStoreLoaded()
         let latest = null
         if (store.latest) {
@@ -450,7 +477,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           }
           latest = { ...store.latest, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id }
         }
-        return { ok: true, value: { latest, history: visibleHistory(), settings: store.settings, nextAt, running: runningInfo(), estimate: historyEstimate(store) } }
+        return { ok: true, value: { latest, history: publicHistory(), settings: store.settings, nextAt, running: runningInfo(), estimate: historyEstimate(store) } }
       } catch (error) {
         return rpcFailure(error)
       }
@@ -567,23 +594,29 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
     } },
     'cleanup-commit': { audit: true, handle: (payload) => {
       if (committing) return failure('cleanup-busy')
+      if (running?.background) return failure('scan-busy')
       committing = true
+      const waitScan = pendingScan
       pendingScan = undefined
-      return serialize(async () => {
+      return (waitScan ? waitScan.catch(() => {}) : Promise.resolve()).then(() => serialize(async () => {
         const slot = coordinator.acquire('commit')
         if (!slot) return failure('scan-busy')
         let value
         try { value = await spaceCleanup.commit(payload) } finally { slot.release() }
-        invalidate()
-        // 清理完成后将清理前的最近记录归档到历史，同时清空待选缓存以免下次重进误展示刚删掉的旧项
-        if (store.latest) {
-          pushHistory(store.latest)
-          store.history = store.history.map(({ analysis, ...summary }) => summary)
-          store.latest = null
-          await saveStore()
+        const allFailed = Array.isArray(value?.results) && value.results.length > 0 && value.results.every(r => r && r.ok === false)
+        if (!allFailed) {
+          commitSeq++
+          invalidate()
+          // 清理完成后将清理前的最近记录归档到历史，同时清空待选缓存以免下次重进误展示刚删掉的旧项
+          if (store.latest) {
+            pushHistory(store.latest)
+            store.history = store.history.map(({ analysis, ...summary }) => summary)
+            store.latest = null
+            await saveStore()
+          }
         }
         return { ok: true, value: { ...value, estimate: historyEstimate(store) } }
-      }).finally(() => { committing = false })
+      })).finally(() => { committing = false })
     } },
   }
 }
