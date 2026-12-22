@@ -37,7 +37,7 @@ export function createSessionsRoutes({
   const archivePlans = new Map()
   const cleanupStates = new Map()
   const ttl = 5 * 60 * 1000
-  const maxIds = 200
+  const maxIds = 500
   let disposed = false
   let executing = false
   const disposeCleanup = ctx.on?.('worktree/cleanup', (info) => {

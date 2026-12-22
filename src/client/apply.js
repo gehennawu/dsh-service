@@ -3612,7 +3612,7 @@
           if (results !== null) settleArchiveResults(plan, results)
         }
         const requestArchive = async (ids, options = {}) => {
-          if (ids.length > 200) { setArchiveError(translate('sessions.archive.limit')); return }
+          if (ids.length > 500) { setArchiveError(translate('sessions.archive.limit')); return }
           if (archiveBusy.current || archivePlan !== null) return
           const batch = options.batch === true
           const trigger = options.trigger
