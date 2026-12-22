@@ -52,7 +52,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.plugins.available': '可选清理 {size}',
     'cleanup.ai': 'AI 空间解读 · 可选',
     'cleanup.ai.systemTitle': 'AI 空间解读与清理建议（可选）',
-    'cleanup.ai.systemInfo': '仅发送分类占用、扩展名汇总和可清理项目估算，不发送路径、文件名或内容。不会自动删除文件；调用模型可能消耗额度。',
+    'cleanup.ai.systemInfo': '仅发送系统总占用、实际分配、所在文件系统容量与可用空间、扫描是否完整、分类与扩展名汇总，以及可清理项的 ID、分组、数量、容量和风险标记；不发送路径、文件名或内容。不会自动删除文件；调用模型可能消耗额度。',
     'cleanup.ai.empty': '没有额外建议。',
     'cleanup.ai.recommend': '推荐优先勾选 {count} 项（约 {size}）：{names}',
     'cleanup.ai.apply': '按建议勾选',
@@ -83,6 +83,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.ai.error.budget': '已达到输出上限，请降低思考程度或更换模型。',
     'cleanup.ai.error.reasoning': '模型只返回了思考内容，请降低思考程度重试。',
     'cleanup.ai.error.empty': '模型没有返回正文。',
+    'cleanup.ai.error.no-data': '当前没有可解读的空间数据。',
     'cleanup.ai.error.format': '模型回复格式不完整，请重新解读。',
     'cleanup.ai.error.timeout': '模型响应超时，请降低思考程度或稍后重试。',
     'cleanup.ai.error.provider': '模型调用失败，请检查服务商状态或更换模型。',
@@ -244,7 +245,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.plugins.available': '{size} eligible',
     'cleanup.ai': 'AI space insights · Optional',
     'cleanup.ai.systemTitle': 'AI space insights & cleanup advice (optional)',
-    'cleanup.ai.systemInfo': 'Only category totals, file type summaries and eligible cleanup estimates are shared—never paths, filenames or contents. Nothing is deleted automatically; model calls may incur charges.',
+    'cleanup.ai.systemInfo': 'Only total and allocated storage, filesystem capacity and available space, whether the scan is incomplete, category and file-type summaries, and the IDs, groups, counts, sizes and risk flags of cleanable items are shared—never paths, filenames or contents. Nothing is deleted automatically; model calls may incur charges.',
     'cleanup.ai.empty': 'No additional suggestions.',
     'cleanup.ai.recommend': 'Recommended to select {count} item(s) (~{size}): {names}',
     'cleanup.ai.apply': 'Apply recommendations',
@@ -275,6 +276,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.ai.error.budget': 'Output limit reached. Reduce reasoning effort or switch models.',
     'cleanup.ai.error.reasoning': 'Only reasoning was returned. Try a lower effort.',
     'cleanup.ai.error.empty': 'No text returned.',
+    'cleanup.ai.error.no-data': 'No storage data is available for analysis.',
     'cleanup.ai.error.format': 'Invalid response format. Retry analysis.',
     'cleanup.ai.error.timeout': 'Model timed out. Reduce effort or retry later.',
     'cleanup.ai.error.provider': 'Model request failed. Check provider status or switch models.',
@@ -391,8 +393,8 @@ const SPACE_CLEANUP_I18N = {
   },
 }
 
-function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader }) {
-  const { StorageReport, useProjectSpace } = createProjectSpace({ rpcCall, useTranslation })
+function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx }) {
+  const { StorageReport, useProjectSpace } = createProjectSpace({ rpcCall, useTranslation, ctx })
   const { useState, useEffect } = React
   const baseId = (id) => String(id).replace(/:\d+$/, '')
   const formatSize = (bytes) => {
@@ -423,6 +425,17 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
   }
 
   const sumBytes = rows => rows.reduce((sum, row) => sum + (row.bytes || 0), 0)
+  const SYSTEM_CATEGORY_NAMES = ['plugins', 'store', 'sessions', 'backups', 'attachments', 'temp', 'pluginData', 'logs', 'other']
+  const legacyEligibleTotal = (items) => {
+    const candidates = (Array.isArray(items) ? items : []).filter(item => item && item.available !== false && item.group !== 'tmp' && !!item.folder)
+    const orphans = candidates.find(item => item.id === 'projcache-orphans')?.bytes ?? 0
+    return candidates.reduce((sum, item) => sum + (item.id === 'projcache-all'
+      ? Math.max(0, (Number(item.bytes) || 0) - orphans)
+      : (Number(item.bytes) || 0)), 0)
+  }
+  const resolveEligibleTotal = (scan) => Number.isSafeInteger(scan?.eligibleBytes) && scan.eligibleBytes >= 0
+    ? scan.eligibleBytes
+    : legacyEligibleTotal(scan?.items)
   const lineStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }
   function bar(parts, total, height = 6) {
     return h('div', { 'aria-hidden': true, style: { display: 'flex', height, overflow: 'hidden', borderRadius: height, background: 'var(--dsh-svc-border)' } },
@@ -462,29 +475,36 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const eligibleDelta = (Number(eligibleTotal) || 0) - (Number(baseline.eligibleBytes) || 0)
     const filesDelta = currentFiles - (Number(baseline.files) || 0)
 
-    const currentCategories = {}
-    for (const entry of (system.categories || [])) {
+    const asMap = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    const diffMaps = (current, previous, currentComplete, previousComplete) => {
+      const names = new Set([...Object.keys(current), ...Object.keys(previous)])
+      const rows = []
+      for (const name of names) {
+        const hasCurrent = Object.hasOwn(current, name)
+        const hasPrevious = Object.hasOwn(previous, name)
+        if (!hasCurrent && !currentComplete) continue
+        if (!hasPrevious && !previousComplete) continue
+        const after = hasCurrent ? Number(current[name]) || 0 : 0
+        const before = hasPrevious ? Number(previous[name]) || 0 : 0
+        if (after !== before) rows.push({ name, before, after, delta: after - before })
+      }
+      return rows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 6)
+    }
+
+    const currentCategories = Object.create(null)
+    const hasCategories = Array.isArray(system.categories)
+    for (const entry of (hasCategories ? system.categories : [])) {
       if (entry && typeof entry.name === 'string') currentCategories[entry.name] = Number(entry.bytes) || 0
     }
-    const baseCategories = baseline.categories || {}
-    const categoryNames = [...new Set([...Object.keys(currentCategories), ...Object.keys(baseCategories)])]
-    const categoryDiffs = categoryNames
-      .map(name => ({ name, before: Number(baseCategories[name]) || 0, after: Number(currentCategories[name]) || 0, delta: (Number(currentCategories[name]) || 0) - (Number(baseCategories[name]) || 0) }))
-      .filter(row => row.delta !== 0)
-      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-      .slice(0, 6)
+    const currentCategoriesComplete = hasCategories && system.incomplete !== true && SYSTEM_CATEGORY_NAMES.every(name => Object.hasOwn(currentCategories, name))
+    const categoryDiffs = diffMaps(currentCategories, asMap(baseline.categories), currentCategoriesComplete, baseline.categoriesComplete === true)
 
-    const currentFolders = {}
-    for (const child of (system.tree?.children || [])) {
+    const currentFolders = Object.create(null)
+    const hasFolderTree = Array.isArray(system.tree?.children)
+    for (const child of (hasFolderTree ? system.tree.children : [])) {
       if (child && typeof child.name === 'string') currentFolders[child.name] = Number(child.bytes) || 0
     }
-    const baseFolders = baseline.folders || {}
-    const folderNames = [...new Set([...Object.keys(currentFolders), ...Object.keys(baseFolders)])]
-    const folderDiffs = folderNames
-      .map(name => ({ name, before: Number(baseFolders[name]) || 0, after: Number(currentFolders[name]) || 0, delta: (Number(currentFolders[name]) || 0) - (Number(baseFolders[name]) || 0) }))
-      .filter(row => row.delta !== 0)
-      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-      .slice(0, 6)
+    const folderDiffs = diffMaps(currentFolders, asMap(baseline.folders), hasFolderTree && system.treeTrimmed !== true && system.incomplete !== true, baseline.foldersComplete === true)
 
     const categoryLabel = (name) => {
       const key = 'project.category.' + name
@@ -605,15 +625,12 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           h('div', { style: hint }, row.parts.map((bytes, i) => bytes ? labels[i] + ' ' + formatSize(bytes) : i === 0 && row.linked ? t('cleanup.plugins.unknown') : '').filter(Boolean).join(' · '))))) : null)
   }
 
-  function SystemDashboard({ system, scannedAt, items, selectedItems, plugins, history, baselineIndex, onBaselineChange, hint, middleSlot }) {
+  function SystemDashboard({ system, scannedAt, items, selectedItems, eligibleTotal, plugins, history, baselineIndex, onBaselineChange, hint, middleSlot }) {
     const t = useTranslation()
     if (!system) return null
-    // 全部投影缓存已经覆盖孤儿部分，仅扣除重复字节数以保留估算口径。
     const inside = item => item.available !== false && item.group !== 'tmp' && !!item.folder
     const candidates = items.filter(inside)
-    const orphans = candidates.find(item => item.id === 'projcache-orphans')?.bytes ?? 0
-    const eligible = candidates.map(item => item.id === 'projcache-all' ? { ...item, bytes: Math.max(0, item.bytes - orphans) } : item)
-    const total = sumBytes(eligible)
+    const total = eligibleTotal
     const selected = sumBytes(selectedItems.filter(inside))
     const remaining = system.incomplete || selected > system.bytes ? null : system.bytes - selected
     const prevEntry = Array.isArray(history) && history.length > 0 ? history[0] : null
@@ -655,9 +672,9 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           : h('div', { style: subHint }, t('cleanup.disk.unavailable'))))
 
     const folderStatus = name => {
-      const subset = eligible.filter(item => item.folder === name)
-      const bytes = sumBytes(subset)
-      return h('span', { style: { ...hint, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' } },
+      const subset = candidates.filter(item => item.folder === name)
+      const bytes = legacyEligibleTotal(subset)
+      return h('span', { 'data-testid': 'cleanup-folder-status-' + name, style: { ...hint, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' } },
         bytes ? [risk(t, subset.some(item => itemRisk(item) === 'review') ? 'review' : 'low'), h('span', { key: 'size' }, t('cleanup.plugins.available', { size: formatSize(bytes) }))]
           : ['sessions', 'attachments', 'backups'].includes(name) ? risk(t, 'keep') : t('cleanup.dash.readonly'))
     }
@@ -700,16 +717,16 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     }
     useEffect(() => {
       if (state !== 'running') return
-      let stopped = false, timer
+      let stopped = false, cancel
       const poll = async () => {
         try {
           const res = await rpcCall('cleanup-analysis-status', { scanId })
           if (!stopped && res?.ok) setLog(res.value)
         } catch { /* Progress must not interrupt analysis. */ }
-        if (!stopped) timer = setTimeout(poll, 1200)
+        if (!stopped) cancel = ctx.timer.timeout(poll, 1200)
       }
-      timer = setTimeout(poll, 800)
-      return () => { stopped = true; clearTimeout(timer) }
+      cancel = ctx.timer.timeout(poll, 800)
+      return () => { stopped = true; cancel?.() }
     }, [state, scanId])
     const start = async () => {
       const model = models[choice]
@@ -794,6 +811,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               plugins: latest.plugins,
               scanId: latest.scanId,
               system: latest.system,
+              eligibleBytes: latest.eligibleBytes,
             })
           }
         } catch { /* 旧宿主或无历史记录时保持空态 */ }
@@ -819,7 +837,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           setHistory(res.value.history)
           setBaselineIndex(0)
         }
-        setScan({ status: 'ready', cached: false, items: Array.isArray(res.value?.items) ? res.value.items : [], warnings: Array.isArray(res.value?.warnings) ? res.value.warnings : [], scannedAt: res.value?.scannedAt, plugins: res.value?.plugins, scanId: res.value?.scanId, system: res.value?.system })
+        setScan({ status: 'ready', cached: false, items: Array.isArray(res.value?.items) ? res.value.items : [], warnings: Array.isArray(res.value?.warnings) ? res.value.warnings : [], scannedAt: res.value?.scannedAt, plugins: res.value?.plugins, scanId: res.value?.scanId, system: res.value?.system, eligibleBytes: res.value?.eligibleBytes })
       } catch (failure) {
         setScan({ status: 'failed', items: [], warnings: [], cached: false })
         setError(errorMessage(translate, failure?.message))
@@ -929,8 +947,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const lowRiskIds = eligibleItems.filter(item => itemRisk(item) === 'low').map(item => item.id)
     const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every(id => selected.has(id))
     const maxItemBytes = mainItems.reduce((max, item) => Math.max(max, Number(item.bytes) || 0), 0)
-    const eligibleOrphans = eligibleItems.find(item => item.id === 'projcache-orphans')?.bytes ?? 0
-    const eligibleTotalBytes = eligibleItems.reduce((sum, item) => sum + (item.id === 'projcache-all' ? Math.max(0, (item.bytes || 0) - eligibleOrphans) : (item.bytes || 0)), 0)
+    const eligibleTotalBytes = resolveEligibleTotal(scan)
 
     const renderCompactRow = (item) => {
       const disabled = item.available === false
@@ -1134,7 +1151,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           h('progress', { 'aria-label': translate('cleanup.scan.loading'), style: { width: '100%', height: 6 } })) : null,
         scan.status === 'failed' ? h('p', { role: 'alert', style: { ...hint, marginTop: '10px', color: 'var(--dsh-svc-danger)' } }, error || translate('cleanup.scan.failed')) : null,
         scan.status === 'ready' && scan.system
-          ? h(SystemDashboard, { system: scan.system, scannedAt: scan.scannedAt, items: mainItems, selectedItems, plugins, history, baselineIndex, onBaselineChange: setBaselineIndex, hint, middleSlot: systemMainActionArea })
+          ? h(SystemDashboard, { system: scan.system, scannedAt: scan.scannedAt, items: mainItems, selectedItems, eligibleTotal: eligibleTotalBytes, plugins, history, baselineIndex, onBaselineChange: setBaselineIndex, hint, middleSlot: systemMainActionArea })
           : null,
         scan.status === 'ready' && !scan.system ? h('div', { style: { marginTop: '10px' } },
           h('p', { role: 'status', style: { ...hint, margin: '0 0 8px' } }, translate('cleanup.disk.failed')),

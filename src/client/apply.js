@@ -471,7 +471,7 @@
       // 清单见 scripts/client-source.mjs）。返回值解构回原名供 ServicePanel/导航入口/覆盖层消费；
       // upgradeInFlight/runtimeEnvState 两个 let 经访问器跨界（见下方调用点的 is/set/get 改写）。
       const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle })
-      const { CleanupSection } = createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader })
+      const { CleanupSection } = createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx })
 
       // ── 额度核心：已整段抽至 src/client/quota-core.js（工厂作用域分片，清单见
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。

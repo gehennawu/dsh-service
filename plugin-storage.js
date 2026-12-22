@@ -1,7 +1,5 @@
 // 只读清单：不导入插件、不解析安装源，不把发现的目录交给删除器。
-import { lstat, readdir, realpath, readFile, open } from 'node:fs/promises'
-import { constants } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { lstat, readdir, realpath, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -27,52 +25,6 @@ async function manifest(dir) {
   const info = await lstat(path)
   if (!info.isFile() || info.size > 1024 * 1024) throw new Error('invalid-manifest')
   return JSON.parse(await readFile(path, 'utf8'))
-}
-
-// 可选分析只输出固定词表，不传源码、字符串字面量、文件名或路径。空数组不代表无数据。
-export async function storageEvidence(home, row) {
-  const hash = createHash('sha256').update(JSON.stringify([row.name, row.installs]))
-  const snippets = new Set()
-  const tokens = ['homedir', 'tmpdir', 'DSH_HOME', 'XDG_CACHE_HOME', 'localStorage', 'indexedDB', 'writeFile', 'appendFile', 'createWriteStream', 'mkdir', 'unlink', 'storage', 'cache', 'backup', '.bak', '.log', 'journal', 'retention', 'expire', 'credential', 'sqlite']
-  const hits = new Set()
-  let remaining = 1024 * 1024
-  for (const inst of row.installs.slice(0, 3)) {
-    if (!packageName.test(row.name) || !/^[\w-]+$/.test(inst.profile) || inst.source === 'link' || inst.bytes === null) continue
-    const root = join(home, 'profiles', inst.profile, inst.source === 'created' ? 'created-plugins' : 'node_modules', inst.source === 'created' ? row.name.slice('@dsh-local/view-'.length) : row.name)
-    for (const file of ['index.js', 'dist/index.js', 'index.mjs', 'lib/index.js', 'client.js']) {
-      if (!remaining) break
-      const path = join(root, file)
-      try {
-        if (await realpath(path) !== path) continue
-        const info = await lstat(path)
-        if (!info.isFile()) continue
-        const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-        try {
-          const stat = await handle.stat()
-          if (!stat.isFile() || stat.ino !== info.ino || stat.dev !== info.dev) continue
-          const buffer = Buffer.alloc(Math.min(remaining, stat.size))
-          const { bytesRead } = await handle.read(buffer)
-          remaining -= bytesRead
-          hash.update(JSON.stringify([inst.profile, file, stat.size, stat.mtimeMs])).update(buffer.subarray(0, bytesRead))
-          const source = buffer.toString('utf8', 0, bytesRead).toLowerCase()
-          for (const token of tokens) if (source.includes(token.toLowerCase())) hits.add(token)
-          // 从调用上下文重建固定词表的操作序列，不复制任何原始字符串、变量或参数。
-          let attempts = 0
-          for (const match of source.matchAll(/\b(?:writefile|appendfile|readfile|readdir|createwritestream|mkdir|unlink|rename|homedir|tmpdir|join|resolve)(?:sync)?\s*\(/g)) {
-            if (++attempts > 1500 || snippets.size >= 10) break
-            const fragment = source.slice(match.index, match.index + 155).split(/[;\n]/, 1)[0]
-            const sequence = fragment.match(/\b(?:writefile|appendfile|readfile|readdir|createwritestream|mkdir|unlink|rename|homedir|tmpdir|join|resolve)(?:sync)?\b|\b(?:dsh_home|xdg_cache_home|logs?|cache|backup|history|retention|expire|sessionid|endedat|journal|sqlite)\b|\.(?:json|bak|log)\b/g)
-            if (sequence?.length > 1) snippets.add(sequence.slice(0, 7).join(' → '))
-          }
-        } finally { await handle.close() }
-      } catch { /* 缺入口或不可读时仅使用已知的统计数据。 */ }
-    }
-  }
-  return { signals: [...hits], snippets: [...snippets], fingerprint: hash.digest('hex') }
-}
-
-export async function storageSignals(home, row) {
-  return (await storageEvidence(home, row)).signals
 }
 
 // 只统计安装目录本身，不计嵌套依赖、符号链接、其他挂载点或工作区。

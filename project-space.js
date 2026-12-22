@@ -19,7 +19,7 @@ const MAX_TYPES = 128
 const MAX_HARDLINK_KEYS = 500000
 const MAX_FOLDER_BUCKETS = 1024
 const CATEGORY_NAMES = ['deps', 'source', 'git', 'build', 'cache', 'backup', 'temp', 'data', 'other']
-const SYSTEM_CATEGORY_NAMES = ['plugins', 'store', 'sessions', 'backups', 'attachments', 'temp', 'pluginData', 'logs', 'other']
+export const SYSTEM_CATEGORY_NAMES = Object.freeze(['plugins', 'store', 'sessions', 'backups', 'attachments', 'temp', 'pluginData', 'logs', 'other'])
 const SKIP_REASONS = ['link', 'permission', 'device', 'limit', 'other']
 const SYSTEM_PLUGIN_ROOT_FILE = /^(?:dsh-service-.*\.json|dream-skin\.json(?:\.bak)?|cline-1017-routing\.json)$/i
 

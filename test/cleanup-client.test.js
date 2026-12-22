@@ -3,9 +3,21 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { createRenderer } from './client-renderer.js'
+import { SYSTEM_CATEGORY_NAMES } from '../project-space.js'
 
 // 与真实宿主 createRpcDispatcher 的 strict envelope 同形。
 const rpcError = (message) => ({ ok: false, error: { code: 'internal', message, details: {} } })
+const nodeText = (node) => {
+  if (Array.isArray(node)) return node.map(nodeText).join('')
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node !== 'object') return String(node)
+  return nodeText(node.children)
+}
+const hasTestId = (renderer, id) => renderer.findAllByTestIdPrefix(id).some(node => node.props?.['data-testid'] === id)
+const completeSystemCategories = (values = {}) => SYSTEM_CATEGORY_NAMES.map(name => ({
+  name, bytes: Number(values[name]) || 0, files: values[name] ? 1 : 0, folders: [],
+}))
+const completeCategoryMap = (values = {}) => Object.fromEntries(SYSTEM_CATEGORY_NAMES.map(name => [name, Number(values[name]) || 0]))
 
 const scanValue = () => ({
   scanId: 'scan-1',
@@ -69,6 +81,10 @@ test('空间清理词典：zh/en 键集合与占位符一致，宿主会返回�
   for (const group of ['residue', 'store', 'cache', 'thirdparty', 'tmp']) assert.equal(typeof zh['cleanup.group.' + group], 'string')
   assert.equal(zh['tabs.cleanup'], '空间清理')
   assert.equal(en['tabs.cleanup'], 'Space cleanup')
+  assert.match(zh['cleanup.ai.systemInfo'], /系统总占用.*实际分配.*文件系统容量.*可用空间.*扫描是否完整/)
+  assert.match(en['cleanup.ai.systemInfo'], /total and allocated storage.*filesystem capacity and available space.*whether the scan is incomplete/)
+  assert.match(zh['cleanup.ai.systemInfo'], /ID.*分组.*数量.*容量.*风险/)
+  assert.match(en['cleanup.ai.systemInfo'], /IDs, groups, counts, sizes and risk flags/)
 })
 
 test('空间清理：单页目标下拉 + 唯一「开始扫描」按钮；隐藏开发临时文件与插件只读附表', async () => {
@@ -135,6 +151,7 @@ test('系统仪表盘：排除重复、不可用和目录外容量，保留双�
   await renderer.flush()
   assert.equal(first(), 'cleanup-ranked-dshmarket')
   assert.match(renderer.text(), /可清理估算.*415 B/)
+  assert.match(nodeText(renderer.findByTestId('cleanup-folder-status-storages')), /可选清理 400 B/)
   assert.equal(renderer.findByTestId('system-after').children[0], '1000 B')
   renderer.findByTestId('cleanup-select-low').props.onClick()
   await renderer.flush()
@@ -248,6 +265,7 @@ test('AI 空间解读：懒加载模型，展示总览与建议，并支持按�
   await renderer.flush()
   await renderer.findButton('开始解读').props.onClick()
   await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-ai')), /所在文件系统容量与可用空间.*扫描是否完整.*ID、分组、数量、容量和风险标记/)
   assert.ok(renderer.findByTestId('cleanup-ai-result'))
   assert.match(renderer.text('settings.section'), /插件历史缓存占最大比重.*清理安装缓存.*保留聊天会话/)
   assert.match(renderer.text('settings.section'), /推荐优先勾选 1 项.*插件历史安装缓存/)
@@ -311,6 +329,7 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   const savedLatest = {
     scanId: 'saved-1',
     scannedAt: '2026-12-21T02:00:00.000Z',
+    eligibleBytes: 500,
     warnings: [],
     items: [{ id: 'pnpm-store-prune', group: 'store', kind: 'pnpm-prune', bytes: 200, count: 2, folder: '.pnpm-store', available: true }],
     system: {
@@ -344,6 +363,7 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   assert.match(renderer.findByTestId('cleanup-scanned-at').children[0], /历史记录/)
   // 默认展示历史对比（对比上一次：1600 -> 1000，减少 600 B）
   assert.ok(renderer.findByTestId('cleanup-history-compare'))
+  assert.match(nodeText(renderer.findByTestId('storage-stat-eligible')), /500 B/)
   assert.match(renderer.text('settings.section'), /空间占用历史对比.*-600 B/)
   assert.ok(renderer.findByTestId('history-cat-store'))
   assert.ok(renderer.findByTestId('history-folder-.pnpm-store'))
@@ -355,6 +375,141 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   renderer.findByTestId('history-trend-0').props.onClick()
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /-600 B/)
+  renderer.disposeFactory()
+})
+
+test('可清理估算优先使用宿主 eligibleBytes，旧宿主回退与仪表盘、历史和清单一致', async () => {
+  const system = {
+    name: 'DSH', bytes: 2000, allocated: 2200, files: 100, dirs: 10, skipped: 0, duplicates: 0,
+    disk: { total: 5000, free: 3000, available: 2500 },
+    categories: completeSystemCategories({ store: 2000 }),
+    tree: { name: 'DSH', bytes: 2000, children: [{ name: 'storages', bytes: 2000, children: [] }] },
+    types: [], largest: [],
+  }
+  const items = [
+    { id: 'projcache-all', group: 'cache', kind: 'files', bytes: 400, count: 2, folder: 'storages', available: true },
+    { id: 'projcache-orphans', group: 'residue', kind: 'files', bytes: 100, count: 1, folder: 'storages', available: true },
+    { id: 'market-logs', group: 'thirdparty', kind: 'files', bytes: 15, count: 1, folder: 'profiles', available: true },
+    { id: 'modelsdev-cache', group: 'residue', kind: 'files', bytes: 60, count: 1, folder: null, available: true },
+  ]
+  const baseline = {
+    scannedAt: '2026-12-21T01:00:00.000Z', bytes: 2000, allocated: 2200, eligibleBytes: 500, files: 100, dirs: 10,
+    categories: completeCategoryMap({ store: 2000 }), folders: { storages: 2000 }, categoriesComplete: true, foldersComplete: true,
+  }
+  const scan = { scanId: 'eligible-1', scannedAt: '2026-12-21T02:00:00.000Z', warnings: [], items, system, plugins: { rows: [] } }
+
+  const current = createCleanupRenderer({ scan: { ...scan, eligibleBytes: 555, history: [baseline] } })
+  await openCleanupPage(current.renderer)
+  assert.match(nodeText(current.renderer.findByTestId('storage-stat-eligible')), /555 B/)
+  assert.match(nodeText(current.renderer.findByTestId('cleanup-list-card')), /约 555 B/)
+  assert.match(nodeText(current.renderer.findByTestId('history-delta-eligible')), /\+55 B.*500 B → 555 B/)
+  current.renderer.disposeFactory()
+
+  const legacy = createCleanupRenderer({ scan: { ...scan, history: [{ ...baseline, eligibleBytes: 415 }] } })
+  await openCleanupPage(legacy.renderer)
+  assert.match(nodeText(legacy.renderer.findByTestId('storage-stat-eligible')), /415 B/)
+  assert.match(nodeText(legacy.renderer.findByTestId('cleanup-list-card')), /约 415 B/)
+  assert.match(nodeText(legacy.renderer.findByTestId('history-delta-eligible')), /无变化.*415 B → 415 B/)
+  legacy.renderer.disposeFactory()
+})
+
+test('历史对比：不完整历史映射中缺失的分类或目录不当作零，也不误报当前新增项', async () => {
+  const system = {
+    name: 'DSH', bytes: 1000, allocated: 1000, files: 10, dirs: 5, skipped: 0, duplicates: 0,
+    categories: completeSystemCategories({ store: 400, sessions: 300, temp: 200, plugins: 100 }),
+    tree: { name: 'DSH', bytes: 1000, children: [
+      { name: '.pnpm-store', bytes: 400, children: [] }, { name: 'sessions', bytes: 300, children: [] },
+      { name: 'cache', bytes: 200, children: [] }, { name: 'profiles', bytes: 100, children: [] },
+    ] },
+    types: [], largest: [],
+  }
+  const legacyBaseline = {
+    scannedAt: '2026-12-21T01:00:00.000Z', bytes: 1000, allocated: 1000, eligibleBytes: 0, files: 10, dirs: 5,
+    categories: { store: 400, sessions: 300, retired: 50 },
+    folders: { '.pnpm-store': 400, sessions: 300, retired: 50 },
+    foldersComplete: false,
+  }
+  const scan = { scanId: 'history-legacy', scannedAt: '2026-12-21T02:00:00.000Z', warnings: [], items: [], system, plugins: { rows: [] }, history: [legacyBaseline] }
+  const { renderer } = createCleanupRenderer({ scan })
+  await openCleanupPage(renderer)
+  assert.ok(renderer.findByTestId('history-cat-retired'), 'keys recorded in the incomplete history remain comparable')
+  assert.ok(renderer.findByTestId('history-folder-retired'))
+  assert.equal(hasTestId(renderer, 'history-cat-temp'), false)
+  assert.equal(hasTestId(renderer, 'history-cat-plugins'), false)
+  assert.equal(hasTestId(renderer, 'history-folder-cache'), false)
+  assert.equal(hasTestId(renderer, 'history-folder-profiles'), false)
+  renderer.disposeFactory()
+})
+
+test('历史对比：当前目录树裁剪或漏扫时，不把缺失的当前目录当作零；完整历史仍可比较临时文件分类', async () => {
+  for (const flag of ['treeTrimmed', 'incomplete']) {
+    const system = {
+      name: 'DSH', bytes: 1000, allocated: 1000, files: 10, dirs: 5, skipped: 0, duplicates: 0, [flag]: true,
+      categories: completeSystemCategories({ store: 400, sessions: 300, temp: 200, plugins: 100 }),
+      tree: { name: 'DSH', bytes: 1000, children: [
+        { name: '.pnpm-store', bytes: 400, children: [] }, { name: 'cache', bytes: 200, children: [] },
+      ] },
+      types: [], largest: [],
+    }
+    const completeBaseline = {
+      scannedAt: '2026-12-21T01:00:00.000Z', bytes: 1000, allocated: 1000, eligibleBytes: 0, files: 10, dirs: 5,
+      categories: completeCategoryMap({ store: 400, sessions: 300, temp: 150, plugins: 100 }),
+      folders: { '.pnpm-store': 400, sessions: 300, removed: 50 },
+      categoriesComplete: true, foldersComplete: true,
+    }
+    const scan = { scanId: 'history-' + flag, scannedAt: '2026-12-21T02:00:00.000Z', warnings: [], items: [], system, plugins: { rows: [] }, history: [completeBaseline] }
+    const { renderer } = createCleanupRenderer({ scan })
+    await openCleanupPage(renderer)
+    assert.match(nodeText(renderer.findByTestId('history-cat-temp')), /\+50 B/)
+    assert.ok(renderer.findByTestId('history-folder-cache'), 'newly appearing folders are valid against a complete baseline')
+    assert.equal(hasTestId(renderer, 'history-folder-sessions'), false, flag + ' must not treat missing current folders as zero')
+    assert.equal(hasTestId(renderer, 'history-folder-removed'), false)
+    renderer.disposeFactory()
+  }
+})
+
+test('历史对比：当前分类不完整时忽略缺失分类，不把完整历史中的分类当作零', async () => {
+  const system = {
+    name: 'DSH', bytes: 1000, allocated: 1000, files: 10, dirs: 5, skipped: 0, duplicates: 0,
+    categories: completeSystemCategories({ store: 400, temp: 200 }).filter(entry => entry.name !== 'logs'),
+    tree: { name: 'DSH', bytes: 1000, children: [
+      { name: '.pnpm-store', bytes: 400, children: [] }, { name: 'cache', bytes: 200, children: [] },
+    ] },
+    types: [], largest: [],
+  }
+  const baseline = {
+    scannedAt: '2026-12-21T01:00:00.000Z', bytes: 1000, allocated: 1000, eligibleBytes: 0, files: 10, dirs: 5,
+    categories: completeCategoryMap({ store: 400, temp: 200, logs: 100 }),
+    folders: { '.pnpm-store': 400, cache: 200 }, categoriesComplete: true, foldersComplete: true,
+  }
+  const scan = { scanId: 'history-categories', scannedAt: '2026-12-21T02:00:00.000Z', warnings: [], items: [], system, plugins: { rows: [] }, history: [baseline] }
+  const { renderer } = createCleanupRenderer({ scan })
+  await openCleanupPage(renderer)
+  assert.ok(renderer.findByTestId('cleanup-history-compare'))
+  assert.equal(hasTestId(renderer, 'history-cat-logs'), false)
+  renderer.disposeFactory()
+})
+
+test('AI 分析进度轮询使用 ctx.timer.timeout，并随分析完成取消', async () => {
+  let releaseAnalyze
+  const analyze = new Promise((resolve) => { releaseAnalyze = resolve })
+  const { renderer, calls } = createCleanupRenderer({ analyze })
+  await openCleanupPage(renderer)
+  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
+  await renderer.flush()
+  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
+  await renderer.flush()
+  const pending = renderer.findButton('开始解读').props.onClick()
+  await renderer.flush()
+  assert.ok(renderer.pendingTimerDelays().includes(800))
+  await renderer.advanceTimer(800)
+  assert.equal(calls.filter(([endpoint]) => endpoint === 'cleanup-analysis-status').length, 1)
+  assert.ok(renderer.pendingTimerDelays().includes(1200))
+  releaseAnalyze({ ok: true, value: { summary: '分析完成', suggestions: [], recommendedIds: [] } })
+  await pending
+  await renderer.flush()
+  assert.ok(renderer.findByTestId('cleanup-ai-result'))
+  assert.equal(renderer.pendingTimerDelays().includes(1200), false)
   renderer.disposeFactory()
 })
 

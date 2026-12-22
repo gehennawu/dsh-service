@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os'
 import { pluginStorage } from '../plugin-storage.js'
 import { isKnownItemId } from '../space-cleanup.js'
 import { createCleanupRoutes } from '../cleanup-routes.js'
+import { createStrictContext } from './strict-context.js'
+
+const makeContext = () => createStrictContext({ services: { llm: undefined }, properties: { effect() {} } })
 
 test('analysis validates effort, reports safe progress and distinguishes failure modes', async () => {
   let options, mode = 'quota'
-  const routes = createCleanupRoutes({ ctx: { effect() {}, get() {} },
+  const routes = createCleanupRoutes({ ctx: makeContext(),
     spaceCleanup: { scan: async () => ({
       items: [{ id: 'modelsdev-cache', group: 'residue', bytes: 100, count: 1, available: true }],
       system: { bytes: 500, allocated: 512, categories: [{ name: 'other', bytes: 500, files: 1 }], types: [] },
@@ -41,7 +44,7 @@ test('analysis validates effort, reports safe progress and distinguishes failure
 
 test('analysis binds the scan and model and invalidates after rescan', async () => {
   let calls = 0
-  const routes = createCleanupRoutes({ ctx: { effect() {}, get() {} },
+  const routes = createCleanupRoutes({ ctx: makeContext(),
     spaceCleanup: { scan: async () => ({
       items: [{ id: 'modelsdev-cache', group: 'residue', bytes: 100, count: 1, available: true, detail: { displayPath: '/private/SECRET' } }],
       system: { bytes: 500, allocated: 512, categories: [{ name: 'other', bytes: 500, files: 1 }], types: [] },
@@ -50,7 +53,7 @@ test('analysis binds the scan and model and invalidates after rescan', async () 
     collectLlmText: async (_, { prompt }) => {
       calls++
       assert.doesNotMatch(prompt, /SECRET|private/)
-      return '{"summary":"ok","suggestions":[{"title":"t","level":"low","note":"n"}],"recommendedIds":["modelsdev-cache","../../bad"]}'
+      return '{"summary":"ok","suggestions":[{"title":"t","level":"low","note":"n"},{"title":"t2","level":"review","note":"n2"}],"recommendedIds":["modelsdev-cache","../../bad"]}'
     } })
   const { scanId } = (await routes['cleanup-scan'].handle()).value
   const run = routes['cleanup-analyze'].handle

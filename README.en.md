@@ -49,7 +49,7 @@ A service-control and operations plugin for DSH Web: safe restart, version manag
 
 ## 🚀 Features
 
-The Settings "Service Control" panel has a six-page navigation: **Overview · Model stats · Quota lookup · Model configuration · Maintenance · Configuration**; "Model configuration" contains Providers & models / Subagent routing, "Maintenance" aggregates five subpages — Health diagnostics · Sessions · Skills · Backups · Restart (Health diagnostics is the default landing) — and "Configuration" aggregates Features · Task notifications · Settings Nav. Restart, Quota lookup, and Sessions can each enable a **quick entry in the settings left navigation** (off by default; the Skills and Subagents sidebar entries were removed).
+The Settings "Service Control" panel has a six-page navigation: **Overview · Model stats · Quota lookup · Model configuration · Maintenance · Configuration**; "Model configuration" contains Providers & models / Subagent routing, "Maintenance" aggregates six subpages — Health diagnostics · Sessions · Skills · Backups · Space cleanup · Restart (Health diagnostics is the default landing) — and "Configuration" aggregates Features · Task notifications · Settings Nav. Restart, Quota lookup, and Sessions can each enable a **quick entry in the settings left navigation** (off by default; the Skills and Subagents sidebar entries were removed).
 
 Under **Plugins → Plugin configuration**, host-level switches: **Health diagnostics, Model statistics, Quota lookup, Model configuration, Backup maintenance, Task notifications, Skill manager, Subagent model, Main model quota fallback, Session manager, Mobile adaptation, Model provider icons, Right-Sidebar file editing, Sidebar settings entry, `/healthz` liveness endpoint** (all on by default except Mobile adaptation). All are live settings: disabling hides the UI, stops polling/subscriptions, and makes the host reject that capability; Overview and Restart stay available.
 
@@ -186,8 +186,8 @@ System cleanup keeps **Plugin storage ranking** collapsed at the bottom (sortabl
 
 **AI space insights (optional)** calls a model only when expanded, configured and started manually after a scan (which may incur charges). Reasoning effort appears when the model offers selectable levels, and the analysis log shows elapsed time, character counts, output limit and finish reason without recording reasoning content.
 
-- **System space insights**: Sends only redacted category totals, top file types and whitelisted cleanable item estimates (never paths, filenames or contents). Returns an overview summary and 2–4 actionable suggestions distinguishing safe caches, review items and protected data. When the model recommends eligible items, the host validates every ID against the current scan whitelist and offers an **Apply recommendations** button to select them in the list (still requiring manual review and confirmation).
-- **Project space insights (read-only)**: Sends only category and file-type totals to provide read-only inspection suggestions, with no deletion actions.
+- **System space insights**: Shares logical and allocated sizes, total and available filesystem capacity (when available), scan completeness, category and extension totals, and the ID, group, count, size and risk of eligible cleanup items. Paths, filenames and contents are never sent. Results include a summary and 2–4 suggestions. The host accepts only eligible IDs from the current scan. **Apply recommendations** selects those items for manual review and confirmation.
+- **Project folders**: Scanned locally in read-only mode, with no model calls or deletion actions.
 
 ### Skills management
 

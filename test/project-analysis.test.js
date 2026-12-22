@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, realpath } from 'node:fs/promises'
+import { mkdtemp, rm, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { createCleanupRoutes } from '../cleanup-routes.js'
+import { createStrictContext } from './strict-context.js'
+
+const makeContext = () => createStrictContext({ services: { llm: undefined }, properties: { effect() {} } })
 
 test('系统空间解读只外发脱敏汇总，并按当前可清理白名单严格过滤推荐 ID', async () => {
   let seenPrompt
   const routes = createCleanupRoutes({
-    ctx: { get() {}, effect() {} },
+    ctx: makeContext(),
     rpcFailure: e => ({ ok: false, error: e.message }),
     listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
     spaceCleanup: {
@@ -97,7 +100,7 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
     },
   ]
   const makeRoutes = () => createCleanupRoutes({
-    ctx: { get() {}, effect() {} },
+    ctx: makeContext(),
     dshHome: home,
     rpcFailure: e => ({ ok: false, error: e.message }),
     listSkillModels: async () => ({ models: [] }),
@@ -150,4 +153,63 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   assert.equal(s3.history.length, 2)
   assert.equal(s3.history[0].bytes, 1100)
   assert.equal(s3.history[1].bytes, 1500)
+})
+
+test('冷启动并发读取、扫描和清理顺序一致，归档保留临时文件及第 16 个目录', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'history-race-'))
+  t.after(async () => {
+    assert.equal(await realpath(home), home)
+    assert.ok(home.startsWith(join(tmpdir(), 'history-race-')))
+    await rm(home, { recursive: true })
+  })
+  const latest = {
+    scannedAt: '2026-12-21T01:00:00Z',
+    system: { bytes: 16, categories: [{ name: 'temp', bytes: 16, files: 16 }],
+      tree: { children: Array.from({ length: 16 }, (_, i) => ({ name: `dir${i}`, bytes: 1 })) } },
+    items: [
+      { id: 'projcache-all', group: 'cache', available: true, bytes: 10, folder: 'storages' },
+      { id: 'projcache-orphans', group: 'residue', available: true, bytes: 3, folder: 'storages' },
+      { id: '/SECRET', group: 'cache', available: true, bytes: 1, folder: 'x' },
+      { id: 'startup-logs', group: 'SECRET', available: true, bytes: 7, folder: 'logs' },
+    ],
+  }
+  await writeFile(join(home, 'dsh-service-space-history.json'), JSON.stringify({ version: 1, latest, history: [] }))
+  let count = 1, prompt, scans = 0
+  const create = () => createCleanupRoutes({
+    ctx: makeContext(), dshHome: home, rpcFailure: e => ({ ok: false, error: e.message }),
+    listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
+    collectLlmText: async (_, opts) => {
+      prompt = opts.prompt
+      return JSON.stringify({ summary: 'ok', suggestions: Array.from({ length: count }, (_, i) => ({ title: String(i), note: 'ok' })), recommendedIds: ['/SECRET', 'startup-logs'] })
+    },
+    spaceCleanup: {
+      scan: async () => { scans++; return { ...latest, scannedAt: '2026-12-21T02:00:00Z', items: latest.items.slice(0, 2) } },
+      commit: async () => { assert.equal(scans, 1); return { results: [] } },
+    },
+  })
+  const routes = create()
+  const read = routes['cleanup-history'].handle
+  const [first, second] = await Promise.all([read(), read()])
+  assert.equal(first.value.latest.eligibleBytes, 10)
+  assert.deepEqual(second, first)
+  const analyze = () => routes['cleanup-analyze'].handle({ provider: 'p', model: 'm', scanId: first.value.latest.scanId })
+  assert.equal((await analyze()).error, 'format')
+  count = 5
+  const result = await analyze()
+  assert.equal(result.value.suggestions.length, 4)
+  assert.deepEqual(result.value.recommendedIds, [])
+  assert.doesNotMatch(prompt, /SECRET|startup-logs/)
+  assert.deepEqual(JSON.parse(prompt).cleanableItems.map(item => item.id), ['projcache-all', 'projcache-orphans'])
+  assert.deepEqual(JSON.parse(prompt).categories, latest.system.categories)
+  const scan = routes['cleanup-scan'].handle
+  const [a, b, commit] = await Promise.all([scan(), scan(), routes['cleanup-commit'].handle({ planId: 'p' })])
+  assert.equal(commit.ok, true)
+  assert.equal(a.value.eligibleBytes, 10)
+  assert.equal(a.value.scanId, b.value.scanId)
+  const saved = (await create()['cleanup-history'].handle()).value
+  assert.equal(saved.latest, null)
+  assert.equal(saved.history.length, 2)
+  assert.equal(saved.history[1].categories.temp, 16)
+  assert.equal(saved.history[1].folders.dir15, 1)
+  assert.equal(saved.history[1].foldersComplete, true)
 })

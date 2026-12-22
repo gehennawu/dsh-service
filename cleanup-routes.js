@@ -4,13 +4,16 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { SYSTEM_CATEGORY_NAMES } from './project-space.js'
+import { isKnownItemId, ITEM_GROUP } from './space-cleanup.js'
 
-const SYSTEM_CATEGORIES = new Set(['plugins', 'store', 'sessions', 'backups', 'attachments', 'pluginData', 'logs', 'other'])
+const SYSTEM_CATEGORIES = new Set(SYSTEM_CATEGORY_NAMES)
 const LOW_RISK_IDS = new Set(['modelsdev-cache', 'market-catalog-served', 'market-discovery-legacy', 'projcache-orphans'])
 const SUGGESTION_LEVELS = new Set(['low', 'review', 'keep'])
 const SAFE_EXT_RE = /^\.[a-z0-9_-]{1,16}$/i
 const HISTORY_FILE_NAME = 'dsh-service-space-history.json'
 const HISTORY_MAX_ENTRIES = 30
+const HISTORY_MAX_FOLDERS = 200
 const HISTORY_MAX_FILE_BYTES = 4 * 1024 * 1024
 
 const baseId = (id) => String(id).replace(/:\d+$/, '')
@@ -32,13 +35,18 @@ function safeTypes(list) {
     .map(({ name, bytes, files }) => ({ name, bytes, files }))
 }
 
+function validItem(item) {
+  return isKnownItemId(item?.id) && item.group === ITEM_GROUP[baseId(item.id)]
+    && Number.isSafeInteger(item.bytes) && item.bytes >= 0
+}
+
 function safeCleanableItems(list) {
   if (!Array.isArray(list)) return []
   return list
-    .filter(item => item && typeof item.id === 'string' && item.available !== false && item.group !== 'tmp' && Number.isSafeInteger(item.bytes) && item.bytes >= 0)
+    .filter(item => validItem(item) && item.available === true && item.group !== 'tmp')
     .map(item => ({
       id: item.id,
-      group: typeof item.group === 'string' ? item.group : 'residue',
+      group: item.group,
       bytes: item.bytes,
       count: Number.isSafeInteger(item.count) ? item.count : 0,
       risk: LOW_RISK_IDS.has(baseId(item.id)) ? 'low' : 'review',
@@ -58,13 +66,11 @@ function summarizeScan(record) {
   if (!system || !Number.isFinite(Number(system.bytes))) return null
   const categories = {}
   for (const entry of safeCategories(system.categories, SYSTEM_CATEGORIES)) categories[entry.name] = entry.bytes
-  const folders = {}
-  const children = Array.isArray(system.tree?.children) ? system.tree.children : []
-  const topFolders = [...children]
-    .filter(child => child && typeof child.name === 'string' && child.name !== '' && Number.isFinite(Number(child.bytes)) && Number(child.bytes) > 0)
-    .sort((a, b) => Number(b.bytes) - Number(a.bytes))
-    .slice(0, 15)
-  for (const child of topFolders) folders[child.name] = Number(child.bytes)
+  const children = system.tree?.children
+  const folders = Object.fromEntries(Array.isArray(children) ? children.slice(0, HISTORY_MAX_FOLDERS)
+    .filter(child => child && typeof child.name === 'string' && Number.isSafeInteger(child.bytes) && child.bytes >= 0)
+    .map(child => [child.name, child.bytes]) : [])
+  const incomplete = Boolean(system.incomplete ?? system.partial)
   return {
     scannedAt: record.scannedAt,
     bytes: Math.max(0, Math.trunc(Number(system.bytes) || 0)),
@@ -73,7 +79,9 @@ function summarizeScan(record) {
     files: Math.max(0, Math.trunc(Number(system.files) || 0)),
     dirs: Math.max(0, Math.trunc(Number(system.dirs) || 0)),
     diskAvailable: Number.isFinite(Number(system.disk?.available)) ? Math.max(0, Math.trunc(Number(system.disk.available))) : null,
-    incomplete: Boolean(system.incomplete ?? system.partial),
+    incomplete,
+    categoriesComplete: !incomplete && Array.isArray(system.categories),
+    foldersComplete: !incomplete && !system.treeTrimmed && Array.isArray(children) && Object.keys(folders).length === children.length,
     categories,
     folders,
   }
@@ -88,12 +96,12 @@ function sanitizeHistoryEntry(raw) {
       if (SYSTEM_CATEGORIES.has(k) && Number.isFinite(Number(v)) && Number(v) >= 0) categories[k] = Math.trunc(Number(v))
     }
   }
-  const folders = {}
+  const folders = Object.create(null)
   if (raw.folders && typeof raw.folders === 'object') {
     let count = 0
     for (const [k, v] of Object.entries(raw.folders)) {
-      if (count >= 15) break
-      if (typeof k === 'string' && k !== '' && k.length <= 128 && Number.isFinite(Number(v)) && Number(v) >= 0) {
+      if (count >= HISTORY_MAX_FOLDERS) break
+      if (k !== '' && k.length <= 255 && Number.isSafeInteger(v) && v >= 0) {
         folders[k] = Math.trunc(Number(v))
         count++
       }
@@ -108,6 +116,8 @@ function sanitizeHistoryEntry(raw) {
     dirs: Number.isFinite(Number(raw.dirs)) ? Math.max(0, Math.trunc(Number(raw.dirs))) : 0,
     diskAvailable: raw.diskAvailable !== null && raw.diskAvailable !== undefined && Number.isFinite(Number(raw.diskAvailable)) ? Math.max(0, Math.trunc(Number(raw.diskAvailable))) : null,
     incomplete: raw.incomplete === true,
+    categoriesComplete: raw.categoriesComplete === true && !raw.incomplete,
+    foldersComplete: raw.foldersComplete === true && !raw.incomplete && Object.keys(folders).length === Object.keys(raw.folders ?? {}).length,
     categories,
     folders,
   }
@@ -143,13 +153,23 @@ function failureKind(error) {
 
 export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels, collectLlmText }) {
   let snapshot, active
-  let storeLoaded = false
+  let loading
+  let writes = Promise.resolve()
+  let pendingScan
+  let committing = false
   let store = { latest: null, history: [] }
   const historyFile = typeof dshHome === 'string' && dshHome !== '' ? join(dshHome, HISTORY_FILE_NAME) : null
 
-  async function ensureStoreLoaded() {
-    if (storeLoaded) return store
-    storeLoaded = true
+  const ensureStoreLoaded = () => loading ??= loadStore()
+
+  // 扫描和提交共用写队列，保证清理后的空快照不会被较早开始的扫描覆盖。
+  function serialize(operation) {
+    const result = writes.then(ensureStoreLoaded).then(operation).catch(rpcFailure)
+    writes = result.catch(() => {})
+    return result
+  }
+
+  async function loadStore() {
     if (!historyFile) return store
     try {
       const resolvedFile = resolve(historyFile)
@@ -162,7 +182,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
       const latest = parsed.latest && typeof parsed.latest === 'object' && typeof parsed.latest.scannedAt === 'string'
         ? {
             scannedAt: parsed.latest.scannedAt,
-            items: Array.isArray(parsed.latest.items) ? parsed.latest.items : [],
+            items: Array.isArray(parsed.latest.items) ? parsed.latest.items.filter(item => validItem(item) && typeof item.available === 'boolean') : [],
             warnings: Array.isArray(parsed.latest.warnings) ? parsed.latest.warnings : [],
             plugins: parsed.latest.plugins ?? null,
             system: parsed.latest.system ?? null,
@@ -206,13 +226,14 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   return {
     'cleanup-history': { handle: async () => {
       try {
+        await writes
         await ensureStoreLoaded()
         let latest = null
         if (store.latest) {
           if (!snapshot || snapshot.scannedAt !== store.latest.scannedAt) {
             snapshot = buildSnapshot(store.latest)
           }
-          latest = { ...store.latest, scanId: snapshot.id }
+          latest = { ...store.latest, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id }
         }
         const history = store.history.filter(entry => !latest || entry.scannedAt !== latest.scannedAt)
         return { ok: true, value: { latest, history } }
@@ -249,13 +270,8 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         if (controller.signal.aborted || current !== snapshot) return fail('stale')
 
         const lang = payload.en === true ? 'English' : 'Simplified Chinese'
-        const categories = safeCategories(current.categories, SYSTEM_CATEGORIES)
-        const topTypes = safeTypes(current.types)
-        const cleanableItems = safeCleanableItems(current.cleanable)
-        if (!categories.length && !cleanableItems.length) {
-          log.phase = 'complete'
-          return { ok: true, value: { summary: '', suggestions: [], recommendedIds: [] } }
-        }
+        const { categories, types: topTypes, cleanable: cleanableItems } = current
+        if (!categories.length && !cleanableItems.length) return fail('no-data')
         const promptPayload = {
           totalBytes: current.bytes,
           allocatedBytes: current.allocated,
@@ -300,13 +316,13 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           const note = cleanText(entry.note, 320)
           const level = SUGGESTION_LEVELS.has(entry.level) ? entry.level : 'review'
           if (title && note) suggestions.push({ title, level, note })
-          if (suggestions.length >= 5) break
+          if (suggestions.length >= 4) break
         }
-        const allowedIds = new Set(safeCleanableItems(current.cleanable).map(item => item.id))
+        const allowedIds = new Set(cleanableItems.map(item => item.id))
         const recommendedIds = Array.isArray(parsed.recommendedIds)
           ? [...new Set(parsed.recommendedIds.filter(id => typeof id === 'string' && allowedIds.has(id)))]
           : []
-        if (!summary && !suggestions.length) return fail('format')
+        if (!summary || suggestions.length < 2) return fail('format')
         log.phase = 'complete'
         return { ok: true, value: { summary, suggestions, recommendedIds } }
       } catch (error) {
@@ -317,9 +333,9 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         return fail(failureKind(error))
       } finally { log.ended = Date.now(); active = undefined }
     } },
-    'cleanup-scan': { handle: async () => {
-      try {
-        await ensureStoreLoaded()
+    'cleanup-scan': { handle: () => {
+      if (pendingScan) return pendingScan
+      const request = serialize(async () => {
         // 手动扫描前先自动归档上一次扫描记录到历史列表
         if (store.latest) {
           pushHistory(store.latest)
@@ -337,10 +353,10 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         }
         await saveStore()
         const history = store.history.filter(entry => entry.scannedAt !== store.latest.scannedAt)
-        return { ok: true, value: { ...value, scanId: snapshot.id, history } }
-      } catch (error) {
-        return rpcFailure(error)
-      }
+        return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history } }
+      }).finally(() => { if (pendingScan === request) pendingScan = undefined })
+      pendingScan = request
+      return request
     } },
     'cleanup-plan': { audit: true, handle: async (payload) => {
       try {
@@ -349,9 +365,11 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         return rpcFailure(error)
       }
     } },
-    'cleanup-commit': { audit: true, handle: async (payload) => {
-      try {
-        await ensureStoreLoaded()
+    'cleanup-commit': { audit: true, handle: (payload) => {
+      if (committing) return failure('cleanup-busy')
+      committing = true
+      pendingScan = undefined
+      return serialize(async () => {
         const value = await spaceCleanup.commit(payload)
         invalidate()
         // 清理完成后将清理前的最近记录归档到历史，同时清空待选缓存以免下次重进误展示刚删掉的旧项
@@ -361,9 +379,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           await saveStore()
         }
         return { ok: true, value }
-      } catch (error) {
-        return rpcFailure(error)
-      }
+      }).finally(() => { committing = false })
     } },
   }
 }

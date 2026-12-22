@@ -96,7 +96,7 @@ const PROJECT_SPACE_I18N = {
   },
 }
 
-function createProjectSpace({ rpcCall, useTranslation }) {
+function createProjectSpace({ rpcCall, useTranslation, ctx }) {
   const h = React.createElement
   const { useState, useEffect, useRef } = React
   const CATEGORY_COLORS = {
@@ -448,14 +448,14 @@ function createProjectSpace({ rpcCall, useTranslation }) {
     useEffect(() => {
       if (job.state !== 'running' || !job.jobId) return
       let stopped = false
-      let timer
+      let cancel
       const tick = async () => {
         try {
           const value = await call('project-status', { jobId: job.jobId })
           if (stopped || !mounted.current) return
           const state = ['running', 'done', 'cancelled', 'failed'].includes(value?.state) ? value.state : 'failed'
           setJob({ ...value, state, jobId: job.jobId, name: job.name, error: state === 'failed' ? 'status' : null })
-          if (state === 'running') timer = setTimeout(tick, 450)
+          if (state === 'running') cancel = ctx.timer.timeout(tick, 450)
           if (state === 'done' && value?.report) {
             setReport(value.report)
             reportHandler.current?.(value.report)
@@ -465,7 +465,7 @@ function createProjectSpace({ rpcCall, useTranslation }) {
         }
       }
       tick()
-      return () => { stopped = true; clearTimeout(timer) }
+      return () => { stopped = true; cancel?.() }
     }, [job.jobId, job.state])
 
     const reportView = useStorageReportView({ report, system: false })

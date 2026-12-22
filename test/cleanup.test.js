@@ -6,6 +6,7 @@ import test from 'node:test'
 
 import { createSpaceCleanup, isKnownItemId, measureTree } from '../space-cleanup.js'
 import { createBackupIntegrity } from '../backup-integrity.js'
+import { createStrictContext } from './strict-context.js'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -24,18 +25,17 @@ async function age(path, ms) {
 
 const itemById = (items, id) => items.find((item) => item.id === id)
 
-// ── 直接构造夹具（最小 ctx）：扫描/计划/提交的纯逻辑面 ──
+// ── 直接构造夹具：扫描/计划/提交的纯逻辑面 ──
 
 function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new Set(), spawn } = {}) {
   const calls = []
-  const ctx = {
-    get(name) {
-      if (name === 'subprocess') return { resolveExecutable: async (command) => command, spawn: spawn === undefined ? (spec) => stubSpawn(spec, calls) : (spec) => { calls.push(spec.argv); return spawn(spec) } }
-      if (name === 'agents') return { list: () => (activeWork ? [{ id: 'agent-1', status: 'running' }] : []) }
-      if (name === 'jobs') return { list: () => [] }
-      return undefined
+  const ctx = createStrictContext({
+    services: {
+      subprocess: { resolveExecutable: async (command) => command, spawn: spawn === undefined ? (spec) => stubSpawn(spec, calls) : (spec) => { calls.push(spec.argv); return spawn(spec) } },
+      agents: { list: () => (activeWork ? [{ id: 'agent-1', status: 'running' }] : []) },
+      jobs: { list: () => [] },
     },
-  }
+  })
   const spaceCleanup = createSpaceCleanup({
     ctx,
     dshHome,
@@ -399,7 +399,7 @@ test('cleanup plan expires after its TTL', async (t) => {
   const { dshHome } = await seedHome(t)
   const { tmpDir } = await seedTmp(t, dshHome)
   let clock = Date.now()
-  const ctx = { get: () => undefined }
+  const ctx = createStrictContext({ services: { subprocess: undefined } })
   const spaceCleanup = createSpaceCleanup({
     ctx, dshHome, loadedPluginDir: join(dshHome, 'x'), activeRestoreStaging: () => new Set(), collectActiveWork: () => ({ hasActive: false }),
     runCommandResult: async () => ({ exitCode: 1, signal: null, stdout: '', stderr: '' }), pluginPackage: PLUGIN_PACKAGE, tmpDir, now: () => clock,

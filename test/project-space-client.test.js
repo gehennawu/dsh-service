@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import { createStrictContext } from './strict-context.js'
 
 const source = await readFile(new URL('../src/client/project-space.js', import.meta.url), 'utf8')
 
 function loadShard(React, globals = {}) {
-  const context = vm.createContext({ React, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, svcSurfaceStyle: () => ({}), svcButtonClass: () => 'button', ...globals })
+  const context = vm.createContext({ React, svcSurfaceStyle: () => ({}), svcButtonClass: () => 'button', ...globals })
   vm.runInContext(source + '\nthis.exports = { PROJECT_SPACE_I18N, createProjectSpace }', context)
   return context.exports
 }
@@ -98,7 +99,17 @@ function createHarness({ rpcCall, props = {}, translate, componentName = 'Projec
   }
   const shard = loadShard(React)
   const dictionary = shard.PROJECT_SPACE_I18N.zh
-  const { ProjectSpace, StorageReport } = shard.createProjectSpace({ rpcCall, useTranslation: () => translate || ((key, params = {}) => String(dictionary[key] || key).replace(/\{(\w+)\}/g, (m, k) => params[k] ?? m)) })
+  const timerCalls = []
+  const ctx = createStrictContext({
+    properties: { timer: {
+      timeout(callback, delay) {
+        timerCalls.push(delay)
+        const id = setTimeout(callback, delay)
+        return () => clearTimeout(id)
+      },
+    } },
+  })
+  const { ProjectSpace, StorageReport } = shard.createProjectSpace({ rpcCall, ctx, useTranslation: () => translate || ((key, params = {}) => String(dictionary[key] || key).replace(/\{(\w+)\}/g, (m, k) => params[k] ?? m)) })
   component = componentName === 'StorageReport' ? StorageReport : ProjectSpace
   renderNow()
   const walk = (node, visit) => {
@@ -126,6 +137,7 @@ function createHarness({ rpcCall, props = {}, translate, componentName = 'Projec
   return {
     get tree() { return tree },
     get text() { return textOf(tree) },
+    timerCalls,
     findByTestId, findAllByTestId,
     async flush() {
       for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve))
@@ -223,6 +235,7 @@ test('folder picker is lazy, starts manually, polls once and renders report', as
   assert.deepEqual(calls[3], ['project-start', { id: 'd1' }])
   assert.equal(reports.at(-1), null, 'new scan clears the report for the AI section')
   assert.ok(harness.findByTestId('project-progress'))
+  assert.ok(harness.timerCalls.includes(450), 'progress polling uses ctx.timer.timeout')
   assert.equal(calls.filter(([endpoint]) => endpoint === 'project-status').length, 1)
   fake.advance(450)
   await harness.flush()

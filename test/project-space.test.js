@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createProjectRoutes } from '../project-space.js'
 import { scanSystemSpace } from '../project-space.js'
+import { createStrictContext } from './strict-context.js'
 
 async function tempRoot(t, prefix = 'dsh-project-space-') {
   const root = await mkdtemp(join(tmpdir(), prefix))
@@ -18,15 +19,17 @@ async function tempRoot(t, prefix = 'dsh-project-space-') {
 
 function makeRoutes(t, workspaces, onReport, extra = {}) {
   let dispose
-  const ctx = {
-    get(name) {
-      return name === 'workspaceRegistry' ? { list: () => workspaces } : undefined
+  const ctx = createStrictContext({
+    services: {
+      workspaceRegistry: { list: () => workspaces },
     },
-    effect(factory) {
-      const returned = factory()
-      if (typeof returned === 'function') dispose = returned
+    properties: {
+      effect(factory) {
+        const returned = factory()
+        if (typeof returned === 'function') dispose = returned
+      },
     },
-  }
+  })
   const routes = createProjectRoutes({
     ctx,
     rpcFailure: (error) => ({ ok: false, error: { code: 'internal', message: error.message } }),
@@ -407,7 +410,7 @@ test('unavailable workspace registry and symlinked registered roots fail closed'
   assert.equal((await routes['project-start'].handle({ id: 'anything' })).ok, false)
 
   const noRegistry = createProjectRoutes({
-    ctx: { get: () => undefined, effect: () => () => {} },
+    ctx: createStrictContext({ services: { workspaceRegistry: undefined }, properties: { effect: () => () => {} } }),
     rpcFailure: (error) => ({ ok: false, error: { code: 'internal', message: error.message } }),
   })
   const none = await noRegistry['project-folders'].handle({})
