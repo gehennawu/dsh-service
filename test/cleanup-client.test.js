@@ -38,6 +38,7 @@ function createCleanupRenderer(overrides = {}) {
     calls.push([endpoint, payload])
     if (endpoint === 'health') return { ok: true, value: {} }
     if (endpoint === 'cleanup-history') return { ok: true, value: overrides.history ?? { latest: null, history: [] } }
+    if (endpoint === 'cleanup-settings-save') return { ok: true, value: { settings: { ...payload, intervalHours: payload.intervalMinutes / 60 }, history: [] } }
     if (endpoint === 'cleanup-scan') return { ok: true, value: overrides.scan ?? scanValue() }
     if (endpoint === 'cleanup-models') return { ok: true, value: { models: [{ provider: 'p', id: 'm', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] } }
     if (endpoint === 'cleanup-analyze') return overrides.analyze ?? rpcError('budget')
@@ -54,6 +55,124 @@ function createCleanupRenderer(overrides = {}) {
   }, { featureSettings: { modelUsage: false, quotaLookup: false, backupMaintenance: false, taskNotifications: false, healthDiagnostics: false, sessionManager: false, skillManager: false, subagentRoute: false } })
   return { renderer, calls }
 }
+
+test('自动扫描只在确认后保存，设置不会触发扫描、清理或模型调用', async () => {
+  const settings = { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 }
+  const { renderer, calls } = createCleanupRenderer({ history: { latest: null, history: [], settings } })
+  await openCleanupPage(renderer, false)
+  const control = name => renderer.findByTestId('cleanup-settings-' + name).props
+  assert.equal(control('enabled').role, 'switch')
+  assert.equal(control('enabled')['aria-checked'], false)
+  assert.equal(control('summary')['aria-haspopup'], 'dialog')
+  assert.equal(hasTestId(renderer, 'cleanup-settings-panel'), false)
+  control('enabled').onClick()
+  await renderer.flush()
+  control('retention-value').onChange({ target: { value: '9' } })
+  await renderer.flush()
+  control('cancel').onClick()
+  await renderer.flush()
+  assert.equal(control('enabled')['aria-checked'], false)
+  assert.equal(calls.some(([e]) => e === 'cleanup-settings-save'), false)
+  control('enabled').onClick()
+  await renderer.flush()
+  assert.equal(control('retention-value').value, '100')
+  control('unit').onChange({ target: { value: 'hours' } })
+  control('interval').onChange({ target: { value: '5' } })
+  control('time').onChange({ target: { value: '08:00' } })
+  control('date').onChange({ target: { value: '2099-12-21' } })
+  control('retention-value').onChange({ target: { value: '1001' } })
+  await renderer.flush()
+  await control('confirm').onClick()
+  await renderer.flush()
+  assert.equal(calls.some(([e]) => e === 'cleanup-settings-save'), false)
+  assert.equal(control('enabled')['aria-checked'], false)
+  control('retention-value').onChange({ target: { value: '50' } })
+  await renderer.flush()
+  await control('confirm').onClick()
+  await renderer.flush()
+  assert.equal(control('enabled')['aria-checked'], true)
+  assert.match(nodeText(renderer.findByTestId('cleanup-settings-next')), /2099-12-21 08:00/)
+  control('summary').onClick()
+  await renderer.flush()
+  control('interval').onChange({ target: { value: '6' } })
+  control('date').onChange({ target: { value: '2099-12-21' } })
+  control('time').onChange({ target: { value: '08:00' } })
+  control('retention-mode').onChange({ target: { value: 'days' } })
+  await renderer.flush()
+  control('retention-value').onChange({ target: { value: '14' } })
+  await renderer.flush()
+  assert.equal(control('retention-value').value, '14')
+  assert.match(nodeText(renderer.findByTestId('cleanup-settings-confirm-body')), /6 小时/)
+  assert.equal(calls.filter(([e]) => e === 'cleanup-settings-save').length, 1)
+  await control('confirm').onClick()
+  await renderer.flush()
+  assert.deepEqual(calls.filter(([e]) => e.startsWith('cleanup-') && e !== 'cleanup-history'), [
+    ['cleanup-settings-save', { enabled: true, intervalMinutes: 300, startAt: new Date('2099-12-21T08:00:00').getTime(), retentionMode: 'count', retentionValue: 50 }],
+    ['cleanup-settings-save', { enabled: true, intervalMinutes: 360, startAt: new Date('2099-12-21T08:00:00').getTime(), retentionMode: 'days', retentionValue: 14 }],
+  ])
+  assert.match(nodeText(renderer.findByTestId('cleanup-settings-status')), /已开启.*6 小时/)
+  control('enabled').onClick()
+  await renderer.flush()
+  await control('confirm').onClick()
+  await renderer.flush()
+  assert.equal(control('enabled')['aria-checked'], false)
+  renderer.disposeFactory()
+})
+
+test('间隔自动预填，手动改时刻不改日期，按最终输入保存', async () => {
+  const settings = { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 30 }
+  const { renderer, calls } = createCleanupRenderer({ history: { latest: null, history: [], settings } })
+  await openCleanupPage(renderer, false)
+  const control = name => renderer.findByTestId('cleanup-settings-' + name).props
+  control('enabled').onClick()
+  await renderer.flush()
+  const before = Date.now()
+  const displayed = () => new Date(`${control('date').value}T${control('time').value}:00`).getTime()
+  assert.ok(Math.abs(displayed() - before - 86400000) < 61000)
+  for (const [key, value] of [['unit', 'minutes'], ['interval', '45']]) control(key).onChange({ target: { value } })
+  await renderer.flush()
+  assert.ok(Math.abs(displayed() - before - 45 * 60000) < 61000)
+  const date = control('date').value
+  control('time').onChange({ target: { value: '02:00' } })
+  await renderer.flush()
+  assert.equal(control('date').value, date)
+  assert.equal(hasTestId(renderer, 'cleanup-settings-reset'), false)
+  control('interval').onChange({ target: { value: '90' } })
+  await renderer.flush()
+  assert.ok(Math.abs(displayed() - before - 90 * 60000) < 61000)
+  control('interval').onChange({ target: { value: '45' } })
+  control('date').onChange({ target: { value: '2099-12-22' } })
+  control('time').onChange({ target: { value: '02:00' } })
+  await renderer.flush()
+  assert.equal(control('time').value, '02:00')
+  await control('confirm').onClick()
+  await renderer.flush()
+  const { startAt, intervalMinutes } = calls.find(([endpoint]) => endpoint === 'cleanup-settings-save')[1]
+  assert.equal(intervalMinutes, 45)
+  assert.equal(startAt, new Date('2099-12-22T02:00:00').getTime())
+  assert.equal(new Date(startAt).getHours(), 2)
+  assert.equal(new Date(startAt).getMinutes(), 0)
+  renderer.disposeFactory()
+})
+
+test('历史条数上限 1000，实时估算含最新快照的总占用，不发额外请求', async () => {
+  const settings = { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 30 }
+  const estimate = { baseBytes: 1025, entryBytes: 512, maxBytes: 4194304 }
+  const { renderer, calls } = createCleanupRenderer({ history: { settings, estimate, history: [] } })
+  await openCleanupPage(renderer, false)
+  renderer.findByTestId('cleanup-settings-summary').props.onClick()
+  await renderer.flush()
+  const input = renderer.findByTestId('cleanup-settings-retention-value').props
+  const text = () => nodeText(renderer.findByTestId('cleanup-settings-estimate'))
+  assert.equal(input.max, 1000)
+  assert.match(text(), /16 KB.*最新快照/)
+  const before = calls.length
+  input.onChange({ target: { value: '1000' } })
+  await renderer.flush()
+  assert.match(text(), /501 KB/)
+  assert.equal(calls.length, before)
+  renderer.disposeFactory()
+})
 
 async function openCleanupPage(renderer, scan = true) {
   await renderer.load()
@@ -367,14 +486,181 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   assert.match(renderer.text('settings.section'), /空间占用历史对比.*-600 B/)
   assert.ok(renderer.findByTestId('history-cat-store'))
   assert.ok(renderer.findByTestId('history-folder-.pnpm-store'))
+  // 折线趋势图：时间轴、悬停/聚焦详情、本次不可点击
+  assert.ok(renderer.findByTestId('cleanup-history-trend'))
+  assert.match(nodeText(renderer.findByTestId('history-trend-xaxis')), /\d{4}-\d{2}-\d{2}.*\d{2}:\d{2}.*本次/)
+  const currentPoint = renderer.findByTestId('history-trend-current')
+  assert.equal(currentPoint.props.onClick, undefined)
+  assert.equal(currentPoint.props.role, undefined)
+  const olderPoint = renderer.findByTestId('history-trend-1')
+  olderPoint.props.onMouseEnter()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-history-trend-detail')), /历史记录.*700 B/)
+  olderPoint.props.onMouseLeave()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-history-trend-detail')), /Tab/)
   // 切换基准为更早的历史记录（700 -> 1000，增加 +300 B）
   renderer.findByTestId('cleanup-history-baseline').props.onChange({ target: { value: '1' } })
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /\+300 B/)
-  // 点击趋势柱切回上一次基准
+  // 点击趋势节点切回上一次基准
   renderer.findByTestId('history-trend-0').props.onClick()
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /-600 B/)
+  // 键盘 Enter / Space 与选中状态
+  const olderNode = renderer.findByTestId('history-trend-1')
+  olderNode.props.onFocus()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('cleanup-history-trend-detail')), /历史记录.*700 B/)
+  let prevented = false
+  renderer.findByTestId('history-trend-1').props.onKeyDown({ key: 'Enter', preventDefault() { prevented = true } })
+  await renderer.flush()
+  assert.equal(prevented, true)
+  assert.equal(renderer.findByTestId('history-trend-1').props['aria-pressed'], true)
+  assert.equal(renderer.findByTestId('history-trend-0').props['aria-pressed'], false)
+  assert.match(renderer.text('settings.section'), /\+300 B/)
+  renderer.findByTestId('history-trend-0').props.onKeyDown({ key: ' ', preventDefault() {} })
+  await renderer.flush()
+  assert.match(renderer.text('settings.section'), /-600 B/)
+  renderer.disposeFactory()
+})
+
+test('趋势折线图仅在至少两条历史时显示，最近最多展示 30 条历史与本次，下拉仍保留全部历史', async () => {
+  const system = {
+    name: 'DSH', bytes: 100000, allocated: 100000, files: 100, dirs: 10,
+    disk: { total: 500000, free: 300000, available: 250000 },
+    categories: completeSystemCategories({ store: 100000 }),
+    tree: { name: 'DSH', bytes: 100000, children: [{ name: '.pnpm-store', bytes: 100000, children: [] }] },
+  }
+  const latest = { scanId: 'trend-latest', scannedAt: '2026-12-21T02:00:00.000Z', eligibleBytes: 0, warnings: [], items: [], system }
+  const entry = {
+    scannedAt: '2026-12-21T01:00:00.000Z', bytes: 90000, allocated: 91000, eligibleBytes: 0, files: 90, dirs: 10,
+    categories: completeCategoryMap({ store: 90000 }), folders: { '.pnpm-store': 90000 }, categoriesComplete: true, foldersComplete: true,
+  }
+  const oneHistory = createCleanupRenderer({ history: { latest, history: [entry] } })
+  await openCleanupPage(oneHistory.renderer, false)
+  assert.ok(oneHistory.renderer.findByTestId('cleanup-history-compare'))
+  assert.equal(hasTestId(oneHistory.renderer, 'cleanup-history-baseline'), false)
+  assert.equal(hasTestId(oneHistory.renderer, 'cleanup-history-trend'), false)
+  assert.equal(hasTestId(oneHistory.renderer, 'cleanup-history-trend-detail'), false)
+  oneHistory.renderer.disposeFactory()
+
+  const manyHistory = Array.from({ length: 35 }, (_, index) => ({
+    ...entry,
+    scannedAt: new Date(Date.parse('2026-12-21T01:00:00.000Z') - index * 3600000).toISOString(),
+    bytes: 90000 - index * 100,
+  }))
+  const many = createCleanupRenderer({ history: { latest, history: manyHistory } })
+  await openCleanupPage(many.renderer, false)
+  assert.equal(many.renderer.findByTestId('cleanup-history-baseline').children.flat().length, 35)
+  const pointIds = many.renderer.findAllByTestIdPrefix('history-trend-')
+    .map(node => node.props?.['data-testid'])
+    .filter(id => /^history-trend-\d+$/.test(id))
+  assert.equal(pointIds.length, 30)
+  assert.ok(pointIds.includes('history-trend-0'))
+  assert.ok(pointIds.includes('history-trend-29'))
+  assert.equal(pointIds.includes('history-trend-30'), false)
+  assert.ok(many.renderer.findByTestId('history-trend-current'))
+  assert.equal(many.renderer.findByTestId('history-trend-current').props.onClick, undefined)
+  assert.ok(many.renderer.findByTestId('history-trend-svg').props.style.minWidth >= 720)
+  assert.equal(many.renderer.findByTestId('cleanup-history-trend-scroll').props.style.overflowX, 'auto')
+  const lastAxisGroup = many.renderer.findByTestId('history-trend-xaxis').children.flat().at(-1)
+  const lastAxisLabel = lastAxisGroup.children.at(-1)
+  assert.equal(lastAxisLabel.props.textAnchor, 'end')
+  assert.ok(lastAxisLabel.props.x <= 720 - 20, 'last date label stays inside the viewBox with right padding')
+  many.renderer.disposeFactory()
+})
+
+test('趋势折线图使用动态纵轴与清晰时间标注，支持悬停/聚焦详情和键盘切换，且不显示 +0%', async () => {
+  const baseline = {
+    scannedAt: '2026-12-21T01:00:00.000Z', bytes: 100000, allocated: 100000, eligibleBytes: 100, files: 100, dirs: 10,
+    categories: completeCategoryMap({ store: 100000 }), folders: { '.pnpm-store': 100000 },
+    categoriesComplete: true, foldersComplete: true,
+  }
+  const previous = { ...baseline, scannedAt: '2026-12-21T00:00:00.000Z', bytes: 99000 }
+  const latest = {
+    scanId: 'trend-scale', scannedAt: '2026-12-21T02:00:00.000Z', eligibleBytes: 100, warnings: [], items: [],
+    system: {
+      name: 'DSH', bytes: 100100, allocated: 100100, files: 100, dirs: 10,
+      disk: { total: 500000, free: 300000, available: 250000 },
+      categories: completeSystemCategories({ store: 100100 }),
+      tree: { name: 'DSH', bytes: 100100, children: [{ name: '.pnpm-store', bytes: 100100, children: [] }] },
+    },
+  }
+  const { renderer } = createCleanupRenderer({ history: { latest, history: [baseline, previous] } })
+  await openCleanupPage(renderer, false)
+  const deltaBytes = () => nodeText(renderer.findByTestId('history-delta-bytes'))
+  const detail = () => nodeText(renderer.findByTestId('cleanup-history-trend-detail'))
+  assert.match(deltaBytes(), /\+100 B/)
+  assert.doesNotMatch(deltaBytes(), /%/)
+  const yLabels = renderer.findByTestId('history-trend-yaxis').children.flat().map(nodeText)
+  assert.equal(yLabels.length, 3)
+  assert.equal(yLabels.includes('0 B'), false, 'small changes use a zoomed dynamic range')
+  const xAxis = nodeText(renderer.findByTestId('history-trend-xaxis'))
+  assert.match(xAxis, /\d{4}-\d{2}-\d{2}.*\d{2}:\d{2}.*本次/)
+  assert.match(renderer.findByTestId('history-trend-line').props.d, /^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/)
+  assert.match(detail(), /悬停.*Tab/)
+
+  renderer.findByTestId('history-trend-1').props.onMouseEnter()
+  await renderer.flush()
+  assert.match(detail(), /历史记录.*96\.68 KB/)
+  renderer.findByTestId('history-trend-1').props.onMouseLeave()
+  await renderer.flush()
+  assert.match(detail(), /Tab/)
+
+  renderer.findByTestId('history-trend-1').props.onFocus()
+  await renderer.flush()
+  assert.match(detail(), /历史记录/)
+  let prevented = false
+  renderer.findByTestId('history-trend-1').props.onKeyDown({ key: 'Enter', preventDefault() { prevented = true } })
+  await renderer.flush()
+  assert.equal(prevented, true)
+  assert.match(deltaBytes(), /\+1\.1 KB/)
+  assert.equal(renderer.findByTestId('history-trend-1').props['aria-pressed'], true)
+  renderer.findByTestId('history-trend-0').props.onKeyDown({ key: ' ', preventDefault() {} })
+  await renderer.flush()
+  assert.match(deltaBytes(), /\+100 B/)
+  assert.equal(renderer.findByTestId('history-trend-0').props['aria-pressed'], true)
+  assert.equal(renderer.findByTestId('history-trend-current').props.onClick, undefined)
+  renderer.disposeFactory()
+})
+
+test('趋势纵轴与节点容量在 1.40 GiB 附近相差 5 MiB 时仍可区分', async () => {
+  const gib = 1024 ** 3
+  const mib = 1024 ** 2
+  const baselineBytes = Math.round(1.4 * gib)
+  const currentBytes = baselineBytes + 5 * mib
+  const previous = {
+    scannedAt: '2026-12-21T00:00:00.000Z', bytes: baselineBytes - mib, allocated: baselineBytes - mib, eligibleBytes: 0, files: 100, dirs: 10,
+    categories: completeCategoryMap({ store: baselineBytes - mib }), folders: { '.pnpm-store': baselineBytes - mib },
+    categoriesComplete: true, foldersComplete: true,
+  }
+  const baseline = { ...previous, scannedAt: '2026-12-21T01:00:00.000Z', bytes: baselineBytes, allocated: baselineBytes,
+    categories: completeCategoryMap({ store: baselineBytes }), folders: { '.pnpm-store': baselineBytes } }
+  const latest = {
+    scanId: 'trend-precision', scannedAt: '2026-12-21T02:00:00.000Z', eligibleBytes: 0, warnings: [], items: [],
+    system: {
+      name: 'DSH', bytes: currentBytes, allocated: currentBytes, files: 100, dirs: 10,
+      disk: { total: 8 * gib, free: 4 * gib, available: 3 * gib },
+      categories: completeSystemCategories({ store: currentBytes }),
+      tree: { name: 'DSH', bytes: currentBytes, children: [{ name: '.pnpm-store', bytes: currentBytes, children: [] }] },
+    },
+  }
+  const { renderer } = createCleanupRenderer({ history: { latest, history: [baseline, previous] } })
+  await openCleanupPage(renderer, false)
+  const yLabels = renderer.findByTestId('history-trend-yaxis').children.flat().map(nodeText)
+  assert.equal(yLabels.length, 3)
+  assert.equal(new Set(yLabels).size, 3, 'all three Y ticks remain distinguishable near 1.40 GiB')
+  assert.equal(yLabels.includes('1.4 GB'), false)
+  const detail = () => nodeText(renderer.findByTestId('cleanup-history-trend-detail'))
+  renderer.findByTestId('history-trend-0').props.onMouseEnter()
+  await renderer.flush()
+  assert.match(detail(), /1\.400 GB/)
+  renderer.findByTestId('history-trend-0').props.onMouseLeave()
+  renderer.findByTestId('history-trend-1').props.onMouseEnter()
+  await renderer.flush()
+  assert.match(detail(), /1\.399 GB/)
+  assert.match(renderer.findByTestId('history-trend-current').props['aria-label'], /1\.405 GB/)
   renderer.disposeFactory()
 })
 

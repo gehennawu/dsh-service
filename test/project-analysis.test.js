@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, realpath, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, realpath, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import test from 'node:test'
-import { createCleanupRoutes } from '../cleanup-routes.js'
+import { createCleanupRoutes, nextScanTime } from '../cleanup-routes.js'
 import { createStrictContext } from './strict-context.js'
 
 const makeContext = () => createStrictContext({ services: { llm: undefined }, properties: { effect() {} } })
+
+test('1000 条历史达到 4 MiB 时精简旧目录明细，重启后仍保留全部摘要', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'history-limit-'))
+  t.after(async () => {
+    assert.equal(await realpath(home), home)
+    assert.ok(home.startsWith(join(tmpdir(), 'history-limit-')))
+    await rm(home, { recursive: true })
+  })
+  const file = join(home, 'dsh-service-space-history.json')
+  const settings = { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 1000 }
+  const folders = Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['a'.repeat(194) + i, 1]))
+  const history = Array.from({ length: 1000 }, (_, i) => ({ scannedAt: new Date(1700000000000 - i * 60000).toISOString(), bytes: 20, folders, foldersComplete: true }))
+  await writeFile(file, JSON.stringify({ version: 1, history, settings }))
+  const routes = () => createCleanupRoutes({ ctx: makeContext(), dshHome: home, rpcFailure: e => ({ ok: false, error: e.message }) })
+  assert.equal((await routes()['cleanup-settings-save'].handle(settings)).ok, true)
+  assert.ok((await stat(file)).size <= 4194304)
+  const saved = (await routes()['cleanup-history'].handle()).value.history
+  assert.equal(saved.length, 1000)
+  assert.equal(saved[0].foldersComplete, true)
+  assert.equal(saved.at(-1).foldersComplete, false)
+  assert.equal(saved.at(-1).bytes, 20)
+})
 
 test('系统空间解读只外发脱敏汇总，并按当前可清理白名单严格过滤推荐 ID', async () => {
   let seenPrompt
@@ -114,11 +136,12 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
 
   const routes1 = makeRoutes()
   // 初次为空
-  assert.deepEqual((await routes1['cleanup-history'].handle()).value, { latest: null, history: [] })
+  assert.deepEqual((await routes1['cleanup-history'].handle()).value, { latest: null, history: [], estimate: null, nextAt: null, settings: { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 } })
   // 第 1 次手动扫描：保存 latest，暂无历史
   const s1 = (await routes1['cleanup-scan'].handle()).value
   assert.equal(s1.scannedAt, '2026-12-21T01:00:00.000Z')
   assert.deepEqual(s1.history, [])
+  assert.ok(s1.estimate.entryBytes > 0)
 
   // 模拟宿主重启后的新实例：cleanup-history 默认返回最近一次扫描，不调用 scan()
   const routes2 = makeRoutes()
@@ -133,6 +156,7 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   const s2 = (await routes2['cleanup-scan'].handle()).value
   assert.equal(s2.scannedAt, '2026-12-21T02:00:00.000Z')
   assert.equal(s2.history.length, 1)
+  assert.equal(s2.estimate.entryBytes, Buffer.byteLength(JSON.stringify(s2.history[0])) + 1)
   assert.equal(s2.history[0].scannedAt, '2026-12-21T01:00:00.000Z')
   assert.equal(s2.history[0].bytes, 1500)
   assert.equal(s2.history[0].eligibleBytes, 600)
@@ -212,4 +236,86 @@ test('冷启动并发读取、扫描和清理顺序一致，归档保留临时�
   assert.equal(saved.history[1].categories.temp, 16)
   assert.equal(saved.history[1].folders.dir15, 1)
   assert.equal(saved.history[1].foldersComplete, true)
+})
+
+test('定时扫描默认关闭，严格校验、重启恢复、间隔调度、历史保留及销毁', async t => {
+  const now = Date.parse('2026-12-22T00:00:00Z')
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const home = await mkdtemp(join(tmpdir(), 'scan-settings-'))
+  t.after(async () => {
+    assert.equal(await realpath(home), home)
+    assert.ok(home.startsWith(join(tmpdir(), 'scan-settings-')))
+    await rm(home, { recursive: true })
+  })
+  const timers = new Set()
+  let scans = 0, dispose
+  const start = () => createCleanupRoutes({
+    ctx: createStrictContext({
+      services: { timer: { timeout(callback, delay) {
+        const task = { callback, delay }
+        timers.add(task)
+        return () => timers.delete(task)
+      } } },
+      properties: { effect(fn) { dispose = fn() } },
+    }),
+    dshHome: home, rpcFailure: e => ({ ok: false, error: e.message }),
+    spaceCleanup: { async scan() {
+      const age = [72, 12, 6, 2][scans++]
+      return { scannedAt: new Date(Date.now() - age * 3600000).toISOString(), system: { bytes: scans, categories: [] }, items: [] }
+    } },
+  })
+  const routes = start()
+  const save = routes['cleanup-settings-save'].handle
+  const settings = (await routes['cleanup-history'].handle()).value.settings
+  assert.equal(timers.size, 0)
+  for (const patch of [{ enabled: 1 }, { intervalHours: 0 }, { retentionMode: 'week' }, { retentionValue: 1001 }, { retentionValue: 1.5 }, { retentionMode: 'days', retentionValue: 366 }]) {
+    assert.equal((await save({ ...settings, ...patch })).error, 'bad-payload')
+  }
+  for (const intervalMinutes of [14, 43201, '45', 15.1]) assert.equal((await save({ ...settings, intervalMinutes })).error, 'bad-payload')
+  const on = { ...settings, enabled: true, intervalHours: 6, retentionValue: 1000, startAt: now + 2 * 3600000 }
+  assert.equal((await save(on)).ok, true)
+  assert.equal(scans, 0)
+  const [old] = timers
+  assert.equal(old.delay, 2 * 3600000)
+  t.mock.timers.tick(old.delay + 1234)
+  await old.callback()
+  assert.equal([...timers][0].delay, 6 * 3600000 - 1234)
+  assert.equal(scans, 1)
+  assert.equal(timers.size, 1)
+  dispose()
+  assert.equal(timers.size, 0)
+  const restored = start()
+  const read = restored['cleanup-history'].handle
+  assert.deepEqual((await read()).value.settings, on)
+  assert.equal(timers.size, 1)
+  await old.callback()
+  assert.equal(scans, 1)
+  for (let i = 0; i < 3; i++) {
+    const [task] = timers
+    t.mock.timers.tick(task.delay)
+    await task.callback()
+  }
+  assert.equal((await read()).value.history.length, 3)
+  const update = restored['cleanup-settings-save'].handle
+  const days = await update({ ...on, retentionMode: 'days', retentionValue: 1 })
+  assert.deepEqual(days.value.history.map(entry => entry.bytes), [3, 2])
+  const [last] = timers
+  const off = await update({ ...settings, retentionValue: 1 })
+  assert.deepEqual(off.value.history.map(entry => entry.bytes), [3])
+  assert.equal(timers.size, 0)
+  await last.callback()
+  assert.equal(scans, 4)
+  dispose()
+  const final = (await start()['cleanup-history'].handle()).value
+  assert.equal(final.latest.system.bytes, 4)
+  assert.equal(final.history.length, 1)
+  assert.equal(timers.size, 0)
+  dispose()
+})
+
+test('固定起点：重启跳过错过的计划，45 分钟间隔不累积耗时', () => {
+  const startAt = Date.parse('2026-12-22T08:00:00+08:00')
+  const settings = { startAt, intervalHours: 0.75 }
+  assert.equal(nextScanTime(settings, startAt - 1), startAt)
+  assert.equal(nextScanTime(settings, startAt + 47 * 60000), startAt + 90 * 60000)
 })

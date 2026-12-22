@@ -12,9 +12,43 @@ const LOW_RISK_IDS = new Set(['modelsdev-cache', 'market-catalog-served', 'marke
 const SUGGESTION_LEVELS = new Set(['low', 'review', 'keep'])
 const SAFE_EXT_RE = /^\.[a-z0-9_-]{1,16}$/i
 const HISTORY_FILE_NAME = 'dsh-service-space-history.json'
-const HISTORY_MAX_ENTRIES = 30
+const HISTORY_MAX_ENTRIES = 1000
+const DEFAULT_SETTINGS = Object.freeze({ enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 })
+const HOUR = 3600000
+
+function parseSettings(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const { enabled, intervalHours, retentionMode, retentionValue, startAt } = input
+  const minutes = input.intervalMinutes ?? (typeof intervalHours === 'number' ? intervalHours * 60 : NaN)
+  if (typeof enabled !== 'boolean' || !Number.isInteger(minutes) || minutes < 15 || minutes > 43200) return null
+  if (startAt != null && (!Number.isSafeInteger(startAt) || startAt <= 0 || startAt > 8640000000000000)) return null
+  if (!['count', 'days'].includes(retentionMode) || !Number.isInteger(retentionValue)
+    || retentionValue < 1 || retentionValue > (retentionMode === 'count' ? HISTORY_MAX_ENTRIES : 365)) return null
+  return { enabled, intervalHours: minutes / 60, retentionMode, retentionValue, ...(startAt != null ? { startAt } : {}) }
+}
+
+// 以首次计划时间为锚点；跳过已经错过的周期，不把扫描耗时累加到下一次。
+export function nextScanTime(settings, now) {
+  const period = Math.round(settings.intervalHours * HOUR)
+  const start = settings.startAt ?? now + period
+  return start > now ? start : start + (Math.floor((now - start) / period) + 1) * period
+}
+
+function retain(entries, settings) {
+  if (settings.retentionMode === 'count') return entries.slice(0, settings.retentionValue)
+  const cutoff = Date.now() - settings.retentionValue * 24 * HOUR
+  return entries.filter(entry => Date.parse(entry.scannedAt) >= cutoff).slice(0, HISTORY_MAX_ENTRIES)
+}
 const HISTORY_MAX_FOLDERS = 200
 const HISTORY_MAX_FILE_BYTES = 4 * 1024 * 1024
+
+function historyEstimate(store) {
+  const samples = store.history.length ? store.history : [summarizeScan(store.latest)].filter(Boolean)
+  if (!samples.length) return null
+  const baseBytes = Buffer.byteLength(JSON.stringify({ version: 1, ...store, history: [] }))
+  const entryBytes = (Buffer.byteLength(JSON.stringify(samples)) - 1) / samples.length
+  return { baseBytes, entryBytes, maxBytes: HISTORY_MAX_FILE_BYTES }
+}
 
 const baseId = (id) => String(id).replace(/:\d+$/, '')
 const cleanText = (value, maxLen) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, maxLen) : ''
@@ -157,7 +191,8 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
   let writes = Promise.resolve()
   let pendingScan
   let committing = false
-  let store = { latest: null, history: [] }
+  let store = { latest: null, history: [], settings: DEFAULT_SETTINGS }
+  let disposed = false, generation = 0, cancelTimer, nextAt = null
   const historyFile = typeof dshHome === 'string' && dshHome !== '' ? join(dshHome, HISTORY_FILE_NAME) : null
 
   const ensureStoreLoaded = () => loading ??= loadStore()
@@ -188,42 +223,140 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
             system: parsed.latest.system ?? null,
           }
         : null
-      store = { latest, history }
+      const settings = parseSettings(parsed.settings) ?? DEFAULT_SETTINGS
+      store = { latest, history: retain(history, settings), settings }
     } catch { /* 缺失或损坏时视为空历史 */ }
     return store
   }
 
-  async function saveStore() {
-    if (!historyFile || !dshHome) return
+  async function saveStore(next = store) {
+    if (!historyFile || !dshHome || disposed) return false
     try {
       const resolvedHome = resolve(dshHome)
-      if (await realpath(resolvedHome) !== resolvedHome) return
-      const payload = JSON.stringify({ version: 1, latest: store.latest, history: store.history })
-      if (Buffer.byteLength(payload, 'utf8') > HISTORY_MAX_FILE_BYTES) return
+      if (await realpath(resolvedHome) !== resolvedHome) return false
+      const persisted = { version: 1, ...next }
+      let payload = JSON.stringify(persisted)
+      // 超大目录树优先让出空间，不丢设置，也不把裁剪后的目录当作完整基线。
+      if (Buffer.byteLength(payload) > HISTORY_MAX_FILE_BYTES && next.latest?.system) {
+        const system = next.latest.system
+        persisted.latest = { ...next.latest, system: { ...system, largest: [], treeTrimmed: true,
+          tree: { ...system.tree, children: (system.tree?.children ?? []).map(child => ({ ...child, children: [] })) } } }
+        payload = JSON.stringify(persisted)
+      }
+      // 极多一级目录时优先省略最老摘要的目录明细，保留时间、总量与分类。
+      let excess = Buffer.byteLength(payload) - HISTORY_MAX_FILE_BYTES
+      if (excess > 0) {
+        persisted.history = [...next.history]
+        for (let i = persisted.history.length - 1; i >= 0 && excess > 0; i--) {
+          const entry = persisted.history[i]
+          const compact = { ...entry, folders: {}, foldersComplete: false }
+          excess -= Buffer.byteLength(JSON.stringify(entry)) - Buffer.byteLength(JSON.stringify(compact))
+          persisted.history[i] = compact
+        }
+        payload = JSON.stringify(persisted)
+        if (Buffer.byteLength(payload) > HISTORY_MAX_FILE_BYTES) return false
+      }
       const tmp = historyFile + '.' + randomUUID()
       try {
         await writeFile(tmp, payload, { flag: 'wx', mode: 0o600 })
+        if (disposed) throw new Error('disposed')
         await rename(tmp, historyFile)
+        next.history = persisted.history
+        return true
       } catch {
         await unlink(tmp).catch(() => {})
+        return false
       }
-    } catch { /* 历史持久化失败不得阻断扫描或清理主流程 */ }
+    } catch { return false }
   }
 
   function pushHistory(record) {
     const entry = summarizeScan(record)
     if (!entry) return false
     const filtered = store.history.filter(existing => existing.scannedAt !== entry.scannedAt)
-    store.history = [entry, ...filtered].slice(0, HISTORY_MAX_ENTRIES)
+    store.history = retain([entry, ...filtered], store.settings)
     return true
   }
 
   const invalidate = () => { snapshot = undefined; active?.abort() }
-  ctx?.effect(() => () => { invalidate(); active?.abort() }, 'dsh-service cleanup analysis')
+  function armTimer() {
+    const own = ++generation
+    cancelTimer?.()
+    cancelTimer = undefined
+    nextAt = null
+    if (disposed || !store.settings.enabled) return
+    const now = Date.now()
+    nextAt = nextScanTime(store.settings, now)
+    const due = nextAt
+    const tick = async () => {
+      if (disposed || own !== generation) return
+      if (Date.now() < due) return schedule()
+      try {
+        if (!active && !committing && !pendingScan) await scan(own)
+      } finally {
+        if (!disposed && own === generation) armTimer()
+      }
+    }
+    function schedule() {
+      // 分段等待，避免 Node 定时器超过 32 位上限时立即触发。
+      const delay = Math.min(24 * HOUR, Math.max(1, due - Date.now()))
+      const timer = ctx?.get('timer')
+      if (timer?.timeout) cancelTimer = timer.timeout(tick, delay)
+      else {
+        const handle = setTimeout(tick, delay)
+        handle.unref()
+        cancelTimer = () => clearTimeout(handle)
+      }
+    }
+    schedule()
+  }
+  ctx?.effect(() => {
+    void ensureStoreLoaded().then(armTimer)
+    return () => { disposed = true; cancelTimer?.(); invalidate() }
+  }, 'dsh-service cleanup analysis and scan schedule')
   const failure = (kind = 'model') => rpcFailure(new Error(kind))
   const status = log => ({ ...log, seconds: Math.floor(((log.ended ?? Date.now()) - log.started) / 1000) })
 
+  const visibleHistory = () => retain(store.history, store.settings).filter(entry => entry.scannedAt !== store.latest?.scannedAt)
+
+  function scan(scheduledGeneration) {
+    if (pendingScan) return pendingScan
+    const request = serialize(async () => {
+      if (disposed || (scheduledGeneration !== undefined && (scheduledGeneration !== generation || active))) return failure('stale')
+      const value = await spaceCleanup.scan()
+      if (disposed || (scheduledGeneration !== undefined && (scheduledGeneration !== generation || active || !value.system))) return failure('stale')
+      if (store.latest) pushHistory(store.latest)
+      invalidate()
+      snapshot = buildSnapshot(value)
+      store.latest = {
+        scannedAt: value.scannedAt || new Date().toISOString(),
+        items: Array.isArray(value.items) ? value.items : [],
+        warnings: Array.isArray(value.warnings) ? value.warnings : [],
+        plugins: value.plugins ?? null,
+        system: value.system ?? null,
+      }
+      store.history = visibleHistory()
+      await saveStore()
+      return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history: store.history, estimate: historyEstimate(store) } }
+    }).finally(() => { if (pendingScan === request) pendingScan = undefined })
+    pendingScan = request
+    return request
+  }
+
   return {
+    'cleanup-settings-save': { audit: true, handle: payload => serialize(async () => {
+      const settings = parseSettings(payload)
+      if (!settings) return failure('bad-payload')
+      if (settings.enabled && settings.startAt === undefined) {
+        settings.startAt = payload.startAt !== null && store.settings.enabled && store.settings.intervalHours === settings.intervalHours && store.settings.startAt
+          ? store.settings.startAt : nextScanTime(settings, Date.now())
+      }
+      const next = { ...store, settings, history: retain(visibleHistory(), settings) }
+      if (!await saveStore(next)) return failure('cleanup-settings-write')
+      store = next
+      armTimer()
+      return { ok: true, value: { settings, history: store.history, nextAt, estimate: historyEstimate(store) } }
+    }) },
     'cleanup-history': { handle: async () => {
       try {
         await writes
@@ -235,8 +368,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           }
           latest = { ...store.latest, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id }
         }
-        const history = store.history.filter(entry => !latest || entry.scannedAt !== latest.scannedAt)
-        return { ok: true, value: { latest, history } }
+        return { ok: true, value: { latest, history: visibleHistory(), settings: store.settings, nextAt, estimate: historyEstimate(store) } }
       } catch (error) {
         return rpcFailure(error)
       }
@@ -333,31 +465,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
         return fail(failureKind(error))
       } finally { log.ended = Date.now(); active = undefined }
     } },
-    'cleanup-scan': { handle: () => {
-      if (pendingScan) return pendingScan
-      const request = serialize(async () => {
-        // 手动扫描前先自动归档上一次扫描记录到历史列表
-        if (store.latest) {
-          pushHistory(store.latest)
-          await saveStore()
-        }
-        const value = await spaceCleanup.scan()
-        invalidate()
-        snapshot = buildSnapshot(value)
-        store.latest = {
-          scannedAt: value.scannedAt || new Date().toISOString(),
-          items: Array.isArray(value.items) ? value.items : [],
-          warnings: Array.isArray(value.warnings) ? value.warnings : [],
-          plugins: value.plugins ?? null,
-          system: value.system ?? null,
-        }
-        await saveStore()
-        const history = store.history.filter(entry => entry.scannedAt !== store.latest.scannedAt)
-        return { ok: true, value: { ...value, eligibleBytes: calcEligibleBytes(store.latest.items), scanId: snapshot.id, history } }
-      }).finally(() => { if (pendingScan === request) pendingScan = undefined })
-      pendingScan = request
-      return request
-    } },
+    'cleanup-scan': { handle: () => scan() },
     'cleanup-plan': { audit: true, handle: async (payload) => {
       try {
         return { ok: true, value: await spaceCleanup.plan(payload) }
@@ -378,7 +486,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, li
           store.latest = null
           await saveStore()
         }
-        return { ok: true, value }
+        return { ok: true, value: { ...value, estimate: historyEstimate(store) } }
       }).finally(() => { committing = false })
     } },
   }

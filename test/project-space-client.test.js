@@ -245,7 +245,7 @@ test('folder picker is lazy, starts manually, polls once and renders report', as
   assert.equal(harness.findByTestId('project-types-section'), undefined)
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
   assert.match(harness.text, /实际分配.*1\.2 KB/)
-  assert.match(harness.text, /已识别 2 个重复项/)
+  assert.match(harness.text, /已排除 2 次硬链接重复计量/)
   assert.match(harness.text, /部分目录未统计/)
   assert.match(harness.text, /项目依赖/)
   assert.ok(harness.findByTestId('project-treemap-item-src'))
