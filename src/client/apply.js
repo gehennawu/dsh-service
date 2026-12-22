@@ -3152,7 +3152,8 @@
         const [overviewOpen, setOverviewOpen] = useState(true)
         const [projectFilter, setProjectFilter] = useState('')
         const [monthFilter, setMonthFilter] = useState('')
-        const clearOverviewFilters = () => { setProjectFilter(''); setMonthFilter('') }
+        const [expandedYear, setExpandedYear] = useState(null)
+        const clearOverviewFilters = () => { setProjectFilter(''); setMonthFilter(''); setExpandedYear(null) }
         const [sort, setSort] = useState('createdDesc')      // createdDesc | createdAsc | title | project
         // v1.4.x：按项目分区默认折叠——展开集合按项目路径记忆于组件 state（切换筛选/排序保留，
         // 面板重开回默认折叠；初始恒空 = 全折叠）。
@@ -4489,22 +4490,39 @@
           }
           const now = new Date()
           const months = []
+          const years = new Map()
           for (let index = SESSIONS_MONTH_WINDOW - 1; index >= 0; index -= 1) {
             const cursor = new Date(now.getFullYear(), now.getMonth() - index, 1)
             months.push({ key: cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0'), count: 0 })
           }
-          let earlier = 0
           for (const item of items) {
             const key = sessionMonthKey(item.createdAt)
             const bucket = months.find((month) => month.key === key)
-            if (bucket !== undefined) bucket.count += 1
-            else if (key !== '') earlier += 1
+            if (bucket !== undefined) { bucket.count += 1; continue }
+            if (key === '') continue
+            // 窗口之外按年聚合：每年一根柱（点击下钻该年按月），取代旧「更早」单桶。
+            const year = Number(key.slice(0, 4))
+            const monthInYear = Number(key.slice(5, 7))
+            let entry = years.get(year)
+            if (entry === undefined) { entry = { year, count: 0, peak: 0, months: new Map() }; years.set(year, entry) }
+            entry.count += 1
+            entry.months.set(monthInYear, (entry.months.get(monthInYear) || 0) + 1)
           }
-          if (earlier > 0) months.unshift({ key: 'earlier', count: earlier })
+          const yearBars = [...years.values()].sort((a, b) => a.year - b.year).map((entry) => {
+            let peak = 0
+            for (const count of entry.months.values()) peak = Math.max(peak, count)
+            entry.peak = peak
+            return {
+              year: entry.year,
+              count: entry.count,
+              peak,
+              months: [...entry.months.entries()].sort((a, b) => a[0] - b[0]).map(([month, count]) => ({ key: entry.year + '-' + String(month).padStart(2, '0'), count })),
+            }
+          })
           const projects = [...projectCounts.entries()]
             .map(([name, count]) => ({ name, count }))
             .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-          return { total: items.length, live, archived, subagents, loadedBytes, missingBytes, projects, months }
+          return { total: items.length, live, archived, subagents, loadedBytes, missingBytes, projects, months: months.filter((month) => month.count > 0), years: yearBars }
         })()
         // 圆环分段：数量前 8 + 「其他」聚合（其他不可点击——它不是单一项目）。
         const overviewDonutSegments = (() => {
@@ -4523,7 +4541,7 @@
         const overviewFilterKey = (segment) => segment.key === '' ? SESSIONS_NO_CWD_FILTER : segment.key
         const overviewChips = []
         if (projectFilter !== '') overviewChips.push({ kind: 'project', label: translate('sessions.overview.chipProject', { name: projectFilter === SESSIONS_NO_CWD_FILTER ? translate('sessions.projectGroup.noCwd') : projectFilter }), clear: () => setProjectFilter('') })
-        if (monthFilter !== '') overviewChips.push({ kind: 'month', label: translate('sessions.overview.chipMonth', { month: monthFilter === 'earlier' ? translate('sessions.overview.earlier') : monthFilter }), clear: () => setMonthFilter('') })
+        if (monthFilter !== '') overviewChips.push({ kind: 'month', label: translate('sessions.overview.chipMonth', { month: monthFilter }), clear: () => setMonthFilter('') })
         const renderSessionsOverview = () => {
           if (overviewData === null) return null
           const metricLabelStyle = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' }
@@ -4545,7 +4563,28 @@
             donutOffset += length
             return node
           })
-          const monthMax = overviewData.months.reduce((max, month) => Math.max(max, month.count), 0)
+          // 下钻态：expandedYear 必须仍存在于当前数据（切 scope/刷新后年份可能消失，此时视为未下钻）。
+          const drilledYear = expandedYear !== null && overviewData.years.some((entry) => entry.year === expandedYear) ? expandedYear : null
+          const drilledMonths = drilledYear !== null ? (overviewData.years.find((entry) => entry.year === drilledYear)?.months ?? []) : []
+          // 柱高同尺度归一：窗口月柱与年度柱共用一个 max（年度柱取该年最大单月，总量在计数标签/title 里），
+          // 避免「年总量 ≈ 12×月量」把月柱压成矮桩。
+          const barScale = drilledYear !== null
+            ? drilledMonths.reduce((max, month) => Math.max(max, month.count), 0)
+            : overviewData.years.reduce((max, year) => Math.max(max, year.peak), overviewData.months.reduce((max, month) => Math.max(max, month.count), 0))
+          const overviewBar = (testId, label, count, peakValue, title, onClick, pressed, boldLabel) => {
+            const height = barScale > 0 && peakValue > 0 ? Math.round(10 + 54 * (peakValue / barScale)) : 3
+            return React.createElement('button', {
+              type: 'button',
+              'data-testid': testId,
+              'aria-pressed': String(pressed),
+              title,
+              onClick,
+              style: { flex: '1 1 0', minWidth: '26px', maxWidth: '64px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', padding: '4px 4px 2px', border: 0, background: 'transparent', cursor: 'pointer', borderRadius: '6px', font: 'inherit' },
+            },
+              React.createElement('span', { style: { fontSize: '10.5px', color: pressed ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(count)),
+              React.createElement('span', { style: { display: 'block', width: '60%', maxWidth: '24px', height: height + 'px', borderRadius: '4px 4px 2px 2px', background: pressed ? 'var(--dsh-svc-brand)' : 'rgba(79, 140, 255, 0.45)', transition: 'height 140ms ease, background 140ms ease' } }),
+              React.createElement('span', { style: { fontSize: '10px', fontWeight: boldLabel ? 650 : 400, color: pressed ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' } }, label))
+          }
           const overviewTitleNode = React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: overviewOpen ? '8px' : '0' } },
             React.createElement('span', { style: { fontSize: '13px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('sessions.overview.title')),
             overviewOpen ? React.createElement('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('sessions.overview.hint')) : null,
@@ -4604,23 +4643,14 @@
                       : React.createElement('div', { key: 'legend-' + segment.key, style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', padding: '3px 8px', borderRadius: '6px', color: 'var(--dsw-alias-label-secondary)' } }, legendChildren)
                   })))),
             React.createElement('div', { 'data-testid': 'sessions-overview-months', style: { flex: '1 1 240px', minWidth: 0 } },
-              React.createElement('p', { style: { ...hint, margin: '0 0 6px' } }, translate('sessions.overview.months')),
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 6px' } },
+                React.createElement('p', { style: { ...hint, margin: 0 } }, drilledYear !== null ? translate('sessions.overview.yearTitle', { year: drilledYear }) : translate('sessions.overview.months')),
+                drilledYear !== null ? React.createElement('button', { type: 'button', 'data-testid': 'sessions-overview-back', onClick: () => setExpandedYear(null), style: { ...chipButton, fontSize: '11px', padding: '1px 8px', borderRadius: '999px', color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.overview.back')) : null),
               React.createElement('div', { style: { display: 'flex', alignItems: 'flex-end', gap: '6px', overflowX: 'auto', paddingBottom: '2px' } },
-                overviewData.months.map((month) => {
+                ...(drilledYear === null ? overviewData.years.map((year) => overviewBar('sessions-overview-year-' + year.year, String(year.year), year.count, year.peak, translate('sessions.overview.expandYear', { year: year.year }) + ' · ' + year.count, () => setExpandedYear(year.year), false, true)) : []),
+                ...(drilledYear !== null ? drilledMonths : overviewData.months).map((month) => {
                   const active = monthFilter === month.key
-                  const height = monthMax > 0 && month.count > 0 ? Math.round(10 + 54 * (month.count / monthMax)) : 3
-                  return React.createElement('button', {
-                    key: month.key,
-                    type: 'button',
-                    'data-testid': 'sessions-overview-month-' + month.key,
-                    'aria-pressed': String(active),
-                    title: (month.key === 'earlier' ? translate('sessions.overview.earlier') : month.key) + ': ' + month.count,
-                    onClick: () => setMonthFilter(active ? '' : month.key),
-                    style: { flex: '0 0 auto', minWidth: '32px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', padding: '4px 4px 2px', border: 0, background: 'transparent', cursor: 'pointer', borderRadius: '6px' },
-                  },
-                    React.createElement('span', { style: { fontSize: '10.5px', color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(month.count)),
-                    React.createElement('span', { style: { display: 'block', width: '22px', height: height + 'px', borderRadius: '4px 4px 2px 2px', background: active ? 'var(--dsh-svc-brand)' : 'rgba(79, 140, 255, 0.45)', transition: 'height 140ms ease, background 140ms ease' } }),
-                    React.createElement('span', { style: { fontSize: '10px', color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' } }, month.key === 'earlier' ? translate('sessions.overview.earlier') : month.key))
+                  return overviewBar('sessions-overview-month-' + month.key, month.key, month.count, month.count, month.key + ': ' + month.count, () => setMonthFilter(active ? '' : month.key), active, false)
                 }))))
           return React.createElement('div', { 'data-testid': 'sessions-overview', style: { margin: '0 0 10px', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-3)' } },
             overviewTitleNode,

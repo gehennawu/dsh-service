@@ -12967,10 +12967,13 @@ test('session manager overview charts filter the list and prune batch selections
   const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15, 12).getTime()
   const thisKey = monthKeyOf(thisMonth)
   const prevKey = monthKeyOf(prevMonth)
+  const threeAgo = new Date(now.getFullYear(), now.getMonth() - 3, 15, 12).getTime()
+  const gapKey = monthKeyOf(new Date(now.getFullYear(), now.getMonth() - 2, 15, 12).getTime())
   const overviewItems = [
     { id: 'ov-live', title: 'Overview live', cwd: '/p1', createdAt: thisMonth, live: true, persisted: true, archived: false, subagent: false },
     { id: 'ov-arch', title: 'Overview archived', cwd: '/p1', createdAt: prevMonth, live: false, persisted: true, archived: true, subagent: false },
     { id: 'ov-sub', title: 'Overview subagent', cwd: '/p2', createdAt: prevMonth, live: false, persisted: true, archived: false, subagent: true },
+    { id: 'ov-gap', title: 'Overview gap', cwd: '/p3', createdAt: threeAgo, live: false, persisted: true, archived: false, subagent: false },
     { id: 'ov-old', title: 'Overview old', cwd: '/p3', createdAt: 3000, live: false, persisted: true, archived: false, subagent: false },
   ]
   const overviewValue = { available: true, items: overviewItems, archivedIds: ['ov-arch'], deleted: [] }
@@ -12981,7 +12984,7 @@ test('session manager overview charts filter the list and prune batch selections
       if (scope === 'deleted') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
       return { ok: true, value: overviewValue }
     },
-    'sessions-bytes': () => ({ ok: true, value: { bytes: { 'ov-live': 1024, 'ov-arch': 2048, 'ov-sub': 512, 'ov-old': 256 } } }),
+    'sessions-bytes': () => ({ ok: true, value: { bytes: { 'ov-live': 1024, 'ov-arch': 2048, 'ov-sub': 512, 'ov-gap': 256, 'ov-old': 256 } } }),
   }))
   const rowIds = () => renderer.findAllByTestIdPrefix('sessions-row-').filter((node) => !/^sessions-row-(view|export|archive|unarchive|delete|clear)-/.test(node.props['data-testid'])).map((node) => node.props['data-testid'])
   const metricText = (testId) => {
@@ -13003,19 +13006,31 @@ test('session manager overview charts filter the list and prune batch selections
   // 切「全部」：指标五格 = facet 全量聚合（不受任何筛选影响）
   await renderer.findByTestId('sessions-filter-all').props.onClick()
   await renderer.flush()
-  assert.equal(metricText('sessions-overview-metric-total'), '4')
+  assert.equal(metricText('sessions-overview-metric-total'), '5')
   assert.equal(metricText('sessions-overview-metric-active'), '1')
   assert.equal(metricText('sessions-overview-metric-archived'), '1')
   assert.equal(metricText('sessions-overview-metric-subagent'), '1')
-  assert.equal(metricText('sessions-overview-metric-bytes'), '3.8 KB')
+  assert.equal(metricText('sessions-overview-metric-bytes'), '4.0 KB')
 
-  // 圆环分段 + 图例 + 月份柱（12 个月窗口 + 更早桶）都在场
+  // 圆环分段 + 图例 + 月份柱（跳零：窗口内的零月份不出柱）+ 年度柱（窗口前每年一根）都在场
   assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p1'), undefined)
   assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p2'), undefined)
   assert.notEqual(renderer.findByTestId('sessions-overview-donut-segment-/p3'), undefined)
   assert.notEqual(renderer.findByTestId('sessions-overview-month-' + thisKey), undefined)
   assert.notEqual(renderer.findByTestId('sessions-overview-month-' + prevKey), undefined)
-  assert.notEqual(renderer.findByTestId('sessions-overview-month-earlier'), undefined)
+  assert.equal(renderer.hasTest('sessions-overview-month-' + gapKey), false, 'zero months inside the window are skipped')
+  assert.notEqual(renderer.findByTestId('sessions-overview-year-1970'), undefined)
+  assert.equal(renderer.findByTestId('sessions-overview-month-' + thisKey).props.style.flex, '1 1 0', 'bars flex to fill the container instead of scrolling')
+
+  // 年度柱下钻：点 1970 → 该年月份（跳零）+ 返回钮；返回后年度柱恢复
+  await renderer.findByTestId('sessions-overview-year-1970').props.onClick()
+  await renderer.flush()
+  assert.notEqual(renderer.findByTestId('sessions-overview-month-1970-01'), undefined)
+  assert.notEqual(renderer.findByTestId('sessions-overview-back'), undefined)
+  assert.equal(renderer.hasTest('sessions-overview-year-1970'), false, 'year bars give way to the drilled year months')
+  await renderer.findByTestId('sessions-overview-back').props.onClick()
+  await renderer.flush()
+  assert.notEqual(renderer.findByTestId('sessions-overview-year-1970'), undefined)
 
   // 点圆环分段：列表只剩该项目行，项目 chip 出现
   await renderer.findByTestId('sessions-overview-donut-segment-/p1').props.onClick()
@@ -13038,7 +13053,7 @@ test('session manager overview charts filter the list and prune batch selections
   assert.deepEqual(rowIds(), ['sessions-row-ov-sub'])
   await renderer.findByTestId('sessions-overview-legend-/p2').props.onClick()
   await renderer.flush()
-  assert.equal(rowIds().length, 4)
+  assert.equal(rowIds().length, 5)
 
   // chip × 清除对应筛选；「清除图表筛选」一键全清
   await renderer.findByTestId('sessions-overview-donut-segment-/p1').props.onClick()
@@ -13051,7 +13066,7 @@ test('session manager overview charts filter the list and prune batch selections
   assert.notEqual(renderer.findByTestId('sessions-overview-chip-month'), undefined)
   await renderer.findByTestId('sessions-overview-chip-clear').props.onClick()
   await renderer.flush()
-  assert.equal(rowIds().length, 4)
+  assert.equal(rowIds().length, 5)
   assert.equal(renderer.hasTest('sessions-overview-chips'), false, 'chip row disappears when no chart filter is active')
 
   // 折叠：图表与指标都收起，再展开恢复
