@@ -122,6 +122,7 @@ const DEFAULT_FEATURE_SETTINGS = Object.freeze({
   modelUsage: true,
   quotaLookup: true,
   backupMaintenance: true,
+  spaceCleanup: true,
   taskNotifications: true,
   healthz: true,
   skillManager: true,
@@ -7336,8 +7337,20 @@ function apply(ctx, featureConfig) {
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
-    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome, listSkillModels: listSubagentModels, collectLlmText,
-      coordinator: scanCoordinator, hostBusy: () => backupQueueSize > 0 || collectActiveWork(ctx).hasActive }),
+    createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
+      coordinator: scanCoordinator, hostBusy: () => backupQueueSize > 0 || collectActiveWork(ctx).hasActive,
+      isEnabled: () => featureEnabled('spaceCleanup'),
+      subscribeEnabled: (listener) => {
+        let last = featureEnabled('spaceCleanup')
+        const onChange = () => {
+          const enabled = featureEnabled('spaceCleanup')
+          if (enabled === last) return
+          last = enabled
+          listener()
+        }
+        featureSettingsListeners.add(onChange)
+        return () => featureSettingsListeners.delete(onChange)
+      } }),
     createModelConfigRoutes({
       ctx,
       loadPiCatalog: loadPiAiCatalog,

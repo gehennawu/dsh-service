@@ -1,5 +1,5 @@
 // 客户端半分片：空间清理页（维护子页）。统一目标下拉选择（系统空间 / 项目目录）+ 单一「开始扫描」入口；
-// 只读扫描 → 可选 AI 空间解读 → 用户逐条勾选（零默认）→ 预览后果 → 两段式确认 → 提交。
+// 只读扫描 → 用户逐条勾选（零默认）→ 预览后果 → 两段式确认 → 提交。
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；视觉基元
 // （SvcConfirmModal / svcButtonClass / svcCardStyle / svcSurfaceStyle）直接引用 visual-primitives.js 的
 // 工厂作用域声明，SvcPageHeader / SvcSectionHeader 定义在 apply.js 之后、经工厂参数传入。
@@ -12,7 +12,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.target.system': 'DSH 系统空间',
     'cleanup.target.project': '项目目录',
     'cleanup.target.projectNamed': '项目目录 · {name}',
-    'cleanup.intro': '点击「开始扫描」查看空间占用与可清理项目。自动扫描默认关闭；开启后仅在宿主运行时按间隔扫描，不会自动勾选、删除文件或调用 AI。',
+    'cleanup.intro': '点击「开始扫描」查看空间占用与可清理项目。自动扫描默认关闭；开启后仅在宿主运行时按间隔扫描，不会自动勾选或删除文件。',
     'cleanup.introManual': '点击「开始扫描」查看空间占用与可清理项目。不会自动扫描；默认不勾选任何项目，核对清单并确认后才会删除文件。',
     'cleanup.projectIntro': '选择项目目录后点击「开始扫描」，只读查看目录容量与文件分布，不会修改或删除文件。',
     'cleanup.settings.title': '设置',
@@ -49,7 +49,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.settings.confirm.cancel': '取消',
     'cleanup.settings.confirm.save': '确认保存',
     'cleanup.settings.confirm.disabled': '保存后关闭定时扫描。',
-    'cleanup.settings.confirm.every': '每 {interval} 只读扫描，不清理、不调用 AI。',
+    'cleanup.settings.confirm.every': '每 {interval} 只读扫描，不自动清理。',
     'cleanup.settings.confirm.warning': '仅移除超限记录，不删文件。',
     'cleanup.rescan': '开始扫描',
     'cleanup.clearSelection': '清空',
@@ -87,47 +87,10 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.rank.note': '按已识别的逻辑大小展示，含外部 SSH 记录。共享依赖和链接可能导致插件合计与系统占用不同。',
     'cleanup.plugins.unknown': '未统计',
     'cleanup.plugins.available': '可选清理 {size}',
-    'cleanup.ai': 'AI 空间解读 · 可选',
-    'cleanup.ai.systemTitle': 'AI 空间解读与清理建议（可选）',
-    'cleanup.ai.systemInfo': '仅发送系统总占用、实际分配、所在文件系统容量与可用空间、扫描是否完整、分类与扩展名汇总，以及可清理项的 ID、分组、数量、容量和风险标记；不发送路径、文件名或内容。不会自动删除文件；调用模型可能消耗额度。',
-    'cleanup.ai.empty': '没有额外建议。',
-    'cleanup.ai.recommend': '推荐优先勾选 {count} 项（约 {size}）：{names}',
-    'cleanup.ai.apply': '按建议勾选',
-    'cleanup.ai.applied': '已勾选推荐项',
-    'cleanup.ai.level': '思考程度',
-    'cleanup.ai.default': '模型默认',
-    'cleanup.ai.model': '选择分析模型',
-    'cleanup.ai.start': '开始解读',
-    'cleanup.ai.again': '重新解读',
-    'cleanup.ai.wait': '正在解读…',
-    'cleanup.ai.fail': '解读暂不可用，可重试或继续手动清理。',
-    'cleanup.ai.retry': '重新获取模型',
-    'cleanup.ai.log': '分析日志',
-    'cleanup.ai.stats': '{seconds} 秒 · 思考 {reasoning} 字符 · 正文 {chars} 字符 · 输出上限 {budget} Token · {finish}',
-    'cleanup.ai.collect': '正在汇总空间数据',
-    'cleanup.ai.waiting': '等待模型响应',
-    'cleanup.ai.thinking': '模型正在思考',
-    'cleanup.ai.writing': '正在生成建议',
-    'cleanup.ai.parsing': '正在解析结果',
-    'cleanup.ai.complete': '解读完成',
-    'cleanup.ai.error.effort': '模型不支持此思考程度，请刷新模型列表。',
-    'cleanup.ai.error.model': '模型不可用，请刷新模型列表。',
-    'cleanup.ai.error.stale': '当前记录已不可用，请加载最新结果或重新扫描。',
     'cleanup.newResult': '有新的扫描结果',
     'cleanup.loadLatest': '加载最新结果',
     'cleanup.noLatest': '暂无可用记录，请重新扫描。',
     'cleanup.reloadFailed': '加载失败，请重试。',
-    'cleanup.ai.error.busy': '已有分析正在运行，请稍后再试。',
-    'cleanup.ai.error.quota': '模型额度不足，请检查余额或更换模型。',
-    'cleanup.ai.error.limit': '模型服务限流，请稍后重试。',
-    'cleanup.ai.error.auth': '模型鉴权失败，请检查服务商配置。',
-    'cleanup.ai.error.budget': '已达到输出上限，请降低思考程度或更换模型。',
-    'cleanup.ai.error.reasoning': '模型只返回了思考内容，请降低思考程度重试。',
-    'cleanup.ai.error.empty': '模型没有返回正文。',
-    'cleanup.ai.error.no-data': '当前没有可解读的空间数据。',
-    'cleanup.ai.error.format': '模型回复格式不完整，请重新解读。',
-    'cleanup.ai.error.timeout': '模型响应超时，请降低思考程度或稍后重试。',
-    'cleanup.ai.error.provider': '模型调用失败，请检查服务商状态或更换模型。',
     'cleanup.risk.low': '低风险',
     'cleanup.risk.review': '需核对',
     'cleanup.risk.keep': '受保护',
@@ -223,7 +186,6 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.detail.dirs': '{count} 个文件夹 · 最早的副本距今 {hours} 小时',
     'cleanup.selected': '已选 {count} 项 · 预计可释放 {size}',
     'cleanup.includedInAll': '已包含在全部会话缓存中',
-    'cleanup.listSeparator': '、',
     'cleanup.preview': '查看清理清单',
     'cleanup.previewWithSize': '查看清理清单（{size}）',
     'cleanup.previewing': '正在核对文件…',
@@ -270,7 +232,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.target.system': 'DSH system space',
     'cleanup.target.project': 'Project folder',
     'cleanup.target.projectNamed': 'Project · {name}',
-    'cleanup.intro': 'Click Start scan to inspect disk usage and eligible cleanup items. Scheduled scans are off by default; when enabled they run at the selected interval only while the host is running and never select or delete files or call AI.',
+    'cleanup.intro': 'Click Start scan to inspect disk usage and eligible cleanup items. Scheduled scans are off by default; when enabled they run at the selected interval only while the host is running and never select or delete files.',
     'cleanup.introManual': 'Click Start scan to inspect disk usage and eligible cleanup items. Scans are never automatic. Nothing is selected by default; files are deleted only after confirmation.',
     'cleanup.projectIntro': 'Choose a project folder and click Start scan for a read-only storage breakdown. Nothing is modified or deleted.',
     'cleanup.settings.title': 'Settings',
@@ -307,7 +269,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.settings.confirm.cancel': 'Cancel',
     'cleanup.settings.confirm.save': 'Save',
     'cleanup.settings.confirm.disabled': 'Scheduled scans will be off.',
-    'cleanup.settings.confirm.every': 'Read-only scan every {interval}. No cleanup or AI.',
+    'cleanup.settings.confirm.every': 'Read-only scan every {interval}. No automatic cleanup.',
     'cleanup.settings.confirm.warning': 'Only excess records are removed, not files.',
     'cleanup.rescan': 'Start scan',
     'cleanup.clearSelection': 'Clear',
@@ -345,47 +307,10 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.rank.note': 'Measured logical sizes including external SSH records. Shared dependencies and links can differ from system totals.',
     'cleanup.plugins.unknown': 'Unmeasured',
     'cleanup.plugins.available': '{size} eligible',
-    'cleanup.ai': 'AI space insights · Optional',
-    'cleanup.ai.systemTitle': 'AI space insights & cleanup advice (optional)',
-    'cleanup.ai.systemInfo': 'Only total and allocated storage, filesystem capacity and available space, whether the scan is incomplete, category and file-type summaries, and the IDs, groups, counts, sizes and risk flags of cleanable items are shared—never paths, filenames or contents. Nothing is deleted automatically; model calls may incur charges.',
-    'cleanup.ai.empty': 'No additional suggestions.',
-    'cleanup.ai.recommend': 'Recommended to select {count} item(s) (~{size}): {names}',
-    'cleanup.ai.apply': 'Apply recommendations',
-    'cleanup.ai.applied': 'Recommendations selected',
-    'cleanup.ai.level': 'Reasoning effort',
-    'cleanup.ai.default': 'Model default',
-    'cleanup.ai.model': 'Choose a model',
-    'cleanup.ai.start': 'Analyze',
-    'cleanup.ai.again': 'Retry analysis',
-    'cleanup.ai.wait': 'Analyzing…',
-    'cleanup.ai.fail': 'Analysis unavailable. Retry or continue manually.',
-    'cleanup.ai.retry': 'Reload models',
-    'cleanup.ai.log': 'Analysis log',
-    'cleanup.ai.stats': '{seconds}s · {reasoning} reasoning chars · {chars} text chars · {budget} token limit · {finish}',
-    'cleanup.ai.collect': 'Preparing storage summary',
-    'cleanup.ai.waiting': 'Waiting for model',
-    'cleanup.ai.thinking': 'Reasoning',
-    'cleanup.ai.writing': 'Generating advice',
-    'cleanup.ai.parsing': 'Parsing response',
-    'cleanup.ai.complete': 'Analysis complete',
-    'cleanup.ai.error.effort': 'Unsupported reasoning effort. Reload models.',
-    'cleanup.ai.error.model': 'Model unavailable. Reload models.',
-    'cleanup.ai.error.stale': 'This record is unavailable. Load the latest result or scan again.',
     'cleanup.newResult': 'A newer scan is available',
     'cleanup.loadLatest': 'Load latest result',
     'cleanup.noLatest': 'No saved result available. Run a new scan.',
     'cleanup.reloadFailed': 'Could not load the result. Try again.',
-    'cleanup.ai.error.busy': 'Analysis already running. Try again later.',
-    'cleanup.ai.error.quota': 'Insufficient quota. Check your balance or switch models.',
-    'cleanup.ai.error.limit': 'Rate limited. Retry later.',
-    'cleanup.ai.error.auth': 'Authentication failed. Check provider settings.',
-    'cleanup.ai.error.budget': 'Output limit reached. Reduce reasoning effort or switch models.',
-    'cleanup.ai.error.reasoning': 'Only reasoning was returned. Try a lower effort.',
-    'cleanup.ai.error.empty': 'No text returned.',
-    'cleanup.ai.error.no-data': 'No storage data is available for analysis.',
-    'cleanup.ai.error.format': 'Invalid response format. Retry analysis.',
-    'cleanup.ai.error.timeout': 'Model timed out. Reduce effort or retry later.',
-    'cleanup.ai.error.provider': 'Model request failed. Check provider status or switch models.',
     'cleanup.risk.low': 'Low risk',
     'cleanup.risk.review': 'Review',
     'cleanup.risk.keep': 'Protected',
@@ -481,7 +406,6 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.detail.dirs': '{count} folders · Oldest copy: {hours} hours ago',
     'cleanup.selected': '{count} selected · Estimated space to free: {size}',
     'cleanup.includedInAll': 'Included in all-sessions cache',
-    'cleanup.listSeparator': ', ',
     'cleanup.preview': 'Review cleanup',
     'cleanup.previewWithSize': 'Review cleanup ({size})',
     'cleanup.previewing': 'Checking files…',
@@ -594,11 +518,32 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
   function HistoryCompare({ system, scannedAt, eligibleTotal, history, baselineIndex, onBaselineChange, hint }) {
     const t = useTranslation()
     const [hoveredTrend, setHoveredTrend] = useState(null)
+    const [trendWidth, setTrendWidth] = useState(0)
     const trendScrollRef = React.useRef(null)
     const trendPointCount = Array.isArray(history) && history.length >= 2 ? Math.min(history.length, 30) + 1 : 0
     useEffect(() => {
       const el = trendScrollRef.current
       if (el && typeof el.scrollWidth === 'number') el.scrollLeft = el.scrollWidth
+    }, [trendPointCount, trendWidth])
+    // 折线图按容器实际宽度绘制，避免宽屏把 SVG 连同文字一起放大；窄屏保持画布像素与文字比例，最小宽度横向滚动。
+    useEffect(() => {
+      const el = trendScrollRef.current
+      if (!el) return undefined
+      const measure = () => {
+        const width = Math.round(Number(el.clientWidth) || 0)
+        if (width > 0) setTrendWidth(previous => previous === width ? previous : width)
+      }
+      measure()
+      if (typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(measure)
+        observer.observe(el)
+        return () => observer.disconnect()
+      }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', measure)
+        return () => window.removeEventListener('resize', measure)
+      }
+      return undefined
     }, [trendPointCount])
     if (!system || !Array.isArray(history) || history.length === 0) return null
     const safeIndex = baselineIndex >= 0 && baselineIndex < history.length ? baselineIndex : 0
@@ -676,7 +621,8 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       if (abs >= 1024) return (abs / 1024).toFixed(2) + ' KB'
       return (Math.round(abs * 10) / 10) + ' B'
     }
-    const chartWidth = Math.max(420, Math.min(720, Math.round(160 + trendPoints.length * 22)))
+    const minChartWidth = Math.max(300, Math.round(96 + trendPoints.length * 22))
+    const chartWidth = Math.max(minChartWidth, trendWidth > 0 ? Math.round(trendWidth) : 0)
     const chartHeight = 210
     const chartLeft = 78
     const chartRight = 28
@@ -688,15 +634,29 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const xAt = index => chartLeft + (index / Math.max(1, trendPoints.length - 1)) * plotWidth
     const yAt = bytes => chartTop + ((trendMax - Math.max(trendMin, Math.min(trendMax, bytes))) / trendRange) * plotHeight
     const yTicks = [trendMax, (trendMax + trendMin) / 2, trendMin]
-    const xLabelIndices = trendPoints.length <= 6
-      ? trendPoints.map((_, index) => index)
-      : [...new Set([0, Math.round((trendPoints.length - 1) * 0.25), Math.round((trendPoints.length - 1) * 0.5), Math.round((trendPoints.length - 1) * 0.75), trendPoints.length - 1])]
+    // 时间轴标签按可用宽度抽稀：相邻标签至少留 46px，避免窄屏日期互相压住；首尾节点始终保留。
+    const xLabelIndices = (() => {
+      const count = trendPoints.length
+      if (count <= 1) return [0]
+      const spacing = plotWidth / (count - 1)
+      const step = Math.max(1, Math.ceil(46 / spacing))
+      let labelCount = Math.floor((count - 1) / step) + 1
+      if (count > 6) labelCount = Math.min(labelCount, 5)
+      labelCount = Math.max(2, Math.min(count, labelCount))
+      if (labelCount === count) return trendPoints.map((_, index) => index)
+      const indices = []
+      for (let i = 0; i < labelCount; i += 1) {
+        const index = Math.round(i * (count - 1) / (labelCount - 1))
+        if (indices[indices.length - 1] !== index) indices.push(index)
+      }
+      return indices
+    })()
     const padTime = value => String(value).padStart(2, '0')
     const axisTime = iso => {
       const date = new Date(iso)
-      if (Number.isNaN(date.getTime())) return { date: String(iso).slice(0, 10), time: '' }
+      if (Number.isNaN(date.getTime())) return { monthDay: String(iso).slice(5, 10) || String(iso).slice(0, 10), time: '' }
       return {
-        date: `${date.getFullYear()}-${padTime(date.getMonth() + 1)}-${padTime(date.getDate())}`,
+        monthDay: `${padTime(date.getMonth() + 1)}-${padTime(date.getDate())}`,
         time: `${padTime(date.getHours())}:${padTime(date.getMinutes())}`,
       }
     }
@@ -803,11 +763,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
                 const parts = axisTime(point.scannedAt)
                 const anchor = index === 0 ? 'start' : index === trendPoints.length - 1 ? 'end' : 'middle'
                 const color = isSelected ? 'var(--dsh-svc-brand)' : 'var(--dsh-svc-text-muted)'
-                const secondLine = point.current ? (parts.time ? `${parts.date} ${parts.time}` : parts.date) : parts.time
                 return h('g', { key: 'x-label-' + index },
                   h('line', { x1: xAt(index), x2: xAt(index), y1: plotBottom, y2: plotBottom + 4, style: { stroke: 'var(--dsh-svc-border)', strokeWidth: 1 } }),
-                  h('text', { x: xAt(index), y: chartHeight - 24, textAnchor: anchor, style: { fill: color, fontSize: 10, fontWeight: isSelected ? 700 : 400 } }, point.current ? t('cleanup.history.current') : parts.date),
-                  secondLine ? h('text', { x: xAt(index), y: chartHeight - 10, textAnchor: anchor, style: { fill: color, fontSize: 10 } }, secondLine) : null)
+                  h('text', { x: xAt(index), y: chartHeight - 24, textAnchor: anchor, style: { fill: color, fontSize: 10, fontWeight: isSelected ? 700 : 400 } }, point.current ? t('cleanup.history.current') : parts.monthDay),
+                  parts.time ? h('text', { x: xAt(index), y: chartHeight - 10, textAnchor: anchor, style: { fill: color, fontSize: 10 } }, parts.time) : null)
               })),
             trendPoints.map((point, index) => {
               const px = xAt(index)
@@ -940,121 +899,19 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
                 reserved ? ' · ' + t('cleanup.disk.reserved', { size: formatSize(reserved) }) : null))
           : h('div', { style: subHint }, t('cleanup.disk.unavailable'))))
 
-    const folderStatus = name => {
-      const subset = candidates.filter(item => item.folder === name)
-      const bytes = legacyEligibleTotal(subset)
-      return h('span', { 'data-testid': 'cleanup-folder-status-' + name, style: { ...hint, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' } },
-        bytes ? [risk(t, subset.some(item => itemRisk(item) === 'review') ? 'review' : 'low'), h('span', { key: 'size' }, t('cleanup.plugins.available', { size: formatSize(bytes) }))]
-          : ['sessions', 'attachments', 'backups'].includes(name) ? risk(t, 'keep') : t('cleanup.dash.readonly'))
-    }
-
     return h('div', { 'data-testid': 'cleanup-dashboard' },
       h(StorageReport, {
         report: { ...system, eligible: total },
         system: true,
         rightPanel: null,
-        folderStatus,
         overviewCards,
-        actionSlot,
-        middleSlot: h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint }),
+        middleSlot: h('div', { style: { display: 'grid', gap: '10px' } },
+          actionSlot,
+          h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint })),
         extraDetails: plugins.length ? h(PluginRanking, { plugins, items, hint }) : null,
         viewStateRef,
       }),
       h('p', { style: { ...hint, marginTop: 6 } }, t(system.incomplete ? 'cleanup.dash.partial' : 'cleanup.dash.note')))
-  }
-
-  function SpaceAdvisor({ scanId, hint, onResult, loadLatest, locked, resultContent = null, memoryRef = null }) {
-    const t = useTranslation()
-    const mem = memoryRef?.current
-    const [models, setModels] = useState(() => Array.isArray(mem?.models) ? mem.models : [])
-    const [choice, select] = useState(() => mem?.choice ?? '')
-    const [effort, setEffort] = useState(() => mem?.effort ?? '')
-    const [reason, setReason] = useState('')
-    const [log, setLog] = useState(null)
-    const levels = models[choice]?.reasoning?.efforts ?? []
-    const [state, update] = useState(() => (Array.isArray(mem?.models) && mem.models.length > 0 ? 'ready' : 'idle'))
-    const mounted = React.useRef(true)
-    useEffect(() => {
-      mounted.current = true
-      return () => { mounted.current = false }
-    }, [])
-    useEffect(() => {
-      if (memoryRef) memoryRef.current = { ...(memoryRef.current || {}), models, choice, effort }
-    }, [models, choice, effort])
-    const busy = state === 'loading' || state === 'running'
-    const reset = () => { setEffort(''); setLog(null); setReason('') }
-    const load = async () => {
-      reset()
-      update('loading')
-      try {
-        const res = await rpcCall('cleanup-models', {})
-        if (!mounted.current) return
-        if (!res?.ok || !res.value?.models?.length) throw new Error()
-        setModels(res.value.models)
-        update('ready')
-      } catch { if (mounted.current) update('failed') }
-    }
-    useEffect(() => {
-      if (state !== 'running') return
-      let stopped = false, cancel
-      const poll = async () => {
-        try {
-          const res = await rpcCall('cleanup-analysis-status', { scanId })
-          if (!stopped && mounted.current && res?.ok) setLog(res.value)
-        } catch { /* Progress must not interrupt analysis. */ }
-        if (!stopped && mounted.current) cancel = ctx.timer.timeout(poll, 1200)
-      }
-      cancel = ctx.timer.timeout(poll, 800)
-      return () => { stopped = true; cancel?.() }
-    }, [state, scanId])
-    const start = async () => {
-      const model = models[choice]
-      if (!model || busy) return
-      update('running')
-      setReason('')
-      setLog(null)
-      try {
-        const res = await rpcCall('cleanup-analyze', { scanId, provider: model.provider, model: model.id, ...(effort ? { reasoningEffort: effort } : {}), en: t('cleanup.title') === SPACE_CLEANUP_I18N.en['cleanup.title'] })
-        if (!res?.ok) throw new Error(res?.error)
-        onResult(res.value)
-        if (mounted.current) update('ready')
-      } catch (failure) {
-        if (!mounted.current) return
-        const code = failure?.message
-        if (Object.hasOwn(SPACE_CLEANUP_I18N.en, 'cleanup.ai.error.' + code)) setReason(code)
-        update('failed')
-      }
-      try {
-        const res = await rpcCall('cleanup-analysis-status', { scanId })
-        if (mounted.current && res?.ok && res.value?.ended) setLog(res.value)
-      } catch { /* Best effort only. */ }
-    }
-    return h('details', {
-      style: svcSurfaceStyle({ padding: '10px 12px' }),
-      'data-testid': 'cleanup-ai',
-      open: mem?.open || undefined,
-      onToggle: e => {
-        if (memoryRef) memoryRef.current = { ...(memoryRef.current || {}), open: Boolean(e.currentTarget.open) }
-        if (e.currentTarget.open && state === 'idle') load()
-      },
-    },
-      h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: 13 } }, '✦ ', t('cleanup.ai.systemTitle')),
-      h('p', { style: { ...hint, margin: '6px 0 8px' } }, t('cleanup.ai.systemInfo')),
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
-        h('select', { 'aria-label': t('cleanup.ai.model'), 'data-testid': 'cleanup-ai-model', disabled: busy, value: choice, style: { maxWidth: '100%', minWidth: 0, flex: '1 1 180px', padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { select(e.target.value); reset(); update('ready') } },
-          h('option', { value: '', disabled: true }, t('cleanup.ai.model')), models.map((m, i) => h('option', { key: i, value: String(i) }, m.provider + ' / ' + m.id))),
-        levels.length ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, maxWidth: '100%' } }, t('cleanup.ai.level'),
-          h('select', { 'data-testid': 'cleanup-ai-effort', value: effort, disabled: busy, style: { minWidth: 0, padding: 6, borderRadius: 8, border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text)', background: 'var(--dsh-svc-content-bg)' }, onChange: e => { reset(); setEffort(e.target.value); update('ready') } },
-            h('option', { value: '' }, t('cleanup.ai.default')), levels.map(level => h('option', { key: level.id, value: level.id }, level.name || level.id)))) : null,
-        h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || locked || !choice || reason === 'stale', onClick: start }, t(state === 'running' ? 'cleanup.ai.wait' : state === 'failed' ? 'cleanup.ai.again' : 'cleanup.ai.start'))),
-      busy ? h('progress', { 'aria-label': t('cleanup.ai'), style: { width: '100%', height: 5, marginTop: 8 } }) : null,
-      state === 'running' && log ? h('div', { role: 'status', style: hint }, t('cleanup.ai.' + log.phase), ' · ', log.seconds, 's') : null,
-      state === 'failed' ? h('div', { role: 'alert', style: { ...hint, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', color: 'var(--dsh-svc-danger)' } },
-        h('span', null, t(reason ? 'cleanup.ai.error.' + reason : 'cleanup.ai.fail')),
-        reason === 'stale' ? h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), disabled: locked, onClick: loadLatest, 'data-testid': 'cleanup-ai-latest' }, t('cleanup.loadLatest')) : null,
-        !choice || ['model', 'effort'].includes(reason) ? h('button', { type: 'button', className: svcButtonClass('brandGhost', 'sm'), onClick: () => { select(''); setModels([]); load() } }, t('cleanup.ai.retry')) : null) : null,
-      log ? h('details', { style: hint }, h('summary', { style: { cursor: 'pointer' } }, t('cleanup.ai.log')), t('cleanup.ai.stats', { ...log, finish: log.finish || '—' }), log.error ? ' · ' + log.error : null) : null,
-      resultContent)
   }
 
   const units = { minutes: 1, hours: 60, daysUnit: 1440 }
@@ -1118,7 +975,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
   function CleanupSection() {
     const translate = useTranslation()
     const [target, setTarget] = useState('system')
-    const [systemAdvice, setSystemAdvice] = useState(null)
     const [scan, setScan] = useState({ status: 'idle', items: [], warnings: [], cached: false })
     const [history, setHistory] = useState([])
     const [baselineIndex, setBaselineIndex] = useState(0)
@@ -1141,7 +997,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const [scanNotice, setScanNotice] = useState(null)
     const [serverNextAt, setServerNextAt] = useState(null)
     const mounted = React.useRef(true)
-    const advisorMemoryRef = React.useRef({ models: [], choice: '', effort: '', open: false })
     const systemViewStateRef = React.useRef(null)
     const scanBusy = manualScanning || activeRun !== null
 
@@ -1173,7 +1028,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         if (!res.value.latest) { setError(translate('cleanup.noLatest')); return }
         setSelected(new Set())
         setExpanded(new Set())
-        setSystemAdvice(null)
         setResults(null)
         setNewResult(false)
         showSaved(res.value)
@@ -1336,7 +1190,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         setCancelling(false)
         setScanNotice(null)
         setNewResult(false)
-        setSystemAdvice(null)
         if (Array.isArray(res.value?.history)) {
           setHistory(res.value.history)
           setBaselineIndex(0)
@@ -1440,7 +1293,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
         if (!allFailed) {
           setSelected(new Set())
           setExpanded(new Set())
-          setSystemAdvice(null)
           setScan({ status: 'idle', items: [], warnings: [] })
         }
       } catch (failure) {
@@ -1548,56 +1400,6 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       })
     }
 
-    const currentSystemAdvice = systemAdvice?.scanId === scan.scanId ? systemAdvice : null
-    const recommendedItems = currentSystemAdvice
-      ? eligibleItems.filter(item => currentSystemAdvice.recommendedIds?.includes(item.id))
-      : []
-    const recommendedSelected = recommendedItems.length > 0 && recommendedItems.every(item => selected.has(item.id))
-    const recommendedBytes = recommendedItems
-      .filter(item => !(item.id === 'projcache-orphans' && recommendedItems.some(other => other.id === 'projcache-all')))
-      .reduce((sum, item) => sum + (Number(item.bytes) || 0), 0)
-
-    const systemAdviceResult = !currentSystemAdvice ? null : h('div', { 'data-testid': 'cleanup-ai-result', role: 'status', style: { marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--dsh-svc-border)', display: 'grid', gap: 8 } },
-      currentSystemAdvice.summary ? h('div', { style: { fontSize: 13, fontWeight: 600, lineHeight: 1.5, overflowWrap: 'anywhere' } }, currentSystemAdvice.summary) : null,
-      currentSystemAdvice.suggestions?.length
-        ? h('div', { style: { display: 'grid', gap: 6 } }, currentSystemAdvice.suggestions.map((entry, idx) =>
-            h('div', { key: idx, style: { padding: '8px 10px', borderRadius: 8, border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-page-bg)', fontSize: 12, overflowWrap: 'anywhere' } },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontWeight: 600 } },
-                risk(translate, entry.level),
-                h('span', null, entry.title)),
-              h('div', { style: { ...hint, marginTop: 3 } }, entry.note))))
-        : (!currentSystemAdvice.summary ? h('p', { style: hint }, translate('cleanup.ai.empty')) : null),
-      recommendedItems.length > 0
-        ? h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' } },
-            h('span', { style: { fontSize: 12, flex: '1 1 200px', overflowWrap: 'anywhere' } },
-              translate('cleanup.ai.recommend', {
-                count: recommendedItems.length,
-                size: formatSize(recommendedBytes),
-                names: recommendedItems.map(item => translate('cleanup.item.' + baseId(item.id))).join(translate('cleanup.listSeparator')),
-              })),
-            h('button', {
-              type: 'button',
-              className: svcButtonClass(recommendedSelected ? 'ghost' : 'brandGhost', 'sm'),
-              'data-testid': 'cleanup-ai-apply',
-              disabled: busy || recommendedSelected,
-              onClick: () => applyIds(recommendedItems.map(item => item.id)),
-            }, translate(recommendedSelected ? 'cleanup.ai.applied' : 'cleanup.ai.apply')))
-        : null)
-
-    const systemAdvisorBlock = scan.status === 'ready' && scan.scanId && (scan.system || mainItems.length > 0)
-      ? h('div', null,
-          h(SpaceAdvisor, {
-            key: scan.scanId,
-            scanId: scan.scanId,
-            loadLatest,
-            hint,
-            locked: busy || !!plan,
-            memoryRef: advisorMemoryRef,
-            onResult: value => setSystemAdvice({ ...value, scanId: scan.scanId }),
-            resultContent: systemAdviceResult,
-          }))
-      : null
-
     const resultsBlock = results === null ? null : h('div', { 'data-testid': 'cleanup-result', role: 'status', style: Object.assign({}, surface, { marginTop: '10px', padding: '12px 14px' }) },
       h('div', { style: { ...sectionTitle, marginBottom: '6px' } }, translate('cleanup.result.title')),
       results.length === 0
@@ -1649,9 +1451,10 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
 
     const toolbar = h('div', {
       'data-testid': 'cleanup-toolbar',
+      className: 'dshsvc-cleanup-toolbar',
       style: { ...surface, padding: '10px 12px', marginTop: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' },
     },
-      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0 } },
+      h('div', { className: 'dshsvc-cleanup-toolbar-target', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0 } },
         h('select', {
           'aria-label': translate('cleanup.target.label'),
           'data-testid': 'cleanup-target',
@@ -1668,7 +1471,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
           disabled: projectSpace.busy,
           onClick: () => projectSpace.loadFolders(),
         }, translate(projectSpace.selected ? 'project.change' : 'project.choose')) : null),
-      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '0 0 auto' } },
+      h('div', { className: 'dshsvc-cleanup-toolbar-actions', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '0 0 auto' } },
         isSystem && scan.scannedAt ? h('span', { 'data-testid': 'cleanup-scanned-at', style: { ...hint, margin: 0 } }, translate(scan.cached ? 'cleanup.scannedAtCached' : 'cleanup.scannedAt', { time: new Date(scan.scannedAt).toLocaleString() })) : null,
         h('button', {
           type: 'button',
@@ -1720,7 +1523,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
               settings.enabled ? h('span', null, translate('cleanup.settings.frequency', { interval: intervalLabel(cleanupSettingsDraft(settings)) })) : null,
               nextDate ? h('span', { 'data-testid': 'cleanup-settings-next' }, translate('cleanup.settings.next', { time: `${localDate(nextDate)} ${localTime(nextDate)}` })) : null,
               h('span', null, translate(settings.retentionMode === 'days' ? 'cleanup.settings.keepDays' : 'cleanup.settings.keepCount', { value: settings.retentionValue })))),
-          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: 'var(--dsh-svc-brand)', flex: '0 0 auto' } },
+          h('span', { className: 'dshsvc-cleanup-settings-link', style: { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 600, color: 'var(--dsh-svc-brand)', flex: '0 0 auto' } },
             translate('cleanup.settings.title'), h('svg', { 'aria-hidden': true, width: 13, height: 13, viewBox: '0 0 16 16' },
               h('path', { d: 'M6 3l5 5-5 5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }))))) : null
     const settingsFields = settingsDraft && h('div', { 'data-testid': 'cleanup-settings-panel', style: { display: 'grid', gap: 12, margin: '8px 0', fontSize: 13 } },
@@ -1772,9 +1575,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
             size: formatSize(Math.min(estimatedBytes, estimate.maxBytes)),
           }) : translate('cleanup.settings.noSample')) : null)
 
-    const systemMainActionArea = h('div', { style: { display: 'grid', gap: '10px' } },
-      systemAdvisorBlock,
-      cleanupListCard)
+    const systemMainActionArea = cleanupListCard
 
     const scanNoticeText = scanNotice === null ? null
       : scanNotice.code === 'scan-cancelled' ? translate('cleanup.scan.cancelled')

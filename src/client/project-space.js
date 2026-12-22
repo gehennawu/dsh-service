@@ -164,7 +164,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
   }
 
   // 共用渲染 Hook：ProjectSpace 直接调用，StorageReport 作为组件入口。两者都保持稳定 Hook 顺序。
-  function useStorageReportView({ report, system = false, rightPanel = null, folderStatus = null, overviewCards = null, actionSlot = null, middleSlot = null, extraDetails = null, viewStateRef = null }) {
+  function useStorageReportView({ report, system = false, rightPanel = null, overviewCards = null, actionSlot = null, middleSlot = null, extraDetails = null, viewStateRef = null }) {
     const t = useTranslation()
     const savedState = viewStateRef?.current && viewStateRef.current.tree === report?.tree ? viewStateRef.current : null
     const [path, setPath] = useState(() => savedState?.path ?? [])
@@ -272,6 +272,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
     const rest = currentChildren.slice(15)
     if (rest.length) treemapRows.push({ name: t('project.other'), bytes: rest.reduce((sum, child) => sum + (Number(child.bytes) || 0), 0), node: null, synthetic: true, count: rest.length })
     const rects = layout(sortByBytes(treemapRows))
+    const treemapColorByName = new Map(rects.map((rect, index) => [rect.name, PALETTE[index % PALETTE.length]]))
     const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', boxSizing: 'border-box', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
       rects.map((rect, index) => {
         const color = PALETTE[index % PALETTE.length]
@@ -300,29 +301,31 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
       rankingRows.map((child) => {
         const drillable = childrenOf(child).length > 0
         const percent = Math.max(1, Math.min(100, ((Number(child.bytes) || 0) / ((Number(current.bytes) || 0) || 1)) * 100))
-        const rootStatus = path.length === 0 && typeof folderStatus === 'function' ? folderStatus(child.name) : null
+        const barColor = treemapColorByName.get(child.name) || 'var(--dsh-svc-brand)'
         const inner = h('span', { style: { display: 'grid', gap: '4px', width: '100%', minWidth: 0 } },
           h('span', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' } },
-            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left' } }, child.name, drillable ? h('span', { 'aria-hidden': true, style: { color: 'var(--dsh-svc-brand)', marginLeft: '4px', fontSize: '11px' } }, '▸') : null),
+            h('span', { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px', minWidth: 0, textAlign: 'left' } },
+              h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, child.name),
+              drillable ? h('span', { 'aria-hidden': true, style: { color: 'var(--dsh-svc-brand)', fontSize: '11px' } }, '▸') : null),
             h('span', { style: { flex: '0 0 auto', fontVariantNumeric: 'tabular-nums', color: 'var(--dsh-svc-text-muted)' } }, formatSize(child.bytes))),
           h('span', { 'aria-hidden': true, style: { display: 'block', height: '4px', background: 'var(--dsh-svc-border)', borderRadius: '2px', overflow: 'hidden' } },
-            h('span', { style: { display: 'block', width: percent + '%', height: '100%', background: 'var(--dsh-svc-brand)', borderRadius: '2px', opacity: 0.75 } })))
+            h('span', { style: { display: 'block', width: percent + '%', height: '100%', background: barColor, borderRadius: '2px' } })))
         const row = drillable
-          ? h('button', { ...(rootStatus ? {} : { key: child.name }), type: 'button', className: 'dshsvc-cleanup-drill', 'data-testid': 'project-rank-' + child.name, onClick: () => { setPath([...path, child.name]); setRankExpanded(false) }, style: { width: '100%', padding: '4px 4px', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, inner)
-          : h('div', { ...(rootStatus ? {} : { key: child.name }), 'data-testid': 'project-rank-' + child.name, style: { padding: '4px 4px', width: '100%', minWidth: 0 } }, inner)
-        return rootStatus ? h('div', { key: child.name, style: { minWidth: 0 } }, row, rootStatus) : row
+          ? h('button', { key: child.name, type: 'button', className: 'dshsvc-cleanup-drill', 'data-testid': 'project-rank-' + child.name, onClick: () => { setPath([...path, child.name]); setRankExpanded(false) }, style: { width: '100%', padding: '4px 4px', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left' } }, inner)
+          : h('div', { key: child.name, 'data-testid': 'project-rank-' + child.name, style: { padding: '4px 4px', width: '100%', minWidth: 0 } }, inner)
+        return row
       }),
       currentChildren.length > 12 ? h('button', { type: 'button', 'data-testid': 'project-rank-toggle', onClick: () => setRankExpanded((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsh-svc-brand)', cursor: 'pointer', padding: '4px 0', fontSize: '12px', textAlign: 'left' } }, rankExpanded ? t('project.less') : t('project.more', { count: currentChildren.length - 12 })) : null)
 
     const treeTrimmed = report.treeTrimmed === true
     const incomplete = typeof report.incomplete === 'boolean' ? report.incomplete : report.partial === true
     const directoryBlock = h('section', { ref: treeSectionRef, 'data-testid': 'project-tree-section', style: { ...surface, padding: '14px' } },
-      h('div', { style: sectionTitle }, t('project.tree')),
-      h('p', { style: { ...hint, marginBottom: '8px' } }, t('project.treeHint')),
-      treeTrimmed ? h('p', { role: 'status', 'data-testid': 'project-tree-trimmed', style: { ...hint, marginBottom: '8px', marginTop: 0, color: 'var(--dsh-svc-text-muted)' } }, t(incomplete ? 'project.treeTrimmedIncomplete' : 'project.treeTrimmed')) : null,
-      pathCrumbs,
       h('div', { style: { display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-start' } },
-        h('div', { style: { flex: '2 1 420px', minWidth: 0 } }, treemap),
+        h('div', { style: { flex: '2 1 420px', minWidth: 0 } },
+          h('div', { style: sectionTitle }, t('project.tree')),
+          treeTrimmed && incomplete ? h('p', { role: 'status', 'data-testid': 'project-tree-trimmed', style: { ...hint, marginBottom: '8px', marginTop: 0, color: 'var(--dsh-svc-text-muted)' } }, t('project.treeTrimmedIncomplete')) : null,
+          pathCrumbs,
+          treemap),
         h('div', { style: { flex: '1 1 240px', minWidth: 0, maxWidth: '100%' } },
           h('div', { style: { fontSize: '12px', fontWeight: 650, marginBottom: '4px' } }, t('project.ranking')),
           h('p', { style: { ...hint, marginBottom: '6px' } }, t('project.rankingHint')), ranking)))

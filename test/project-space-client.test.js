@@ -377,17 +377,12 @@ function systemReportFixture(overrides = {}) {
   }
 }
 
-test('shared StorageReport shows system cards, right panel, lazy sections, folder status and category details', async (t) => {
-  const folderCalls = []
+test('shared StorageReport shows system cards, right panel, lazy sections and category details', async (t) => {
   const rightPanel = { type: 'section', props: { 'data-testid': 'right-cleanup-panel', children: ['cleanup-distribution'] } }
   const report = systemReportFixture()
-  const folderStatus = (name) => {
-    folderCalls.push(name)
-    return { type: 'span', props: { 'data-testid': 'folder-status-' + name, children: ['status-' + name] } }
-  }
   const harness = createHarness({
     componentName: 'StorageReport',
-    props: { report, system: true, rightPanel, folderStatus },
+    props: { report, system: true, rightPanel },
     rpcCall: async () => { throw new Error('StorageReport must not call RPC') },
   })
   t.after(() => harness.unmount())
@@ -398,9 +393,6 @@ test('shared StorageReport shows system cards, right panel, lazy sections, folde
   assert.ok(harness.findByTestId('right-cleanup-panel'))
   assert.ok(harness.findByTestId('project-donut-svg'))
   assert.equal(harness.findByTestId('project-donut-svg').props.width, 184)
-  assert.deepEqual([...new Set(folderCalls)].sort(), ['.pnpm-store', 'profiles'])
-  assert.ok(harness.findByTestId('folder-status-.pnpm-store'))
-  assert.ok(harness.findByTestId('folder-status-profiles'))
   assert.equal(harness.findByTestId('project-types-section'), undefined)
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
   assert.doesNotMatch(text, /\.hidden-type/)
@@ -415,14 +407,12 @@ test('shared StorageReport shows system cards, right panel, lazy sections, folde
   assert.match(harness.text, /<1%/)
   assert.ok(harness.findByTestId('project-category-folder-backups'))
   assert.ok(harness.findByTestId('project-category-folder-root'))
-  const leafCalls = folderCalls.length
   await harness.findByTestId('project-rank-.pnpm-store').props.onClick()
   await harness.flush()
   assert.ok(harness.findByTestId('project-treemap-item-files'))
-  assert.equal(folderCalls.length, leafCalls)
   const selectedBefore = harness.findByTestId('project-category-detail')
   assert.ok(selectedBefore)
-  harness.setProps({ report: { ...report, eligible: 999 }, system: true, rightPanel, folderStatus })
+  harness.setProps({ report: { ...report, eligible: 999 }, system: true, rightPanel })
   await harness.flush()
   assert.ok(harness.findByTestId('project-category-detail'), 'same tree should not reset chart state')
 })

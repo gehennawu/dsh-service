@@ -45,9 +45,6 @@ function createCleanupRenderer(overrides = {}) {
     if (endpoint === 'cleanup-scan-cancel') return overrides.cancel?.({ scanId: payload.scanId }) ?? { ok: true, value: {} }
     if (endpoint === 'cleanup-settings-save') return { ok: true, value: { settings: { ...payload, intervalHours: payload.intervalMinutes / 60 }, history: [] } }
     if (endpoint === 'cleanup-scan') return overrides.scanCall ? overrides.scanCall(payload) : { ok: true, value: overrides.scan ?? scanValue() }
-    if (endpoint === 'cleanup-models') return { ok: true, value: { models: [{ provider: 'p', id: 'm', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] } }
-    if (endpoint === 'cleanup-analyze') return overrides.analyze ?? rpcError('budget')
-    if (endpoint === 'cleanup-analysis-status') return { ok: true, value: { ended: 1, seconds: 8, reasoning: 600, chars: 0, budget: 16384, finish: 'max-tokens' } }
     if (endpoint === 'cleanup-plan') {
       if (overrides.planError !== undefined) return rpcError(overrides.planError)
       return { ok: true, value: { planId: 'plan-1', expiresAt: '2026-12-21T04:05:00.000Z', totalBytes: payload.ids.length * 1024, items: payload.ids.map((id) => ({ id, group: 'residue', kind: 'files', bytes: 1024, count: 1, consequence: 'cleanup.consequence.' + id })) } }
@@ -211,10 +208,7 @@ test('空间清理词典：zh/en 键集合与占位符一致，宿主会返回�
   for (const group of ['residue', 'store', 'cache', 'thirdparty', 'tmp']) assert.equal(typeof zh['cleanup.group.' + group], 'string')
   assert.equal(zh['tabs.cleanup'], '空间清理')
   assert.equal(en['tabs.cleanup'], 'Space cleanup')
-  assert.match(zh['cleanup.ai.systemInfo'], /系统总占用.*实际分配.*文件系统容量.*可用空间.*扫描是否完整/)
-  assert.match(en['cleanup.ai.systemInfo'], /total and allocated storage.*filesystem capacity and available space.*whether the scan is incomplete/)
-  assert.match(zh['cleanup.ai.systemInfo'], /ID.*分组.*数量.*容量.*风险/)
-  assert.match(en['cleanup.ai.systemInfo'], /IDs, groups, counts, sizes and risk flags/)
+  assert.equal(Object.keys(zh).some(key => key.startsWith('cleanup.ai')), false)
 })
 
 test('空间清理：单页目标下拉 + 唯一「开始扫描」按钮；隐藏开发临时文件与插件只读附表', async () => {
@@ -252,6 +246,36 @@ test('空间清理：单页目标下拉 + 唯一「开始扫描」按钮；隐�
   renderer.disposeFactory()
 })
 
+test('空间清理窄屏：扫描区纵向整行，定时扫描卡标题与说明分行', async () => {
+  const settings = { enabled: true, intervalHours: 24, retentionMode: 'count', retentionValue: 1000 }
+  const { renderer } = createCleanupRenderer({ history: { latest: null, history: [], settings } })
+  await openCleanupPage(renderer, false)
+  const toolbar = renderer.findByTestId('cleanup-toolbar')
+  assert.equal(toolbar.props.className, 'dshsvc-cleanup-toolbar')
+  const targetGroup = renderer.findNode((node) => node.props?.className === 'dshsvc-cleanup-toolbar-target')
+  const actionsGroup = renderer.findNode((node) => node.props?.className === 'dshsvc-cleanup-toolbar-actions')
+  const settingsLink = renderer.findNode((node) => node.props?.className === 'dshsvc-cleanup-settings-link')
+  assert.ok(targetGroup, 'target group rendered')
+  assert.ok(actionsGroup, 'actions group rendered')
+  assert.ok(settingsLink, 'settings entry rendered')
+  assert.ok(targetGroup.node.children.some((child) => child?.props?.['data-testid'] === 'cleanup-target'))
+  assert.ok(actionsGroup.node.children.some((child) => child?.props?.['data-testid'] === 'cleanup-rescan'))
+
+  // 窄面板由容器查询接管：工具栏纵向整行、定时扫描卡标题与说明分行；不是按视口宽度写死。
+  const applySource = await readFile(new URL('../src/client/apply.js', import.meta.url), 'utf8')
+  assert.match(applySource, /\.dshsvc-cleanup-toolbar\{container-type:inline-size;container-name:dshsvc-cleanup\}/)
+  assert.match(applySource, /\[data-testid="cleanup-settings"\]\{container-type:inline-size;container-name:dshsvc-cleanup-settings\}/)
+  assert.match(applySource, /@container dshsvc-cleanup \(max-width:560px\)\{/)
+  assert.match(applySource, /\.dshsvc-cleanup-toolbar-target\{flex:1 1 100% !important\}/)
+  assert.match(applySource, /\.dshsvc-cleanup-toolbar-target>select\{flex:1 1 auto;min-width:0;min-block-size:var\(--dsh-svc-control-h,36px\)\}/)
+  assert.match(applySource, /\.dshsvc-cleanup-toolbar-actions\{flex:1 1 100% !important;flex-direction:column!important;align-items:stretch!important\}/)
+  assert.match(applySource, /\.dshsvc-cleanup-toolbar-actions>\[data-testid="cleanup-rescan"\]\{width:100%;min-block-size:var\(--dsh-svc-control-h-primary,40px\)\}/)
+  assert.match(applySource, /@container dshsvc-cleanup-settings \(max-width:560px\)\{/)
+  assert.match(applySource, /\[data-testid="cleanup-settings-status"\]\{flex-direction:column!important;align-items:flex-start!important;gap:4px!important\}/)
+  assert.match(applySource, /\.dshsvc-cleanup-settings-link\{align-self:flex-start;padding-top:1px\}/)
+  assert.match(applySource, /'@media \(pointer:coarse\)\{',\n\s*'\[data-dshsvc-root\] \.dshsvc-cleanup-toolbar select,\[data-dshsvc-root\] \.dshsvc-cleanup-toolbar \.dshsvc-btn--sm\{min-block-size:var\(--dsh-svc-control-h,36px\)\}',/)
+})
+
 test('系统仪表盘：排除重复、不可用和目录外容量，保留双图，快捷勾选低风险与清空联动不触发扫描', async () => {
   const system = { name: 'DSH', files: 12345, dirs: 2300, bytes: 1000, allocated: 1024, skipped: 0, duplicates: 0,
     disk: { total: 10000, free: 4000, available: 3500 },
@@ -281,7 +305,9 @@ test('系统仪表盘：排除重复、不可用和目录外容量，保留双�
   await renderer.flush()
   assert.equal(first(), 'cleanup-ranked-dshmarket')
   assert.match(renderer.text(), /可清理估算.*415 B/)
-  assert.match(nodeText(renderer.findByTestId('cleanup-folder-status-storages')), /可选清理 400 B/)
+  assert.equal(renderer.findAllByTestIdPrefix('cleanup-folder-status-').length, 0)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('project-rank-storages')), /低风险|需核对|可选清理|无可清理项/)
+  assert.match(nodeText(renderer.findByTestId('project-rank-storages')), /storages.*1000 B/)
   assert.equal(renderer.findByTestId('system-after').children[0], '1000 B')
   renderer.findByTestId('cleanup-select-low').props.onClick()
   await renderer.flush()
@@ -372,62 +398,6 @@ test('空间清理：计划与提交的失败码经词典渲染；弹层可取�
   failed.renderer.disposeFactory()
 })
 
-test('AI 空间解读：懒加载模型，展示总览与建议，并支持按建议勾选白名单项（不自动删除）', async () => {
-  const { renderer, calls } = createCleanupRenderer({
-    analyze: {
-      ok: true,
-      value: {
-        summary: '插件历史缓存占最大比重，建议优先清理。',
-        suggestions: [
-          { title: '清理安装缓存', level: 'review', note: '可释放约 654 MB。' },
-          { title: '保留聊天会话', level: 'keep', note: '会话数据需到会话管理处理。' },
-        ],
-        recommendedIds: ['pnpm-store-prune', 'projcache-all', 'unknown-id'],
-      },
-    },
-  })
-  await openCleanupPage(renderer)
-  assert.ok(renderer.findByTestId('cleanup-ai'))
-  assert.ok(!calls.some(([e]) => e === 'cleanup-models' || e === 'cleanup-analyze'))
-  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
-  await renderer.flush()
-  await renderer.findButton('开始解读').props.onClick()
-  await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('cleanup-ai')), /所在文件系统容量与可用空间.*扫描是否完整.*ID、分组、数量、容量和风险标记/)
-  assert.ok(renderer.findByTestId('cleanup-ai-result'))
-  assert.match(renderer.text('settings.section'), /插件历史缓存占最大比重.*清理安装缓存.*保留聊天会话/)
-  assert.match(renderer.text('settings.section'), /推荐优先勾选 1 项.*插件历史安装缓存/)
-  // 按建议勾选只勾可用的白名单推荐项，绝不触发删除
-  renderer.findByTestId('cleanup-ai-apply').props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.findByTestId('cleanup-check-pnpm-store-prune').props.checked, true)
-  assert.equal(renderer.findByTestId('cleanup-check-projcache-all').props.checked, false)
-  assert.equal(renderer.findByTestId('cleanup-ai-apply').props.disabled, true)
-  assert.equal(calls.some(([e]) => e === 'cleanup-plan' || e === 'cleanup-commit'), false)
-  renderer.disposeFactory()
-})
-
-test('AI 空间解读失败时保留手动勾选并展示分析日志', async () => {
-  const { renderer, calls } = createCleanupRenderer()
-  await openCleanupPage(renderer)
-  renderer.findByTestId('cleanup-check-restore-plan-orphans').props.onChange()
-  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-effort').props.onChange({ target: { value: 'low' } })
-  await renderer.flush()
-  await renderer.findButton('开始解读').props.onClick()
-  await renderer.flush()
-  assert.equal(calls.find(([e]) => e === 'cleanup-analyze')[1].reasoningEffort, 'low')
-  assert.match(renderer.text(), /已达到输出上限.*分析日志.*600.*max-tokens/)
-  assert.equal(renderer.findButton('重新解读').props.disabled, false)
-  assert.equal(renderer.findByTestId('cleanup-preview').props.disabled, false)
-  renderer.disposeFactory()
-})
-
 test('空间清理：英文界面与空结果', async () => {
   const { renderer } = createCleanupRenderer()
   await renderer.load()
@@ -499,7 +469,7 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   assert.ok(renderer.findByTestId('history-folder-.pnpm-store'))
   // 折线趋势图：时间轴、悬停/聚焦详情、本次不可点击
   assert.ok(renderer.findByTestId('cleanup-history-trend'))
-  assert.match(nodeText(renderer.findByTestId('history-trend-xaxis')), /\d{4}-\d{2}-\d{2}.*\d{2}:\d{2}.*本次/)
+  assert.match(nodeText(renderer.findByTestId('history-trend-xaxis')), /\d{2}-\d{2}.*\d{2}:\d{2}.*本次.*\d{2}:\d{2}/)
   const currentPoint = renderer.findByTestId('history-trend-current')
   assert.equal(currentPoint.props.onClick, undefined)
   assert.equal(currentPoint.props.role, undefined)
@@ -577,9 +547,22 @@ test('趋势折线图仅在至少两条历史时显示，最近最多展示 30 �
   assert.equal(many.renderer.findByTestId('cleanup-history-trend-scroll').props.style.overflowX, 'auto')
   const lastAxisGroup = many.renderer.findByTestId('history-trend-xaxis').children.flat().at(-1)
   const lastAxisLabel = lastAxisGroup.children.at(-1)
+  const trendSvg = many.renderer.findByTestId('history-trend-svg')
+  const svgWidth = Number(String(trendSvg.props.viewBox).split(' ')[2])
   assert.equal(lastAxisLabel.props.textAnchor, 'end')
-  assert.ok(lastAxisLabel.props.x <= 720 - 20, 'last date label stays inside the viewBox with right padding')
+  assert.ok(lastAxisLabel.props.x <= svgWidth - 20, 'last date label stays inside the viewBox with right padding')
+  assert.ok(many.renderer.findByTestId('history-trend-xaxis').children.flat().length <= 5,
+    'long histories keep at most five time-axis labels')
   many.renderer.disposeFactory()
+
+  // 六条数据在最小画布宽度下放不开全部标签，自动抽稀但保留首尾。
+  const six = createCleanupRenderer({ history: { latest, history: manyHistory.slice(0, 5) } })
+  await openCleanupPage(six.renderer, false)
+  const sixLabels = six.renderer.findByTestId('history-trend-xaxis').children.flat()
+  assert.ok(sixLabels.length < 6 && sixLabels.length >= 2, 'time-axis labels thin out on narrow canvases')
+  assert.equal(sixLabels.at(-1).children.at(-1).props.textAnchor, 'end')
+  assert.equal(nodeText(sixLabels.at(-1)).startsWith('本次'), true)
+  six.renderer.disposeFactory()
 })
 
 test('趋势折线图使用动态纵轴与清晰时间标注，支持悬停/聚焦详情和键盘切换，且不显示 +0%', async () => {
@@ -608,7 +591,7 @@ test('趋势折线图使用动态纵轴与清晰时间标注，支持悬停/聚�
   assert.equal(yLabels.length, 3)
   assert.equal(yLabels.includes('0 B'), false, 'small changes use a zoomed dynamic range')
   const xAxis = nodeText(renderer.findByTestId('history-trend-xaxis'))
-  assert.match(xAxis, /\d{4}-\d{2}-\d{2}.*\d{2}:\d{2}.*本次/)
+  assert.match(xAxis, /\d{2}-\d{2}.*\d{2}:\d{2}.*本次.*\d{2}:\d{2}/)
   assert.match(renderer.findByTestId('history-trend-line').props.d, /^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/)
   assert.match(detail(), /悬停.*Tab/)
 
@@ -787,49 +770,19 @@ test('历史对比：当前分类不完整时忽略缺失分类，不把完整�
   renderer.disposeFactory()
 })
 
-test('AI 分析进度轮询使用 ctx.timer.timeout，并随分析完成取消', async () => {
-  let releaseAnalyze
-  const analyze = new Promise((resolve) => { releaseAnalyze = resolve })
-  const { renderer, calls } = createCleanupRenderer({ analyze })
-  await openCleanupPage(renderer)
-  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
-  await renderer.flush()
-  const pending = renderer.findButton('开始解读').props.onClick()
-  await renderer.flush()
-  assert.ok(renderer.pendingTimerDelays().includes(800))
-  await renderer.advanceTimer(800)
-  assert.equal(calls.filter(([endpoint]) => endpoint === 'cleanup-analysis-status').length, 1)
-  assert.ok(renderer.pendingTimerDelays().includes(1200))
-  releaseAnalyze({ ok: true, value: { summary: '分析完成', suggestions: [], recommendedIds: [] } })
-  await pending
-  await renderer.flush()
-  assert.ok(renderer.findByTestId('cleanup-ai-result'))
-  assert.equal(renderer.pendingTimerDelays().includes(1200), false)
-  renderer.disposeFactory()
-})
-
-test('后台扫描仅提示，原页面仍解读原记录，点击加载不扫描也不重复调用模型', async () => {
+test('后台扫描仅提示，点击加载最新结果不触发扫描', async () => {
   const history = { latest: scanValue(), history: [] }
-  const { renderer, calls } = createCleanupRenderer({ history, analyze: rpcError('stale') })
+  const { renderer, calls } = createCleanupRenderer({ history })
   await openCleanupPage(renderer, false)
+  assert.equal(renderer.findAllByTestIdPrefix('cleanup-ai').length, 0)
   history.latest = { ...scanValue(), scanId: 'new', scannedAt: '2026-12-23T02:00:00Z' }
   await renderer.advanceTimer(60000)
   assert.ok(renderer.findByTestId('cleanup-load-latest'))
   assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 1)
-  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
-  await renderer.flush()
-  await renderer.findButton('开始解读').props.onClick()
-  await renderer.flush()
-  assert.equal(calls.find(([e]) => e === 'cleanup-analyze')[1].scanId, 'scan-1')
-  await renderer.findByTestId('cleanup-ai-latest').props.onClick()
+  await renderer.findByTestId('cleanup-load-latest').props.onClick()
   await renderer.flush()
   assert.equal(hasTestId(renderer, 'cleanup-load-latest'), false)
   assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
-  assert.equal(calls.filter(([e]) => e === 'cleanup-analyze').length, 1)
   assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
   renderer.disposeFactory()
 })
@@ -1060,15 +1013,15 @@ test('回归修复：关闭定时扫描不卡过期时间、确认钮非危险�
   const latest = { scanId: 'reg-1', scannedAt: '2026-12-21T02:00:00.000Z', eligibleBytes: 400, warnings: [], items, system, plugins }
   const { renderer, calls } = createCleanupRenderer({
     history: { latest, history: historyList, settings },
-    analyze: { ok: true, value: { summary: 'ok', suggestions: [{ title: 'a', level: 'low', note: 'n1' }, { title: 'b', level: 'keep', note: 'n2' }], recommendedIds: ['projcache-all', 'projcache-orphans'] } },
   })
   await openCleanupPage(renderer, false)
 
-  // 1) 布局层级：可清理清单与 AI 解读位于空间分布/方块图之前，历史对比位于方块图之后
+  // 1) 布局层级：先展示空间分布与方块图，紧接可清理项目，历史对比位于其后；且不渲染 AI 解读
+  assert.equal(renderer.findAllByTestIdPrefix('cleanup-ai').length, 0)
   const fullText = renderer.text('settings.section')
-  assert.ok(fullText.indexOf('AI 空间解读') < fullText.indexOf('可清理项目'))
-  assert.ok(fullText.indexOf('可清理项目') < fullText.indexOf('空间分布'))
-  assert.ok(fullText.indexOf('空间占用方块图') < fullText.indexOf('空间占用历史对比'))
+  assert.ok(fullText.indexOf('空间分布') < fullText.indexOf('空间占用方块图'))
+  assert.ok(fullText.indexOf('空间占用方块图') < fullText.indexOf('可清理项目'))
+  assert.ok(fullText.indexOf('可清理项目') < fullText.indexOf('空间占用历史对比'))
   // 可清理项目卡片有明确边框与表面背景
   assert.ok(renderer.findByTestId('cleanup-list-card').props.style.border)
 
@@ -1101,12 +1054,9 @@ test('回归修复：关闭定时扫描不卡过期时间、确认钮非危险�
   assert.match(nodeText(renderer.findByTestId('cleanup-ranked-dshmarket')), /用户数据 20 B/)
   assert.doesNotMatch(nodeText(renderer.findByTestId('cleanup-ranked-dshmarket')), /用户数据 170 B/)
 
-  // 5) 同时勾选孤儿与全部会话缓存时展示「已包含在全部会话缓存中」提示，切目标再切回保留分类展开态与 AI 已加载模型
+  // 5) 同时勾选孤儿与全部会话缓存时展示「已包含在全部会话缓存中」提示，切目标再切回保留分类展开态
   renderer.findByTestId('cleanup-select-all').props.onClick()
   renderer.findByTestId('project-category-store').props.onClick()
-  renderer.findByTestId('cleanup-ai').props.onToggle({ currentTarget: { open: true } })
-  await renderer.flush()
-  renderer.findByTestId('cleanup-ai-model').props.onChange({ target: { value: '0' } })
   await renderer.flush()
   assert.match(nodeText(renderer.findByTestId('cleanup-item-projcache-orphans')), /已包含在全部会话缓存中/)
   renderer.findByTestId('cleanup-target').props.onChange({ target: { value: 'project' } })
@@ -1114,7 +1064,6 @@ test('回归修复：关闭定时扫描不卡过期时间、确认钮非危险�
   renderer.findByTestId('cleanup-target').props.onChange({ target: { value: 'system' } })
   await renderer.flush()
   assert.ok(renderer.findByTestId('project-category-detail'), 'category detail preserved across target switch')
-  assert.equal(renderer.findByTestId('cleanup-ai-model').props.value, '0', 'AI model choice preserved across target switch')
 
   // 6) 英文界面不含硬编码中文标点
   renderer.setLocale('en')

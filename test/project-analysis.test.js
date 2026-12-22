@@ -30,54 +30,6 @@ test('1000 条历史达到 4 MiB 时精简旧目录明细，重启后仍保留�
   assert.equal(saved.at(-1).bytes, 20)
 })
 
-test('系统空间解读只外发脱敏汇总，并按当前可清理白名单严格过滤推荐 ID', async () => {
-  let seenPrompt
-  const routes = createCleanupRoutes({
-    ctx: makeContext(),
-    rpcFailure: e => ({ ok: false, error: e.message }),
-    listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
-    spaceCleanup: {
-      scan: async () => ({
-        items: [
-          { id: 'pnpm-store-prune', group: 'store', bytes: 600, count: 10, available: true, detail: { displayPath: '/SECRET/path' } },
-          { id: 'projcache-all', group: 'cache', bytes: 300, count: 5, available: false },
-          { id: 'tmp-repo-copies', group: 'tmp', bytes: 999, count: 1, available: false },
-        ],
-        system: {
-          bytes: 1000, allocated: 1200,
-          disk: { total: 5000, free: 2500, available: 2000 },
-          categories: [{ name: 'store', bytes: 600, files: 10 }, { name: 'SECRET_CAT', bytes: 400, files: 1 }],
-          types: [{ name: '.json', bytes: 400, files: 5 }, { name: 'SECRET.bad', bytes: 100, files: 1 }],
-        },
-      }),
-    },
-    collectLlmText: async (_, { prompt }) => {
-      seenPrompt = prompt
-      return JSON.stringify({
-        summary: '插件安装缓存占 60%，可优先清理。',
-        suggestions: [
-          { title: '清理安装缓存', level: 'review', note: '可释放约 600 B。' },
-          { title: '非法等级降级', level: 'hack', note: '应规范为 review。' },
-          { title: '', note: '缺标题应忽略' },
-        ],
-        recommendedIds: ['pnpm-store-prune', 'projcache-all', 'tmp-repo-copies', 'skin-backup', '../etc/passwd'],
-      })
-    },
-  })
-  const { scanId } = (await routes['cleanup-scan'].handle()).value
-  const res = await routes['cleanup-analyze'].handle({ scanId, provider: 'p', model: 'm' })
-  assert.equal(res.ok, true)
-  assert.doesNotMatch(seenPrompt, /SECRET|tmp-repo-copies|projcache-all/)
-  assert.deepEqual(res.value, {
-    summary: '插件安装缓存占 60%，可优先清理。',
-    suggestions: [
-      { title: '清理安装缓存', level: 'review', note: '可释放约 600 B。' },
-      { title: '非法等级降级', level: 'review', note: '应规范为 review。' },
-    ],
-    recommendedIds: ['pnpm-store-prune'],
-  })
-})
-
 test('扫描历史持久化：重启后默认读取最近记录，手动扫描前自动归档上一次，提交清理归档清理前基准', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'space-history-'))
   t.after(async () => {
@@ -125,11 +77,6 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
     ctx: makeContext(),
     dshHome: home,
     rpcFailure: e => ({ ok: false, error: e.message }),
-    listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
-    collectLlmText: async (_, { prompt }) => {
-      assert.equal(JSON.parse(prompt).totalBytes, 1500)
-      return JSON.stringify({ summary: 'first', suggestions: [{ title: 'a', note: '1' }, { title: 'b', note: '2' }] })
-    },
     spaceCleanup: {
       scan: async () => scans[round++],
       plan: async () => ({ planId: 'p1', items: [], totalBytes: 0 }),
@@ -138,6 +85,9 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   })
 
   const routes1 = makeRoutes()
+  assert.equal(routes1['cleanup-analyze'], undefined)
+  assert.equal(routes1['cleanup-analysis-status'], undefined)
+  assert.equal(routes1['cleanup-models'], undefined)
   // 初次为空
   assert.deepEqual((await routes1['cleanup-history'].handle()).value, { latest: null, history: [], estimate: null, nextAt: null, running: null, settings: { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 } })
   // 第 1 次手动扫描：保存 latest，暂无历史
@@ -160,15 +110,13 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   const s2 = (await routes2['cleanup-scan'].handle()).value
   assert.equal(s2.scannedAt, '2026-12-21T02:00:00.000Z')
   assert.equal(s2.history.length, 1)
-  assert.equal(s2.history[0].analysis, undefined, 'RPC history omits host-only analysis blob')
-  assert.ok(s2.estimate.entryBytes > Buffer.byteLength(JSON.stringify(s2.history[0])) + 1)
+  assert.equal(s2.history[0].analysis, undefined)
+  assert.equal(s2.estimate.entryBytes, Buffer.byteLength(JSON.stringify(s2.history[0])) + 1)
   assert.equal(s2.history[0].scannedAt, '2026-12-21T01:00:00.000Z')
   assert.equal(s2.history[0].bytes, 1500)
   assert.equal(s2.history[0].eligibleBytes, 600)
   assert.equal(s2.history[0].categories.store, 600)
   assert.equal(s2.history[0].folders['.pnpm-store'], 600)
-  const firstPayload = { scanId: s1.scanId, provider: 'p', model: 'm' }
-  assert.equal((await makeRoutes()['cleanup-analyze'].handle(firstPayload)).value.summary, 'first')
 
   // 提交清理后：将清理前（第 2 次）自动归档进 history，清空 latest 避免重进展示旧清理项
   await routes2['cleanup-commit'].handle({ planId: 'p1' })
@@ -184,7 +132,6 @@ test('扫描历史持久化：重启后默认读取最近记录，手动扫描�
   assert.equal(s3.history.length, 2)
   assert.equal(s3.history[0].bytes, 1100)
   assert.equal(s3.history[1].bytes, 1500)
-  assert.equal((await makeRoutes()['cleanup-analyze'].handle(firstPayload)).error, 'stale')
 })
 
 test('冷启动并发读取、扫描和清理顺序一致，归档保留临时文件及第 16 个目录', async t => {
@@ -206,14 +153,9 @@ test('冷启动并发读取、扫描和清理顺序一致，归档保留临时�
     ],
   }
   await writeFile(join(home, 'dsh-service-space-history.json'), JSON.stringify({ version: 1, latest, history: [] }))
-  let count = 1, prompt, scans = 0
+  let scans = 0
   const create = () => createCleanupRoutes({
     ctx: makeContext(), dshHome: home, rpcFailure: e => ({ ok: false, error: e.message }),
-    listSkillModels: async () => ({ models: [{ provider: 'p', id: 'm' }] }),
-    collectLlmText: async (_, opts) => {
-      prompt = opts.prompt
-      return JSON.stringify({ summary: 'ok', suggestions: Array.from({ length: count }, (_, i) => ({ title: String(i), note: 'ok' })), recommendedIds: ['/SECRET', 'startup-logs'] })
-    },
     spaceCleanup: {
       scan: async () => { scans++; return { ...latest, scannedAt: '2026-12-21T02:00:00Z', items: latest.items.slice(0, 2) } },
       commit: async () => { assert.equal(scans, 1); return { results: [] } },
@@ -224,15 +166,7 @@ test('冷启动并发读取、扫描和清理顺序一致，归档保留临时�
   const [first, second] = await Promise.all([read(), read()])
   assert.equal(first.value.latest.eligibleBytes, 10)
   assert.deepEqual(second, first)
-  const analyze = () => routes['cleanup-analyze'].handle({ provider: 'p', model: 'm', scanId: first.value.latest.scanId })
-  assert.equal((await analyze()).error, 'format')
-  count = 5
-  const result = await analyze()
-  assert.equal(result.value.suggestions.length, 4)
-  assert.deepEqual(result.value.recommendedIds, [])
-  assert.doesNotMatch(prompt, /SECRET|startup-logs/)
-  assert.deepEqual(JSON.parse(prompt).cleanableItems.map(item => item.id), ['projcache-all', 'projcache-orphans'])
-  assert.deepEqual(JSON.parse(prompt).categories, latest.system.categories)
+  assert.deepEqual(first.value.latest.items.map(item => item.id), ['projcache-all', 'projcache-orphans'])
   const scan = routes['cleanup-scan'].handle
   const [a, b, commit] = await Promise.all([scan(), scan(), routes['cleanup-commit'].handle({ planId: 'p' })])
   assert.equal(commit.ok, true)

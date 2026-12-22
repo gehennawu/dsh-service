@@ -203,6 +203,29 @@
           '[data-dshsvc-root] .dshsvc-cleanup-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '[data-dshsvc-root] .dshsvc-cleanup-drill{transition:background var(--dsh-svc-dur-fast,120ms) ease;border-radius:6px}',
           '[data-dshsvc-root] .dshsvc-cleanup-drill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
+          // 空间清理的工具栏与定时扫描卡（窄容器）：工具栏改成纵向——目标下拉整行、
+          // 最近扫描整行、开始扫描整行主按钮；定时扫描卡把标题行与说明行分开，设置入口对齐标题。
+          // 不直接用视口媒体查询——桌面窄面板里这两块也可能变窄换行。
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar{container-type:inline-size;container-name:dshsvc-cleanup}',
+          '[data-dshsvc-root] [data-testid="cleanup-settings"]{container-type:inline-size;container-name:dshsvc-cleanup-settings}',
+          // 触屏（含窄桌面面板）上把下拉与按钮抬到 36px 控件高，避免 28px 细按钮在手机上难按。
+          '@media (pointer:coarse){',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar select,[data-dshsvc-root] .dshsvc-cleanup-toolbar .dshsvc-btn--sm{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '}',
+          '@container dshsvc-cleanup (max-width:560px){',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar{align-items:stretch!important}',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar-target{flex:1 1 100% !important}',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar-target>select{flex:1 1 auto;min-width:0;min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar-target .dshsvc-btn--sm{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar-actions{flex:1 1 100% !important;flex-direction:column!important;align-items:stretch!important}',
+          '[data-dshsvc-root] .dshsvc-cleanup-toolbar-actions>[data-testid="cleanup-rescan"]{width:100%;min-block-size:var(--dsh-svc-control-h-primary,40px)}',
+          '}',
+          '@container dshsvc-cleanup-settings (max-width:560px){',
+          '[data-dshsvc-root] [data-testid="cleanup-settings"]{align-items:flex-start!important;padding:10px 12px!important}',
+          '[data-dshsvc-root] [data-testid="cleanup-settings-summary"]{align-items:flex-start!important;gap:10px!important}',
+          '[data-dshsvc-root] [data-testid="cleanup-settings-status"]{flex-direction:column!important;align-items:flex-start!important;gap:4px!important}',
+          '[data-dshsvc-root] .dshsvc-cleanup-settings-link{align-self:flex-start;padding-top:1px}',
+          '}',
           '@media (prefers-reduced-motion:reduce){[data-dshsvc-root] *,[data-dshsvc-root] *::before,[data-dshsvc-root] *::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important}}',
           // v1.4.x：按项目分区头可点击——hover 背景提示可展开/收起。
           '[data-testid^="sessions-project-header-"]{transition:background var(--dsh-svc-dur-fast,120ms)}',
@@ -244,7 +267,7 @@
         return number.toLocaleString()
       }
       // mobileAdaptation 默认关闭（v0.31 用户点名）：宿主与客户端默认值必须一致。
-      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
+      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
       // 特性设置门面：静态 inject 不带任何设置服务，运行时按能力探测接入
       // （configForms → settingsScope → 内存兜底；见 src/client/feature-settings.js）。
       // 0.1.7-alpha.1 移除了 settingsScope，静态依赖它会在该版本阻断整个客户端激活；
@@ -303,10 +326,10 @@
         .map((id) => ({ id, labelKey: PRIMARY_TAB_LABELS[id], warning: warnings !== undefined && warnings[id] === true }))
       // 维护子页顺序（健康诊断移入维护页最前，用户点名 2026-11-05）：
       // diagnostics → sessions → skills → backup → cleanup → restart；
-      // restart / cleanup 不受功能门控（重启永远可用；清理页只读扫描永远可用），维护页实际恒可达。
+      // restart 不受功能门控（重启永远可用），其余按对应功能开关显隐。
       const MAINTENANCE_TAB_ORDER = ['diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart']
       const MAINTENANCE_TAB_LABELS = { diagnostics: 'tabs.health', sessions: 'tabs.sessions', skills: 'tabs.skills', subagent: 'tabs.subagent', backup: 'tabs.backup', cleanup: 'tabs.cleanup', restart: 'tabs.restart' }
-      const MAINTENANCE_TAB_FEATURES = { diagnostics: 'healthDiagnostics', sessions: 'sessionManager', skills: 'skillManager', subagent: 'subagentRoute', backup: 'backupMaintenance' }
+      const MAINTENANCE_TAB_FEATURES = { diagnostics: 'healthDiagnostics', sessions: 'sessionManager', skills: 'skillManager', subagent: 'subagentRoute', backup: 'backupMaintenance', cleanup: 'spaceCleanup' }
       const getVisibleMaintenanceTabs = (features) => MAINTENANCE_TAB_ORDER
         .filter((id) => MAINTENANCE_TAB_FEATURES[id] === undefined || features[MAINTENANCE_TAB_FEATURES[id]] !== false)
         .map((id) => ({ id, labelKey: MAINTENANCE_TAB_LABELS[id] }))
@@ -1658,7 +1681,7 @@
       const FEATURE_GROUPS = [
         ['features.group.runtime', ['modelUsage', 'quotaLookup']],
         ['features.group.models', ['modelCatalog', 'subagentRoute', 'mainModelFallback']],
-        ['features.group.maintenance', ['healthDiagnostics', 'sessionManager', 'skillManager', 'backupMaintenance']],
+        ['features.group.maintenance', ['healthDiagnostics', 'sessionManager', 'skillManager', 'backupMaintenance', 'spaceCleanup']],
         ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel']],
         ['features.external', ['healthz']],
       ]
