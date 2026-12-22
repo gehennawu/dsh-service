@@ -119,7 +119,9 @@ test('one-click archive stops a later item that gains a worktree candidate durin
 test('archive expired, changed, live, missing and disposed plans never execute', async () => {
   const f = fixture()
   assert.equal((await f.invoke('sessions-archive-plan', { ids: ['missing'] })).ok, false)
-  assert.equal((await f.invoke('sessions-archive-plan', { ids: Array(501).fill('a') })).ok, false)
+  const overLimit = await f.invoke('sessions-archive-plan', { ids: Array(501).fill('a') })
+  assert.equal(overLimit.ok, false)
+  assert.equal(overLimit.error, 'archive-limit-exceeded', 'over-limit must not share the invalid-ids code')
   let plan = await f.invoke('sessions-archive-plan', { ids: ['a'] })
   f.records[0].header.cwd = '/changed'
   assert.equal((await f.invoke('sessions-archive', { planId: plan.value.planId })).error, 'archive-plan-stale')

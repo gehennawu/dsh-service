@@ -3546,6 +3546,7 @@
           if (code === 'archive-confirmation-required') return 'sessions.archive.error.confirmation-required'
           if (code === 'archive-plan-stale' || code === 'archive-plan-expired' || code === 'unknown-archive-plan') return 'sessions.archive.stale'
           if (code === 'archive-plan-limit') return 'sessions.archive.limit'
+          if (code === 'archive-limit-exceeded') return 'sessions.archive.limit'
           if (code === 'live-session-rejected') return 'sessions.archive.error.live'
           if (code === 'session-not-found') return 'sessions.error.session-not-found'
           if (code === 'invalid-session-ids') return 'sessions.error.invalid-session-ids'

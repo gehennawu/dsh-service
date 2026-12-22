@@ -161,7 +161,10 @@ export function createSessionsRoutes({
     } },
     'sessions-archive-plan': { feature: 'sessionManager', handle: async (payload) => {
       const raw = payload?.ids
-      if (!Array.isArray(raw) || raw.length === 0 || raw.length > maxIds || raw.some(id => typeof id !== 'string' || id.trim() === '')) return { ok: false, error: 'invalid-session-ids' }
+      // 超限与形状非法分开报：超限给「archive-limit-exceeded」（客户端映射到上限提示），
+      // 形状/空/非数组才报「invalid-session-ids」——混用会让超限误显示为「无效的会话标识」。
+      if (!Array.isArray(raw) || raw.length === 0 || raw.some(id => typeof id !== 'string' || id.trim() === '')) return { ok: false, error: 'invalid-session-ids' }
+      if (raw.length > maxIds) return { ok: false, error: 'archive-limit-exceeded' }
       if (disposed) return { ok: false, error: 'archive-preview-unavailable' }
       const registry = ctx.get('workspaceRegistry')
       if (typeof registry?.archiveSession !== 'function') return { ok: false, error: 'workspace-unavailable' }
