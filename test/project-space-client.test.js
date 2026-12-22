@@ -397,7 +397,8 @@ test('shared StorageReport shows system cards, right panel, lazy sections and ca
   assert.equal(harness.findByTestId('project-largest-section'), undefined)
   assert.doesNotMatch(text, /\.hidden-type/)
   assert.doesNotMatch(text, /跳过原因|符号链接|硬链接重复计量/)
-  assert.match(text, /目录树仅展示主要文件夹，容量统计完整/)
+  // 容量统计完整时不再显示「目录树仅展示主要文件夹」提示；只有未完整统计才提示。
+  assert.doesNotMatch(text, /目录树仅展示主要文件夹/)
   assert.doesNotMatch(text, /部分目录未统计/)
   await harness.findByTestId('project-category-backups').props.onClick()
   await harness.flush()
