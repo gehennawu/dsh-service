@@ -503,7 +503,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
     const color = value === 0 ? '#8994a4' : value < 0 ? '#159669' : '#d68b12'
     const text = value === 0 ? t('cleanup.history.same') : formatter(value) + suffix
     return h('span', {
-      style: { display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, fontVariantNumeric: 'tabular-nums', borderRadius: 10, padding: '1px 6px', background: color + '1c', color, whiteSpace: 'nowrap' },
+      style: { display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 600, fontVariantNumeric: 'tabular-nums', borderRadius: 10, padding: '1px 6px', background: color + '22', border: '1px solid ' + color + '44', color: 'var(--dsh-svc-text)', whiteSpace: 'nowrap' },
     }, text)
   }
 

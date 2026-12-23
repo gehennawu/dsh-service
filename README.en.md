@@ -57,10 +57,13 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 
 ### Overview
 
-Follow an alert to the relevant maintenance or usage page without running a repair. The overview flags an empty backup directory, all backup files last modified more than seven days ago, pending restore cleanup, and a host newer than the verified baseline. File times do not indicate the snapshot date of an imported archive.
+The Overview uses a dashboard layout: **Status summary & actionables → Process & runtime cards → Versions → Backup snapshot summary → Recent errors**, reusing existing read-only RPCs without triggering heavy scans or full usage folds. Links jump to the corresponding maintenance or usage page without running repairs or creating backups. The overview flags an empty backup directory, all backup files last modified more than seven days ago, pending restore cleanup, and a host newer than the verified baseline. File times do not indicate the snapshot date of an imported archive.
 
-- View service status, actionable issues, DSH / plugin versions, runtime and recent errors.
-- Health, backup, statistics and quota failures surface as alerts; available updates and missing backups are informational.
+- **Status summary bar**: aggregates health, backup, statistics, and restart issues with a segmented severity bar and per-level count badges.
+- **Process and runtime**: platform and Node version sit in a compact environment strip above four visual cards — RSS memory (client-side 30s polling sparkline with delta badge, keeping up to 30 in-memory samples with zero disk usage), session status (live vs. persisted share bar with jump link), live load (active agents vs. background jobs segmented bar), and uptime (24-hour stability bar and start timestamp).
+- **Versions**: icon tiles, monospace version pills, semantic status pills, and an accented inline release-notes panel for both `dsh-service` and `DSH`.
+- **Backup snapshots**: when backup maintenance is enabled, shows backup count, total size, latest backup age, and a 7-day freshness bar.
+- **Recent errors**: when 48-hour errors exist, shows a model vs. tool comparison bar and per-item proportional bars inside the collapsible lists.
 
 ### Maintenance and Configuration pages
 
@@ -69,7 +72,7 @@ Follow an alert to the relevant maintenance or usage page without running a repa
 ![Configuration page](./screenshots/configuration_en.png)
 
 - Maintenance groups Health diagnostics, Sessions, Skills, Backups, Space cleanup and Restart, remembering the latest subpage.
-- Configuration groups feature switches, notifications and settings-navigation tabs, with drag / arrow ordering and visibility controls. Service Control always remains visible.
+- Configuration groups feature switches, notifications and settings-navigation tabs; feature switches and notifications use compact grouped lists (two-column group layout on wide screens for features, width-capped single card for notifications, hairline row dividers with one-line descriptions right beside each switch), while navigation tabs support drag / arrow ordering and visibility controls. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
 
 ### Version and updates
@@ -155,13 +158,14 @@ The cards below the bar chart follow the project filter. The daily average divid
 ![Backup management](./screenshots/backup-management_en.png)
 
 
-- Creates `.tar.gz` archives of sessions, configuration, and plugin-profile manifests; sessions are snapshotted through the persistence layer's stable-read seam (active-agent writes no longer fail creation), and creation shows one continuous phase progress bar (copy / pack / verify / publish, step counter 1/4–4/4, real percentage during copy)
+- **Visual backup overview & snapshot cards**: three KPI cards summarize total storage/average size, latest backup age with a 7-day freshness bar, and recorded DSH version distribution; snapshot cards highlight the latest archive and include relative size bars.
+- Creates `.tar.gz` archives of sessions, configuration, and plugin-profile manifests; sessions are snapshotted through the persistence layer's stable-read seam (active-agent writes no longer fail creation), and creation shows one continuous phase progress bar with a 4-step stage tracker (copy / pack / verify / publish, step counter 1/4–4/4, real percentage during copy)
 - **DSH version at backup time**: the archive filename carries the DSH version running when the backup was taken (`dsh-backup-YYYYMMDD-HHmmss-dsh0.1.7-rc.1.tar.gz`), and `meta/backup.json` inside the archive records the DSH version, plugin version, and creation time; both the panel row and the restore preflight show it, so you can tell which version a snapshot came from (restoring across a downgrade cannot read newer session formats). Archives written by older plugin versions have no version segment: they still list and restore normally, they simply show no version line, and import accepts filenames both with and without the segment
 - Export download / import upload / delete (two-step confirmation); unlimited, never auto-pruned; imported archives must pass the same integrity inspection used by restore
 - Creating and importing backups requires a backup filesystem that supports hard links and permits creating them. Publishing never overwrites an archive with the same name; if it cannot publish safely, it reports an error instead of falling back to a replace-on-rename operation.
-- **Contents and space estimate**: on demand, review session data, global configuration, profile manifests and patches, and version metadata. Compare source size and estimated staging and archive space with free disk space. Separate attachments, credential files, node_modules and the pnpm store are excluded. The estimate does not create a backup, reserve space or guarantee success.
-- **Integrity inspection** validates gzip/tar structure, paths, and entry types. Only `sessions`, the four allowlisted config files, profile `package.json` and `cordis.patch.yml` files, and `meta/backup.json` are accepted; traversal, links, special files, unknown content, corrupt archives, and invalid profile manifests are rejected
-- **Restore preview**: review additions, overwrites, removals and retained items after target mapping. Sessions are grouped by top-level entry; configuration and profiles are counted by file. Each action in each category lists up to 20 names. An overwrite means a planned write, not necessarily a change of contents.
+- **Contents and space estimate**: on demand, review session data, global configuration, profile manifests and patches, and version metadata with a 4-segment stacked content breakdown bar and a temporary-space usage meter comparing estimated staging/archive needs against free disk space. Separate attachments, credential files, node_modules and the pnpm store are excluded. The estimate does not create a backup, reserve space or guarantee success.
+- **Integrity inspection** validates gzip/tar structure, paths, and entry types and summarizes entry count, unpacked size, sessions, and config/profile counts in compact metric cards. Only `sessions`, the four allowlisted config files, profile `package.json` and `cordis.patch.yml` files, and `meta/backup.json` are accepted; traversal, links, special files, unknown content, corrupt archives, and invalid profile manifests are rejected
+- **Restore preview**: displays a color-coded impact bar and count badges for removals, overwrites, additions, and retained items above the per-category file details after target mapping. Sessions are grouped by top-level entry; configuration and profiles are counted by file. Each action in each category lists up to 20 names. An overwrite means a planned write, not necessarily a change of contents.
 - **Restore preflight** produces a single-use five-minute plan showing the full sessions replacement, config replacements/removals, and profile-manifest updates. Final commit rechecks the archive SHA-256 and current-target fingerprint; any drift rejects the restore
 - **Cross-device / cross-platform restore**: every path inside an archive is relative and restore lands under the local `$DSH_HOME`, so a different DSH_HOME, username, or mount point makes no difference to import; `meta/backup.json` also records the source platform and architecture, and the preflight reports when the source system differs from the current one. The preflight additionally lists read-only notices (they never block a restore): paths past the classic Windows limit, paths differing only by case collapsing on this volume, and a sessions directory that is currently unwritable (in use or lacking permissions)
 - **Target profile selection**: you choose which local profile the archive's `profiles/<name>` content restores into — candidates come from the profiles that actually exist here (the active one is marked), or you can keep the source name. A cross-name mapping does **not** overwrite the local profile's plugin manifest (`package.json`) by default; tick the box to overwrite it explicitly. The Profile configuration layer (`cordis.patch.yml`) is restored whenever the archive carries it
@@ -191,6 +195,7 @@ System cleanup keeps **Plugin storage ranking** collapsed at the bottom (sortabl
 
 ![Skills management](./screenshots/skill-manager_en.png)
 
+- **Interactive overview charts & facet filtering**: three top cards summarize invocation status (auto / manual / disabled / invalid), AI notes coverage (annotated / pending / stale), and source-directory horizontal bars (with shadowed/read-only badges); click any status, note state, or source to filter alongside the name search with one-click reset, while the batch card shows a 3-color plan breakdown bar and percentage progress.
 - Lists local skills in three sections — **auto-loaded / manual-only / fully disabled**. Bundled directories are read-only. Shadowing labels compare only scanned files; skills registered at runtime can also affect which version a session uses.
 - Long lists show 30 skills at a time. Filtering searches all skills without expanding the list first.
 - Two switches edit the SKILL.md frontmatter directly (`disable-model-invocation` / `user-invocable`); changes go live within ~200 ms

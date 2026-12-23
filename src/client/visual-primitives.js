@@ -15,7 +15,7 @@
       const SVC_BTN_BASE = { minHeight: 'var(--dsh-svc-control-h, 36px)', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid transparent', cursor: 'pointer', fontSize: '13px', fontWeight: 550, transition: 'border-color 120ms ease, color 120ms ease, background 120ms ease', lineHeight: '20px' }
       const svcButtonStyle = (variant) => {
         if (variant === 'primary') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-brand)', borderColor: 'var(--dsh-svc-brand)', color: 'var(--dsh-svc-brand-text)' }
-        if (variant === 'danger') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)', color: 'var(--dsh-svc-brand-text)' }
+        if (variant === 'danger') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)', color: '#ffffff' }
         if (variant === 'dangerGhost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)' }
         if (variant === 'brandGhost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-brand)', borderColor: 'var(--dsh-svc-brand)' }
         if (variant === 'ghost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-text)', borderColor: 'var(--dsh-svc-border-strong)' }
@@ -166,7 +166,7 @@
               React.createElement('button', { type: 'button', 'data-testid': cancelTestId, className: svcButtonClass('ghost', 'sm'), disabled: busy, onClick: onCancel }, cancelLabel),
               React.createElement('button', { type: 'button', 'data-testid': confirmTestId, className: svcButtonClass(confirmVariant, 'sm'), 'data-variant': confirmVariant, disabled: busy || confirmDisabled, onClick: onConfirm }, confirmLabel))))
       }
-      // v0.39 徽标工厂：状态/标签统一 pill 语言（10px 字 + 语义淡色底 + 语义文字）。
+      // v0.39 徽标工厂：状态/标签统一 pill 语言（10px 字 + 语义淡色底 + 清晰可读文字；success 不用绿字避免浅/深主题低对比）。
       const svcBadgeStyle = (tone, extra) => Object.assign({
         display: 'inline-flex',
         alignItems: 'center',
@@ -177,10 +177,10 @@
         ...fullRound(999),
         whiteSpace: 'nowrap',
         ...({
-          success: { background: 'rgba(16,185,129,0.16)', color: 'var(--dsh-svc-success)' },
+          success: { background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.28)', color: 'var(--dsh-svc-text)' },
           warning: { background: 'rgba(198,128,0,0.14)', color: 'var(--dsh-svc-warning)' },
           danger: { background: 'rgba(220,38,38,0.12)', color: 'var(--dsh-svc-danger)' },
-          info: { background: 'rgba(37,99,235,0.10)', color: 'var(--dsh-svc-info)' },
+          info: { background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(59,130,246,0.28)', color: 'var(--dsh-svc-info)' },
           neutral: { background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)' },
         }[tone] || {}),
       }, extra)
@@ -205,7 +205,7 @@
         '.dshsvc-btn--outline:hover:not(:disabled),.dshsvc-btn--neutral:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
         '.dshsvc-btn--brandGhost{background:transparent;border-color:var(--dsh-svc-brand);color:var(--dsh-svc-brand)}',
         '.dshsvc-btn--brandGhost:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
-        '.dshsvc-btn--danger{background:var(--dsh-svc-danger);border-color:var(--dsh-svc-danger);color:var(--dsh-svc-brand-text)}',
+        '.dshsvc-btn--danger{background:var(--dsh-svc-danger);border-color:var(--dsh-svc-danger);color:#ffffff}',
         '.dshsvc-btn--danger:hover:not(:disabled){background:var(--dsw-alias-state-error-primary,var(--dsh-svc-danger));opacity:.92}',
         '.dshsvc-btn--dangerGhost{background:transparent;border-color:var(--dsh-svc-danger);color:var(--dsh-svc-danger)}',
         '.dshsvc-btn--dangerGhost:hover:not(:disabled){background:rgba(220,38,38,.12);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,var(--dsh-svc-danger)) 12%,transparent)}',

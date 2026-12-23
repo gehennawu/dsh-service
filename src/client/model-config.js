@@ -7,8 +7,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const { Modal: ShellModal } = require('@deepseek-ai/dsh-client-ui-primitives')
     return el(ShellModal, props)
   }
-  const card = { padding: '16px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', background: 'var(--dsw-alias-bg-layer-3)', minWidth: 0, overflowWrap: 'anywhere', marginBottom: '12px' }
-  const subCard = { padding: '12px 14px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-2)', minWidth: 0, marginBottom: '8px' }
+  const card = { padding: '16px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', background: 'var(--dsh-svc-surface-bg)', minWidth: 0, overflowWrap: 'anywhere', marginBottom: '12px' }
+  const subCard = { padding: '12px 14px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsh-svc-raised-bg)', minWidth: 0, marginBottom: '8px' }
   const inputStyle = { width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: 'var(--dsh-svc-control-h, 36px)', padding: '6px 10px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsh-svc-border-strong)', background: 'var(--dsh-svc-content-bg)', color: 'var(--dsh-svc-text)', font: 'inherit', fontSize: '13px', lineHeight: '20px' }
   const muted = { fontSize: '12px', color: 'var(--dsh-svc-text-muted)' }
   const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '4px' }
@@ -705,7 +705,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       // Error / Status notice
       el(ErrorText, { error }),
-      notice ? el('p', { role: 'status', style: { color: notice === tr('models.smart.testFailed') ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)', fontSize: '13px' } }, notice) : null,
+      notice ? el('p', { role: 'status', style: { color: notice === tr('models.smart.testFailed') ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-primary)', fontSize: '13px' } }, notice) : null,
 
       // Conflict comparison card
       error === 'conflict' ? el('section', { style: subCard, 'data-testid': 'model-conflict' },
@@ -1093,7 +1093,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
          footer: el(Button, { id: 'model-action-error-dismiss', 'data-modal-autofocus': '', variant: 'primary', onClick: () => setActionError('') }, tr('models.smart.dismissAction')),
        }, el('p', { role: 'alert', 'data-testid': 'model-action-error', style: errorStyle }, errorMessage(tr, actionError === 'conflict' ? 'action-conflict' : actionError))) : null,
        el(ErrorText, { error }),
-      notice ? el('p', { role: 'status', style: { color: notice === tr('models.smart.testFailed') ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-success-primary)', fontSize: '13px' } }, notice) : null,
+      notice ? el('p', { role: 'status', style: { color: notice === tr('models.smart.testFailed') ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-primary)', fontSize: '13px' } }, notice) : null,
 
       testRunning ? el('p', { role: 'status', 'aria-live': 'polite', 'data-testid': 'model-test-progress', style: { ...muted, fontSize: '13px', overflowWrap: 'anywhere' } }, testRunning.modelId + ' · ' + tr('models.smart.testing').replace('{seconds}', String(testElapsed))) : null,
 
@@ -1398,7 +1398,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       el(ErrorText, { error }),
       el(WriteScopeNotice, { value: snapshot }),
-      notice ? el('p', { role: 'status', 'data-testid': 'model-config-notice', style: { color: 'var(--dsw-alias-state-success-primary)', fontSize: '13px', margin: '8px 0', overflowWrap: 'anywhere' } }, notice) : null,
+      notice ? el('p', { role: 'status', 'data-testid': 'model-config-notice', style: { color: 'var(--dsw-alias-label-primary)', fontSize: '13px', margin: '8px 0', overflowWrap: 'anywhere' } }, notice) : null,
       snapshot === null && !error ? el('p', { style: muted }, tr('models.smart.loading')) : null,
       routes.length === 0 && snapshot !== null && !error ? el('p', { style: { ...muted, padding: '16px 0', textAlign: 'center' }, 'data-testid': 'models-empty-notice' }, tr('models.smart.noProviders')) : null,
 

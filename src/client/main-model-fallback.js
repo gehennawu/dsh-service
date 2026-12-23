@@ -793,7 +793,7 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
             style: {
               fontSize: '12px',
               fontWeight: 600,
-              color: snapshot.enabled === true ? 'var(--dsw-alias-state-success-label,var(--dsw-alias-label-primary))' : 'var(--dsw-alias-label-secondary)',
+              color: snapshot.enabled === true ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
             },
           }, translate(snapshot.enabled === true ? 'mainModelFallback.state.on' : 'mainModelFallback.state.off')),
           React.createElement(Switch, {

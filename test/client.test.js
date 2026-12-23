@@ -544,7 +544,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(overviewText, /概览.*模型统计.*额度查询.*模型配置.*维护.*配置/)
   assert.doesNotMatch(overviewText, /健康诊断/)
   assert.doesNotMatch(overviewText, /服务控制提醒/)
-  assert.match(overviewText, /版本信息.*进程与运行环境.*平台.*Node 版本.*运行时间.*内存 RSS/)
+  assert.match(overviewText, /进程与运行环境.*平台.*Node 版本.*内存 RSS.*存活会话.*实时负载.*运行时间.*版本信息.*备份快照/)
   assert.match(overviewText, /报错信息.*最近 48 小时.*模型报错.*2 类.*工具报错.*2 类/)
   const overviewPanel = renderer.text(renderer.findByTestId('tab-panel'))
   assert.doesNotMatch(overviewPanel, /立即健康检查|文件权限|模型使用|备份管理|服务重启/)
@@ -588,7 +588,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(usageChart.props.style.borderBottom, /solid/)
   assert.match(text, /输入 tok.*输出 tok.*缓存 tok/)
   const statisticsRegion = renderer.findByTestId('usage-statistics-region')
-  assert.match(statisticsRegion.props.style.border, /solid/)
+  assert.equal(statisticsRegion.props.style.background, 'transparent')
   assert.match(text, /今日.*输入 tok.*输出 tok.*缓存 tok.*成功模型步骤.*缓存命中率/)
   assert.match(text, /近 7 天.*输入 tok.*输出 tok.*缓存 tok.*成功模型步骤.*缓存命中率/)
   assert.match(text, /token 总量.*4\.3K/)
@@ -1908,11 +1908,13 @@ test('overview layout aggregates status and actionable items without core action
   assert.match(orderText, /有 1 项需要处理/)
   assert.equal(renderer.hasTest('overview-actionables'), true)
   assert.match(renderer.text('settings.section'), /备份操作失败/)
-  // 顺序：状态摘要 → 版本卡 → 进程与运行环境。
-  // 页面头描述也含「版本信息」字样，锚点用版本卡标题+内容连排「版本信息dsh-service」。
+  // 仪表盘顺序：状态总览 → 进程与运行环境 → 版本信息 → 备份快照。
+  const firstRuntime = orderText.indexOf('进程与运行环境')
   const firstVersion = orderText.indexOf('版本信息dsh-service')
-  assert.ok(orderText.indexOf('有 1 项需要处理') < firstVersion, 'status summary precedes version card')
-  assert.ok(firstVersion < orderText.indexOf('进程与运行环境'), 'version card precedes runtime metrics')
+  const firstBackup = orderText.indexOf('备份快照')
+  assert.ok(orderText.indexOf('有 1 项需要处理') < firstRuntime, 'status summary precedes runtime metrics')
+  assert.ok(firstRuntime < firstVersion, 'runtime metrics precede version card')
+  assert.ok(firstVersion < firstBackup, 'version card precedes backup snapshot summary')
   // 核心操作按钮已移除：概览不再渲染健康检查/额度查询/创建备份入口。
   assert.equal(renderer.hasTest('overview-core-actions'), false, 'overview core actions row must be gone')
   assert.equal(renderer.hasTest('overview-action-health'), false)
@@ -3925,9 +3927,12 @@ test('notification switches render four independent toggles (incl. bell visibili
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /主会话任务结束，或会话需要授权、抉择时发送浏览器通知；子代理完成任务不通知。/)
   assert.doesNotMatch(renderer.text('settings.section'), /关闭时下面两个开关暂停生效|页面刷新后保持|会话完成一轮任务时提醒|需要授权、审阅计划或选择答案时提醒/)
+  assert.equal(renderer.hasTest('notify-cards-grid'), true)
+  assert.equal(renderer.hasTest('notify-permission-badge'), true)
   const notifyRows = renderer.findAllByTestIdPrefix('notify-row-')
   assert.equal(notifyRows.length, 4)
-  assert.deepEqual(notifyRows.map((row) => row.props.style.padding), ['5px 0', '5px 0', '5px 0', '5px 0'], 'rows keep their vertical spacing without hints')
+  assert.deepEqual(notifyRows.map((row) => row.props.style.padding), ['10px 14px', '10px 14px', '10px 14px', '10px 14px'], 'notification switches render as uniform grouped list rows')
+  assert.deepEqual(notifyRows.map((row) => Boolean(row.props.style.borderTop)), [false, true, true, true], 'notification rows are separated by hairline dividers')
   let switches = renderer.findSwitches()
   assert.equal(switches.length, 4, 'master + done + input + bell-visibility switches')
   assert.deepEqual(switches.map((node) => node.props['aria-checked']), ['false', 'true', 'true', 'true'])
@@ -7445,7 +7450,10 @@ test('settings nav rows get icon markers by localized label and follow text chan
     assert.ok(sheet.includes('body{--dsh-svc-page-bg:#f4f5f7'), 'light theme tokens must anchor on body')
     assert.ok(sheet.includes('body[data-ds-dark-theme]{--dsh-svc-page-bg:var(--dsw-alias-bg-layer-1,#17181c)'), 'dark theme tokens must re-anchor on body')
     assert.ok(sheet.includes('body{--dsh-svc-surface-bg:var(--dsh-svc-card-bg)'), 'compat alias chain must anchor on body')
-    assert.ok(sheet.includes('body{--dsh-svc-card-bg:#eceef1}') && sheet.includes('body[data-ds-dark-theme]{--dsh-svc-card-bg:var(--dsw-alias-bg-layer-2,#202126)}'), 'card tint must be plugin-fixed in light and page-level in dark')
+    assert.ok(sheet.includes('body{--dsh-svc-card-bg:#e6e9ef}') && sheet.includes('body[data-ds-dark-theme]{--dsh-svc-card-bg:#25272d}'), 'card tint must use distinct light gray in light theme and soft elevated charcoal gray in dark theme')
+    assert.ok(sheet.includes('--dsh-svc-raised-bg:#eff1f5') && sheet.includes('--dsh-svc-raised-bg:#2e3138'), 'raised card surfaces must keep clear two-tier gray contrast in both themes')
+    assert.ok(sheet.includes('[data-dshsvc-root],[data-testid="features-groups-root"]{--dsw-alias-label-primary:#16191f'), 'light theme text contrast must be calibrated inside plugin scope')
+    assert.ok(sheet.includes('body[data-ds-dark-theme] [data-dshsvc-root],body[data-ds-dark-theme] [data-testid="features-groups-root"]{--dsw-alias-label-primary:#f2f4f8'), 'dark theme text contrast must be calibrated inside plugin scope')
     assert.equal(/:root\{--dsh-svc-(page|content|raised|text|border|surface|tab-active)/.test(sheet), false, 'theme tokens must not be declared on :root')
   } finally {
     delete globalThis.document
@@ -21692,8 +21700,7 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
     assert.equal(advBtn.props.style?.borderRadius, undefined)
     const quotaSurface = renderer.findByTestId('quota-surface-region')
-    assert.equal(quotaSurface.props.style.background, 'var(--dsh-svc-surface-bg)')
-    assert.equal(quotaSurface.props.style.border, '1px solid var(--dsh-svc-border)')
+    assert.equal(quotaSurface.props.style.background, 'transparent')
     assert.equal(renderer.findByTestId('quota-provider-card-prov-a').props.style.background, 'var(--dsh-svc-raised-bg)')
 
     // 诊断页：health-check-list 不再双层套 border/surface，permissions-toggle 不再 999px 胶囊
@@ -21790,5 +21797,418 @@ test('P2 modals: sessions clear, archive, and delete confirmation dialogs share 
   assertConfirmDialog('sessions-clear-modal', 'sessions-clear-cancel', 'sessions-clear-confirm')
   await renderer.findByTestId('sessions-clear-cancel').props.onClick()
   await renderer.flush()
+  renderer.disposeFactory()
+})
+
+test('overview graphical dashboard renders runtime sparkline, backup snapshots, error bars, and navigation links', async () => {
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const now = Date.now()
+  let healthPollCount = 0
+  const rssSeries = [100 * 1024 * 1024, 112 * 1024 * 1024, 108 * 1024 * 1024]
+  const backupItems = Array.from({ length: 14 }, (_, index) => ({
+    id: `bak-${index + 1}`,
+    name: `dsh-backup-${index + 1}.tar.gz`,
+    sizeBytes: (index + 1) * 1024 * 1024,
+    createdAt: new Date(now - (14 - index) * 86400000).toISOString(),
+  }))
+  // 最新一份在 1 天前 → 7 天新鲜度健康态
+  backupItems[backupItems.length - 1].createdAt = new Date(now - 86400000).toISOString()
+  const usageErrors = {
+    updatedAt: now,
+    errors: {
+      models: [
+        { projectId: '/p1', key: 'm1', provider: 'openai', model: 'gpt-5', code: 'RATE_LIMIT', status: 429, count: 6, message: 'rate limited' },
+        { projectId: '/p1', key: 'm2', provider: 'openai', model: 'gpt-5', code: 'TIMEOUT', status: 504, count: 2, message: 'timeout' },
+      ],
+      tools: [
+        { projectId: '/p1', key: 't1', tool: 'bash', code: 'EXIT_1', count: 2, message: 'command failed' },
+      ],
+    },
+  }
+  const calls = []
+  const renderer = createRenderer(async (channel, endpoint) => {
+    calls.push(endpoint)
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-1' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') {
+      const rssBytes = rssSeries[Math.min(healthPollCount, rssSeries.length - 1)]
+      healthPollCount += 1
+      return {
+        ok: true,
+        value: {
+          uptimeSeconds: 3 * 86400 + 3660,
+          rssBytes,
+          platform: 'linux',
+          arch: 'x64',
+          nodeVersion: 'v24.22.3',
+          liveSessions: 3,
+          activeAgents: 2,
+          activeJobs: 1,
+        },
+      }
+    }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 12 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: backupItems, totalBytes: backupItems.reduce((s, b) => s + b.sizeBytes, 0) } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: usageErrors }
+    if (endpoint === 'sessions-list') return { ok: true, value: { items: [] } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.flush()
+
+  // 状态总览健康态：带绿色健康条与「良好」徽标，无 actionables。
+  assert.equal(renderer.hasTest('overview-actionables'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-status-meter')), /良好/)
+
+  // 静态环境标签行 + 4 张动态运行指标卡。
+  assert.match(nodeText(renderer.findByTestId('overview-env-platform')), /Linux · x64/)
+  assert.match(nodeText(renderer.findByTestId('overview-env-node')), /v24\.22\.3/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /100 MB.*每 30 秒采样走势/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-sessions')), /存活会话.*3.*持久化会话.*12.*活跃占持久化 25%/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-load')), /实时负载.*运行中.*3.*活跃 Agent 2.*后台任务 1/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /已稳定 3 天.*73 小时 1 分钟/)
+
+  // 推进两次 30 秒健康轮询 → RSS 采样折线生长出趋势路径、范围与变化徽标。
+  await renderer.advanceTimer(30000)
+  await renderer.advanceTimer(30000)
+  const memoryCardText = nodeText(renderer.findByTestId('overview-card-memory'))
+  assert.match(memoryCardText, /108 MB/)
+  assert.match(memoryCardText, /\+8 MB/)
+  assert.match(memoryCardText, /100 MB – 112 MB/)
+  assert.match(memoryCardText, /3 次采样/)
+
+  // 版本卡美化：双图标徽标与位置在备份快照之前。
+  assert.equal(renderer.hasTest('version-plugin-icon'), true)
+  assert.equal(renderer.hasTest('version-dsh-icon'), true)
+
+  // 备份快照摘要卡：14 份、新鲜度健康，不渲染体积微柱图。
+  const backupCard = renderer.findByTestId('overview-backup-card')
+  assert.match(nodeText(backupCard), /备份快照.*14.*105 MB.*1 天前.*7 天内已备份/)
+  assert.equal(renderer.hasTest('overview-backup-bars'), false)
+
+  // 48 小时报错对比条（模型 8 次 80% / 工具 2 次 20%）+ 展开后的横向占比条。
+  const errorsBar = renderer.findByTestId('overview-errors-bar')
+  assert.match(nodeText(errorsBar), /模型 8 次 \(80%\).*工具 2 次 \(20%\)/)
+  await renderer.findButton('▸ 模型报错（2 类）').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-error-bar-model-0'), true)
+  assert.equal(renderer.hasTest('overview-error-bar-model-1'), true)
+
+  // 点击会话/备份卡片的轻量跳转入口，切到对应维护子页，绝不触发创建备份或多余 RPC。
+  await renderer.findByTestId('overview-goto-sessions').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('service-panel-root').props['data-dshsvc-page'], 'maintenance')
+  assert.equal(renderer.findByTestId('maintenance-tab-sessions').props['aria-selected'], 'true')
+
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('overview-goto-backup').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('maintenance-tab-backup').props['aria-selected'], 'true')
+  assert.equal(calls.includes('backup-create'), false, 'overview backup link must never create a backup')
+  assert.equal(calls.includes('cleanup-history'), false, 'overview must not fire unrequested space-cleanup RPCs')
+  assert.equal(calls.includes('usage'), false, 'overview must stay on lightweight usage-errors')
+
+  renderer.disposeFactory()
+})
+
+test('overview hides backup snapshot card when backupMaintenance is disabled and surfaces multi-level status meter', async () => {
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-2' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upToDate: false }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: false, error: 'health-down' }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: true, planId: 'p1', targetOwner: '1000:1000', items: [{ label: 'DSH_HOME', path: '/tmp', owner: '0:0', mode: '0555', writable: false }] } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }, { featureSettings: { backupMaintenance: false, sessionManager: false } })
+
+  await renderer.load()
+  await renderer.flush()
+
+  assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card respects backupMaintenance feature gate')
+  assert.equal(renderer.hasTest('overview-goto-sessions'), false, 'sessions link respects sessionManager feature gate')
+  const meterText = nodeText(renderer.findByTestId('overview-status-meter'))
+  assert.match(meterText, /错误 1/)
+  assert.match(meterText, /警告 1/)
+  assert.match(meterText, /提示 1/)
+  renderer.disposeFactory()
+})
+
+test('backup page renders KPI overview, size trend chart, row size bars, and graphical estimate breakdown on demand', async () => {
+  const now = Date.now()
+  const items = [
+    { id: 'bk-new', name: 'dsh-backup-new.tar.gz', sizeBytes: 4 * 1024 * 1024, createdAt: new Date(now - 3600_000).toISOString(), dshVersion: '0.3.0-rc.4' },
+    { id: 'bk-mid', name: 'dsh-backup-mid.tar.gz', sizeBytes: 2 * 1024 * 1024, createdAt: new Date(now - 2 * 86400_000).toISOString(), dshVersion: '0.3.0-rc.4' },
+    { id: 'bk-old', name: 'dsh-backup-old.tar.gz', sizeBytes: 1 * 1024 * 1024, createdAt: new Date(now - 5 * 86400_000).toISOString(), dshVersion: '0.2.3-alpha.3' },
+  ]
+  const calls = []
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-bk' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 120, rssBytes: 64 * 1024 * 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items, totalBytes: 7 * 1024 * 1024 } }
+    if (endpoint === 'backup-estimate') {
+      return {
+        ok: true,
+        value: {
+          complete: true,
+          available: true,
+          totalBytes: 10 * 1024 * 1024,
+          checkedAt: now,
+          sections: {
+            sessions: { files: 12, bytes: 7 * 1024 * 1024 },
+            config: { files: 3, bytes: 1 * 1024 * 1024 },
+            profiles: { files: 2, bytes: 2 * 1024 * 1024 },
+            meta: { files: 1, bytes: 2048 },
+          },
+          temporary: { requiredBytes: 20 * 1024 * 1024, availableBytes: 200 * 1024 * 1024, sufficient: true },
+        },
+      }
+    }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+
+  assert.equal(renderer.hasTest('backup-overview-panel'), true)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /7 MB/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /3 份/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-freshness')), /今天/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-freshness')), /7 天内已备份/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-versions')), /2 个版本/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-versions')), /0\.3\.0-rc\.4×2/)
+  assert.equal(renderer.hasTest('backup-size-chart'), false)
+  assert.equal(renderer.hasTest('backup-row-latest-bk-new'), true)
+  assert.equal(renderer.hasTest('backup-row-latest-bk-old'), false)
+  assert.equal(renderer.hasTest('backup-row-size-bar-bk-new'), true)
+  assert.equal(calls.includes('backup-estimate'), false, 'estimate must stay strictly on demand')
+
+  await renderer.findByTestId('backup-estimate').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-estimate-breakdown-bar'), true)
+  assert.equal(renderer.hasTest('backup-estimate-space-meter'), true)
+  assert.match(nodeText(renderer.findByTestId('backup-estimate-result')), /空间充足/)
+  assert.match(nodeText(renderer.findByTestId('backup-estimate-result')), /10%/)
+  renderer.disposeFactory()
+})
+
+test('backup restore preflight renders metric cards, diff summary bar, and creation shows 4-step tracker', async () => {
+  const now = Date.now()
+  const item = { id: 'bk-1', name: 'dsh-backup-1.tar.gz', sizeBytes: 2048, createdAt: new Date(now - 60_000).toISOString(), dshVersion: '0.3.0-rc.4' }
+  const createGate = Promise.withResolvers()
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-bk2' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 32 * 1024 * 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [item], totalBytes: 2048 } }
+    if (endpoint === 'backup-target-profiles') return { ok: true, value: { profiles: [{ name: 'web' }] } }
+    if (endpoint === 'backup-inspect') {
+      return {
+        ok: true,
+        value: {
+          validForRestore: true,
+          archiveFormat: 'v2',
+          dshVersion: '0.3.0-rc.4',
+          archive: { entryCount: 15, logicalBytes: 4096 },
+          sections: { sessions: { files: 10 }, config: { files: ['settings.yaml', 'c.json'] }, profiles: { count: 1 } },
+        },
+      }
+    }
+    if (endpoint === 'backup-restore-prepare') {
+      return {
+        ok: true,
+        value: {
+          planId: 'plan-1',
+          expiresAt: now + 300_000,
+          targets: { config: { replace: ['settings.yaml'], remove: [] }, profiles: { upsert: ['web'], patches: ['web'], mapping: [] } },
+          diff: {
+            version: 1,
+            sessions: { counts: { removed: 1, replaced: 2, added: 3, kept: 4 }, items: { removed: ['s0'], replaced: ['s1', 's2'], added: ['s3', 's4', 's5'], kept: ['s6', 's7', 's8', 's9'] } },
+            config: { counts: { removed: 0, replaced: 1, added: 0, kept: 0 }, items: { removed: [], replaced: ['settings.yaml'], added: [], kept: [] } },
+            profiles: { counts: { removed: 0, replaced: 1, added: 0, kept: 0 }, items: { removed: [], replaced: ['web/package.json'], added: [], kept: [] }, preservedProfilesCount: 0, preservedProfiles: [] },
+          },
+        },
+      }
+    }
+    if (endpoint === 'backup-progress') return { ok: true, value: { active: true, phase: 'archive', copiedBytes: 2048, totalBytes: 2048, archiveBytes: 1024 } }
+    if (endpoint === 'backup-create') {
+      await createGate.promise
+      return { ok: true, value: { item, items: [item], totalBytes: 2048 } }
+    }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+
+  await renderer.findButton('恢复').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-preflight-metrics'), true)
+  assert.match(nodeText(renderer.findByTestId('backup-preflight-metrics')), /15/)
+  assert.match(nodeText(renderer.findByTestId('backup-preflight-metrics')), /4 KB/)
+  assert.equal(renderer.hasTest('backup-diff-summary-bar'), true)
+  assert.match(nodeText(renderer.findByTestId('backup-diff-summary-bar')), /移除 1/)
+  assert.match(nodeText(renderer.findByTestId('backup-diff-summary-bar')), /覆盖 4/)
+  assert.match(nodeText(renderer.findByTestId('backup-diff-summary-bar')), /新增 3/)
+  assert.match(nodeText(renderer.findByTestId('backup-diff-summary-bar')), /保留 4/)
+
+  await renderer.findButton('取消').props.onClick()
+  await renderer.flush()
+  const creating = renderer.findButton('创建备份').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-progress-steps'), true)
+  assert.match(nodeText(renderer.findByTestId('backup-progress-steps')), /复制.*打包.*校验.*发布/)
+  createGate.resolve()
+  await creating
+  await renderer.flush()
+  renderer.disposeFactory()
+})
+
+test('skills page renders interactive overview charts, click-to-filter facets, and batch plan breakdown bar', async () => {
+  const fixture = createSkillsRpcFixture()
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  // 给 alpha 挂一条已注释且过期标记，覆盖注释覆盖率与待更新筛选
+  fixture.state.entries[0].annotated = true
+  fixture.state.entries[0].note = { description: '旧注释', usage: '用法', stale: true }
+  const renderer = baseSkillRenderer(fixture)
+  await renderer.load()
+  renderer.mount('settings.section')
+  renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  renderer.findButton('技能').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  assert.equal(renderer.hasTest('skills-overview-panel'), true)
+  assert.equal(renderer.hasTest('skills-status-bar'), true)
+  assert.equal(renderer.hasTest('skills-notes-bar'), true)
+  assert.match(nodeText(renderer.findByTestId('skills-kpi-status')), /4 个/)
+  assert.match(nodeText(renderer.findByTestId('skills-kpi-notes')), /67%/)
+  assert.match(nodeText(renderer.findByTestId('skills-kpi-notes')), /已注释2/)
+  assert.match(nodeText(renderer.findByTestId('skills-kpi-notes')), /待补全1/)
+  assert.match(nodeText(renderer.findByTestId('skills-kpi-notes')), /待更新1/)
+  assert.equal(renderer.hasTest('skills-filter-note-stale'), true)
+
+  // 点击「仅手动调用」筛选：仅保留 beta，显示活跃筛选条
+  renderer.findByTestId('skills-filter-status-manual').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('skills-filter-status-manual').props['aria-pressed'], 'true')
+  assert.equal(renderer.hasTest('skills-active-filters'), true)
+  assert.equal(renderer.hasTest('skill-entry-beta'), true)
+  assert.equal(renderer.hasTest('skill-entry-alpha'), false)
+
+  // 叠加「待更新」筛选：无交集时展示空筛选提示，可一键清除
+  renderer.findByTestId('skills-filter-note-stale').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skills-filtered-empty'), true)
+  renderer.findByTestId('skills-clear-filters').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skills-active-filters'), false)
+  assert.equal(renderer.findAllByTestIdPrefix('skill-entry-').length, 4)
+
+  // 点击来源横向柱条筛选：仅保留对应来源条目
+  const firstSource = fixture.state.entries[0].source
+  renderer.findByTestId('skills-source-bar-' + firstSource).props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('skills-source-bar-' + firstSource).props['aria-pressed'], 'true')
+  assert.equal(renderer.hasTest('skill-entry-alpha'), true)
+  renderer.findByTestId('skills-source-bar-' + firstSource).props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skills-active-filters'), false)
+
+  // 打开批量注释并生成计划：渲染 3 色计划构成条
+  renderer.findByTestId('skills-batch-toggle').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('skills-batch-plan').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('skills-batch-plan-bar'), true)
+  renderer.disposeFactory()
+})
+
+test('configuration feature switches render summary bar and grouped responsive cards with descriptions', async () => {
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-feat' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }, { featureSettings: { mobileAdaptation: false, healthz: false } })
+
+  await renderer.load()
+  await renderer.findButton('配置').props.onClick()
+  await renderer.flush()
+
+  assert.equal(renderer.hasTest('features-groups-root'), true)
+  assert.equal(renderer.hasTest('features-groups-grid'), true)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 14 \/ 17 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-group-runtime')), /运行与观测.*2\/2/)
+  assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*0\/1/)
+  const cardNode = renderer.findByTestId('feature-card-modelUsage')
+  assert.match(nodeText(cardNode), /模型统计.*按项目与日期统计 Token、费用与报错/)
+  assert.equal(cardNode.props.style.borderLeft, undefined, 'compact grouped list rows have no left accent stripe')
+  assert.equal(renderer.findByTestId('feature-switch-modelUsage').props['aria-checked'], 'true')
+  assert.equal(renderer.findByTestId('feature-switch-healthz').props['aria-checked'], 'false')
+
+  await renderer.findByTestId('feature-switch-healthz').props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 17 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*1\/1/)
   renderer.disposeFactory()
 })

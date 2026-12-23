@@ -144,7 +144,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
         }
         return known[code] !== undefined ? translate(known[code]) : String(code ?? 'internal')
       }
-      const WB_CARD = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '14px 16px', marginTop: '12px', background: 'var(--dsw-alias-bg-layer-3)' }
+      const WB_CARD = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '14px 16px', marginTop: '12px', background: 'var(--dsh-svc-raised-bg)' }
       const WB_MUTED = { margin: 0, fontSize: '12px', color: 'var(--dsh-svc-text-muted)' }
       const WB_ERROR = { margin: '8px 0 0', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' }
       const WB_INPUT = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: '13px' }
@@ -185,7 +185,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
           el('div', { key: 'title', style: { fontWeight: 600 } }, translate('models.wb.undo.title').replace('{route}', route)),
         ]
         if (done) {
-          children.push(el('span', { key: 'done', 'data-testid': 'wb-undo-done', style: { color: 'var(--dsw-alias-state-success-primary)' } }, translate('models.wb.undo.done')))
+          children.push(el('span', { key: 'done', 'data-testid': 'wb-undo-done', style: { color: 'var(--dsw-alias-label-primary)' } }, translate('models.wb.undo.done')))
         } else {
           if (error !== '') children.push(el('p', { key: 'error', role: 'alert', 'data-testid': 'wb-undo-error', style: Object.assign({}, WB_ERROR, { margin: 0 }) }, error))
           if (preview === null && error === '') children.push(el('span', { key: 'loading', style: WB_MUTED }, '…'))
@@ -315,7 +315,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
           inspect.connection?.probed !== true
             ? el('span', { key: 'not-probed', 'data-testid': 'wb-conn-not-probed', style: { color: 'var(--dsw-alias-label-secondary)' } }, translate('models.wb.check.notProbed'))
             : inspect.connection?.ok === true
-              ? el('span', { key: 'ok', 'data-testid': 'wb-conn-ok', style: { color: 'var(--dsw-alias-state-success-primary)' } }, translate('models.wb.check.ok').replace('{n}', String(inspect.connection.modelCount ?? 0)))
+              ? el('span', { key: 'ok', 'data-testid': 'wb-conn-ok', style: { color: 'var(--dsw-alias-label-primary)' } }, translate('models.wb.check.ok').replace('{n}', String(inspect.connection.modelCount ?? 0)))
               : el('span', { key: 'fail', 'data-testid': 'wb-conn-fail', style: { color: 'var(--dsw-alias-state-warn-label)' } }, translate('models.wb.check.failed').replace('{error}', wbProbeErrorText(translate, inspect.connection?.error))),
           inspect.connection?.probed === true
             ? el('span', { key: 'cred' }, inspect.connection?.usedCredential === true ? translate('models.wb.check.credential') : translate('models.wb.check.anon'))
@@ -447,13 +447,13 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
           ]),
         ]) : null
         const verifyView = phase === 'verify' && applied !== null ? el('div', { 'data-testid': 'wb-verify', style: WB_CARD }, [
-          el('p', { key: 'note', 'data-testid': 'wb-applied-note', style: { margin: 0, fontSize: '13px', color: 'var(--dsw-alias-state-success-primary)' } }, translate('models.wb.applied').replace('{n}', String(applied.applied ?? 0))),
+          el('p', { key: 'note', 'data-testid': 'wb-applied-note', style: { margin: 0, fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, translate('models.wb.applied').replace('{n}', String(applied.applied ?? 0))),
           el('div', { key: 'validate-actions', style: { display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' } }, [
             el('button', { key: 'run', type: 'button', 'data-testid': 'wb-validate-run', style: svcButtonStyle('primary'), disabled: validateBusy, onClick: () => void runValidate(false) }, validateBusy ? translate('models.wb.verify.busy') : translate('models.wb.verify.run')),
             el('button', { key: 'deep', type: 'button', 'data-testid': 'wb-validate-deep', style: svcButtonStyle('dangerGhost'), disabled: validateBusy, onClick: () => { if (deepArmed) void runValidate(true); else setDeepArmed(true) } }, deepArmed ? translate('models.wb.verify.deepArmed') : translate('models.wb.verify.deep')),
           ]),
           validation !== null ? el('div', { key: 'checks', 'data-testid': 'wb-validate-checks', style: { marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' } }, [
-            el('div', { key: 'verdict', 'data-testid': 'wb-validate-verdict', style: { fontWeight: 600, color: validation.ok === true ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' } },
+            el('div', { key: 'verdict', 'data-testid': 'wb-validate-verdict', style: { fontWeight: 600, color: validation.ok === true ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-state-error-primary)' } },
               validation.ok === true ? translate('models.wb.verify.ok') : translate('models.wb.verify.fail').replace('{error}', (validation.checks ?? []).filter((check) => check.ok !== true && check.skipped !== true).map((check) => `${translate(CHECK_LABELS[check.type] ?? check.type)}:${check.error ?? '?'}`).join('；'))),
             (validation.checks ?? []).map((check) => el('div', { key: check.type, 'data-testid': 'wb-validate-check-' + check.type, style: { display: 'flex', gap: '6px', alignItems: 'center', color: 'var(--dsh-svc-text-muted)' } }, [
               el('span', { style: { minWidth: '84px' } }, translate(CHECK_LABELS[check.type] ?? check.type)),
@@ -551,7 +551,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
         return el('div', { 'data-testid': 'wb-create-card', style: WB_CARD }, [
           el('div', { key: 'title', style: { fontSize: '15px', fontWeight: 600 } }, translate('models.wb.create.title')),
           error !== '' ? el('p', { key: 'error', role: 'alert', 'data-testid': 'wb-create-error', style: Object.assign({}, WB_ERROR, { margin: '4px 0 0' }) }, error) : null,
-          created !== '' ? el('p', { key: 'created', 'data-testid': 'wb-create-created', style: { margin: '6px 0 0', fontSize: '13px', color: 'var(--dsw-alias-state-success-primary)' } }, created) : null,
+          created !== '' ? el('p', { key: 'created', 'data-testid': 'wb-create-created', style: { margin: '6px 0 0', fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, created) : null,
           draft === null ? [
             field(translate('models.wb.create.displayName'), el('input', { key: 'i', 'data-testid': 'wb-create-name', style: WB_INPUT, value: displayName, onChange: (e) => changeName(e.target.value), placeholder: 'My Gateway' })),
             field(translate('models.wb.create.baseURL'), el('input', { key: 'i', 'data-testid': 'wb-create-baseurl', style: WB_INPUT, value: baseURL, onChange: (e) => setBaseURL(e.target.value), placeholder: 'https://api.example.com/v1' })),
@@ -761,7 +761,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
         const children = [
           el('div', { key: 'title', style: { fontWeight: 600 } }, translate('models.wb.remove.title').replace('{route}', route)),
           error !== '' ? el('p', { key: 'error', role: 'alert', 'data-testid': 'wb-remove-error', style: Object.assign({}, WB_ERROR, { margin: 0 }) }, error) : null,
-          doneText !== '' ? el('p', { key: 'done', 'data-testid': 'wb-remove-done', style: { margin: 0, color: 'var(--dsw-alias-state-success-primary)' } }, doneText) : null,
+          doneText !== '' ? el('p', { key: 'done', 'data-testid': 'wb-remove-done', style: { margin: 0, color: 'var(--dsw-alias-label-primary)' } }, doneText) : null,
         ]
         if (preview === null && error === '') children.push(el('p', { key: 'loading', style: WB_MUTED }, '…'))
         if (preview !== null) {
@@ -957,7 +957,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
             entry.credentialRef !== undefined ? el('span', { key: 'key', style: { color: 'var(--dsh-svc-text-muted)' } }, translate('models.wb.keyRef').replace('{ref}', entry.credentialRef)) : null,
           ]),
           entry.taken === true ? el('p', { key: 'taken', 'data-testid': 'models-route-removed-taken-' + entry.route, style: Object.assign({}, WB_MUTED, { marginTop: '4px' }) }, translate('models.wb.rescue.taken')) : null,
-          done ? el('p', { key: 'done', 'data-testid': 'models-route-restored-' + entry.route, style: { margin: '4px 0 0', color: 'var(--dsw-alias-state-success-primary)' } }, translate('models.wb.rescue.done')) : null,
+          done ? el('p', { key: 'done', 'data-testid': 'models-route-restored-' + entry.route, style: { margin: '4px 0 0', color: 'var(--dsw-alias-label-primary)' } }, translate('models.wb.rescue.done')) : null,
           error !== '' ? el('p', { key: 'error', role: 'alert', 'data-testid': 'models-route-restore-error-' + entry.route, style: WB_ERROR }, error) : null,
           el('button', {
             key: 'go', type: 'button', 'data-testid': 'models-route-restore-' + entry.route,
@@ -1211,7 +1211,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
               onClick: () => setTab(item.id),
             }, item.count === undefined ? item.label : `${item.label} (${item.count})`))),
           error !== '' ? el('p', { key: 'error', role: 'alert', 'data-testid': 'models-detail-error', style: WB_ERROR }, error) : null,
-          notice !== '' ? el('p', { key: 'notice', 'data-testid': 'models-detail-notice', style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--dsw-alias-state-success-primary)' } }, notice) : null,
+          notice !== '' ? el('p', { key: 'notice', 'data-testid': 'models-detail-notice', style: { margin: '8px 0 0', fontSize: '12px', color: 'var(--dsw-alias-label-primary)' } }, notice) : null,
 
           // ── 连接信息 ──────────────────────────────────────────────────────────
           tab === 'connection' ? el('div', { key: 'conn', 'data-testid': 'models-connection-panel', style: WB_CARD }, [

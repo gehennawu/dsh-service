@@ -269,7 +269,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
     if (rest.length) treemapRows.push({ name: t('project.other'), bytes: rest.reduce((sum, child) => sum + (Number(child.bytes) || 0), 0), node: null, synthetic: true, count: rest.length })
     const rects = layout(sortByBytes(treemapRows))
     const treemapColorByName = new Map(rects.map((rect, index) => [rect.name, PALETTE[index % PALETTE.length]]))
-    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', boxSizing: 'border-box', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-page-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
+    const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', boxSizing: 'border-box', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-card-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
       rects.map((rect, index) => {
         const color = PALETTE[index % PALETTE.length]
         const label = rect.name + ' · ' + formatSize(rect.bytes)
@@ -279,15 +279,15 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
           position: 'absolute', boxSizing: 'border-box', margin: 0, minWidth: 0, minHeight: 0,
           left: (rect.x / 1000 * 100) + '%', top: (rect.y / 320 * 100) + '%',
           width: (rect.w / 1000 * 100) + '%', height: (rect.h / 320 * 100) + '%',
-          padding: showText ? '5px 7px' : 0, border: 0, borderRadius: '5px',
-          background: color + '26', boxShadow: 'inset 0 0 0 1px var(--dsh-svc-page-bg), inset 0 0 0 2px ' + color + '66',
+          padding: showText ? '6px 8px' : 0, border: 0, borderRadius: '5px',
+          background: color + '6b', boxShadow: 'inset 0 0 0 1px var(--dsh-svc-card-bg), inset 0 0 0 2px ' + color + 'cc',
           color: 'var(--dsh-svc-text)', overflow: 'hidden',
           display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start',
-          textAlign: 'left', fontSize: '11px', lineHeight: 1.3, cursor: canDrill ? 'pointer' : 'default',
+          textAlign: 'left', fontSize: '11.5px', lineHeight: 1.35, cursor: canDrill ? 'pointer' : 'default',
         }
         const content = showText ? h('span', { style: { display: 'grid', gap: '2px', minWidth: 0, maxWidth: '100%' } },
-          h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, rect.name, canDrill ? ' ▸' : ''),
-          h('span', { style: { opacity: 0.78, fontVariantNumeric: 'tabular-nums' } }, formatSize(rect.bytes))) : null
+          h('span', { style: { fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, rect.name, canDrill ? ' ▸' : ''),
+          h('span', { style: { opacity: 0.88, fontWeight: 500, fontVariantNumeric: 'tabular-nums' } }, formatSize(rect.bytes))) : null
         return canDrill
           ? h('button', { key: rect.name + index, type: 'button', title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, onClick: () => { setPath([...path, rect.name]); setRankExpanded(false) }, style }, content)
           : h('div', { key: rect.name + index, title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, style }, content)

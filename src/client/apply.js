@@ -66,17 +66,17 @@
           // 铁律一：恒为 var(--dsw-alias-*, <兜底>)，暗色块只换兜底叶值，不覆盖别名解析。
           // 铁律二：主题相关令牌（含别名链）一律声明在 body 而非 :root——var() 在声明元素上求值，
           // :root 上声明会先于 body[data-ds-dark-theme] 定格，暗色覆盖永远赶不上（真机实证）。
-          'body{--dsh-svc-page-bg:#f4f5f7;--dsh-svc-content-bg:var(--dsw-alias-bg-layer-2,#ffffff);--dsh-svc-raised-bg:var(--dsw-alias-bg-layer-3,#ffffff);--dsh-svc-text:var(--dsw-alias-label-primary,#202124);--dsh-svc-text-muted:var(--dsw-alias-label-secondary,#6b7280);--dsh-svc-border:var(--dsw-alias-border-l1,#e5e7eb);--dsh-svc-brand:var(--dsw-alias-brand-primary,#2563eb);--dsh-svc-brand-text:var(--dsw-alias-label-primary-foreground,#ffffff);--dsh-svc-info:#2563eb;--dsh-svc-success:var(--dsw-alias-state-success-primary,#16a34a);--dsh-svc-warning:var(--dsw-alias-state-warn-primary,#d97706);--dsh-svc-danger:var(--dsw-alias-state-error-primary,#dc2626)}',
-          // 卡片底写死浅灰（外壳 bg-layer-2 可能就是白，别名优先会隐形）；深色走 bg-layer-2 链。
-          'body{--dsh-svc-card-bg:#eceef1}',
+          'body{--dsh-svc-page-bg:#f4f5f7;--dsh-svc-content-bg:#eff1f5;--dsh-svc-raised-bg:#eff1f5;--dsh-svc-text:#16191f;--dsh-svc-text-muted:#434b57;--dsh-svc-border:#d4d9e2;--dsh-svc-brand:var(--dsw-alias-brand-primary,#2563eb);--dsh-svc-brand-text:var(--dsw-alias-label-primary-foreground,#ffffff);--dsh-svc-info:#2563eb;--dsh-svc-success:var(--dsw-alias-state-success-primary,#16a34a);--dsh-svc-warning:var(--dsw-alias-state-warn-primary,#d97706);--dsh-svc-danger:var(--dsw-alias-state-error-primary,#dc2626)}',
+          // 卡片区域与浮起子卡采用统一双层中性灰：浅色 #e6e9ef（卡区/头）/#eff1f5（卡片体），深色 #25272d（浅炭灰卡区）/#2e3138（浮起灰子卡），
+          // 不给页面整体铺底，仅按卡片自身背景呈现清晰层次。
+          'body{--dsh-svc-card-bg:#e6e9ef}',
           // 加强边框只用于按钮描边：浅色深灰、深色亮灰。
-          'body{--dsh-svc-border-strong:#b9c0ca}',
-          'body[data-ds-dark-theme]{--dsh-svc-border-strong:#52565f}',
-          'body[data-ds-dark-theme]{--dsh-svc-card-bg:var(--dsw-alias-bg-layer-2,#202126)}',
-          'body[data-ds-dark-theme]{--dsh-svc-page-bg:var(--dsw-alias-bg-layer-1,#17181c);--dsh-svc-content-bg:var(--dsw-alias-bg-layer-2,#202126);--dsh-svc-raised-bg:var(--dsw-alias-bg-layer-3,#292a31);--dsh-svc-text:var(--dsw-alias-label-primary,#f3f4f6);--dsh-svc-text-muted:var(--dsw-alias-label-secondary,#a1a1aa);--dsh-svc-border:var(--dsw-alias-border-l1,#3f414a)}',
-          // 品牌实底按钮（v0.42.2）：深色下 brand-primary 是近白，文字走 label-primary-foreground
-          // （浅=白、深=近黑），外壳缺席回落 #fff、暗色叶值 #111318 兜底。
-          'body[data-ds-dark-theme]{--dsh-svc-brand-text:#111318}',
+          'body{--dsh-svc-border-strong:#b4bcc9}',
+          'body[data-ds-dark-theme]{--dsh-svc-border-strong:#525866}',
+          'body[data-ds-dark-theme]{--dsh-svc-card-bg:#25272d}',
+          'body[data-ds-dark-theme]{--dsh-svc-page-bg:var(--dsw-alias-bg-layer-1,#17181c);--dsh-svc-content-bg:#2b2e35;--dsh-svc-raised-bg:#2e3138;--dsh-svc-text:#f2f4f8;--dsh-svc-text-muted:#c4cbd6;--dsh-svc-border:#3c414d;--dsh-svc-info:#7cb3ff}',
+          // 品牌实底按钮（v0.42.2）：深色下跟随宿主 label-primary-foreground（官方暗色为近黑配近白底，彩色皮肤可为白字），缺席兜底 #111318。
+          'body[data-ds-dark-theme]{--dsh-svc-brand-text:var(--dsw-alias-label-primary-foreground,#111318)}',
           // 几何与密度令牌（与主题无关，:root 即可）：间距 4/8/12/16/20/24/32；圆角 控件8/卡片12/面板16/胶囊999；控件高 紧凑32/默认36/主操作40。
           ':root{--dsh-svc-space-1:4px;--dsh-svc-space-2:8px;--dsh-svc-space-3:12px;--dsh-svc-space-4:16px;--dsh-svc-space-5:20px;--dsh-svc-space-6:24px;--dsh-svc-space-8:32px;--dsh-svc-radius-control:8px;--dsh-svc-radius-card:12px;--dsh-svc-radius-panel:16px;--dsh-svc-radius-pill:999px;--dsh-svc-control-h:36px;--dsh-svc-control-h-compact:32px;--dsh-svc-control-h-primary:40px;--dsh-svc-content-max:800px;--dsh-svc-dur-fast:120ms;--dsh-svc-dur-view:170ms;--dsh-svc-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}',
           // 兼容别名：展示面底=卡片底；分段条激活块=文字反色块（铁律二同样适用，暗色只改叶值）。
@@ -93,6 +93,8 @@
           '[data-dshsvc-settings-entry][data-collapsed="true"]{width:36px;height:36px;padding:0;margin:0;justify-content:center;gap:0}',
           '[data-dshsvc-settings-entry-icon]{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;flex:none}',
           '[data-dshsvc-settings-entry-label]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+          '.dshsvc-switch-row{transition:background var(--dsh-svc-dur-fast) ease}',
+          '.dshsvc-switch-row:hover{background:var(--dsw-alias-interactive-bg-hover)}',
           // 窄面板主导航（v0.39）：≤640px 六页单行横滑——本插件自己的面板 UI，不挂 data-dshsvc-mobile。
           '@media (max-width:640px){',
           '[data-dshsvc-root] .dshsvc-tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:3px}',
@@ -144,7 +146,13 @@
           '[data-dshsvc-root] .dshsvc-version-identity>a,[data-dshsvc-root] .dshsvc-version-identity>code{margin-left:0 !important;white-space:normal !important;overflow-wrap:anywhere;min-width:0;justify-self:auto !important;flex:1 1 auto;text-align:right}',
           '[data-dshsvc-root] .dshsvc-version-identity>button{flex:none;margin-left:auto}',
           '[data-dshsvc-root] .dshsvc-version-status{grid-column:auto !important;justify-self:stretch !important;flex-basis:100%;justify-content:flex-start !important}',
+          '[data-dshsvc-root] .dshsvc-version-identity>a,[data-dshsvc-root] .dshsvc-version-identity>code{background:transparent !important;border-color:transparent !important;padding:0 !important}',
           '}',
+          '[data-dshsvc-root] .dshsvc-version-row{transition:background var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-version-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.05))}',
+          '[data-dshsvc-root] .dshsvc-version-identity>a:hover{border-color:var(--dsh-svc-brand) !important;color:var(--dsh-svc-brand) !important}',
+          '[data-dshsvc-root] .dshsvc-version-status-pill{transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] button.dshsvc-version-status-pill:hover{filter:brightness(0.95)}',
           // 只约束头部，图表与热力图的 fixed 提示框仍相对视口定位。
           '[data-dshsvc-root] .dshsvc-usage-header{container-name:dshsvc-usage;container-type:inline-size}',
           '[data-dshsvc-root] .dshsvc-usage-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}',
@@ -192,8 +200,14 @@
           // 行内样式、交给上面这条按形态限定的规则。此规则组无条件注入（与移动端开关
           // 无关，老宿主不开移动端适配同样空白）。
           // ── 统一视觉语言基础层（v0.39）：.dshsvc-* 命名空间类，锚在 data-dshsvc-root 不外溢 ──
-          // 线宽主、阴影次；动效 120/170ms；reduced-motion 归零；内容区灰画布 + 卡片分层。
-          '[data-dshsvc-root]{color:var(--dsh-svc-text);font-size:14px;line-height:1.55;background:var(--dsh-svc-page-bg);border-radius:var(--dsh-svc-radius-card);padding:2px}',
+          // 线宽主、阴影次；动效 120/170ms；reduced-motion 归零；页面根不铺全局底色，按卡片内背景区分层次；
+          // 在插件根节点内按灰底卡片对比度校准主/次/三级文字与边框令牌，绝不外溢到宿主页面。
+          '[data-dshsvc-root],[data-testid="features-groups-root"]{--dsw-alias-label-primary:#16191f;--dsw-alias-label-secondary:#434b57;--dsw-alias-label-tertiary:#5a6473;--dsw-alias-border-l1:#d4d9e2;--dsw-alias-border-l2:#c4cbd6}',
+          'body[data-ds-dark-theme] [data-dshsvc-root],body[data-ds-dark-theme] [data-testid="features-groups-root"]{--dsw-alias-label-primary:#f2f4f8;--dsw-alias-label-secondary:#c4cbd6;--dsw-alias-label-tertiary:#9fa8b7;--dsw-alias-border-l1:#3c414d;--dsw-alias-border-l2:#4b5261}',
+          'html[data-ds-theme-source="dark"] [data-dshsvc-root],html[data-ds-theme-source="dark"] [data-testid="features-groups-root"]{--dsw-alias-label-primary:#f2f4f8;--dsw-alias-label-secondary:#c4cbd6;--dsw-alias-label-tertiary:#9fa8b7;--dsw-alias-border-l1:#3c414d;--dsw-alias-border-l2:#4b5261}',
+          '[data-dshsvc-root]{color:var(--dsh-svc-text);font-size:14px;line-height:1.55;background:transparent;border-radius:0;padding:0}',
+          ':where([data-dshsvc-root] button,[data-testid="features-groups-root"] button){color:inherit}',
+          ':where([data-dshsvc-root] a){color:var(--dsh-svc-info)}',
           '[data-dshsvc-root] .dshsvc-page{width:100%;max-width:var(--dsh-svc-content-max);margin:0 auto}',
           '[data-dshsvc-root] button:focus-visible,[data-dshsvc-root] [role="switch"]:focus-visible,[data-dshsvc-root] select:focus-visible,[data-dshsvc-root] input:focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px;border-radius:var(--dsh-svc-radius-control)}',
           '[data-dshsvc-root] select{background-color:var(--dsh-svc-content-bg);color:var(--dsh-svc-text)}',
@@ -203,6 +217,8 @@
           '[data-dshsvc-root] .dshsvc-cleanup-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '[data-dshsvc-root] .dshsvc-cleanup-drill{transition:background var(--dsh-svc-dur-fast,120ms) ease;border-radius:6px}',
           '[data-dshsvc-root] .dshsvc-cleanup-drill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
+          '[data-dshsvc-root] .dshsvc-overview-link{border:0;background:transparent;color:var(--dsh-svc-brand);font:inherit;font-size:12px;font-weight:550;padding:2px 6px;border-radius:6px;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-link:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           // 空间清理的工具栏与定时扫描卡（窄容器）：工具栏改成纵向——目标下拉整行、
           // 最近扫描整行、开始扫描整行主按钮；定时扫描卡把标题行与说明行分开，设置入口对齐标题。
           // 不直接用视口媒体查询——桌面窄面板里这两块也可能变窄换行。
@@ -402,7 +418,7 @@
               item.icon !== undefined ? React.createElement(TabIcon, { name: item.icon }) : null,
               item.label,
               item.warning ? React.createElement('span', { 'data-testid': 'tab-dot-' + item.id, 'aria-label': dotLabel, style: { position: 'absolute', top: '-3px', right: '-3px', width: '8px', height: '8px', ...fullRound('50%'), background: 'var(--dsw-alias-state-warn-primary)', boxShadow: '0 0 0 2px var(--dsw-alias-bg-layer-1)' } }) : null,
-              item.badge ? React.createElement('span', { 'data-testid': item.badge.testid, style: { position: 'absolute', top: '-7px', right: '-10px', fontSize: '9px', lineHeight: '14px', padding: '0 4px', ...fullRound('999px'), background: 'var(--dsw-alias-state-warn-primary)', color: 'var(--dsh-svc-brand-text)', fontWeight: 700 } }, item.badge.text) : null)
+              item.badge ? React.createElement('span', { 'data-testid': item.badge.testid, style: { position: 'absolute', top: '-7px', right: '-10px', fontSize: '9px', lineHeight: '14px', padding: '0 4px', ...fullRound('999px'), background: 'var(--dsw-alias-state-warn-primary)', color: '#ffffff', fontWeight: 700 } }, item.badge.text) : null)
           }))
       }
       // 全局通知状态服务已抽至 src/client/notification-service.js（工厂作用域分片）；开关
@@ -1685,32 +1701,84 @@
         ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel']],
         ['features.external', ['healthz']],
       ]
+      const FEATURE_GROUP_ACCENT = {
+        'features.group.runtime': '#4f8cff',
+        'features.group.models': '#9b7bff',
+        'features.group.maintenance': '#2fbf71',
+        'features.group.interaction': '#f3a83b',
+        'features.external': '#8b98a8',
+      }
       function FeatureGroups() {
         const translate = useTranslation()
         const { snapshot, value } = useFeatures()
         const [saving, setSaving] = useState('')
         const writable = snapshot.status === 'ready' && snapshot.writable === true
-        const row = (key) => React.createElement('div', {
-          key,
-          style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px', padding: '7px 0' },
-        },
-        React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, translate('features.' + key)),
-        React.createElement(SvcSwitch, {
-          testId: 'feature-switch-' + key,
-          checked: value[key] !== false,
-          disabled: !writable || saving === key,
-          onClick: async () => {
-            setSaving(key)
-            try { await featureScope.set(key, value[key] === false) } catch (_) {}
-            setSaving('')
+        const allKeys = FEATURE_GROUPS.flatMap(([, keys]) => keys)
+        const totalCount = allKeys.length
+        const enabledCount = allKeys.filter((key) => value[key] !== false).length
+        const enabledPct = totalCount > 0 ? Math.round((enabledCount / totalCount) * 100) : 0
+        const descText = (key) => {
+          const dKey = 'features.desc.' + key
+          const out = translate(dKey)
+          return out === dKey ? '' : out
+        }
+        const row = (key, idx) => {
+          const checked = value[key] !== false
+          const desc = descText(key)
+          return React.createElement('div', {
+            key,
+            className: 'dshsvc-switch-row',
+            'data-testid': 'feature-card-' + key,
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px',
+              padding: '10px 14px',
+              borderTop: idx > 0 ? '1px solid var(--dsw-alias-border-l1)' : undefined,
+              minWidth: 0,
+            },
           },
-        }))
+          React.createElement('div', { style: { minWidth: 0, flex: '1 1 auto', display: 'grid', gap: '2px', opacity: checked ? 1 : 0.72 } },
+            React.createElement('span', { style: { fontSize: '13px', fontWeight: 550, lineHeight: 1.35, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, translate('features.' + key)),
+            desc ? React.createElement('span', { style: { fontSize: '11.5px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, desc) : null),
+          React.createElement(SvcSwitch, {
+            testId: 'feature-switch-' + key,
+            checked,
+            disabled: !writable || saving === key,
+            onClick: async () => {
+              setSaving(key)
+              try { await featureScope.set(key, value[key] === false) } catch (_) {}
+              setSaving('')
+            },
+          }))
+        }
         // 注意：本组件的根**不带** `card` 内边距——它同时被官方插件卡的折叠面板复用
         // （那里的容器已自带 `margin: 0 16px; padding: 12px 0 8px`），在根上加卡式内边距会串味。
         // 配置页所需的卡式内边距由调用处那层容器负责（见 tabContent 的 configuration 分支）。
-        return React.createElement('div', null, FEATURE_GROUPS.map(([groupKey, keys]) => React.createElement('div', { key: groupKey, style: { marginTop: '10px' } },
-          React.createElement('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '2px' } }, translate(groupKey)),
-          keys.map(row))))
+        return React.createElement('div', { 'data-testid': 'features-groups-root', style: { display: 'grid', gap: '12px', marginTop: '6px', maxWidth: '960px' } },
+          React.createElement('div', { 'data-testid': 'features-summary-bar', style: { padding: '10px 14px', borderRadius: '10px', background: 'var(--dsh-svc-surface-bg)', border: '1px solid var(--dsh-svc-border)', display: 'grid', gap: '6px' } },
+            React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+              React.createElement('span', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('features.summaryEnabled', { enabled: enabledCount, total: totalCount })),
+              React.createElement('span', { style: Object.assign({}, svcBadgeStyle(enabledCount > 0 ? 'success' : 'neutral'), { fontSize: '10.5px', padding: '1px 7px' }) }, `${enabledPct}%`)),
+            React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+              React.createElement('div', { style: { height: '100%', width: enabledPct + '%', background: 'var(--dsh-svc-success)', ...fullRound('999px'), transition: 'width 200ms ease' } }))),
+          React.createElement('div', { 'data-testid': 'features-groups-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '12px', alignItems: 'start' } },
+            FEATURE_GROUPS.map(([groupKey, keys]) => {
+              const groupOn = keys.filter((key) => value[key] !== false).length
+              const accent = FEATURE_GROUP_ACCENT[groupKey] || '#4f8cff'
+              return React.createElement('div', {
+                key: groupKey,
+                'data-testid': 'features-group-' + groupKey.split('.').pop(),
+                style: { borderRadius: '10px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsh-svc-border)', overflow: 'hidden', minWidth: 0 },
+              },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '9px 14px', background: 'var(--dsh-svc-surface-bg)', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+                React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 650, color: 'var(--dsw-alias-label-primary)' } },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: accent, flexShrink: 0 } }),
+                  translate(groupKey)),
+                React.createElement('span', { style: Object.assign({}, svcBadgeStyle(groupOn === keys.length ? 'success' : groupOn > 0 ? 'info' : 'neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, `${groupOn}/${keys.length}`)),
+              React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } }, keys.map((key, idx) => row(key, idx))))
+            })))
       }
 
       // ─── 设置栏导航管理（排序与显隐）：集中在「配置 → 设置栏标签」子页 ────
@@ -1835,7 +1903,7 @@
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
           savedTip ? React.createElement('span', {
             'data-testid': 'nav-order-saved-tip',
-            style: { fontSize: '12px', color: 'var(--dsw-alias-state-success-primary)' },
+            style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
           }, '✓ ' + translate('config.navOrder.saved')) : null,
           React.createElement('button', {
             type: 'button',
@@ -2332,7 +2400,7 @@
                   fallbacks.length > 1 ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-sort', 'aria-pressed': String(reorderMode), disabled: saving, onClick: () => setReorderMode((value) => !value), className: svcButtonClass('row') + ' dshsvc-btn--segment' }, translate(reorderMode ? 'subagent.fallback.sort.done' : 'subagent.fallback.sort')) : null))
               : null,
           error !== '' ? React.createElement('p', { 'data-testid': 'subagent-error', style: { ...hintStyle, color: 'var(--dsw-alias-state-error-primary)' } }, mapSubagentError(translate, error)) : null,
-          savedTick > 0 && error === '' ? React.createElement('p', { 'data-testid': 'subagent-saved', style: { ...hintStyle, color: 'var(--dsw-alias-state-success-primary)' } }, '✓ ' + translate('subagent.saved')) : null,
+          savedTick > 0 && error === '' ? React.createElement('p', { 'data-testid': 'subagent-saved', style: { ...hintStyle, color: 'var(--dsw-alias-label-secondary)' } }, '✓ ' + translate('subagent.saved')) : null,
           React.createElement('div', { style: { display: 'flex', gap: '10px', marginTop: '12px', flexWrap: 'wrap' } },
             React.createElement('button', { type: 'button', 'data-testid': 'subagent-save', disabled: saving || loading || (mode === 'custom' && (effectiveProvider === '' || effectiveModel === '')), onClick: () => void save(mode), className: svcButtonClass('primary', 'sm') }, saving ? translate('subagent.saving') : translate('subagent.save')),
             mode !== 'inherit' ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-reset', disabled: saving || loading, onClick: () => { setMode('inherit'); void save('inherit') }, className: svcButtonClass('dangerGhost', 'sm') }, translate('subagent.reset')) : null))
@@ -2427,6 +2495,9 @@
         const [error, setError] = useState('')
         const [loading, setLoading] = useState(true)
         const [filterText, setFilterText] = useState('')
+        const [statusFilter, setStatusFilter] = useState('')
+        const [sourceFilter, setSourceFilter] = useState('')
+        const [noteFilter, setNoteFilter] = useState('')
         // 长列表分批构建 DOM；筛选与分组仍基于完整命中集，显示更多只扩大渲染批次。
         const [renderLimit, setRenderLimit] = useState(SKILLS_RENDER_BATCH)
         // 技能条目默认全部折叠（长列表先当索引用）：记录已展开的条目签名 ID，
@@ -2659,7 +2730,7 @@
           const usageLine = entry.usage === '' ? null : React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '2px', lineHeight: 1.45, overflowWrap: 'anywhere' } },
             translate('skills.apply.usage') + '：' + entry.usage)
           // AI 注释块：只存插件侧车索引、只在面板展示；正文变更后自动标记过期。
-          const noteLine = entry.note !== undefined ? React.createElement('div', { 'data-testid': 'skill-note-' + entry.name, style: { marginTop: '5px', padding: '6px 9px', borderRadius: '7px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l2)', fontSize: '11.5px', lineHeight: 1.55, color: 'var(--dsw-alias-label-secondary)', display: 'flex', gap: '8px', alignItems: 'flex-start' } },
+          const noteLine = entry.note !== undefined ? React.createElement('div', { 'data-testid': 'skill-note-' + entry.name, style: { marginTop: '6px', padding: '7px 10px', borderRadius: '7px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l2)', borderLeft: entry.note.stale === true ? '3px solid var(--dsh-svc-warning)' : '3px solid var(--dsh-svc-success)', fontSize: '11.5px', lineHeight: 1.55, color: 'var(--dsw-alias-label-secondary)', display: 'flex', gap: '8px', alignItems: 'flex-start' } },
             React.createElement('div', { style: { minWidth: 0, flex: 1 } },
               entry.note.stale === true ? React.createElement('div', { style: { marginBottom: '3px', color: 'var(--dsw-alias-state-warn-primary)' } }, '⚠ ' + translate('skills.note.stale')) : null,
               React.createElement('div', { style: { overflowWrap: 'anywhere' } },
@@ -2721,14 +2792,34 @@
             error !== '' ? React.createElement('p', { 'data-testid': 'skill-describe-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error)) : null,
             renderLogBox('skill-describe-log', describeLogs.map((line) => formatSkillLogLine(translate, line))),
             diffRows,
-            applied ? React.createElement('p', { 'data-testid': 'skill-apply-done', style: { ...hint, color: 'var(--dsw-alias-state-success-primary)' } }, '✓ ' + translate('skills.apply.done')) : null,
+            applied ? React.createElement('p', { 'data-testid': 'skill-apply-done', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, '✓ ' + translate('skills.apply.done')) : null,
             draft !== null && !applied ? React.createElement('p', { 'data-testid': 'skill-note-disclaimer', style: { ...hint, fontSize: '11px' } }, translate('skills.note.panelOnly')) : null,
             draft !== null && !applied ? React.createElement('button', { type: 'button', 'data-testid': 'skill-apply-confirm', disabled: busy, onClick: () => void applyDraft(), className: svcButtonClass('primary', 'sm') }, translate('skills.apply.confirm')) : null)
         }
 
-        // 过滤后的可见条目：顶部「全部展开」按钮与分组列表共用同一份口径。
+        // 过滤后的可见条目：顶部「全部展开」按钮、图表交互筛选与分组列表共用同一份口径。
+        const allEntries = data !== null && Array.isArray(data.entries) ? data.entries : []
         const needle = filterText.trim().toLowerCase()
-        const visibleEntries = data === null ? [] : (needle === '' ? data.entries : data.entries.filter((entry) => entry.name.toLowerCase().includes(needle)))
+        const hasFacetFilters = statusFilter !== '' || sourceFilter !== '' || noteFilter !== ''
+        const toggleStatusFilter = (next) => { setStatusFilter((prev) => prev === next ? '' : next); setRenderLimit(SKILLS_RENDER_BATCH) }
+        const toggleSourceFilter = (next) => { setSourceFilter((prev) => prev === next ? '' : next); setRenderLimit(SKILLS_RENDER_BATCH) }
+        const toggleNoteFilter = (next) => { setNoteFilter((prev) => prev === next ? '' : next); setRenderLimit(SKILLS_RENDER_BATCH) }
+        const clearFacetFilters = () => { setStatusFilter(''); setSourceFilter(''); setNoteFilter(''); setRenderLimit(SKILLS_RENDER_BATCH) }
+        const entryStatusKey = (entry) => {
+          if (entry.invalid !== undefined) return 'invalid'
+          if (entry.invocation?.model) return 'auto'
+          if (entry.invocation?.user) return 'manual'
+          return 'disabled'
+        }
+        const visibleEntries = data === null ? [] : allEntries.filter((entry) => {
+          if (needle !== '' && !entry.name.toLowerCase().includes(needle)) return false
+          if (statusFilter !== '' && entryStatusKey(entry) !== statusFilter) return false
+          if (sourceFilter !== '' && entry.source !== sourceFilter) return false
+          if (noteFilter === 'annotated' && !entry.annotated) return false
+          if (noteFilter === 'unannotated' && (entry.invalid !== undefined || entry.annotated)) return false
+          if (noteFilter === 'stale' && !(entry.annotated && entry.note?.stale === true)) return false
+          return true
+        })
         const expandedSkillSet = new Set(expandedSkillIds)
         const allVisibleExpanded = visibleEntries.length > 0 && visibleEntries.every((entry) => expandedSkillSet.has(entry.id))
         const toggleAllVisible = () => {
@@ -2741,12 +2832,183 @@
           setExpandedSkillIds((prev) => [...new Set([...prev, ...visibleIds])])
         }
 
+        const renderSkillsOverview = () => {
+          if (data === null || allEntries.length === 0) return null
+          const total = allEntries.length
+          const counts = { auto: 0, manual: 0, disabled: 0, invalid: 0 }
+          let validTotal = 0
+          let freshNotes = 0
+          let staleNotes = 0
+          let shadowedCount = 0
+          let readonlyCount = 0
+          const sourceMap = new Map()
+          for (const entry of allEntries) {
+            const status = entryStatusKey(entry)
+            counts[status] += 1
+            if (status !== 'invalid') {
+              validTotal += 1
+              if (entry.annotated) {
+                if (entry.note?.stale === true) staleNotes += 1
+                else freshNotes += 1
+              }
+            }
+            if (entry.shadowed) shadowedCount += 1
+            if (!entry.writable) readonlyCount += 1
+            const srcKey = entry.source || 'custom'
+            sourceMap.set(srcKey, (sourceMap.get(srcKey) || 0) + 1)
+          }
+          const annotatedTotal = freshNotes + staleNotes
+          const unannotatedTotal = Math.max(0, validTotal - annotatedTotal)
+          const noteCoveragePct = validTotal > 0 ? Math.round((annotatedTotal / validTotal) * 100) : 0
+          const freshPct = validTotal > 0 ? Math.round((freshNotes / validTotal) * 100) : 0
+          const stalePct = validTotal > 0 ? Math.round((staleNotes / validTotal) * 100) : 0
+          const sourceRows = Array.from(sourceMap.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          const maxSourceCount = sourceRows.reduce((max, [, cnt]) => Math.max(max, cnt), 1)
+
+          const statusSegments = [
+            { key: 'auto', label: translate('skills.group.auto'), count: counts.auto, color: '#2fbf71' },
+            { key: 'manual', label: translate('skills.group.manual'), count: counts.manual, color: '#4f8cff' },
+            { key: 'disabled', label: translate('skills.group.disabled'), count: counts.disabled, color: '#8b98a8' },
+            { key: 'invalid', label: translate('skills.visual.invalid'), count: counts.invalid, color: '#f3a83b' },
+          ]
+          const kpiCard = { padding: '10px 12px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '7px' }
+          const kpiHead = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }
+          const kpiLabel = { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' }
+          const chipBtnStyle = (active, accent) => ({
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '4px',
+            padding: '2px 7px',
+            borderRadius: '6px',
+            border: active ? `1px solid ${accent}` : '1px solid var(--dsw-alias-border-l1)',
+            background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+            color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+            font: 'inherit',
+            fontSize: '11px',
+            fontWeight: active ? 650 : 500,
+            cursor: 'pointer',
+            fontVariantNumeric: 'tabular-nums',
+          })
+
+          return React.createElement('div', { 'data-testid': 'skills-overview-panel', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '8px', marginBottom: '12px' } },
+            // 卡 1：调用状态分布（可点击筛选）
+            React.createElement('div', { 'data-testid': 'skills-kpi-status', style: kpiCard },
+              React.createElement('div', { style: kpiHead },
+                React.createElement('span', { style: kpiLabel }, translate('skills.visual.statusTitle')),
+                React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate('skills.visual.totalCount', { count: total }))),
+              React.createElement('div', { 'data-testid': 'skills-status-bar', 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
+                statusSegments.filter((seg) => seg.count > 0).map((seg) => React.createElement('div', {
+                  key: seg.key,
+                  title: `${seg.label}: ${seg.count}`,
+                  style: { width: Math.max(4, (seg.count / total) * 100) + '%', height: '100%', background: seg.color },
+                }))),
+              React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px' } },
+                statusSegments.filter((seg) => seg.count > 0 || seg.key !== 'invalid').map((seg) => React.createElement('button', {
+                  key: seg.key,
+                  type: 'button',
+                  'data-testid': 'skills-filter-status-' + seg.key,
+                  'aria-pressed': String(statusFilter === seg.key),
+                  onClick: () => toggleStatusFilter(seg.key),
+                  style: chipBtnStyle(statusFilter === seg.key, seg.color),
+                },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: seg.color, flexShrink: 0 } }),
+                  seg.label,
+                  React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, String(seg.count)))))),
+            // 卡 2：AI 注释覆盖率（可点击筛选）
+            React.createElement('div', { 'data-testid': 'skills-kpi-notes', style: kpiCard },
+              React.createElement('div', { style: kpiHead },
+                React.createElement('span', { style: kpiLabel }, translate('skills.visual.notesTitle')),
+                React.createElement('span', { style: { fontSize: '14px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--dsw-alias-label-primary)' } }, `${noteCoveragePct}%`)),
+              React.createElement('div', { 'data-testid': 'skills-notes-bar', 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: freshNotes > 0 && staleNotes > 0 ? '2px' : 0 } },
+                freshNotes > 0 ? React.createElement('div', { style: { width: Math.max(3, freshPct) + '%', height: '100%', background: 'var(--dsh-svc-success)' } }) : null,
+                staleNotes > 0 ? React.createElement('div', { style: { width: Math.max(3, stalePct) + '%', height: '100%', background: '#f3a83b' } }) : null),
+              React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px' } },
+                React.createElement('button', {
+                  type: 'button',
+                  'data-testid': 'skills-filter-note-annotated',
+                  'aria-pressed': String(noteFilter === 'annotated'),
+                  onClick: () => toggleNoteFilter('annotated'),
+                  style: chipBtnStyle(noteFilter === 'annotated', '#2fbf71'),
+                },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#2fbf71', flexShrink: 0 } }),
+                  translate('skills.visual.noteAnnotated'),
+                  React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, String(annotatedTotal))),
+                React.createElement('button', {
+                  type: 'button',
+                  'data-testid': 'skills-filter-note-unannotated',
+                  'aria-pressed': String(noteFilter === 'unannotated'),
+                  onClick: () => toggleNoteFilter('unannotated'),
+                  style: chipBtnStyle(noteFilter === 'unannotated', '#4f8cff'),
+                },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#8b98a8', flexShrink: 0 } }),
+                  translate('skills.visual.noteUnannotated'),
+                  React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, String(unannotatedTotal))),
+                staleNotes > 0 ? React.createElement('button', {
+                  type: 'button',
+                  'data-testid': 'skills-filter-note-stale',
+                  'aria-pressed': String(noteFilter === 'stale'),
+                  onClick: () => toggleNoteFilter('stale'),
+                  style: chipBtnStyle(noteFilter === 'stale', '#f3a83b'),
+                },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#f3a83b', flexShrink: 0 } }),
+                  translate('skills.visual.noteStale'),
+                  React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, String(staleNotes))) : null)),
+            // 卡 3：来源目录分布（横向柱条，可点击筛选）
+            React.createElement('div', { 'data-testid': 'skills-kpi-sources', style: kpiCard },
+              React.createElement('div', { style: kpiHead },
+                React.createElement('span', { style: kpiLabel }, translate('skills.visual.sourcesTitle')),
+                React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' } },
+                  shadowedCount > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('warning'), { fontSize: '10px', padding: '0 5px' }) }, translate('skills.visual.shadowedCount', { count: shadowedCount })) : null,
+                  readonlyCount > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10px', padding: '0 5px' }) }, translate('skills.visual.readonlyCount', { count: readonlyCount })) : null,
+                  shadowedCount === 0 && readonlyCount === 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate('skills.visual.sourceKinds', { count: sourceRows.length })) : null)),
+              React.createElement('div', { style: { display: 'grid', gap: '4px' } },
+                sourceRows.slice(0, 4).map(([srcKey, cnt]) => {
+                  const srcLabel = translate('skills.source.' + srcKey) === 'skills.source.' + srcKey ? srcKey : translate('skills.source.' + srcKey)
+                  const barPct = Math.max(8, Math.round((cnt / maxSourceCount) * 100))
+                  const active = sourceFilter === srcKey
+                  return React.createElement('button', {
+                    key: srcKey,
+                    type: 'button',
+                    'data-testid': 'skills-source-bar-' + srcKey,
+                    'aria-pressed': String(active),
+                    onClick: () => toggleSourceFilter(srcKey),
+                    style: {
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) 56px 24px',
+                      alignItems: 'center',
+                      gap: '6px',
+                      width: '100%',
+                      padding: '2px 4px',
+                      borderRadius: '5px',
+                      border: active ? '1px solid #4f8cff' : '1px solid transparent',
+                      background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+                      color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+                      font: 'inherit',
+                      fontSize: '11px',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    },
+                  },
+                    React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: active ? 650 : 500 } }, srcLabel),
+                    React.createElement('span', { 'aria-hidden': 'true', style: { display: 'block', height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                      React.createElement('span', { style: { display: 'block', height: '100%', width: barPct + '%', background: active ? '#4f8cff' : 'rgba(79, 140, 255, 0.55)', ...fullRound('999px') } })),
+                    React.createElement('span', { style: { textAlign: 'right', fontWeight: 650, fontVariantNumeric: 'tabular-nums', color: 'var(--dsw-alias-label-primary)' } }, String(cnt)))
+                }))))
+        }
+
         const renderGroups = () => {
           if (data === null || data.entries.length === 0) return React.createElement('div', null,
             describe !== null ? renderDescribeDialog() : null,
             React.createElement('p', { style: hint }, translate('skills.empty')))
+          if (visibleEntries.length === 0 && hasFacetFilters) {
+            return React.createElement('div', { 'data-testid': 'skills-filtered-empty', style: { padding: '14px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
+              describe !== null ? renderDescribeDialog() : null,
+              React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.visual.emptyFiltered')),
+              React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), onClick: clearFacetFilters }, translate('skills.visual.clearFilters')))
+          }
           const invalidEntries = visibleEntries.filter((entry) => entry.invalid !== undefined)
           const validEntries = visibleEntries.filter((entry) => entry.invalid === undefined)
+          const GROUP_ACCENT = { auto: '#2fbf71', manual: '#4f8cff', disabled: '#8b98a8' }
           const groups = [
             ['skills.group.auto', validEntries.filter((entry) => entry.invocation.model)],
             ['skills.group.manual', validEntries.filter((entry) => !entry.invocation.model && entry.invocation.user)],
@@ -2775,9 +3037,15 @@
           return React.createElement('div', null,
             detachedDescribe,
             shownInvalid.length > 0 ? React.createElement('div', { 'data-testid': 'skills-invalid-group', style: { marginBottom: '12px' } }, shownInvalid.flatMap(renderItem)) : null,
-            shownGroups.map(([label, items, shown]) => shown.length === 0 ? null : React.createElement('div', { key: label, 'data-testid': 'skills-group-' + label.split('.').pop(), style: { marginBottom: '14px' } },
-              React.createElement('div', { style: { fontSize: '12px', fontWeight: 700, margin: '0 0 7px', color: 'var(--dsw-alias-label-secondary)' } }, translate(label) + ' · ' + items.length),
-              shown.flatMap(renderItem))),
+            shownGroups.map(([label, items, shown]) => {
+              if (shown.length === 0) return null
+              const groupKey = label.split('.').pop()
+              return React.createElement('div', { key: label, 'data-testid': 'skills-group-' + groupKey, style: { marginBottom: '14px' } },
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-secondary)' } },
+                  React.createElement('span', { 'aria-hidden': 'true', style: { width: '8px', height: '8px', ...fullRound('50%'), background: GROUP_ACCENT[groupKey] || '#8b98a8', flexShrink: 0 } }),
+                  translate(label) + ' · ' + items.length),
+                shown.flatMap(renderItem))
+            }),
             remaining > 0 ? React.createElement('button', {
               type: 'button',
               'data-testid': 'skills-list-show-more',
@@ -2802,7 +3070,8 @@
           const phaseLabel = effectivePhase
           const progress = batch !== null && batch.total > 0 ? Math.round((batch.done / batch.total) * 100) : 0
           const batchAnnotatedCount = Array.isArray(batchPlan?.annotated) ? batchPlan.annotated.length : 0
-          return React.createElement('div', { 'data-testid': 'skills-batch-card', style: { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '13px 15px', margin: '14px 0' } },
+          const batchPlanTotal = batchPlan !== null ? (batchPlan.candidates.length + batchAnnotatedCount + batchPlan.skipped.length) : 0
+          return React.createElement('div', { 'data-testid': 'skills-batch-card', style: { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '13px 15px', margin: '12px 0', background: 'var(--dsh-svc-raised-bg)' } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' } },
               React.createElement('div', { style: { fontSize: '13.5px', fontWeight: 700 } }, translate('skills.batch.title')),
               React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-collapse', onClick: () => setBatchCardOpen(false), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '12px' } }, translate('skills.batch.collapse') + ' ▴')),
@@ -2819,6 +3088,12 @@
               batchPlan !== null && effectivePhase === 'planned' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-start', disabled: batchBusy || (batchPlan.candidates.length === 0 && batchAnnotatedCount === 0), onClick: () => void startBatch(), title: batchAnnotatedArmed ? translate('skills.switch.confirm') : undefined, className: svcButtonClass('primary', 'sm'), ...(batchAnnotatedArmed ? { style: { background: 'var(--dsh-svc-warning)', borderColor: 'var(--dsh-svc-warning)' } } : {}) }, batchAnnotatedArmed && batchAnnotatedCount > 0 ? translate('skills.batch.forceConfirm', { count: batchAnnotatedCount }) : translate('skills.batch.start')) : null,
               batch !== null && batch.phase === 'running' ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-cancel', onClick: () => void cancelBatch(), className: svcButtonClass('dangerGhost', 'sm') }, translate('skills.batch.cancel')) : null,
               batch !== null ? React.createElement('span', { 'data-testid': 'skills-batch-phase', style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('skills.batch.phase.' + phaseLabel)) : null),
+            batchPlan !== null && batchPlanTotal > 0
+              ? React.createElement('div', { 'data-testid': 'skills-batch-plan-bar', 'aria-hidden': 'true', style: { marginTop: '8px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
+                  batchPlan.candidates.length > 0 ? React.createElement('div', { style: { width: Math.max(4, (batchPlan.candidates.length / batchPlanTotal) * 100) + '%', height: '100%', background: '#4f8cff' } }) : null,
+                  batchAnnotatedCount > 0 ? React.createElement('div', { style: { width: Math.max(4, (batchAnnotatedCount / batchPlanTotal) * 100) + '%', height: '100%', background: '#f3a83b' } }) : null,
+                  batchPlan.skipped.length > 0 ? React.createElement('div', { style: { width: Math.max(4, (batchPlan.skipped.length / batchPlanTotal) * 100) + '%', height: '100%', background: '#8b98a8' } }) : null)
+              : null,
             batchPlan !== null && batchPlan.candidates.length === 0 && batchAnnotatedCount === 0 ? React.createElement('p', { style: hint }, translate('skills.batch.no-candidates')) : null,
             // 跳过清单不只报数量：可展开查看每条的名称与原因（宿主本来就下发了 name+reason）。
             (() => {
@@ -2850,10 +3125,12 @@
                   (batchLogOpen ? '▾ ' : '▸ ') + translate('skills.log.title') + '（' + logLines.length + '）'),
                 batchLogOpen ? renderLogBox('skills-batch-log', logLines.slice(-30).map((line) => formatSkillLogLine(translate, line)), false) : null)
               return React.createElement('div', { style: { marginTop: '10px' } },
-                React.createElement('div', { 'data-testid': 'skills-batch-progress', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '4px' } },
-                  translate('skills.batch.progress', { done: batch.done, total: batch.total }) + (batch.current !== null ? ' · ' + translate('skills.batch.current', { name: batch.current }) : '')),
-                React.createElement('div', { style: { height: '6px', borderRadius: '3px', background: 'var(--dsw-alias-bg-layer-3)', overflow: 'hidden' } },
-                  React.createElement('div', { style: { height: '100%', width: progress + '%', background: 'var(--dsw-alias-state-success-primary)', transition: 'width .3s' } })),
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '5px' } },
+                  React.createElement('div', { 'data-testid': 'skills-batch-progress', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+                    translate('skills.batch.progress', { done: batch.done, total: batch.total }) + (batch.current !== null ? ' · ' + translate('skills.batch.current', { name: batch.current }) : '')),
+                  React.createElement('span', { style: { fontSize: '11.5px', fontWeight: 650, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' } }, `${progress}%`)),
+                React.createElement('div', { style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex' } },
+                  React.createElement('div', { style: { height: '100%', width: progress + '%', background: 'var(--dsh-svc-success)', ...fullRound('999px'), transition: 'width .3s' } })),
                 failuresNode,
                 logNode)
             })() : null)
@@ -2874,8 +3151,13 @@
               React.createElement('button', { type: 'button', 'data-testid': 'skills-expand-all', 'data-variant': 'neutral', disabled: visibleEntries.length === 0, className: svcButtonClass('neutral', 'sm'), onClick: () => toggleAllVisible() }, allVisibleExpanded ? translate('skills.collapseAll') : translate('skills.expandAll')),
               React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => void load() }, '↻')),
           }),
+          renderSkillsOverview(),
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' } },
-            React.createElement('input', { 'data-testid': 'skills-filter', value: filterText, placeholder: translate('skills.filter'), onChange: (event) => { setFilterText(event.target.value); setRenderLimit(SKILLS_RENDER_BATCH) }, style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '200px' } }),
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0 } },
+              React.createElement('input', { 'data-testid': 'skills-filter', value: filterText, placeholder: translate('skills.filter'), onChange: (event) => { setFilterText(event.target.value); setRenderLimit(SKILLS_RENDER_BATCH) }, style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '200px' } }),
+              hasFacetFilters ? React.createElement('div', { 'data-testid': 'skills-active-filters', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+                React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '11px', padding: '2px 7px' }) }, translate('skills.visual.filterActive', { shown: visibleEntries.length, total: allEntries.length })),
+                React.createElement('button', { type: 'button', 'data-testid': 'skills-clear-filters', className: svcButtonClass('ghost', 'sm'), onClick: clearFacetFilters }, translate('skills.visual.clearFilters'))) : null),
             data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), className: svcButtonClass('ghost', 'sm'), ...(batchCardOpen ? { style: { borderColor: 'var(--dsw-alias-label-dimmed)' } } : {}) }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
           loading && data === null ? React.createElement('p', { style: hint }, '…') : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
@@ -4759,7 +5041,7 @@
           if (overviewData === null) return null
           const metricLabelStyle = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' }
           const metricValueStyle = { fontSize: '15px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }
-          const metricCardStyle = { flex: '1 1 96px', minWidth: '96px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start' }
+          const metricCardStyle = { flex: '1 1 96px', minWidth: '96px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start' }
           const metricNode = (testId, label, value, action, onClick) => onClick === undefined
             ? React.createElement('div', { key: testId, 'data-testid': testId, style: { ...metricCardStyle, cursor: 'default' } },
                 React.createElement('span', { style: metricLabelStyle }, label),
@@ -4865,7 +5147,7 @@
                   const active = monthFilter === month.key
                   return overviewBar('sessions-overview-month-' + month.key, month.key, month.count, month.count, month.key + ': ' + month.count, () => setMonthFilter(active ? '' : month.key), active, false)
                 }))))
-          return React.createElement('div', { 'data-testid': 'sessions-overview', style: { margin: '0 0 10px', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-3)' } },
+          return React.createElement('div', { 'data-testid': 'sessions-overview', style: { margin: '0 0 10px', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '10px', background: 'var(--dsh-svc-surface-bg)' } },
             overviewTitleNode,
             overviewOpen ? metricsNode : null,
             overviewOpen ? chartsNode : null,
@@ -4905,7 +5187,7 @@
             onClick: batchMode ? exitBatchMode : enterBatchMode,
             }, translate(batchMode ? 'sessions.batch.exit' : 'sessions.batch.enter')) : null),
           detail === null && filter !== 'deleted' && search.trim() === '' ? renderSessionsOverview() : null,
-          detail === null && batchMode ? React.createElement('div', { 'data-testid': 'sessions-batch-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-3)' } },
+          detail === null && batchMode ? React.createElement('div', { 'data-testid': 'sessions-batch-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px', padding: '8px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', background: 'var(--dsh-svc-surface-bg)' } },
             React.createElement('button', { type: 'button', 'data-testid': 'sessions-select-all', className: svcButtonClass('row'), disabled: visibleSelectableIds.length === 0 || batchWorking !== '' || deleting || clearing, onClick: toggleSelectAll },
               translate(allVisibleSelected ? 'sessions.batch.clearAll' : unshownSelectableCount > 0 ? 'sessions.batch.selectAllHidden' : 'sessions.batch.selectAll', { count: visibleSelectableIds.length, hidden: unshownSelectableCount })),
             // 收纳：仅在可见子代理 > 0 时出现（隐藏代替禁用，零子代理视图少一个按钮）。
@@ -4962,7 +5244,7 @@
           exportError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, exportError) : null,
           archiveProgress !== null ? React.createElement('p', { 'data-testid': 'sessions-archive-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.progress', { done: archiveProgress.done, total: archiveProgress.total })) : null,
           deleteProgress !== null && deletePlan === null ? React.createElement('p', { 'data-testid': 'sessions-delete-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate(deleteProgress.stage === 'prepare' ? 'sessions.delete.progress.prepare' : 'sessions.delete.progress.execute', { done: deleteProgress.done, total: deleteProgress.total })) : null,
-          batchResult !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-result', style: { ...hint, color: 'var(--dsw-alias-state-success-primary)' } }, batchResult) : null,
+          batchResult !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-result', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, batchResult) : null,
           batchError !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, batchError) : null,
           deleteResults.length > 0 ? React.createElement('div', { 'data-testid': 'sessions-delete-results', role: 'status', 'aria-live': 'polite' },
             React.createElement('p', { 'data-testid': 'sessions-delete-results-summary', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.delete.results.summary', { done: deleteResults.filter(item => item.ok).length, total: deleteResults.length })),
@@ -4975,7 +5257,7 @@
             return legacyHost ? React.createElement('p', { 'data-testid': 'sessions-subagent-legacy-hint', style: { ...hint, color: 'var(--dsh-svc-warning)' } }, translate('sessions.subagent.hostLegacy')) : null
           })(),
           archiveResults.length > 0 ? React.createElement('div', { 'data-testid': 'sessions-archive-results', role: 'status', 'aria-live': 'polite' },
-            React.createElement('p', { style: { ...hint, color: archiveResults.every(item => item.archived) ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.results.summary', { done: archiveResults.filter(item => item.archived).length, total: archiveResults.length })),
+            React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.results.summary', { done: archiveResults.filter(item => item.archived).length, total: archiveResults.length })),
             archiveResults.filter(item => !item.archived).map(item => React.createElement('p', { key: item.id, style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, translate('sessions.archive.results.failure', { title: item.title || item.id, error: archiveItemError(item.error) })))) : null,
           renderDetail() ?? renderListBody(),
           renderArchiveModal(),
@@ -5380,7 +5662,7 @@
                 }),
               }),
           configError !== '' ? React.createElement('p', { 'data-testid': 'quota-config-error', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, configError) : null,
-          React.createElement('div', { 'data-testid': 'quota-surface-region', style: svcSurfaceStyle({ padding: '12px', borderRadius: '9px' }) },
+          React.createElement('div', { 'data-testid': 'quota-surface-region', style: { background: 'transparent', padding: 0 } },
             // 「调整排序」开关（形状照搬设置栏标签管理页：展开列表 + 拖拽/↑↓/显隐 + 恢复默认/保存）。
             ...(adaptedRows.length >= 2
               ? [React.createElement('div', { key: 'quota-reorder-row', style: { display: 'flex', justifyContent: 'flex-end', margin: '0 0 8px' } },
@@ -5405,7 +5687,7 @@
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                   cardsSavedTip ? React.createElement('span', {
                     'data-testid': 'quota-card-order-saved',
-                    style: { fontSize: '12px', color: 'var(--dsw-alias-state-success-primary)' },
+                    style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
                   }, '✓ ' + translate('config.navOrder.saved')) : null,
                   React.createElement('button', {
                     type: 'button',
@@ -6022,6 +6304,10 @@
       // 越过零点后再等 1s 触发，避开「本地时钟刚好落在 0:00:00.000」时宿主仍按前一日
       // 分桶的边界竞态。
       const USAGE_MIDNIGHT_GRACE_MS = 1000
+      // 概览 RSS 内存趋势采样缓存（纯客户端内存态，最多保留最近 30 次 30s 轮询值；跨标签/面板重开保留，插件卸载清空）。
+      const OVERVIEW_RSS_HISTORY_MAX = 30
+      const overviewRssHistory = []
+      ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
       // ── 模型配置页（src/client/model-config.js）─────────────────
       // 页面内提供供应商、子代理路由与当前会话的主模型回退设置。
       // SubagentSection 是 apply 内的函数声明，晚于本处定义但早于 ServicePanel 调用，
@@ -6581,6 +6867,11 @@
               const res = await rpcCall('health', {})
               if (!active) return
               if (!res || res.ok === false) throw new Error(res && res.error ? res.error : 'health failed')
+              const rssSample = Number(res.value?.rssBytes)
+              if (Number.isFinite(rssSample) && rssSample >= 0) {
+                overviewRssHistory.push({ at: Date.now(), bytes: rssSample })
+                if (overviewRssHistory.length > OVERVIEW_RSS_HISTORY_MAX) overviewRssHistory.splice(0, overviewRssHistory.length - OVERVIEW_RSS_HISTORY_MAX)
+              }
               setHealth(res.value)
               setHealthError(null)
             } catch (_) {
@@ -7545,7 +7836,7 @@
               : null,
             usageFailureWarning,
             usage && usage.indexedSessions > 0
-              ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: Object.assign({}, displaySurface, { padding: '12px', borderRadius: '9px' }) },
+              ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: { marginTop: '4px', background: 'transparent', padding: 0 } },
                   React.createElement('div', { 'data-testid': 'usage-region-header', className: 'dshsvc-usage-header', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' } },
                     React.createElement('div', { style: { display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '11px' } },
                       usageSegments.map(([, label, color]) => React.createElement('span', { key: label, style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
@@ -7793,6 +8084,7 @@
           // 复制 0–30%（真实字节）、打包 30–70%（已写入归档字节 ÷ 源字节估算）、校验 70–95%（无细分信号，保持段起点）、发布 95–100%。
           // 校验/发布段的 95/100 差值在发布完成瞬间补满，避免打包估算误差导致条回退。
           const BACKUP_PHASE_STEP = { copy: 1, archive: 2, validate: 3, publish: 4 }
+          const BACKUP_PHASE_ORDER = ['copy', 'archive', 'validate', 'publish']
           const backupProgressActive = backupBusy && backupProgress?.active === true
           const backupProgressPhase = backupProgressActive ? (backupProgress.phase || 'copy') : 'copy'
           const backupProgressStep = BACKUP_PHASE_STEP[backupProgressPhase] || 1
@@ -7816,36 +8108,143 @@
               ? `${formatSize(backupProgress.copiedBytes)} / ${formatSize(backupProgress.totalBytes)}`
               : (backupProgress.archiveBytes > 0 ? formatSize(backupProgress.archiveBytes) : '')
 
-          const previewStyle = { ...hint, padding: '10px 12px', margin: '6px 0 10px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', overflowWrap: 'anywhere' }
+          const backupItems = Array.isArray(backups?.items) ? backups.items : []
+          const backupCount = backupItems.length
+          const backupTotalBytes = Math.max(0, Number(backups?.totalBytes) || 0)
+          const datedBackupEntries = backupItems
+            .map((item) => ({ item, ts: item && item.createdAt ? new Date(item.createdAt).getTime() : NaN }))
+            .filter((entry) => Number.isFinite(entry.ts) && entry.ts > 0)
+          const latestBackupEntry = datedBackupEntries.reduce((best, entry) => (!best || entry.ts > best.ts ? entry : best), null)
+          const latestBackupId = latestBackupEntry ? latestBackupEntry.item.id : (backupItems[0]?.id || null)
+          const latestBackupTs = latestBackupEntry ? latestBackupEntry.ts : 0
+          const backupAgeMs = latestBackupTs > 0 ? Math.max(0, Date.now() - latestBackupTs) : null
+          const backupAgeDays = backupAgeMs !== null ? Math.floor(backupAgeMs / 86400000) : null
+          const weekMs = 7 * 86400000
+          const backupFreshness = backupCount === 0
+            ? { label: translate('overview.backup.freshEmpty'), color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
+            : backupAgeMs === null
+              ? { label: '—', color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
+              : backupAgeMs >= weekMs
+                ? { label: translate('overview.backup.freshStale'), color: 'var(--dsh-svc-warning)', pct: 100, tone: 'warning' }
+                : backupAgeMs >= 5 * 86400000
+                  ? { label: translate('overview.backup.freshSoon'), color: '#f3a83b', pct: Math.max(12, Math.round((1 - backupAgeMs / weekMs) * 100)), tone: 'warning' }
+                  : { label: translate('overview.backup.freshOk'), color: 'var(--dsh-svc-success)', pct: Math.max(15, Math.min(100, Math.round((1 - backupAgeMs / weekMs) * 100))), tone: 'success' }
+          const backupLatestAgeLabel = backupAgeDays === null ? '—' : backupAgeDays === 0 ? translate('overview.backup.today') : translate('overview.backup.daysAgo', { days: backupAgeDays })
+          const backupLatestTimeLabel = latestBackupTs > 0 ? `${formatShortDate(latestBackupTs)} ${formatClockTime(latestBackupTs)}` : translate('backup.visual.emptyHint')
+          const avgBackupBytes = backupCount > 0 ? Math.round(backupTotalBytes / backupCount) : 0
+
+          // 版本分布统计（只统计带 dshVersion 的快照，不伪造未知版本）
+          const versionCountMap = new Map()
+          for (const item of backupItems) {
+            if (item && typeof item.dshVersion === 'string' && item.dshVersion) {
+              versionCountMap.set(item.dshVersion, (versionCountMap.get(item.dshVersion) || 0) + 1)
+            }
+          }
+          const versionGroups = Array.from(versionCountMap.entries()).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))
+
+          // 行内体积微条最大值基准
+          const sizedItems = backupItems.filter((item) => item && Number.isFinite(Number(item.sizeBytes)) && Number(item.sizeBytes) > 0)
+          const maxRowBytes = sizedItems.reduce((max, item) => Math.max(max, Number(item.sizeBytes) || 0), 1)
+
+          const backupKpiCard = { padding: '10px 12px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px' }
+          const backupKpiLabel = { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 }
+          const backupKpiValue = { fontSize: '17px', fontWeight: 700, lineHeight: 1.25, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }
+          const backupKpiSub = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
+
+          const previewStyle = { ...hint, padding: '12px 14px', margin: '8px 0 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', overflowWrap: 'anywhere' }
+          const ESTIMATE_COLORS = { sessions: '#4f8cff', config: '#2fbf71', profiles: '#f3a83b', meta: '#9b7bff' }
           const renderEstimate = () => {
             if (estimate === 'failed') return React.createElement('p', { role: 'status', style: hint }, translate('backup.estimate.failed'))
             if (!estimate?.sections) return null
             const { sections, temporary, checkedAt } = estimate
             const size = (bytes) => Number.isFinite(bytes) ? formatSize(bytes) : translate('backup.estimate.unknown')
             const partial = !estimate.complete || !estimate.available || !Number.isFinite(temporary.availableBytes)
+            const sectionEntries = ['sessions', 'config', 'profiles', 'meta']
+              .map((key) => ({ key, section: sections[key], bytes: Math.max(0, Number(sections[key]?.bytes) || 0), color: ESTIMATE_COLORS[key] }))
+              .filter((entry) => Boolean(entry.section))
+            const breakdownTotal = sectionEntries.reduce((sum, entry) => sum + entry.bytes, 0)
+            const reqBytes = Number(temporary?.requiredBytes)
+            const freeBytes = Number(temporary?.availableBytes)
+            const hasSpaceMeter = Number.isFinite(reqBytes) && Number.isFinite(freeBytes) && freeBytes > 0
+            const spaceUsagePct = hasSpaceMeter ? Math.max(2, Math.min(100, Math.round((reqBytes / freeBytes) * 100))) : (temporary?.sufficient === false ? 100 : 0)
+            const spaceColor = temporary?.sufficient === false ? 'var(--dsh-svc-danger)' : spaceUsagePct >= 75 ? '#f3a83b' : 'var(--dsh-svc-success)'
             return React.createElement('div', { 'data-testid': 'backup-estimate-result', role: 'status', style: previewStyle },
-              ['sessions', 'config', 'profiles', 'meta'].map((key) => {
-                const section = sections[key]
-                if (!section) return null
-                return React.createElement('div', { key, style: { display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'space-between', padding: '3px 0' } },
-                  React.createElement('span', null, translate('backup.estimate.' + key)),
-                  React.createElement('span', null, Number.isFinite(section.files) ? translate('backup.estimate.files', { count: section.files }) + ' · ' : '', size(section.bytes)))
-              }),
-              React.createElement('div', { style: { fontWeight: 600, marginTop: '6px' } }, translate('backup.estimate.total', { total: size(estimate.totalBytes), required: size(temporary.requiredBytes), free: size(temporary.availableBytes) })),
-              React.createElement('div', null, translate('backup.estimate.note', { time: new Date(checkedAt).toLocaleString() })),
-              partial ? React.createElement('div', { style: { color: 'var(--dsh-svc-warning)' } }, translate('backup.estimate.partial')) : null,
-              temporary.sufficient === false ? React.createElement('div', { style: { color: 'var(--dsh-svc-danger)' } }, translate('backup.estimate.low')) : null)
+              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' } },
+                React.createElement('span', { style: { fontSize: '12px', fontWeight: 650, color: 'var(--dsw-alias-label-primary)' } }, translate('backup.visual.breakdownTitle')),
+                temporary?.sufficient === false
+                  ? React.createElement('span', { style: svcBadgeStyle('danger') }, translate('backup.visual.spaceLow'))
+                  : (!partial ? React.createElement('span', { style: svcBadgeStyle('success') }, translate('backup.visual.spaceOk')) : null)),
+              breakdownTotal > 0
+                ? React.createElement('div', { 'data-testid': 'backup-estimate-breakdown-bar', 'aria-hidden': 'true', style: { height: '8px', marginBottom: '10px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
+                    sectionEntries.filter((entry) => entry.bytes > 0).map((entry) => React.createElement('div', {
+                      key: entry.key,
+                      title: `${translate('backup.estimate.' + entry.key)}: ${size(entry.bytes)}`,
+                      style: { width: Math.max(2, (entry.bytes / breakdownTotal) * 100) + '%', height: '100%', background: entry.color },
+                    })))
+                : null,
+              React.createElement('div', { style: { display: 'grid', gap: '5px' } },
+                sectionEntries.map(({ key, section, bytes, color }) => {
+                  const sharePct = breakdownTotal > 0 ? Math.round((bytes / breakdownTotal) * 100) : 0
+                  return React.createElement('div', { key, style: { display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: '12px' } },
+                    React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--dsw-alias-label-primary)' } },
+                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '8px', height: '8px', ...fullRound('50%'), background: color, flexShrink: 0 } }),
+                      translate('backup.estimate.' + key)),
+                    React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums', color: 'var(--dsw-alias-label-secondary)' } },
+                      Number.isFinite(section.files) ? translate('backup.estimate.files', { count: section.files }) + ' · ' : '',
+                      size(section.bytes),
+                      breakdownTotal > 0 ? ` (${sharePct}%)` : ''))
+                })),
+              React.createElement('div', { 'data-testid': 'backup-estimate-space-meter', style: { marginTop: '10px', paddingTop: '8px', borderTop: '1px solid var(--dsw-alias-border-l1)', display: 'grid', gap: '5px' } },
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontWeight: 600, fontSize: '12px', color: 'var(--dsw-alias-label-primary)' } },
+                  React.createElement('span', null, translate('backup.visual.spaceMeter')),
+                  hasSpaceMeter ? React.createElement('span', { style: { fontSize: '11.5px', fontVariantNumeric: 'tabular-nums', color: spaceColor } }, `${spaceUsagePct}%`) : null),
+                hasSpaceMeter || temporary?.sufficient === false
+                  ? React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                      React.createElement('div', { style: { height: '100%', width: spaceUsagePct + '%', background: spaceColor, ...fullRound('999px'), transition: 'width 200ms ease' } }))
+                  : null,
+                React.createElement('div', { style: { fontWeight: 600, fontSize: '11.5px', color: 'var(--dsw-alias-label-primary)' } }, translate('backup.estimate.total', { total: size(estimate.totalBytes), required: size(temporary.requiredBytes), free: size(temporary.availableBytes) }))),
+              React.createElement('div', { style: { marginTop: '4px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.estimate.note', { time: new Date(checkedAt).toLocaleString() })),
+              partial ? React.createElement('div', { style: { marginTop: '4px', color: 'var(--dsh-svc-warning)', fontWeight: 550 } }, translate('backup.estimate.partial')) : null,
+              temporary.sufficient === false ? React.createElement('div', { style: { marginTop: '4px', color: 'var(--dsh-svc-danger)', fontWeight: 600 } }, translate('backup.estimate.low')) : null)
           }
           const renderRestoreDiff = (diff) => {
             if (diff?.version !== 1) return null
+            const DIFF_STYLES = {
+              removed: { color: '#e5484d', tone: 'danger' },
+              replaced: { color: '#f3a83b', tone: 'warning' },
+              added: { color: '#4f8cff', tone: 'info' },
+              kept: { color: '#2fbf71', tone: 'success' },
+            }
+            const totalByAction = { removed: 0, replaced: 0, added: 0, kept: 0 }
+            for (const key of ['sessions', 'config', 'profiles']) {
+              const counts = diff[key]?.counts
+              if (!counts) continue
+              for (const action of ['removed', 'replaced', 'added', 'kept']) {
+                totalByAction[action] += Math.max(0, Number(counts[action]) || 0)
+              }
+            }
+            const totalDiffItems = totalByAction.removed + totalByAction.replaced + totalByAction.added + totalByAction.kept
             const row = (key, label, count, items) => count > 0 ? React.createElement('details', { key, style: { margin: '3px 0' } },
               React.createElement('summary', { style: { cursor: 'pointer', color: key === 'removed' ? 'var(--dsh-svc-danger)' : 'inherit' } }, translate(label, { count })),
               React.createElement('ul', { style: { paddingLeft: '18px', margin: '4px 0' } },
                 items.map((name) => React.createElement('li', { key: name }, React.createElement('bdi', null, name))),
                 count > items.length ? React.createElement('li', null, translate('backup.diff.more', { count: count - items.length })) : null)) : null
             return React.createElement('div', { 'data-testid': 'backup-diff', style: previewStyle },
-              React.createElement('strong', null, translate('backup.diff.title')),
-              React.createElement('div', null, translate('backup.diff.hint')),
+              React.createElement('strong', { style: { color: 'var(--dsw-alias-label-primary)' } }, translate('backup.diff.title')),
+              React.createElement('div', { style: { marginTop: '2px' } }, translate('backup.diff.hint')),
+              totalDiffItems > 0
+                ? React.createElement('div', { 'data-testid': 'backup-diff-summary-bar', style: { margin: '8px 0 6px', display: 'grid', gap: '6px' } },
+                    React.createElement('div', { 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
+                      ['removed', 'replaced', 'added', 'kept'].filter((action) => totalByAction[action] > 0).map((action) => React.createElement('div', {
+                        key: action,
+                        style: { width: Math.max(3, (totalByAction[action] / totalDiffItems) * 100) + '%', height: '100%', background: DIFF_STYLES[action].color },
+                      }))),
+                    React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
+                      ['removed', 'replaced', 'added', 'kept'].filter((action) => totalByAction[action] > 0).map((action) => React.createElement('span', {
+                        key: action,
+                        style: Object.assign({}, svcBadgeStyle(DIFF_STYLES[action].tone), { fontSize: '10.5px', padding: '1px 7px' }),
+                      }, translate('backup.diff.' + action, { count: totalByAction[action] })))))
+                : null,
               ['sessions', 'config', 'profiles'].map((key) => {
                 const group = diff[key]
                 const actions = ['removed', 'replaced', 'added', 'kept'].filter((action) => group?.counts?.[action] > 0)
@@ -7859,8 +8258,49 @@
           }
           const backupBlock = React.createElement('div', { key: 'backup-section' },
             React.createElement('div', { style: sectionTitle }, translate('backup.title')),
-            React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
-              // 现代化操作工具条：说明、体积统计与操作按钮整合
+            React.createElement('div', { style: { marginTop: '6px' } },
+              // ── 图形化备份概览区：3 KPI 卡片 + 快照体积走势图 ──
+              React.createElement('div', { 'data-testid': 'backup-overview-panel', style: { display: 'grid', gap: '10px', marginBottom: '12px' } },
+                React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' } },
+                  // 卡 1：备份存储总量
+                  React.createElement('div', { 'data-testid': 'backup-kpi-storage', style: backupKpiCard },
+                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
+                      React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.storageTitle')),
+                      backupCount > 0
+                        ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate(backupCount === 1 ? 'backup.countOne' : 'backup.countMany', { count: backupCount }))
+                        : React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, '0')),
+                    React.createElement('div', { style: backupKpiValue }, formatSize(backupTotalBytes)),
+                    React.createElement('div', { style: backupKpiSub },
+                      React.createElement('span', null, translate('backup.total', { size: formatSize(backupTotalBytes) })),
+                      backupCount > 0 ? React.createElement('span', null, ` · ${translate('backup.visual.avgSize', { size: formatSize(avgBackupBytes) })}`) : null)),
+                  // 卡 2：最近备份与 7 天新鲜度
+                  React.createElement('div', { 'data-testid': 'backup-kpi-freshness', style: backupKpiCard },
+                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
+                      React.createElement('span', { style: backupKpiLabel }, translate('overview.backup.latest')),
+                      React.createElement('span', { style: Object.assign({}, svcBadgeStyle(backupFreshness.tone), { fontSize: '10.5px', padding: '1px 6px' }) }, backupFreshness.label)),
+                    React.createElement('div', { style: backupKpiValue }, backupLatestAgeLabel),
+                    React.createElement('div', { style: { display: 'grid', gap: '4px' } },
+                      React.createElement('div', { 'aria-hidden': 'true', style: { height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                        React.createElement('div', { style: { height: '100%', width: backupFreshness.pct + '%', background: backupFreshness.color, ...fullRound('999px'), transition: 'width 200ms ease' } })),
+                      React.createElement('div', { style: backupKpiSub }, backupLatestTimeLabel))),
+                  // 卡 3：DSH 版本覆盖分布
+                  React.createElement('div', { 'data-testid': 'backup-kpi-versions', style: backupKpiCard },
+                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
+                      React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.versionsTitle')),
+                      versionGroups.length > 0
+                        ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate('backup.visual.versionKinds', { count: versionGroups.length }))
+                        : null),
+                    versionGroups.length > 0
+                      ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' } },
+                          versionGroups.slice(0, 3).map(([ver, cnt]) => React.createElement('span', {
+                            key: ver,
+                            style: { display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '5px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', fontFamily: 'monospace', fontSize: '10.5px', color: 'var(--dsw-alias-label-primary)' },
+                          }, ver, React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, `×${cnt}`))),
+                          versionGroups.length > 3
+                            ? React.createElement('span', { style: backupKpiSub }, translate('backup.visual.versionMore', { count: versionGroups.length - 3 }))
+                            : null)
+                      : React.createElement('div', { style: backupKpiSub }, translate(backupCount > 0 ? 'backup.visual.versionUnrecorded' : 'backup.visual.emptyHint'))))),
+              // 现代化操作工具条：说明、空间预估入口与创建/导入主按钮整合
               React.createElement('div', {
                 style: {
                   display: 'flex',
@@ -7868,18 +8308,23 @@
                   justifyContent: 'space-between',
                   gap: '12px',
                   flexWrap: 'wrap',
-                  padding: '12px 14px',
+                  padding: '10px 12px',
                   borderRadius: '8px',
-                  background: 'var(--dsw-alias-bg-layer-2)',
+                  background: 'var(--dsh-svc-raised-bg)',
                   border: '1px solid var(--dsw-alias-border-l1)',
                   marginBottom: '10px',
                 },
               },
-                React.createElement('div', { style: { minWidth: '200px', flex: '1 1 auto' } },
+                React.createElement('div', { style: { minWidth: '200px', flex: '1 1 auto', display: 'grid', gap: '6px' } },
                   React.createElement('p', { style: Object.assign({}, hint, { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }) }, translate('backup.description')),
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap' } },
-                    React.createElement('span', { style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('backup.total', { size: formatSize(backups.totalBytes) })),
-                    backups.items.length > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate(backups.items.length === 1 ? 'backup.countOne' : 'backup.countMany', { count: backups.items.length })) : null)),
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                    React.createElement('button', {
+                      type: 'button',
+                      'data-testid': 'backup-estimate',
+                      className: svcButtonClass('neutral', 'sm'),
+                      disabled: backupBusy || backupImportBusy || estimate === 'loading',
+                      onClick: estimateBackup,
+                    }, translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action')))),
                 React.createElement('div', { 'data-testid': 'backup-toolbar-actions', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                   React.createElement('button', {
                     type: 'button',
@@ -7904,17 +8349,25 @@
                       React.createElement('line', { x1: '12', y1: '3', x2: '12', y2: '15' })),
                     translate(backupImportBusy ? 'backup.importing' : 'backup.import'),
                     React.createElement('input', { type: 'file', accept: '.tar.gz,application/gzip', disabled: backupImportBusy, onChange: importBackup, style: { display: 'none' } })))),
-              React.createElement('button', { type: 'button', 'data-testid': 'backup-estimate', className: svcButtonClass('neutral', 'sm'),
-                disabled: backupBusy || backupImportBusy || estimate === 'loading', onClick: estimateBackup },
-                translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action')),
               renderEstimate(),
               backupBusy && backupProgress?.active === true
-                ? React.createElement('div', { 'data-testid': 'backup-progress', style: { marginBottom: '12px', padding: '10px 12px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)' } },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 } },
+                ? React.createElement('div', { 'data-testid': 'backup-progress', style: { marginBottom: '12px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', display: 'grid', gap: '8px' } },
+                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 } },
                       React.createElement('span', null, translate('backup.progress.' + backupProgressPhase, { current: backupProgressStep, total: 4 })),
-                      React.createElement('span', { style: { color: 'var(--dsw-alias-brand-primary)' } }, backupProgressDetail)),
-                    React.createElement('div', { style: { marginTop: '6px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-bg-layer-3)', border: '1px solid var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                      React.createElement('div', { style: { height: '100%', width: backupProgressPercent + '%', background: 'var(--dsw-alias-brand-primary)', transition: 'width 240ms ease' } })))
+                      React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' } }, backupProgressDetail ? `${backupProgressDetail} · ${backupProgressPercent}%` : `${backupProgressPercent}%`)),
+                    React.createElement('div', { style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                      React.createElement('div', { style: { height: '100%', width: backupProgressPercent + '%', background: 'var(--dsh-svc-success)', ...fullRound('999px'), transition: 'width 240ms ease' } })),
+                    React.createElement('div', { 'data-testid': 'backup-progress-steps', style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' } },
+                      BACKUP_PHASE_ORDER.map((phaseKey, idx) => {
+                        const stepNum = idx + 1
+                        const done = stepNum < backupProgressStep
+                        const current = stepNum === backupProgressStep
+                        const dotBg = done || current ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-border-l2)'
+                        const labelColor = done ? 'var(--dsw-alias-label-secondary)' : current ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-tertiary)'
+                        return React.createElement('div', { key: phaseKey, style: { display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '11px', fontWeight: current ? 650 : 500, color: labelColor } },
+                          React.createElement('span', { 'aria-hidden': 'true', style: { width: '16px', height: '16px', ...fullRound('50%'), background: dotBg, boxShadow: current ? '0 0 0 3px rgba(22, 163, 74, 0.22)' : undefined, color: done || current ? '#fff' : 'var(--dsw-alias-label-secondary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 700, flexShrink: 0 } }, done ? '✓' : String(stepNum)),
+                          React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, translate('backup.visual.step.' + phaseKey)))
+                      })))
                 : null,
               backupManualRestart ? React.createElement('div', { 'data-testid': 'backup-manual-restart', style: { marginTop: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-warn-primary)', background: 'rgba(198,128,0,0.10)' } },
                 React.createElement('div', { style: { fontWeight: 650, color: 'var(--dsw-alias-state-warn-primary)' } }, translate(runtimeEnv !== null && runtimeEnv.electronShell === true ? 'backup.manualRestartTitleDesktop' : 'backup.manualRestartTitle')),
@@ -7927,124 +8380,153 @@
                   ? React.createElement('button', { className: svcButtonClass('ghost', 'sm'), style: { marginTop: '8px' }, onClick: () => setBackupDetails((value) => !value) }, translate(backupDetails ? 'backup.hideRecords' : 'backup.showRecords'))
                   : null,
               backups.items.length > 0 && (backups.items.length <= 10 || backupDetails)
-                ? React.createElement('div', { 'data-testid': 'backup-list', style: { marginTop: '8px', display: 'grid', gap: '6px' } },
-                    backups.items.map((item) => React.createElement('div', {
-                      key: item.id,
-                      'data-testid': `backup-row-${item.id}`,
-                      style: { padding: '10px 8px', borderRadius: '6px', borderBottom: '1px solid var(--dsh-svc-border)', color: 'var(--dsw-alias-label-primary)' },
-                    },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' } },
-                      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' } },
-                        React.createElement('div', { style: { width: '32px', height: '32px', borderRadius: '6px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: 'var(--dsw-alias-label-secondary)' } },
-                          React.createElement('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' },
-                            React.createElement('polyline', { points: '21 8 21 21 3 21 3 8' }),
-                            React.createElement('rect', { x: '1', y: '3', width: '22', height: '5' }),
-                            React.createElement('line', { x1: '10', y1: '12', x2: '14', y2: '12' }))),
-                        React.createElement('div', { style: { minWidth: 0 } },
-                          React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 600, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
-                          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } },
-                            React.createElement('span', null, `${formatSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleString()}`),
-                            item.dshVersion ? React.createElement('span', { 'data-testid': `backup-row-version-${item.id}`, style: { display: 'inline-flex', alignItems: 'center', padding: '0 6px', borderRadius: '4px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-secondary)', fontSize: '10.5px' } }, translate('backup.row.version', { version: item.dshVersion })) : null))),
-                      React.createElement('div', { style: { display: 'flex', gap: '6px', flexShrink: 0 } },
-                        backupDeleteId === item.id || backupRestoreId === item.id
-                          ? null
-                          : React.createElement('button', { className: svcButtonClass('row'), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
-                        backupDeleteId === item.id || backupRestoreId === item.id
-                          ? null
-                          : React.createElement('button', { className: svcButtonClass('row'), disabled: backupBusy, onClick: () => prepareBackupRestore(item.id) }, translate(backupBusy && backupRestoreId === item.id ? 'backup.inspecting' : 'backup.restore')),
-                        backupDeleteId === item.id || backupRestoreId === item.id
-                          ? null
-                          : React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), 'data-variant': 'dangerGhost', disabled: backupBusy, onClick: () => setBackupDeleteId(item.id) }, translate('backup.delete')),
-                      )),
-                    backupDeleteId === item.id
-                      ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'rgba(235, 71, 71, 0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
-                          React.createElement('p', { style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', fontWeight: 550 } }, translate('backup.confirmHint')),
-                          React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                            React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: () => deleteBackup(item.id) }, translate('backup.confirm')),
-                            React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: () => setBackupDeleteId(null) }, translate('backup.cancel'))))
-                      : backupRestoreId === item.id
-                        ? React.createElement('div', { 'data-testid': 'backup-restore-preflight', style: { marginTop: '8px', padding: '12px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsw-alias-bg-layer-2)' } },
-                            backupBusy && backupRestoreReport === null
-                              ? React.createElement('p', { style: hint }, translate('backup.inspecting'))
-                              : backupRestoreReport !== null
-                                ? React.createElement('div', null,
-                                    React.createElement('div', { style: { fontWeight: 650, color: backupRestoreReport.validForRestore ? 'var(--dsh-svc-success)' : 'var(--dsh-svc-danger)' } }, translate(backupRestoreReport.validForRestore ? 'backup.integrity.ok' : 'backup.integrity.invalid')),
-                                    React.createElement('p', { style: Object.assign({}, hint, { margin: '4px 0 0' }) }, translate('backup.integrity.summary', {
-                                      entries: backupRestoreReport.archive?.entryCount || 0,
-                                      size: formatSize(backupRestoreReport.archive?.logicalBytes || 0),
-                                      sessions: backupRestoreReport.sections?.sessions?.files || 0,
-                                      config: backupRestoreReport.sections?.config?.files?.length || 0,
-                                      profiles: backupRestoreReport.sections?.profiles?.count || 0,
-                                    })),
-                                    // 归档格式标签：v1（旧版所出、不含 Profile 补丁层）与 v2 在恢复语义上
-                                    // 不同——旧归档不覆盖现有 patch，界面必须讲清楚，避免误判「恢复了但没生效」。
-                                    React.createElement('p', { 'data-testid': 'backup-archive-format', style: Object.assign({}, hint, { margin: '2px 0 0' }) }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
-                                    // 备份时的 DSH 版本：恢复是不可逆动作，确认前必须知道这份快照出自哪个版本
-                                    // （跨版本降级恢复读不动新格式会话）。元数据缺席（旧插件所出归档）时退回
-                                    // 文件名里的版本段；两处都没有就不渲染这一行，而不是显示「未知版本」。
-                                    (backupRestoreReport.dshVersion ?? backupRestorePlan?.reportSummary?.dshVersion)
-                                      ? React.createElement('p', { 'data-testid': 'backup-source-version', style: Object.assign({}, hint, { margin: '2px 0 0' }) }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
-                                      : null,
-                                    backupRestoreReport.validForRestore !== true
-                                      ? React.createElement('ul', { style: Object.assign({}, hint, { margin: '6px 0 0', paddingLeft: '18px', color: 'var(--dsh-svc-danger)' }) }, (backupRestoreReport.issues || []).map((issue, index) => React.createElement('li', { key: index }, mapBackupRestoreError(issue.code))))
-                                      : null)
-                                : null,
-                            backupRestorePlan !== null ? React.createElement('div', { style: { marginTop: '8px' } },
-                              // 跨平台提示（只读）：优先用计划里的（按映射后路径重算），没有计划时退回报告版。
-                              (backupRestorePlan.notices?.length || backupRestoreReport?.notices?.length)
-                                ? React.createElement('ul', { 'data-testid': 'backup-restore-notices', style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px', color: 'var(--dsw-alias-state-warn-primary)' }) },
-                                    (backupRestorePlan.notices?.length ? backupRestorePlan.notices : backupRestoreReport.notices).map((notice, index) => React.createElement('li', { key: `${notice.code}-${index}`, 'data-notice': notice.code }, translate(`backup.notice.${notice.code}`, { detail: notice.detail || '' }))))
-                                : null,
-                              backupRestorePlan.targets?.profiles?.mapping?.some(entry => entry.patch || entry.manifest)
-                                ? React.createElement('p', { style: hint }, translate('backup.plan.cuaDefault')) : null,
-                              // profile 映射（P1）：源 profile → 本机目标 profile。目标候选只有
-                              // 「宿主清单」与「与源同名」两种；改动即让宿主按新映射重算计划。
-                              (backupRestorePlan.targets?.profiles?.mapping?.length || 0) > 0
-                                ? React.createElement('div', { 'data-testid': 'backup-restore-mapping', style: { margin: '0 0 8px' } },
-                                    React.createElement('div', { style: Object.assign({}, hint, { margin: '0 0 4px' }) }, translate('backup.plan.mappingHint')),
-                                    backupRestorePlan.targets.profiles.mapping.map((entry) => {
-                                      const choice = backupProfileChoice[entry.source] ?? { target: entry.target, manifest: entry.manifest === true }
-                                      const candidates = [...new Set([entry.source, ...(backupTargetProfiles?.profiles ?? []).map((profile) => profile.name)])].sort()
-                                      const change = (next) => changeBackupRestoreMapping(backupRestoreId, Object.assign({}, backupProfileChoice, { [entry.source]: next }))
-                                      return React.createElement('div', { key: entry.source, style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', margin: '2px 0' } },
-                                        React.createElement('span', { style: { fontFamily: 'monospace', fontSize: '11px' } }, entry.source),
-                                        React.createElement('span', { style: hint }, '→'),
-                                        React.createElement('select', {
-                                          'data-testid': `backup-mapping-target-${entry.source}`,
-                                          'aria-label': translate('backup.plan.mappingHint'),
-                                          value: choice.target,
-                                          disabled: backupBusy,
-                                            onChange: (event) => change({ target: event.target.value, manifest: event.target.value === entry.source }),
-                                          style: { fontSize: '11px', padding: '2px 4px' },
-                                        }, candidates.map((candidate) => React.createElement('option', { key: candidate, value: candidate }, candidate))),
-                                        React.createElement('label', { style: Object.assign({}, hint, { display: 'inline-flex', alignItems: 'center', gap: '4px' }) },
-                                          React.createElement('input', {
-                                            type: 'checkbox',
-                                            'data-testid': `backup-mapping-manifest-${entry.source}`,
-                                            checked: choice.manifest === true,
+                ? React.createElement('div', { 'data-testid': 'backup-list', style: { marginTop: '8px', display: 'grid', gap: '8px' } },
+                    backups.items.map((item) => {
+                      const isLatestRow = item.id === latestBackupId
+                      const itemBytes = Math.max(0, Number(item.sizeBytes) || 0)
+                      const rowBarPct = maxRowBytes > 0 && itemBytes > 0 ? Math.max(4, Math.min(100, Math.round((itemBytes / maxRowBytes) * 100))) : 0
+                      const sharePct = backupTotalBytes > 0 && itemBytes > 0 ? Math.round((itemBytes / backupTotalBytes) * 100) : null
+                      return React.createElement('div', {
+                        key: item.id,
+                        'data-testid': `backup-row-${item.id}`,
+                        style: {
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: 'var(--dsh-svc-raised-bg)',
+                          border: '1px solid var(--dsw-alias-border-l1)',
+                          borderLeft: isLatestRow ? '3px solid #4f8cff' : '1px solid var(--dsw-alias-border-l1)',
+                          color: 'var(--dsw-alias-label-primary)',
+                        },
+                      },
+                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' } },
+                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' } },
+                          React.createElement('div', { style: { width: '32px', height: '32px', borderRadius: '7px', background: isLatestRow ? 'rgba(79, 140, 255, 0.12)' : 'var(--dsw-alias-bg-layer-2)', border: isLatestRow ? '1px solid rgba(79, 140, 255, 0.28)' : '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: isLatestRow ? '#4f8cff' : 'var(--dsw-alias-label-secondary)' } },
+                            React.createElement('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' },
+                              React.createElement('polyline', { points: '21 8 21 21 3 21 3 8' }),
+                              React.createElement('rect', { x: '1', y: '3', width: '22', height: '5' }),
+                              React.createElement('line', { x1: '10', y1: '12', x2: '14', y2: '12' }))),
+                          React.createElement('div', { style: { minWidth: 0, flex: '1 1 auto' } },
+                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+                              React.createElement('span', { style: { fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 600, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
+                              isLatestRow ? React.createElement('span', { 'data-testid': `backup-row-latest-${item.id}`, style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10px', padding: '0 5px' }) }, translate('backup.visual.latestBadge')) : null),
+                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } },
+                              React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `${formatSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleString()}`),
+                              sharePct !== null && backupCount > 1 ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `· ${translate('backup.visual.shareOfTotal', { pct: sharePct })}`) : null,
+                              item.dshVersion ? React.createElement('span', { 'data-testid': `backup-row-version-${item.id}`, style: { display: 'inline-flex', alignItems: 'center', padding: '0 6px', borderRadius: '4px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-secondary)', fontSize: '10.5px' } }, translate('backup.row.version', { version: item.dshVersion })) : null),
+                            rowBarPct > 0
+                              ? React.createElement('div', { 'data-testid': `backup-row-size-bar-${item.id}`, 'aria-hidden': 'true', style: { marginTop: '5px', maxWidth: '180px', height: '3px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                                  React.createElement('div', { style: { height: '100%', width: rowBarPct + '%', background: isLatestRow ? '#4f8cff' : 'rgba(79, 140, 255, 0.5)', ...fullRound('999px') } }))
+                              : null)),
+                        React.createElement('div', { style: { display: 'flex', gap: '6px', flexShrink: 0 } },
+                          backupDeleteId === item.id || backupRestoreId === item.id
+                            ? null
+                            : React.createElement('button', { className: svcButtonClass('row'), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
+                          backupDeleteId === item.id || backupRestoreId === item.id
+                            ? null
+                            : React.createElement('button', { className: svcButtonClass('row'), disabled: backupBusy, onClick: () => prepareBackupRestore(item.id) }, translate(backupBusy && backupRestoreId === item.id ? 'backup.inspecting' : 'backup.restore')),
+                          backupDeleteId === item.id || backupRestoreId === item.id
+                            ? null
+                            : React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), 'data-variant': 'dangerGhost', disabled: backupBusy, onClick: () => setBackupDeleteId(item.id) }, translate('backup.delete')),
+                        )),
+                      backupDeleteId === item.id
+                        ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-error-primary)', background: 'rgba(235, 71, 71, 0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
+                            React.createElement('p', { style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)', fontWeight: 550 } }, translate('backup.confirmHint')),
+                            React.createElement('div', { style: { display: 'flex', gap: '8px' } },
+                              React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: () => deleteBackup(item.id) }, translate('backup.confirm')),
+                              React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: () => setBackupDeleteId(null) }, translate('backup.cancel'))))
+                        : backupRestoreId === item.id
+                          ? React.createElement('div', { 'data-testid': 'backup-restore-preflight', style: { marginTop: '10px', padding: '12px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsw-alias-bg-layer-2)' } },
+                              backupBusy && backupRestoreReport === null
+                                ? React.createElement('p', { style: hint }, translate('backup.inspecting'))
+                                : backupRestoreReport !== null
+                                  ? React.createElement('div', null,
+                                      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                                        React.createElement('span', { style: svcBadgeStyle(backupRestoreReport.validForRestore ? 'success' : 'danger') }, translate(backupRestoreReport.validForRestore ? 'backup.integrity.ok' : 'backup.integrity.invalid')),
+                                        React.createElement('span', { 'data-testid': 'backup-archive-format', style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px' }) }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
+                                        (backupRestoreReport.dshVersion ?? backupRestorePlan?.reportSummary?.dshVersion)
+                                          ? React.createElement('span', { 'data-testid': 'backup-source-version', style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10.5px' }) }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
+                                          : null),
+                                      React.createElement('div', { 'data-testid': 'backup-preflight-metrics', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '6px', marginTop: '8px' } },
+                                        React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
+                                          React.createElement('div', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.visual.preflightEntries')),
+                                          React.createElement('div', { style: { fontSize: '13px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(backupRestoreReport.archive?.entryCount || 0))),
+                                        React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
+                                          React.createElement('div', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.visual.preflightLogical')),
+                                          React.createElement('div', { style: { fontSize: '13px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, formatSize(backupRestoreReport.archive?.logicalBytes || 0))),
+                                        React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
+                                          React.createElement('div', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.visual.preflightSessions')),
+                                          React.createElement('div', { style: { fontSize: '13px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(backupRestoreReport.sections?.sessions?.files || 0))),
+                                        React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
+                                          React.createElement('div', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.visual.preflightConfigProfiles')),
+                                          React.createElement('div', { style: { fontSize: '13px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, `${backupRestoreReport.sections?.config?.files?.length || 0} / ${backupRestoreReport.sections?.profiles?.count || 0}`))),
+                                      React.createElement('p', { style: Object.assign({}, hint, { margin: '6px 0 0' }) }, translate('backup.integrity.summary', {
+                                        entries: backupRestoreReport.archive?.entryCount || 0,
+                                        size: formatSize(backupRestoreReport.archive?.logicalBytes || 0),
+                                        sessions: backupRestoreReport.sections?.sessions?.files || 0,
+                                        config: backupRestoreReport.sections?.config?.files?.length || 0,
+                                        profiles: backupRestoreReport.sections?.profiles?.count || 0,
+                                      })),
+                                      backupRestoreReport.validForRestore !== true
+                                        ? React.createElement('ul', { style: Object.assign({}, hint, { margin: '6px 0 0', paddingLeft: '18px', color: 'var(--dsh-svc-danger)' }) }, (backupRestoreReport.issues || []).map((issue, index) => React.createElement('li', { key: index }, mapBackupRestoreError(issue.code))))
+                                        : null)
+                                  : null,
+                              backupRestorePlan !== null ? React.createElement('div', { style: { marginTop: '8px' } },
+                                // 跨平台提示（只读）：优先用计划里的（按映射后路径重算），没有计划时退回报告版。
+                                (backupRestorePlan.notices?.length || backupRestoreReport?.notices?.length)
+                                  ? React.createElement('ul', { 'data-testid': 'backup-restore-notices', style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px', color: 'var(--dsw-alias-state-warn-primary)' }) },
+                                      (backupRestorePlan.notices?.length ? backupRestorePlan.notices : backupRestoreReport.notices).map((notice, index) => React.createElement('li', { key: `${notice.code}-${index}`, 'data-notice': notice.code }, translate(`backup.notice.${notice.code}`, { detail: notice.detail || '' }))))
+                                  : null,
+                                backupRestorePlan.targets?.profiles?.mapping?.some(entry => entry.patch || entry.manifest)
+                                  ? React.createElement('p', { style: hint }, translate('backup.plan.cuaDefault')) : null,
+                                // profile 映射（P1）：源 profile → 本机目标 profile。目标候选只有
+                                // 「宿主清单」与「与源同名」两种；改动即让宿主按新映射重算计划。
+                                (backupRestorePlan.targets?.profiles?.mapping?.length || 0) > 0
+                                  ? React.createElement('div', { 'data-testid': 'backup-restore-mapping', style: { margin: '0 0 8px' } },
+                                      React.createElement('div', { style: Object.assign({}, hint, { margin: '0 0 4px' }) }, translate('backup.plan.mappingHint')),
+                                      backupRestorePlan.targets.profiles.mapping.map((entry) => {
+                                        const choice = backupProfileChoice[entry.source] ?? { target: entry.target, manifest: entry.manifest === true }
+                                        const candidates = [...new Set([entry.source, ...(backupTargetProfiles?.profiles ?? []).map((profile) => profile.name)])].sort()
+                                        const change = (next) => changeBackupRestoreMapping(backupRestoreId, Object.assign({}, backupProfileChoice, { [entry.source]: next }))
+                                        return React.createElement('div', { key: entry.source, style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', margin: '2px 0' } },
+                                          React.createElement('span', { style: { fontFamily: 'monospace', fontSize: '11px' } }, entry.source),
+                                          React.createElement('span', { style: hint }, '→'),
+                                          React.createElement('select', {
+                                            'data-testid': `backup-mapping-target-${entry.source}`,
+                                            'aria-label': translate('backup.plan.mappingHint'),
+                                            value: choice.target,
                                             disabled: backupBusy,
-                                            onChange: (event) => change({ target: choice.target, manifest: event.target.checked }),
-                                          }),
-                                          translate('backup.plan.manifest')))
-                                    }))
-                                : null,
-                              React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '0 0 6px' }) }, translate('backup.restoreHint')),
-                              React.createElement('ul', { style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px' }) },
-                                React.createElement('li', null, translate('backup.plan.sessions')),
-                                backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.config', { replace: backupRestorePlan.targets?.config?.replace?.length || 0, remove: backupRestorePlan.targets?.config?.remove?.length || 0 })),
-                                backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.profiles', { count: backupRestorePlan.targets?.profiles?.upsert?.length || 0 })),
-                                // 补丁层单独一行：为 0 时用「旧归档不覆盖现有配置」的说明替代，不能让
-                                // 用户以为 patch 也被回滚了（实际是刻意保留）。
-                                React.createElement('li', { 'data-testid': 'backup-plan-profile-patches' }, (backupRestorePlan.targets?.profiles?.patches?.length || 0) > 0
-                                  ? translate('backup.plan.profilePatches', { count: backupRestorePlan.targets.profiles.patches.length })
-                                  : translate('backup.plan.profilePatchesAbsent'))),
-                              backupBusy ? null : renderRestoreDiff(backupRestorePlan.diff),
-                              React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('backup.plan.expires', { time: new Date(backupRestorePlan.expiresAt).toLocaleTimeString() })),
-                              React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                                React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: commitBackupRestore }, translate('backup.restoreConfirm')),
-                                React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel'))))
-                              : React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel')))
-                        : null)))
+                                            onChange: (event) => change({ target: event.target.value, manifest: event.target.value === entry.source }),
+                                            style: { fontSize: '11px', padding: '2px 4px' },
+                                          }, candidates.map((candidate) => React.createElement('option', { key: candidate, value: candidate }, candidate))),
+                                          React.createElement('label', { style: Object.assign({}, hint, { display: 'inline-flex', alignItems: 'center', gap: '4px' }) },
+                                            React.createElement('input', {
+                                              type: 'checkbox',
+                                              'data-testid': `backup-mapping-manifest-${entry.source}`,
+                                              checked: choice.manifest === true,
+                                              disabled: backupBusy,
+                                              onChange: (event) => change({ target: choice.target, manifest: event.target.checked }),
+                                            }),
+                                            translate('backup.plan.manifest')))
+                                      }))
+                                  : null,
+                                React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '0 0 6px' }) }, translate('backup.restoreHint')),
+                                React.createElement('ul', { style: Object.assign({}, hint, { margin: '0 0 8px', paddingLeft: '18px' }) },
+                                  React.createElement('li', null, translate('backup.plan.sessions')),
+                                  backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.config', { replace: backupRestorePlan.targets?.config?.replace?.length || 0, remove: backupRestorePlan.targets?.config?.remove?.length || 0 })),
+                                  backupRestorePlan.diff?.version === 1 ? null : React.createElement('li', null, translate('backup.plan.profiles', { count: backupRestorePlan.targets?.profiles?.upsert?.length || 0 })),
+                                  // 补丁层单独一行：为 0 时用「旧归档不覆盖现有配置」的说明替代，不能让
+                                  // 用户以为 patch 也被回滚了（实际是刻意保留）。
+                                  React.createElement('li', { 'data-testid': 'backup-plan-profile-patches' }, (backupRestorePlan.targets?.profiles?.patches?.length || 0) > 0
+                                    ? translate('backup.plan.profilePatches', { count: backupRestorePlan.targets.profiles.patches.length })
+                                    : translate('backup.plan.profilePatchesAbsent'))),
+                                backupBusy ? null : renderRestoreDiff(backupRestorePlan.diff),
+                                React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('backup.plan.expires', { time: new Date(backupRestorePlan.expiresAt).toLocaleTimeString() })),
+                                React.createElement('div', { style: { display: 'flex', gap: '8px' } },
+                                  React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: backupBusy, onClick: commitBackupRestore }, translate('backup.restoreConfirm')),
+                                  React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel'))))
+                                : React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: backupBusy, onClick: cancelBackupRestore }, translate('backup.cancel')))
+                          : null)
+                    }))
                 : null))
 
           return React.createElement('div', { key: 'maintenance-card', 'data-testid': 'maintenance-card', style: card }, backupBlock)
@@ -8056,41 +8538,242 @@
             .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
           const modelErrors = selectedErrors(overviewErrors.models)
           const toolErrors = selectedErrors(overviewErrors.tools)
-          const errorList = (kind, errors) => React.createElement('div', { key: kind, style: { display: 'grid', gap: '6px', marginTop: '8px' } },
-            errors.length === 0
-              ? React.createElement('p', { style: hint }, translate(kind === 'model' ? 'usage.errors.empty' : 'usage.toolErrors.empty'))
-              : errors.map((failure) => React.createElement('div', { key: `${kind}:${failure.projectId}:${failure.key}`, style: { padding: '8px 10px', borderRadius: '6px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-state-error-primary)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px' } },
-                  React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontWeight: 600 } },
-                    React.createElement('span', null, kind === 'model'
-                      ? `${failure.provider}/${failure.model} · ${failure.code}${failure.status === null ? '' : ` · ${failure.status}`}`
-                      : `${failure.tool} · ${failure.code}`),
-                    React.createElement('span', null, translate('usage.errors.count', { count: failure.count }))),
-                  React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', marginTop: '3px', overflowWrap: 'anywhere' } }, failure.message))))
+          const modelErrorHits = modelErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
+          const toolErrorHits = toolErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
+          const totalErrorHits = modelErrorHits + toolErrorHits
+          const jumpToMaintenance = (subId) => {
+            if (!canLeaveModelConfig()) return
+            selectMaintenanceTab(subId)
+            setActiveTab('maintenance')
+          }
+          const errorList = (kind, errors) => {
+            const maxCount = Math.max(1, ...errors.map((entry) => Math.max(0, Number(entry.count) || 0)))
+            const accent = kind === 'model' ? '#e5484d' : '#f3a83b'
+            return React.createElement('div', { key: kind, style: { display: 'grid', gap: '6px', marginTop: '8px' } },
+              errors.length === 0
+                ? React.createElement('p', { style: hint }, translate(kind === 'model' ? 'usage.errors.empty' : 'usage.toolErrors.empty'))
+                : errors.map((failure, index) => {
+                    const count = Math.max(0, Number(failure.count) || 0)
+                    const barPct = Math.max(6, Math.min(100, Math.round((count / maxCount) * 100)))
+                    return React.createElement('div', { key: `${kind}:${failure.projectId}:${failure.key}`, style: { padding: '8px 10px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', borderLeft: `3px solid ${accent}`, color: 'var(--dsw-alias-label-primary)', fontSize: '12px' } },
+                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontWeight: 600 } },
+                        React.createElement('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, kind === 'model'
+                          ? `${failure.provider}/${failure.model} · ${failure.code}${failure.status === null ? '' : ` · ${failure.status}`}`
+                          : `${failure.tool} · ${failure.code}`),
+                        React.createElement('span', { style: { flexShrink: 0, fontVariantNumeric: 'tabular-nums' } }, translate('usage.errors.count', { count: failure.count }))),
+                      React.createElement('div', { 'data-testid': `overview-error-bar-${kind}-${index}`, 'aria-hidden': 'true', style: { height: '4px', marginTop: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                        React.createElement('div', { style: { height: '100%', width: barPct + '%', background: accent, ...fullRound('999px') } })),
+                      React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', marginTop: '4px', overflowWrap: 'anywhere' } }, failure.message))
+                  }))
+          }
           // 平台标签：process.platform 映射为常见系统名，arch 跟在后面（均为专有名词，不走词典）。
           const platformNames = { win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD', openbsd: 'OpenBSD' }
           const platformLabel = (health && typeof health.platform === 'string' && health.platform)
             ? `${platformNames[health.platform] || health.platform}${typeof health.arch === 'string' && health.arch ? ` · ${health.arch}` : ''}`
             : '—'
-          // 与 versionBlock 同用 `card`（padding 4px 0 14px + marginBottom 12px）承载「区块标题 + 展示面」，
-          // 不再用 `marginTop: 18px` 手工下沉——后者与 card 的 marginBottom 相邻折叠成 18px，
-          // 使概览的区块纵向节奏与其它页（统一 12px）不一致。
+          const nodeLabel = health && typeof health.nodeVersion === 'string' && health.nodeVersion ? health.nodeVersion : '—'
+          const overviewStatCard = { padding: '10px 12px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-primary)', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px' }
+          const statLabelStyle = { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 }
+          const statValueStyle = { fontSize: '18px', fontWeight: 700, lineHeight: 1.25, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }
+          const statSubStyle = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
+          const envChipStyle = { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' }
+
+          // ── 进程与运行环境（图形指标仪表盘）──
+          // 静态环境信息（平台、Node 版本）收成顶部紧凑标签行；动态运行数据以 2×2 图形卡呈现：
+          // 内存 RSS（30s 轮询趋势折线） / 会话态势（活跃占持久化比例条） / 实时负载（代理+任务分段条） / 运行时间（24h 稳定刻度条）。
+          const renderRuntimeCards = () => {
+            const rssNum = Number(health.rssBytes)
+            const rssValid = Number.isFinite(rssNum) && rssNum >= 0
+            const rssPoints = overviewRssHistory.slice()
+            const rssHasTrend = rssPoints.length >= 2
+            let rssDeltaBadge = null
+            if (rssHasTrend) {
+              const delta = rssPoints[rssPoints.length - 1].bytes - rssPoints[0].bytes
+              if (Math.abs(delta) < 512 * 1024) {
+                rssDeltaBadge = React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('overview.rss.stable'))
+              } else {
+                const sign = delta > 0 ? '+' : '-'
+                rssDeltaBadge = React.createElement('span', { style: svcBadgeStyle(delta > 0 ? 'warning' : 'success') }, `${sign}${formatBytes(Math.abs(delta))}`)
+              }
+            }
+            const rssSparkline = (() => {
+              const W = 180, H = 34, padX = 4, padY = 5
+              if (!rssHasTrend) {
+                return React.createElement('div', null,
+                  React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
+                    React.createElement('line', { x1: padX, y1: H / 2, x2: W - padX, y2: H / 2, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 1.2, strokeDasharray: '3 3' }),
+                    rssValid ? React.createElement('circle', { cx: W - padX - 2, cy: H / 2, r: 3.2, fill: '#4f8cff' }) : null),
+                  React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling')))
+              }
+              const values = rssPoints.map((entry) => entry.bytes)
+              const minBytes = Math.min(...values)
+              const maxBytes = Math.max(...values)
+              const spread = maxBytes - minBytes
+              const xAt = (index) => padX + (index / (rssPoints.length - 1)) * (W - padX * 2)
+              const yAt = (bytes) => spread > 0 ? padY + ((maxBytes - bytes) / spread) * (H - padY * 2) : H / 2
+              const linePath = rssPoints.map((entry, index) => `${index === 0 ? 'M' : 'L'} ${xAt(index).toFixed(1)} ${yAt(entry.bytes).toFixed(1)}`).join(' ')
+              const areaPath = `${linePath} L ${xAt(rssPoints.length - 1).toFixed(1)} ${H - 2} L ${xAt(0).toFixed(1)} ${H - 2} Z`
+              const lastX = xAt(rssPoints.length - 1)
+              const lastY = yAt(values[values.length - 1])
+              return React.createElement('div', null,
+                React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
+                  React.createElement('path', { d: areaPath, fill: '#4f8cff', fillOpacity: 0.14 }),
+                  React.createElement('path', { d: linePath, fill: 'none', stroke: '#4f8cff', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+                  React.createElement('circle', { cx: lastX, cy: lastY, r: 3, fill: '#4f8cff' })),
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', ...statSubStyle } },
+                  React.createElement('span', null, `${formatBytes(minBytes)} – ${formatBytes(maxBytes)}`),
+                  React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length }))))
+            })()
+
+            const liveCount = Number.isFinite(Number(health.liveSessions)) ? Math.max(0, Number(health.liveSessions)) : 0
+            const persistedText = persistedSessions === null ? '—' : String(persistedSessions)
+            const persistedValid = persistedSessions !== null && persistedSessions > 0
+            const sessionSharePct = persistedValid ? Math.min(100, Math.round((liveCount / Math.max(liveCount, persistedSessions)) * 100)) : 0
+            const sessionFillPct = persistedValid ? (liveCount > 0 ? Math.max(4, sessionSharePct) : 0) : (liveCount > 0 ? 100 : 0)
+
+            const activeAgents = Number.isFinite(Number(health.activeAgents)) ? Math.max(0, Number(health.activeAgents)) : 0
+            const activeJobs = Number.isFinite(Number(health.activeJobs)) ? Math.max(0, Number(health.activeJobs)) : 0
+            const activeTotal = activeAgents + activeJobs
+            const agentPct = activeTotal > 0 ? (activeAgents / activeTotal) * 100 : 0
+            const jobPct = activeTotal > 0 ? (activeJobs / activeTotal) * 100 : 0
+
+            const uptimeSec = Number(health.uptimeSeconds)
+            const uptimeValid = Number.isFinite(uptimeSec) && uptimeSec >= 0
+            const uptimeDays = uptimeValid ? Math.floor(uptimeSec / 86400) : 0
+            const uptimeFillPct = !uptimeValid ? 0 : uptimeDays >= 1 ? 100 : Math.min(100, uptimeSec > 0 ? Math.max(3, Math.round((uptimeSec / 86400) * 100)) : 0)
+            const startedAt = uptimeValid ? Date.now() - uptimeSec * 1000 : null
+            const startedText = startedAt !== null ? `${formatShortDate(startedAt)} ${formatClockTime(startedAt)}` : '—'
+
+            return React.createElement('div', { 'data-testid': 'health-display', style: Object.assign({}, displaySurface) },
+              React.createElement('div', { 'data-testid': 'overview-env-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid var(--dsh-svc-border)' } },
+                React.createElement('span', { 'data-testid': 'overview-env-platform', style: envChipStyle },
+                  React.createElement('span', null, translate('health.platform')),
+                  React.createElement('strong', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 } }, platformLabel)),
+                React.createElement('span', { 'data-testid': 'overview-env-node', style: envChipStyle },
+                  React.createElement('span', null, translate('health.nodeVersion')),
+                  React.createElement('code', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600, fontSize: '11.5px' } }, nodeLabel))),
+              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '8px' } },
+                React.createElement('div', { 'data-testid': 'overview-card-memory', style: overviewStatCard },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                    React.createElement('span', { style: statLabelStyle }, translate('health.rss')),
+                    rssDeltaBadge),
+                  React.createElement('div', { style: statValueStyle }, rssValid ? formatBytes(rssNum) : '—'),
+                  rssSparkline),
+                React.createElement('div', { 'data-testid': 'overview-card-sessions', style: overviewStatCard },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                    React.createElement('span', { style: statLabelStyle }, translate('health.liveSessions')),
+                    features.sessionManager !== false
+                      ? React.createElement('button', { type: 'button', 'data-testid': 'overview-goto-sessions', className: 'dshsvc-overview-link', onClick: () => jumpToMaintenance('sessions') }, translate('overview.viewLink'))
+                      : null),
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } },
+                    React.createElement('span', { style: statValueStyle }, String(liveCount)),
+                    React.createElement('span', { style: statSubStyle }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
+                  React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                    React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: '#22a884', ...fullRound('999px'), transition: 'width 200ms ease' } })),
+                  React.createElement('div', { style: statSubStyle }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionSharePct }) : translate('overview.sessions.liveOnly'))),
+                React.createElement('div', { 'data-testid': 'overview-card-load', style: overviewStatCard },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                    React.createElement('span', { style: statLabelStyle }, translate('overview.load.title')),
+                    React.createElement('span', { style: svcBadgeStyle(activeTotal > 0 ? 'info' : 'neutral') }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
+                  React.createElement('div', { style: statValueStyle }, String(activeTotal)),
+                  React.createElement('div', { 'data-testid': 'overview-load-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: activeAgents > 0 && activeJobs > 0 ? '2px' : 0 } },
+                    activeAgents > 0 ? React.createElement('div', { style: { height: '100%', width: agentPct + '%', background: '#4f8cff' } }) : null,
+                    activeJobs > 0 ? React.createElement('div', { style: { height: '100%', width: jobPct + '%', background: '#f3a83b' } }) : null),
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', ...statSubStyle } },
+                    React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#4f8cff' } }),
+                      `${translate('health.activeAgents')} ${activeAgents}`),
+                    React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#f3a83b' } }),
+                      `${translate('health.activeJobs')} ${activeJobs}`))),
+                React.createElement('div', { 'data-testid': 'overview-card-uptime', style: overviewStatCard },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                    React.createElement('span', { style: statLabelStyle }, translate('health.uptime')),
+                    uptimeDays >= 1 ? React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.uptime.days', { days: uptimeDays })) : null),
+                  React.createElement('div', { style: statValueStyle }, uptimeValid ? formatUptime(uptimeSec) : '—'),
+                  React.createElement('div', { 'data-testid': 'overview-uptime-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                    React.createElement('div', { style: { height: '100%', width: uptimeFillPct + '%', background: '#22a884', ...fullRound('999px') } })),
+                  React.createElement('div', { style: statSubStyle }, translate('overview.uptime.since', { time: startedText })))))
+          }
+
           const containerInfoBlock = React.createElement('div', { key: 'container-info', style: card },
             React.createElement('div', { style: sectionTitle }, translate('overview.container')),
             health
-              ? React.createElement('div', { 'data-testid': 'health-display', style: Object.assign({}, displaySurface, { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }) },
-                  metric('health.platform', platformLabel),
-                  metric('health.nodeVersion', typeof health.nodeVersion === 'string' && health.nodeVersion ? health.nodeVersion : '—'),
-                  metric('health.uptime', formatUptime(health.uptimeSeconds)),
-                  metric('health.rss', formatBytes(health.rssBytes)),
-                  metric('health.liveSessions', String(health.liveSessions)),
-                  metric('health.persistedSessions', persistedSessions === null ? '—' : String(persistedSessions)),
-                  metric('health.activeAgents', String(health.activeAgents)),
-                  metric('health.activeJobs', String(health.activeJobs)))
+              ? renderRuntimeCards()
               : React.createElement('p', { style: hint }, healthError || translate('version.loading')))
+
+          // ── 备份快照摘要卡（只读可视化，复用既有 backup-list，零额外请求、无破坏操作入口）──
+          const backupSummaryBlock = features.backupMaintenance === false ? null : (() => {
+            const items = Array.isArray(backups?.items) ? backups.items : []
+            const count = items.length
+            const totalBytes = Math.max(0, Number(backups?.totalBytes) || 0)
+            const datedItems = items
+              .map((item) => ({ item, ts: item && item.createdAt ? new Date(item.createdAt).getTime() : NaN }))
+              .filter((entry) => Number.isFinite(entry.ts) && entry.ts > 0)
+            const latestTs = datedItems.reduce((max, entry) => Math.max(max, entry.ts), 0)
+            const ageMs = latestTs > 0 ? Math.max(0, Date.now() - latestTs) : null
+            const ageDays = ageMs !== null ? Math.floor(ageMs / 86400000) : null
+            const weekMs = 7 * 86400000
+            const freshness = count === 0
+              ? { label: translate('overview.backup.freshEmpty'), color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
+              : ageMs === null
+                ? { label: '—', color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
+                : ageMs >= weekMs
+                  ? { label: translate('overview.backup.freshStale'), color: 'var(--dsh-svc-warning)', pct: 100, tone: 'warning' }
+                  : ageMs >= 5 * 86400000
+                    ? { label: translate('overview.backup.freshSoon'), color: '#f3a83b', pct: Math.max(12, Math.round((1 - ageMs / weekMs) * 100)), tone: 'warning' }
+                    : { label: translate('overview.backup.freshOk'), color: 'var(--dsh-svc-success)', pct: Math.max(15, Math.min(100, Math.round((1 - ageMs / weekMs) * 100))), tone: 'success' }
+            const latestLabel = ageDays === null ? '—' : ageDays === 0 ? translate('overview.backup.today') : translate('overview.backup.daysAgo', { days: ageDays })
+
+            return React.createElement('div', { key: 'overview-backup-card', 'data-testid': 'overview-backup-card', style: card },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
+                React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.backup.title')),
+                React.createElement('button', { type: 'button', 'data-testid': 'overview-goto-backup', className: 'dshsvc-overview-link', onClick: () => jumpToMaintenance('backup') }, translate('overview.viewLink'))),
+              React.createElement('div', { style: displaySurface },
+                backupError
+                  ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, backupError)
+                  : !backupListReady
+                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
+                    : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+                        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' } },
+                          React.createElement('div', { style: { minWidth: 0 } },
+                            React.createElement('div', { style: statSubStyle }, translate('overview.backup.count')),
+                            React.createElement('div', { style: { fontSize: '16px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(count))),
+                          React.createElement('div', { style: { minWidth: 0 } },
+                            React.createElement('div', { style: statSubStyle }, translate('overview.backup.totalSize')),
+                            React.createElement('div', { style: { fontSize: '16px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, formatSize(totalBytes))),
+                          React.createElement('div', { style: { minWidth: 0 } },
+                            React.createElement('div', { style: statSubStyle }, translate('overview.backup.latest')),
+                            React.createElement('div', { style: { fontSize: '16px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, latestLabel))),
+                        React.createElement('div', { 'data-testid': 'overview-backup-freshness', style: { display: 'grid', gap: '4px' } },
+                          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px' } },
+                            React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.backup.freshness')),
+                            React.createElement('span', { style: svcBadgeStyle(freshness.tone) }, freshness.label)),
+                          React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                            React.createElement('div', { style: { height: '100%', width: freshness.pct + '%', background: freshness.color, ...fullRound('999px'), transition: 'width 200ms ease' } }))))))
+          })()
+
           const overviewErrorsBlock = React.createElement('div', { key: 'overview-errors', style: card },
             React.createElement('div', { 'data-testid': 'overview-errors-title', style: sectionTitle }, translate('overview.errors')),
             React.createElement('div', { 'data-testid': 'overview-errors-region', style: displaySurface },
               React.createElement('div', { style: Object.assign({}, hint, { margin: '-3px 0 7px' }) }, translate('usage.errors.recent')),
+              totalErrorHits > 0
+                ? React.createElement('div', { 'data-testid': 'overview-errors-bar', style: { marginBottom: '10px', display: 'grid', gap: '5px' } },
+                    React.createElement('div', { 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: modelErrorHits > 0 && toolErrorHits > 0 ? '2px' : 0 } },
+                      modelErrorHits > 0 ? React.createElement('div', { style: { height: '100%', width: `${(modelErrorHits / totalErrorHits) * 100}%`, background: '#e5484d' } }) : null,
+                      toolErrorHits > 0 ? React.createElement('div', { style: { height: '100%', width: `${(toolErrorHits / totalErrorHits) * 100}%`, background: '#f3a83b' } }) : null),
+                    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
+                      modelErrorHits > 0
+                        ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
+                            React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#e5484d' } }),
+                            translate('overview.errors.modelHits', { count: modelErrorHits, pct: Math.round((modelErrorHits / totalErrorHits) * 100) }))
+                        : null,
+                      toolErrorHits > 0
+                        ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
+                            React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#f3a83b' } }),
+                            translate('overview.errors.toolHits', { count: toolErrorHits, pct: Math.round((toolErrorHits / totalErrorHits) * 100) }))
+                        : null))
+                : null,
               React.createElement('div', { style: { display: 'grid', gap: '7px' } },
                 React.createElement('div', null,
                   React.createElement('button', { style: toggle, onClick: () => setModelErrorsOpen((value) => !value) }, `${modelErrorsOpen ? '▾' : '▸'} ${translate('usage.errors.toggle', { count: modelErrors.length })}`),
@@ -8113,8 +8796,32 @@
               'aria-expanded': String(open),
               title: translate(open ? 'update.notes.hide' : 'update.notes.button'),
               onClick: () => { toggleNotes(id, 'current') },
-              className: svcButtonClass('ghost', 'xs'),
+              className: svcButtonClass(open ? 'brandGhost' : 'ghost', 'xs'),
             }, open ? null : chevronIcon(false), React.createElement('span', null, translate('update.notes.button')))
+          }
+          const versionIcon = (id) => {
+            const isPlugin = id === 'plugin'
+            const color = isPlugin ? '#4f8cff' : '#22a884'
+            const bg = isPlugin ? 'rgba(79, 140, 255, 0.14)' : 'rgba(34, 168, 132, 0.14)'
+            const elements = isPlugin
+              ? (Array.isArray(SVG_ICONS?.service) ? SVG_ICONS.service : [['rect', { width: '20', height: '8', x: '2', y: '2', rx: '2' }], ['rect', { width: '20', height: '8', x: '2', y: '14', rx: '2' }]])
+              : [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: '12', x2: '20', y1: '19', y2: '19' }]]
+            return React.createElement('span', {
+              'aria-hidden': 'true',
+              'data-testid': `version-${id}-icon`,
+              style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '7px', background: bg, color, flexShrink: 0 },
+            }, React.createElement('svg', {
+              xmlns: 'http://www.w3.org/2000/svg',
+              width: 14,
+              height: 14,
+              viewBox: '0 0 24 24',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 2,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+              style: { display: 'block' },
+            }, elements.map(([tag, attrs], index) => React.createElement(tag, Object.assign({ key: index }, attrs)))))
           }
           const versionRow = (id, label, fallbackVersion, state, action, latestNotes, topBorder) => {
             const statusText = !state
@@ -8124,25 +8831,58 @@
                   : state.status === 'unavailable' ? translate('update.unavailable')
                     : state.upToDate ? translate('update.current')
                       : translate('update.available', { version: state.latest })
-            const statusColor = !state ? 'var(--dsw-alias-label-secondary)' : state.restartPending ? 'var(--dsw-alias-state-warn-primary)' : state.upToDate ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-warn-primary)'
+            const isUpToDate = Boolean(state && !state.restartPending && state.status !== 'unpublished' && state.status !== 'unavailable' && state.upToDate)
+            const isWarn = Boolean(state && (state.restartPending || (state.status !== 'unpublished' && state.status !== 'unavailable' && !state.upToDate)))
+            const statusDotColor = isWarn ? 'var(--dsw-alias-state-warn-primary)' : isUpToDate ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-label-secondary)'
+            const statusTextColor = !state ? 'var(--dsw-alias-label-secondary)' : isWarn ? 'var(--dsw-alias-state-warn-primary)' : isUpToDate ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)'
+            const statusPillStyle = {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '3px 9px',
+              ...fullRound('999px'),
+              fontSize: '11.5px',
+              fontWeight: 600,
+              lineHeight: '16px',
+              color: statusTextColor,
+              background: isUpToDate ? 'rgba(16,185,129,0.13)' : isWarn ? 'rgba(198,128,0,0.14)' : 'var(--dsh-svc-raised-bg)',
+              border: '1px solid ' + (isUpToDate ? 'rgba(16,185,129,0.28)' : isWarn ? 'rgba(198,128,0,0.34)' : 'var(--dsw-alias-border-l1)'),
+            }
             // 状态文本在「有新版本」时可点击（小三角 + 文案整体）：读的是**新版**的 release 信息，
             // 原「查看详情」弹层已由它取代——旧弹层放的当前/最新版本对比与 npmjs / npmmirror
             // 链接整条移除，读者要的是新版改了什么，不是再来一串版本号。
             const notesOpen = latestNotes !== undefined && notesState.kind === latestNotes && notesState.variant === 'latest' && notesState.phase !== 'idle'
             const clickable = latestNotes !== undefined && latestNotesHostUnsupportedRef.current !== true && state && state.status !== 'unpublished' && state.status !== 'unavailable' && !state.upToDate
             const rightSide = clickable
-              ? React.createElement('button', { type: 'button', title: translate(notesOpen ? 'update.notes.hide' : 'update.notes.button'), style: { background: 'transparent', border: 0, padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, color: statusColor }, onClick: () => { toggleNotes(latestNotes, 'latest') } },
+              ? React.createElement('button', { type: 'button', className: 'dshsvc-version-status-pill', title: translate(notesOpen ? 'update.notes.hide' : 'update.notes.button'), style: Object.assign({}, statusPillStyle, { cursor: 'pointer', font: 'inherit', fontSize: '11.5px', fontWeight: 600 }), onClick: () => { toggleNotes(latestNotes, 'latest') } },
                   chevronIcon(notesOpen),
                   React.createElement('span', null, statusText))
-              : React.createElement('div', { style: { color: statusColor, fontWeight: 600 } }, statusText)
+              : React.createElement('div', { className: 'dshsvc-version-status-pill', style: statusPillStyle },
+                  isUpToDate || isWarn ? React.createElement('span', { 'aria-hidden': 'true', style: { width: '6px', height: '6px', ...fullRound('50%'), background: statusDotColor, flexShrink: 0 } }) : null,
+                  React.createElement('span', null, statusText))
+            const versionBadgeStyle = {
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              fontSize: '12px',
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
+              color: 'var(--dsw-alias-label-primary)',
+              background: 'var(--dsh-svc-raised-bg)',
+              border: '1px solid var(--dsw-alias-border-l1)',
+              borderRadius: '6px',
+              padding: '2px 8px',
+              lineHeight: '18px',
+              whiteSpace: 'nowrap',
+              marginLeft: '16px',
+              textDecoration: 'none',
+            }
             // 行内只有三件 inline 级内容落列：label、版本号、入口按钮；status 占第四列靠右。
             // 行内样式的 flex 布局是 @supports 缺席时的回落面，共享列由上面的 CSS 覆盖。
-            return React.createElement('div', { key: id, className: 'dshsvc-version-row', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px 16px', padding: '10px 2px', borderTop: topBorder ? '1px solid var(--dsw-alias-border-l1)' : 0 } },
+            return React.createElement('div', { key: id, className: 'dshsvc-version-row', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px 16px', padding: '10px 6px', borderRadius: '8px', borderTop: topBorder ? '1px solid var(--dsw-alias-border-l1)' : 0 } },
               React.createElement('div', { className: 'dshsvc-version-identity', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
-                React.createElement('span', { style: { fontSize: '13px', fontWeight: 650, whiteSpace: 'nowrap' } }, `${label} `),
+                React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 650, whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' } }, versionIcon(id), `${label} `),
                 state?.url
-                  ? React.createElement('a', { 'data-testid': `version-${id}-link`, href: state.url, target: '_blank', rel: 'noreferrer', style: { color: 'var(--dsw-alias-label-primary)', textDecoration: 'underline', fontSize: '12px', whiteSpace: 'nowrap', marginLeft: '16px' } }, state.current || fallbackVersion || translate('version.loading'))
-                  : React.createElement('code', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-primary)', marginLeft: '16px', whiteSpace: 'nowrap' } }, state?.current || fallbackVersion || translate('version.loading')),
+                  ? React.createElement('a', { 'data-testid': `version-${id}-link`, href: state.url, target: '_blank', rel: 'noreferrer', style: versionBadgeStyle }, state.current || fallbackVersion || translate('version.loading'))
+                  : React.createElement('code', { style: versionBadgeStyle }, state?.current || fallbackVersion || translate('version.loading')),
                 // 入口紧跟在当前版本号之后：读作「这一版改了什么」的注脚。
                 notesEntry(id)),
               React.createElement('div', { className: 'dshsvc-version-status', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', fontSize: '12px', minWidth: 0, overflowWrap: 'anywhere' } }, rightSide, action || null))
@@ -8164,7 +8904,7 @@
           const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
           // 确认后果或已装好待重启期间收起升级按钮，避免重复触发或撞 no-newer-version 守卫。
           const pluginAction = pluginUpdate && !pluginRestartPending && !upgradeManualConfirm
-            ? React.createElement('button', { className: svcButtonClass('neutral', 'xs'), disabled: upgradeBusy || desktopManaged, title: desktopManaged ? translate('update.desktopManagedUpgrade') : undefined, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
+            ? React.createElement('button', { className: svcButtonClass('brandGhost', 'xs'), disabled: upgradeBusy || desktopManaged, title: desktopManaged ? translate('update.desktopManagedUpgrade') : undefined, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
             : null
           // 桌面端升级指引：只在「有可升级版本」或「已装好待重启」时出现，无新版本时不占版面。
           const desktopUpgradeNote = desktopManaged && (pluginUpdate || pluginRestartPending)
@@ -8217,7 +8957,7 @@
               meta.prerelease === true ? React.createElement('span', { key: 'prerelease', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, translate('update.notes.prerelease')) : null,
               meta.truncated === true ? React.createElement('span', { key: 'truncated' }, translate('update.notes.truncated', { chars: Number(meta.notesLimit) > 0 ? meta.notesLimit : 20000 })) : null,
             ].filter((node) => node !== null)
-            return React.createElement('div', { 'data-testid': `version-${kind}-notes`, 'data-dshsvc-notes-panel': '', ref: notesPanelRef, style: { marginTop: '6px', marginBottom: '4px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '8px' } },
+            return React.createElement('div', { 'data-testid': `version-${kind}-notes`, 'data-dshsvc-notes-panel': '', ref: notesPanelRef, style: { marginTop: '4px', marginBottom: '6px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', borderLeft: '3px solid var(--dsh-svc-brand)', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '8px' } },
               body,
               metaLine.length > 0
                 ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, ...metaLine)
@@ -8247,13 +8987,11 @@
               desktopUpgradeNote,
               upgradeError ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)', margin: '4px 0 0' }) }, upgradeError) : null))
 
-          // ── 概览状态聚合与分段布局（v0.39 确认规格；v1.4.1 移除额度提醒）──
-          // 状态摘要 → 可行动项（仅在存在时）→ 版本/运行时 → 指标格 → 近期错误。
+          // ── 概览状态聚合与仪表盘布局（2026-12-23 图形化升级）──
+          // 状态总览 → 可行动项（仅在存在时）→ 运行指标图形卡 → 备份快照摘要 → 版本信息 → 近期报错。
           // 严重度 error > warning > info > normal：error=RPC/健康/诊断/备份/统计/额度/重启错误；
           // warning=权限异常/非 advisory 诊断警告；info=可更新/无备份。
-          // 额度窗口占用不再聚合进概览状态（额度页内的高占用进度条展示保留）；
-          // 运行环境（疑似终端手动启动）是常驻环境事实而非待办，不进概览状态项——
-          // 只在健康诊断检查项与重启/升级两段式确认里呈现（用户点名，2026-09-12）。
+          // 额度窗口占用不再聚合进概览状态；运行环境（疑似终端手动启动）不进概览状态项。
           const updateOutdated = updateInfo !== null && updateInfo !== undefined &&
             ((updateInfo.dsh && updateInfo.dsh.upToDate === false) || (updateInfo.plugin && updateInfo.plugin.upToDate === false))
           const backupLoaded = features.backupMaintenance !== false && backupListReady && !backupBusy && !backupError
@@ -8290,32 +9028,46 @@
               },
             }, translate('overview.review', { page: translate(primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]) }))
           }
-          // 重置卡到期不再进概览提示（整条去掉，用户裁决）：卡到期由宿主自动移除，
-          // 界面只在额度页展示现存卡，这里不再产出 info 项。
-          const statusLevel = statusItems.some((item) => item.level === 'error') ? 'error'
-            : statusItems.some((item) => item.level === 'warning') ? 'warning'
-              : statusItems.some((item) => item.level === 'info') ? 'info' : 'normal'
+          const errorLevelCount = statusItems.filter((item) => item.level === 'error').length
+          const warnLevelCount = statusItems.filter((item) => item.level === 'warning').length
+          const infoLevelCount = statusItems.filter((item) => item.level === 'info').length
+          const statusLevel = errorLevelCount > 0 ? 'error'
+            : warnLevelCount > 0 ? 'warning'
+              : infoLevelCount > 0 ? 'info' : 'normal'
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
             : translate(`overview.status.${statusLevel}`, { count: statusItems.length })
-          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', alignItems: 'center', gap: '10px' }) },
-            React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
-            React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText))
+          const statusMeter = statusItems.length === 0
+            ? React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
+                React.createElement('div', { 'aria-hidden': 'true', style: { width: '56px', height: '6px', ...fullRound('999px'), background: 'var(--dsh-svc-success)' } }),
+                React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.status.healthy')))
+            : React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flexShrink: 0 } },
+                React.createElement('div', { 'aria-hidden': 'true', style: { width: '64px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '1px' } },
+                  errorLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(errorLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-danger)' } }) : null,
+                  warnLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(warnLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-warning)' } }) : null,
+                  infoLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(infoLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-info)' } }) : null),
+                errorLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('danger') }, translate('overview.status.countError', { count: errorLevelCount })) : null,
+                warnLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('warning') }, translate('overview.status.countWarning', { count: warnLevelCount })) : null,
+                infoLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('info') }, translate('overview.status.countInfo', { count: infoLevelCount })) : null)
+          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: statusItems.length === 0 ? '12px' : 0 }) },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 } },
+              React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
+              React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText)),
+            statusMeter)
           const overviewActionablesBlock = statusItems.length === 0
             ? null
-            : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, displaySurface, { marginTop: '10px', padding: '4px 10px' }) },
+            : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, displaySurface, { marginTop: '10px', marginBottom: '12px', padding: '4px 10px' }) },
                 statusItems.map((item, index) => React.createElement('div', { key: `${item.level}-${index}`, style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
                   React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
                   React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
                   reviewItem(item.page))))
-          // 概览核心操作按钮（健康检查/额度查询/创建备份）已移除（2026-09-16）：
-          // 三个动作在各自功能页内都有常驻入口，概览里重复摆放没有增量价值。
-          // 近期错误只在非空时渲染（模型/工具报错默认折叠）。
+          // 仪表盘顺序：状态总览 → 可行动项 → 进程与运行环境图形卡 → 版本信息 → 备份快照摘要 → 近期报错。
           return React.createElement('div', null,
             overviewStatusBlock,
             overviewActionablesBlock,
-            versionBlock,
             containerInfoBlock,
+            versionBlock,
+            backupSummaryBlock,
             modelErrors.length > 0 || toolErrors.length > 0 ? overviewErrorsBlock : null)
         }
 
@@ -8327,27 +9079,50 @@
             ariaDisabled: disabled ? 'true' : undefined,
             onClick: disabled ? undefined : () => onChange(!on),
           })
-          const notifyRow = (testId, label, labelHint, on, onChange, disabled) => React.createElement('div', { 'data-testid': testId, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '5px 0' } },
-            React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-              React.createElement('span', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-primary)' } }, label),
-              labelHint ? React.createElement('span', { style: hint }, labelHint) : null),
+          const notifyRow = (testId, label, labelHint, on, onChange, disabled, withDivider) => {
+            return React.createElement('div', {
+              'data-testid': testId,
+              className: 'dshsvc-switch-row',
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '16px',
+                padding: '10px 14px',
+                borderTop: withDivider ? '1px solid var(--dsw-alias-border-l1)' : undefined,
+                minWidth: 0,
+                opacity: disabled ? 0.55 : 1,
+              },
+            },
+            React.createElement('div', { style: { minWidth: 0, flex: '1 1 auto', display: 'grid', gap: '2px', opacity: on === true ? 1 : 0.78 } },
+              React.createElement('span', { style: { fontSize: '13px', fontWeight: 550, lineHeight: 1.35, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, label),
+              labelHint ? React.createElement('span', { style: { fontSize: '11.5px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, labelHint) : null),
             notifySwitch(on, onChange, disabled))
+          }
+          const permBadgeTone = notifPermission === 'granted' ? 'success' : notifPermission === 'denied' ? 'danger' : 'warning'
+          const permBadgeText = notifPermission === 'granted'
+            ? translate('notification.perm.granted')
+            : notifPermission === 'denied'
+              ? translate('notification.perm.denied')
+              : translate('notification.perm.default')
           // 仅被「配置 → 通知」页消费；不带自身 marginTop——页内定位统一交给该页的 card 容器。
           return !notifSupported ? null
-            : React.createElement('div', null,
+            : React.createElement('div', { style: { maxWidth: '580px' } },
                 React.createElement('div', { style: sectionTitle }, translate('notification.title')),
-                React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
-                  React.createElement('p', { style: hint }, translate('notification.description')),
+                React.createElement('div', { style: { marginTop: '6px', borderRadius: '10px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsh-svc-border)', overflow: 'hidden' } },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', padding: '10px 14px', background: 'var(--dsh-svc-surface-bg)', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+                    React.createElement('p', { style: Object.assign({}, hint, { margin: 0, flex: '1 1 220px', fontSize: '12px' }) }, translate('notification.description')),
+                    React.createElement('span', { 'data-testid': 'notify-permission-badge', style: Object.assign({}, svcBadgeStyle(permBadgeTone), { fontSize: '10.5px', padding: '1px 7px', flexShrink: 0 }) }, permBadgeText)),
                   notifPermission !== 'granted'
-                    ? React.createElement('div', { style: { marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px' } },
-                        React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => { Notification.requestPermission().then((p) => { if (p === 'granted') setNotifyOn(true) }) } }, translate('notification.enable')),
-                        React.createElement('span', { style: hint }, notifPermission === 'denied' ? translate('notification.denied') : ''))
-                    : React.createElement('div', { style: { marginTop: '8px', display: 'flex', flexDirection: 'column' } },
-                        notifyRow('notify-row-master', translate('notification.master'), null, notifyOn, setNotifyOn, false),
-                        notifyRow('notify-row-done', translate('notification.done'), null, notifyDoneOn, setNotifyDoneOn, !notifyOn),
-                        notifyRow('notify-row-input', translate('notification.input'), null, notifyInputOn, setNotifyInputOn, !notifyOn),
+                    ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '12px 14px' } },
+                        React.createElement('button', { className: svcButtonClass('brandGhost', 'sm'), onClick: () => { Notification.requestPermission().then((p) => { if (p === 'granted') setNotifyOn(true) }) } }, translate('notification.enable')),
+                        React.createElement('span', { style: Object.assign({}, hint, { margin: 0 }) }, notifPermission === 'denied' ? translate('notification.denied') : ''))
+                    : React.createElement('div', { 'data-testid': 'notify-cards-grid', style: { display: 'flex', flexDirection: 'column' } },
+                        notifyRow('notify-row-master', translate('notification.master'), translate('notification.desc.master'), notifyOn, setNotifyOn, false, false),
+                        notifyRow('notify-row-done', translate('notification.done'), translate('notification.desc.done'), notifyDoneOn, setNotifyDoneOn, !notifyOn, true),
+                        notifyRow('notify-row-input', translate('notification.input'), translate('notification.desc.input'), notifyInputOn, setNotifyInputOn, !notifyOn, true),
                         // 铃铛显隐独立于通知总开关：藏掉只是收起输入框旁的快捷入口（v0.31 用户点名）。
-                        notifyRow('notify-row-bell', translate('notification.bellShow'), null, notifyBellOn, setNotifyBellOn, false))))
+                        notifyRow('notify-row-bell', translate('notification.bellShow'), translate('notification.desc.bellShow'), notifyBellOn, setNotifyBellOn, false, true))))
         }
 
         // advisory 警告（如手动启动环境的黄色提示）只做行内呈现，不点亮标签 ⚠ 与顶部服务控制提醒。
@@ -9123,7 +9898,7 @@
         const code = doc.phase === 'error' ? doc.error : ''
         // 状态优先级：保存中 > 有未保存内容 > 刚保存完成。保存期间的新输入永远压过「已保存」。
         const statusText = busy === true ? translate('editor.saving') : dirty === true ? translate('editor.unsaved') : notice === 'saved' ? translate('editor.saved') : ''
-        const statusColor = busy === true ? 'var(--dsw-alias-label-secondary)' : dirty === true ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-state-success-primary)'
+        const statusColor = busy === true ? 'var(--dsw-alias-label-secondary)' : dirty === true ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-label-secondary)'
         const buttonStyle = (variant) => ({
           minHeight: '26px',
           padding: '2px 9px',
