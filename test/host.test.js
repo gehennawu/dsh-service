@@ -11161,6 +11161,95 @@ test('session management delete keeps the archive when recording the deletion fa
   assert.equal((await stat(betaDir)).isDirectory(), true, 'the archived log remains when the deletion record cannot be persisted')
 })
 
+test('session management batch delete: 264 previews share a lookup, expiry starts after preview, execution rechecks each session', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1700000000000 })
+  const home = await mkdtemp(join(tmpdir(), 'dsh-batch-delete-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const ids = Array.from({ length: 264 }, (_, i) => `mock-${i}`)
+  const requestId = 'test-delete-264'
+  let lists = 0
+  let live
+  let planId
+  let previewProgress
+  let executionProgress
+  let clearResult
+  const registry = {
+    archivedSessionIds: [...ids],
+    async unarchiveSession(id) {
+      if (id !== ids[0]) return
+      t.mock.timers.tick(800000) // 已经确认的任务，即使跨过截止时间也继续逐项复检。
+      live = ids[1]
+      this.archivedSessionIds.pop()
+      executionProgress = await handler('sessions-delete-progress', { planId })
+      clearResult = await handler('sessions-clear-deleted', { all: true })
+    },
+  }
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: {
+    workspaceRegistry: registry, sessions: { get: id => id === live ? {} : undefined },
+    sessionPersistence: { locate: ({ id }) => ({ path: join(home, id, 'session.jsonl') }) },
+    sessionQuery: {
+      async listSessions() { lists++; return ids.map(id => ({ header: { id } })) },
+      async readTitleSnapshots(chunk) {
+        t.mock.timers.tick(60000)
+        previewProgress = await handler('sessions-delete-progress', { requestId })
+        return chunk.map(id => ({ status: 'fulfilled', value: { title: { title: id } } }))
+      },
+    },
+  } })
+  for (const id of ids) await mkdir(join(home, id))
+  const preview = await handler('sessions-delete-plan', { ids, requestId })
+  const ready = Date.now()
+  assert.equal(preview.ok, true, preview.error)
+  assert.equal(lists, 1)
+  assert.equal(previewProgress.value.total, 264)
+  assert.equal(preview.value.expiresAt, ready + 728000)
+  assert.deepEqual(preview.value.sessions.map(s => s.title), ids)
+  assert.ok(preview.value.sessions.every(s => !('dir' in s)))
+  planId = preview.value.planId
+  t.mock.timers.tick(600000)
+  const result = await handler('sessions-delete', { planId })
+  assert.equal(executionProgress.value.total, 264)
+  assert.equal(clearResult.error, 'delete-busy')
+  assert.equal(result.value.results.filter(r => r.ok).length, 262)
+  assert.equal(result.value.results[1].error, 'live-session-rejected')
+  assert.equal(result.value.results.at(-1).error, 'session-not-archived')
+  await stat(join(home, live))
+  await stat(join(home, ids.at(-1)))
+  await assert.rejects(stat(join(home, ids[0])), { code: 'ENOENT' })
+  const history = JSON.parse(await readFile(join(home, 'dsh-service-sessions-deleted.json'), 'utf8'))
+  assert.deepEqual(history.items.map(item => item.id), ids.slice(0, -1).filter(id => id !== live))
+  assert.equal((await handler('sessions-delete', { planId })).error, 'unknown-delete-plan')
+  assert.equal((await handler('sessions-delete-progress', { planId })).ok, false)
+  live = undefined
+  const expired = await handler('sessions-delete-plan', { ids: [ids[1]], requestId })
+  t.mock.timers.tick(300001)
+  assert.equal((await handler('sessions-delete', { planId: expired.value.planId })).error, 'delete-plan-expired')
+  await stat(join(home, ids[1]))
+})
+
+test('session management batch delete rejects unsafe previews and preserves unreadable history', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-delete-guard-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const ids = ['test-a', 'test-b']
+  const registry = { archivedSessionIds: [ids[0]] }
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: {
+    workspaceRegistry: registry, sessions: { get: () => undefined },
+    sessionQuery: { listSessions: async () => ids.map(id => ({ header: { id } })) },
+    sessionPersistence: { locate: ({ id }) => ({ path: join(home, id, 'session.jsonl') }) },
+  } })
+  for (const id of ids) await mkdir(join(home, id))
+  assert.equal((await handler('sessions-delete-plan', { ids })).error, 'session-not-archived')
+  registry.archivedSessionIds = ids
+  assert.equal((await handler('sessions-delete-plan', { ids: [...ids, 'unknown'] })).error, 'session-not-found')
+  assert.equal((await handler('sessions-delete-plan', { ids: [...ids, ...ids] })).ok, false)
+  const history = join(home, 'dsh-service-sessions-deleted.json')
+  await writeFile(history, 'truncated')
+  const plan = await handler('sessions-delete-plan', { ids })
+  assert.equal((await handler('sessions-delete', { planId: plan.value.planId })).ok, false)
+  assert.equal(await readFile(history, 'utf8'), 'truncated')
+  for (const id of ids) await stat(join(home, id))
+})
+
 test('session management delete is two-phase: plan lists consequences, live rejected, execution removes directory and records deleted', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-sessions-delete-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))

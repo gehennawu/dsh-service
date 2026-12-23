@@ -2960,6 +2960,9 @@
         if (code === 'live-session-rejected') return translate('sessions.error.live-session-rejected')
         if (code === 'session-not-archived') return translate('sessions.error.session-not-archived')
         if (code === 'unknown-delete-plan') return translate('sessions.error.unknown-delete-plan')
+        if (code === 'delete-plan-expired') return translate('sessions.delete.error.expired')
+        if (code === 'delete-busy') return translate('sessions.delete.error.busy')
+        if (code === 'delete-failed') return translate('sessions.delete.error.failed')
         if (code === 'invalid-session-ids') return translate('sessions.error.invalid-session-ids')
         if (code === 'unarchive-unsupported') return translate('sessions.error.unarchive-unsupported')
         if (code === 'network') return translate('sessions.error.network')
@@ -3196,6 +3199,16 @@
         const [deletePlan, setDeletePlan] = useState(null)
         const [deleting, setDeleting] = useState(false)
         const [deleteError, setDeleteError] = useState('')
+        const [deleteProgress, setDeleteProgress] = useState(null)
+        const [deleteResults, setDeleteResults] = useState([])
+        const deleteBusy = useRef(false)
+        const deleteGeneration = useRef(0)
+        const deleteProgressClosers = useRef(new Set())
+        useEffect(() => () => {
+          deleteGeneration.current += 1
+          for (const close of deleteProgressClosers.current) close()
+          deleteProgressClosers.current.clear()
+        }, [])
         const [doneTick, setDoneTick] = useState(0)
         // 清除已删除记录状态
         const [clearPlan, setClearPlan] = useState(null)
@@ -3302,6 +3315,9 @@
           setSelectedIds([])
           setBatchResult('')
           setBatchError('')
+          if (!deleting) deleteGeneration.current += 1
+          setDeleteProgress(null)
+          setDeleteResults([])
           invalidateSearch()
           setSearch('')
           clearOverviewFilters()
@@ -3412,6 +3428,9 @@
           setSelectedIds([])
           setBatchResult('')
           setBatchError('')
+          if (!deleting) deleteGeneration.current += 1
+          setDeleteProgress(null)
+          setDeleteResults([])
           setClearPlan(null)
           setClearError('')
           // v0.37：进详情前沿点击行的 DOM 祖先链找官方面板内容滚动容器（.VOzbGW_options），
@@ -3768,22 +3787,30 @@
             setDeleteError(translate('sessions.error.network'))
           }
         }
-        const applyDeletedSession = (session) => {
-          const removedId = session?.id ?? ''
-          if (removedId === '') return
+        const applyDeletedSessions = (sessions) => {
+          const deletedIds = new Set()
+          const records = []
+          const deletedAt = Date.now()
+          const rowsById = new Map(Array.isArray(list?.items) ? list.items.map((item) => [item.id, item]) : [])
+          for (const session of sessions) {
+            const removedId = session?.id ?? ''
+            if (removedId === '' || deletedIds.has(removedId)) continue
+            deletedIds.add(removedId)
+            const removedRow = rowsById.get(removedId)
+            records.push({
+              id: removedId,
+              title: typeof session?.title === 'string' ? session.title : (removedRow?.title ?? ''),
+              cwd: session?.cwd ?? removedRow?.cwd ?? null,
+              deletedAt,
+            })
+          }
+          if (deletedIds.size === 0) return
           // v0.36：删除同步模块级缓存（all/archived 移除行、deleted 缓存补记录）——
           // 切回已加载过的视图/关掉面板再打开都不再重拉；deleted 缓存从未加载时首次切换仍按 scope 拉一次。
-          const removedRow = list !== null && Array.isArray(list.items) ? list.items.find((item) => item.id === removedId) : undefined
-          const deletedRecord = {
-            id: removedId,
-            title: typeof session?.title === 'string' ? session.title : (removedRow?.title ?? ''),
-            cwd: session?.cwd ?? removedRow?.cwd ?? null,
-            deletedAt: Date.now(),
-          }
           for (const scope of ['all', 'archived']) {
             const value = sessionPanelListCache[scope]
             if (value !== undefined && Array.isArray(value.items)) {
-              sessionPanelListCache[scope] = { ...value, items: value.items.filter((item) => item.id !== removedId) }
+              sessionPanelListCache[scope] = { ...value, items: value.items.filter((item) => !deletedIds.has(item.id)) }
             }
           }
           const deletedValue = sessionPanelListCache.deleted
@@ -3791,65 +3818,191 @@
             sessionPanelListCache.deleted = {
               ...deletedValue,
               deleted: [
-                deletedRecord,
-                ...(Array.isArray(deletedValue.deleted) ? deletedValue.deleted : []).filter((item) => item.id !== removedId),
+                ...records,
+                ...(Array.isArray(deletedValue.deleted) ? deletedValue.deleted : []).filter((item) => !deletedIds.has(item.id)),
               ],
             }
           }
-          sessionPanelBytesCache.delete(removedId)
+          for (const id of deletedIds) sessionPanelBytesCache.delete(id)
           setList((current) => {
             if (current === null) return current
             const items = Array.isArray(current.items) ? current.items : []
             return {
               ...current,
-              items: items.filter((item) => item.id !== removedId),
+              items: items.filter((item) => !deletedIds.has(item.id)),
               deleted: [
-                deletedRecord,
-                ...(Array.isArray(current.deleted) ? current.deleted : []).filter((item) => item.id !== removedId),
+                ...records,
+                ...(Array.isArray(current.deleted) ? current.deleted : []).filter((item) => !deletedIds.has(item.id)),
               ],
             }
           })
           setBytesById((current) => {
             const next = { ...current }
-            delete next[removedId]
+            for (const id of deletedIds) delete next[id]
             return next
           })
-          bytesInFlight.current.delete(removedId)
+          for (const id of deletedIds) bytesInFlight.current.delete(id)
         }
-        const confirmDelete = async () => {
-          if (deletePlan === null || deleting) return
+        const applyDeletedSession = (session) => applyDeletedSessions([session])
+        const createDeleteRequestId = () => {
+          const cryptoApi = typeof window !== 'undefined' ? window.crypto : undefined
+          if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+            const uuid = cryptoApi.randomUUID()
+            if (typeof uuid === 'string' && /^[A-Za-z0-9-]{8,100}$/.test(uuid)) return uuid
+          }
+          const randomPart = () => Math.random().toString(36).slice(2, 10)
+          return `delete-${Date.now().toString(36)}-${randomPart()}-${randomPart()}`
+        }
+        const deleteErrorFromCode = (code, fallbackKey) => {
+          if (code === 'delete-plan-expired') return translate('sessions.delete.error.expired')
+          if (code === 'unknown-delete-plan') return translate('sessions.error.unknown-delete-plan')
+          if (code === 'delete-busy') return translate('sessions.delete.error.busy')
+          if (code === 'delete-failed') return translate('sessions.delete.error.failed')
+          if (code === 'delete-result-unknown') return translate('sessions.delete.error.unknown')
+          if (code === 'live-session-rejected' || code === 'session-not-archived' || code === 'session-not-found' || code === 'feature-disabled' || code === 'invalid-session-ids') {
+            return mapSessionError(translate, code)
+          }
+          return fallbackKey === '' ? '' : translate(fallbackKey)
+        }
+        const deletePlanError = (code) => deleteErrorFromCode(code, 'sessions.delete.error.plan')
+        const deleteItemError = (code) => deleteErrorFromCode(code, 'sessions.delete.error.unknown')
+        const deletePlanRejected = (code) => code === 'unknown-delete-plan'
+          || code === 'delete-plan-expired'
+          || code === 'delete-busy'
+          || code === 'feature-disabled'
+          || code === 'invalid-session-ids'
+          || code === 'live-session-rejected'
+          || code === 'session-not-archived'
+          || code === 'session-not-found'
+        const beginDeleteProgressPolling = (generation, query, stage, total) => {
+          const state = { closed: false, cancel: null }
+          const close = () => {
+            if (state.closed) return
+            state.closed = true
+            deleteProgressClosers.current.delete(close)
+            const cancel = state.cancel
+            state.cancel = null
+            if (typeof cancel === 'function') cancel()
+          }
+          const poll = () => {
+            if (state.closed || generation !== deleteGeneration.current) return
+            state.cancel = null
+            void (async () => {
+              try {
+                const res = await rpcCall('sessions-delete-progress', query)
+                if (state.closed || generation !== deleteGeneration.current) return
+                if (res?.ok && res.value && Number.isSafeInteger(res.value.done) && Number.isSafeInteger(res.value.total)) {
+                  setDeleteProgress({ stage, done: res.value.done, total: res.value.total })
+                }
+              } catch (_) {}
+              if (state.closed || generation !== deleteGeneration.current) return
+              state.cancel = ctx.timer.timeout(poll, 800)
+            })()
+          }
+          deleteProgressClosers.current.add(close)
+          setDeleteProgress({ stage, done: 0, total })
+          state.cancel = ctx.timer.timeout(poll, 800)
+          return close
+        }
+        const settleDeleteResults = (plan, results) => {
+          const byId = new Map()
+          for (const item of results) {
+            if (item && typeof item.id === 'string' && !byId.has(item.id)) byId.set(item.id, item)
+          }
+          const normalized = plan.sessions.map((session) => {
+            const result = byId.get(session.id)
+            const ok = result?.ok === true
+            const error = ok ? '' : (typeof result?.error === 'string' && result.error !== '' ? result.error : 'delete-result-unknown')
+            return { id: session.id, title: session.title || session.id, ok, error }
+          })
+          const completed = normalized.filter((item) => item.ok)
+          const completedIds = new Set(completed.map((item) => item.id))
+          applyDeletedSessions(plan.sessions.filter((session) => completedIds.has(session.id)))
+          if (completed.length > 0) setSelectedIds((current) => current.filter((id) => !completedIds.has(id)))
+          const hasFailures = normalized.some((item) => !item.ok)
+          setDeleteResults(hasFailures ? normalized : [])
+          if (hasFailures) {
+            setBatchResult('')
+            setBatchError('')
+            if (normalized.some((item) => !item.ok && (item.error === 'delete-failed' || item.error === 'delete-result-unknown'))) {
+              void loadList(undefined, { force: true })
+            }
+          } else {
+            setBatchError('')
+            setBatchResult(translate('sessions.batch.completed', { action: translate('sessions.action.delete'), count: completed.length }))
+            setDoneTick((tick) => tick + 1)
+          }
+        }
+        const reconcileUnknownDeleteOutcome = (messageKey) => {
+          setBatchResult('')
+          setDeleteResults([])
+          setBatchError(translate(messageKey))
+          void loadList(undefined, { force: true })
+        }
+        const executeBatchDelete = async (plan) => {
+          const generation = deleteGeneration.current
           setDeleting(true)
           setDeleteError('')
-          const plans = deletePlan.batch === true && Array.isArray(deletePlan.plans) ? deletePlan.plans : [deletePlan]
-          let completed = 0
-          let failure = ''
-          for (const plan of plans) {
+          setDeleteResults([])
+          setBatchResult('')
+          setBatchError('')
+          const closeProgress = beginDeleteProgressPolling(generation, { planId: plan.planId }, 'execute', plan.sessions.length)
+          try {
+            let res
             try {
-              const res = await rpcCall('sessions-delete', { planId: plan.planId })
-              if (res.ok) {
-                completed += 1
-                applyDeletedSession(plan.session)
-              } else if (failure === '') {
-                failure = mapSessionError(translate, res.error || 'unknown')
-              }
+              res = await rpcCall('sessions-delete', { planId: plan.planId })
             } catch (_) {
-              if (failure === '') failure = translate('sessions.error.network')
+              if (generation === deleteGeneration.current) reconcileUnknownDeleteOutcome('sessions.delete.uncertain')
+              return
             }
+            if (generation !== deleteGeneration.current) return
+            if (res?.ok === true && Array.isArray(res.value?.results)) {
+              settleDeleteResults(plan, res.value.results)
+              return
+            }
+            if (res?.ok === false) {
+              const code = typeof res.error === 'string' ? res.error : ''
+              if (deletePlanRejected(code)) {
+                setBatchError(deletePlanError(code))
+                return
+              }
+              if (code === 'delete-failed') {
+                reconcileUnknownDeleteOutcome('sessions.delete.error.failed')
+                return
+              }
+            }
+            reconcileUnknownDeleteOutcome('sessions.delete.uncertain')
+          } finally {
+            closeProgress()
+            setDeleteProgress(null)
+            setDeleting(false)
+            setDeletePlan(null)
+            deleteBusy.current = false
           }
+        }
+        const confirmDelete = async () => {
+          if (deletePlan === null || deleting || deleteBusy.current) return
           if (deletePlan.batch === true) {
-            setDeletePlan(null)
-            setDoneTick((tick) => tick + 1)
-            if (failure === '') {
-              setBatchResult(translate('sessions.batch.completed', { action: translate('sessions.action.delete'), count: completed }))
-              setBatchError('')
+            deleteBusy.current = true
+            await executeBatchDelete(deletePlan)
+            return
+          }
+          setDeleting(true)
+          setDeleteError('')
+          let failure = ''
+          try {
+            const res = await rpcCall('sessions-delete', { planId: deletePlan.planId })
+            if (res.ok) {
+              applyDeletedSession(deletePlan.session)
+              setDeletePlan(null)
+              setDoneTick((tick) => tick + 1)
             } else {
-              setBatchResult('')
-              setBatchError(translate('sessions.batch.failed', { action: translate('sessions.action.delete'), done: completed, total: plans.length, error: failure }))
+              failure = mapSessionError(translate, res.error || 'unknown')
             }
-          } else if (failure === '') {
-            setDeletePlan(null)
-            setDoneTick((tick) => tick + 1)
-          } else {
+          } catch (_) {
+            failure = translate('sessions.error.network')
+          }
+          if (failure !== '') {
             // 保持单项确认框与旧行为一致：失败原因仍在模态内可见，用户可取消后重新发起计划。
             setDeleteError(failure)
           }
@@ -3977,12 +4130,16 @@
           setSelectedIds([])
           setBatchResult('')
           setBatchError('')
+          setDeleteResults([])
         }
         const exitBatchMode = () => {
+          if (!deleting) deleteGeneration.current += 1
           setBatchMode(false)
           setSelectedIds([])
           setBatchResult('')
           setBatchError('')
+          setDeleteProgress(null)
+          setDeleteResults([])
         }
         const toggleSelected = (id) => {
           setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])
@@ -4045,32 +4202,57 @@
           setBatchWorking('')
         }
         const requestBatchDelete = async () => {
-          if (batchWorking !== '' || deletePlan !== null || batchDeleteItems.length === 0) return
+          if (batchWorking !== '' || deletePlan !== null || deleting || deleteBusy.current || batchDeleteItems.length === 0) return
+          const ids = batchDeleteItems.map((item) => item.id)
+          const requestId = createDeleteRequestId()
+          const generation = ++deleteGeneration.current
+          deleteBusy.current = true
           setBatchWorking('delete-plan')
           setBatchResult('')
           setBatchError('')
-          const plans = []
-          let failure = ''
-          for (const item of batchDeleteItems) {
-            try {
-              const res = await rpcCall('sessions-delete-plan', { id: item.id })
-              if (res.ok) plans.push(res.value)
-              else if (failure === '') failure = mapSessionError(translate, res.error || 'unknown')
-            } catch (_) {
-              if (failure === '') failure = translate('sessions.error.network')
+          setDeleteResults([])
+          setDeleteError('')
+          const closeProgress = beginDeleteProgressPolling(generation, { requestId }, 'prepare', ids.length)
+          try {
+            const res = await rpcCall('sessions-delete-plan', { ids, requestId })
+            if (generation !== deleteGeneration.current) return
+            const plan = res?.ok === true ? res.value : null
+            const returnedIds = Array.isArray(plan?.sessions)
+              ? plan.sessions.map((item) => item && typeof item.id === 'string' ? item.id : '')
+              : []
+            const expected = new Set(ids)
+            const valid = plan !== null
+              && typeof plan === 'object'
+              && typeof plan.planId === 'string' && plan.planId !== ''
+              && Number.isFinite(plan.expiresAt)
+              && Array.isArray(plan.sessions)
+              && returnedIds.length === ids.length
+              && new Set(returnedIds).size === ids.length
+              && returnedIds.every((id) => expected.has(id))
+            if (!valid) {
+              setBatchError(deletePlanError(res?.ok === false && typeof res.error === 'string' ? res.error : ''))
+              return
             }
+            if (Date.now() >= plan.expiresAt) {
+              setBatchError(deletePlanError('delete-plan-expired'))
+              return
+            }
+            setDeletePlan({
+              batch: true,
+              planId: plan.planId,
+              requestId,
+              sessions: plan.sessions,
+              consequences: Array.isArray(plan.consequences) ? plan.consequences : [],
+              expiresAt: plan.expiresAt,
+            })
+          } catch (_) {
+            if (generation === deleteGeneration.current) setBatchError(translate('sessions.delete.error.plan'))
+          } finally {
+            closeProgress()
+            setDeleteProgress(null)
+            setBatchWorking('')
+            deleteBusy.current = false
           }
-          setBatchWorking('')
-          if (failure !== '' || plans.length !== batchDeleteItems.length) {
-            setBatchError(translate('sessions.batch.failed', { action: translate('sessions.action.delete'), done: plans.length, total: batchDeleteItems.length, error: failure || translate('sessions.error.network') }))
-            return
-          }
-          setDeletePlan({
-            batch: true,
-            plans,
-            sessions: plans.map((plan) => plan.session),
-            consequences: ['deletes-session-log'],
-          })
         }
         const requestClear = (item) => {
           if (clearPlan !== null || clearing) return
@@ -4491,7 +4673,11 @@
                   batchSessions.map((item) => React.createElement('li', { key: item.id }, translate('sessions.batch.deleteItem', { title: item.title || translate('sessions.row.noTitle'), bytes: formatBytes(item.bytes) })))),
             batchSessions === null ? React.createElement('ul', { style: { margin: '0 0 6px', paddingLeft: '18px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
               React.createElement('li', null, translate('sessions.delete.consequence.log', { bytes: formatBytes(session.bytes) })),
-              deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null)
+              deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null,
+            batchSessions !== null && deleteProgress !== null
+              ? React.createElement('p', { 'data-testid': 'sessions-delete-progress', role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5, margin: '6px 0 0' } },
+                  translate(deleteProgress.stage === 'prepare' ? 'sessions.delete.progress.prepare' : 'sessions.delete.progress.execute', { done: deleteProgress.done, total: deleteProgress.total }))
+              : null)
         }
 
         // ─── 会话总览（图形区，2026-12-22）：指标条 + 项目圆环 + 按月柱状 ────────
@@ -4775,8 +4961,12 @@
           archiveError !== '' ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, archiveError + (list?.canUnarchive !== false ? '' : (' · ' + translate('sessions.oneWayHint')))) : null,
           exportError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, exportError) : null,
           archiveProgress !== null ? React.createElement('p', { 'data-testid': 'sessions-archive-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.progress', { done: archiveProgress.done, total: archiveProgress.total })) : null,
+          deleteProgress !== null && deletePlan === null ? React.createElement('p', { 'data-testid': 'sessions-delete-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate(deleteProgress.stage === 'prepare' ? 'sessions.delete.progress.prepare' : 'sessions.delete.progress.execute', { done: deleteProgress.done, total: deleteProgress.total })) : null,
           batchResult !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-result', style: { ...hint, color: 'var(--dsw-alias-state-success-primary)' } }, batchResult) : null,
           batchError !== '' ? React.createElement('p', { 'data-testid': 'sessions-batch-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, batchError) : null,
+          deleteResults.length > 0 ? React.createElement('div', { 'data-testid': 'sessions-delete-results', role: 'status', 'aria-live': 'polite' },
+            React.createElement('p', { 'data-testid': 'sessions-delete-results-summary', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.delete.results.summary', { done: deleteResults.filter(item => item.ok).length, total: deleteResults.length })),
+            deleteResults.filter(item => !item.ok).map(item => React.createElement('p', { key: item.id, 'data-testid': 'sessions-delete-result-' + item.id, style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, translate('sessions.delete.results.failure', { title: item.title || item.id, error: deleteItemError(item.error) })))) : null,
           // 老宿主提示：仅子代理开启但本次列表没有携带任何 subagent 标志 → 不是真的没有
           // 子代理，而是宿主半未升级；明示原因，避免「开了筛选列表空了」的困惑。
           (() => {

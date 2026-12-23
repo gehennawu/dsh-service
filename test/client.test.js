@@ -12752,8 +12752,8 @@ test('session manager batch mode supports multi-select, actions, select all, cle
     onCall: (endpoint, payload) => calls.push({ endpoint, payload }),
     'sessions-export': (payload) => ({ ok: true, value: { url: '/api/session.export?sessionId=' + payload.id + '&includeDescendants=true', includesDescendants: true } }),
     'sessions-archive': (payload) => ({ ok: true, value: { results: payload.planId.replace('archive:', '').split(',').map(id => ({ id, archived: true, cleanup: { status: 'unknown' } })) } }),
-    'sessions-delete-plan': (payload) => ({ ok: true, value: { planId: 'plan-' + payload.id, session: { ...SESSION_LIST_VALUE.items.find((item) => item.id === payload.id), bytes: 1024, archived: true }, consequences: ['deletes-session-log'] } }),
-    'sessions-delete': (payload) => ({ ok: true, value: { deleted: true, id: payload.planId.replace('plan-', '') } }),
+    'sessions-delete-plan': (payload) => ({ ok: true, value: { planId: 'plan:' + payload.ids.join(','), sessions: payload.ids.map((id) => ({ ...SESSION_LIST_VALUE.items.find((item) => item.id === id), bytes: 1024, archived: true })), consequences: ['deletes-session-log'], expiresAt: Date.now() + 300000 } }),
+    'sessions-delete': (payload) => ({ ok: true, value: { results: payload.planId.replace('plan:', '').split(',').map((id) => ({ id, ok: true })) } }),
   }))
 
   try {
@@ -12836,10 +12836,13 @@ test('session manager batch mode supports multi-select, actions, select all, cle
     await renderer.findByTestId('sessions-batch-delete').props.onClick()
     await renderer.flush()
     assert.equal(renderer.hasTest('sessions-delete-modal'), true, 'batch delete still requires the confirmation modal')
-    assert.deepEqual(calls.filter((call) => call.endpoint === 'sessions-delete-plan').map((call) => call.payload.id), ['session-cold', 'session-archived'], 'only archived non-live selections receive delete plans')
+    const batchPlanCalls = calls.filter((call) => call.endpoint === 'sessions-delete-plan')
+    assert.equal(batchPlanCalls.length, 1, 'batch delete requests one plan for the whole selection')
+    assert.deepEqual(batchPlanCalls[0].payload.ids, ['session-cold', 'session-archived'], 'only archived non-live selections receive delete plans')
+    assert.match(batchPlanCalls[0].payload.requestId, /^[A-Za-z0-9-]{8,100}$/, 'the client supplies a bounded random request id')
     await renderer.findByTestId('sessions-delete-confirm').props.onClick()
     await renderer.flush()
-    assert.deepEqual(calls.filter((call) => call.endpoint === 'sessions-delete').map((call) => call.payload.planId), ['plan-session-cold', 'plan-session-archived'])
+    assert.deepEqual(calls.filter((call) => call.endpoint === 'sessions-delete').map((call) => call.payload.planId), ['plan:session-cold,session-archived'])
     assert.equal(renderer.hasTest('sessions-row-session-live'), true, 'live selections are never deleted')
     assert.equal(renderer.hasTest('sessions-row-session-cold'), false)
     assert.equal(renderer.hasTest('sessions-row-session-archived'), false)
@@ -13167,6 +13170,172 @@ test('session manager batch archive shows live progress while the host executes'
   const announcement = renderer.findByTestId('sessions-archive-announcement')
   const announcementText = Array.isArray(announcement.children) ? announcement.children.join('') : String(announcement.children)
   assert.match(announcementText, /2\/2/, 'all-success settles via the live announcement, not a result block')
+})
+
+test('session manager batch delete previews once with progress after 800ms and rejects failed previews as a whole', async () => {
+  let releasePlan = null
+  const calls = []
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    onCall: (endpoint, payload) => calls.push({ endpoint, payload }),
+    'sessions-delete-plan': () => new Promise((resolve) => {
+      releasePlan = () => resolve({ ok: false, error: 'delete-busy' })
+    }),
+    'sessions-delete-progress': () => ({ ok: true, value: { done: 1, total: 1 } }),
+  }))
+  await openSessionManagerList(renderer)
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-delete').props.onClick()
+  await renderer.flush()
+
+  const planCalls = calls.filter((call) => call.endpoint === 'sessions-delete-plan')
+  assert.equal(planCalls.length, 1, 'the whole batch uses one preview request')
+  assert.deepEqual(planCalls[0].payload.ids, ['session-archived'])
+  assert.match(planCalls[0].payload.requestId, /^[A-Za-z0-9-]{8,100}$/, 'requestId is a bounded alphanumeric-hyphen token')
+  assert.equal(renderer.hasTest('sessions-delete-modal'), false, 'confirmation waits for the complete preview')
+  assert.match(renderer.findByTestId('sessions-delete-progress').children.join(''), /正在准备删除 0\/1/)
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete-progress').length, 0, 'no progress RPC is sent before the first 800ms interval')
+  await renderer.advanceTimer(800)
+  await renderer.flush()
+  const progressCalls = calls.filter((call) => call.endpoint === 'sessions-delete-progress')
+  assert.equal(progressCalls.length, 1)
+  assert.deepEqual(progressCalls[0].payload, { requestId: planCalls[0].payload.requestId })
+  assert.match(renderer.findByTestId('sessions-delete-progress').children.join(''), /正在准备删除 1\/1/)
+
+  releasePlan()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-delete-modal'), false, 'a rejected preview never opens confirmation or deletes partially')
+  assert.equal(renderer.hasTest('sessions-delete-progress'), false)
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete').length, 0)
+  assert.match(renderer.findByTestId('sessions-batch-error').children.join(''), /另一个删除或清理操作正在执行/)
+  assert.equal(renderer.pendingTimerDelays().includes(800), false, 'settlement cancels the progress timer')
+  const dictionaries = renderer.dictionaries('dsh-service')
+  assert.match(dictionaries.en['sessions.delete.error.busy'], /delete or cleanup/i)
+  assert.equal('sessions.delete.error.expired' in dictionaries.zh, true)
+  assert.equal('sessions.delete.error.expired' in dictionaries.en, true)
+  renderer.disposeFactory()
+})
+
+test('session manager batch delete polls execution progress and aggregates mapped per-item failures', async () => {
+  let releaseDelete = null
+  const deletedIds = new Set()
+  const rows = [
+    { id: 'del-a', title: 'Delete A', cwd: '/workspace', createdAt: 3000, live: false, persisted: true, archived: true, bytes: 100 },
+    { id: 'del-b', title: 'Delete B', cwd: '/workspace', createdAt: 2000, live: false, persisted: true, archived: true, bytes: 200 },
+    { id: 'del-c', title: 'Delete C', cwd: '/workspace', createdAt: 1000, live: false, persisted: true, archived: true, bytes: 300 },
+  ]
+  const calls = []
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    onCall: (endpoint, payload) => calls.push({ endpoint, payload }),
+    'sessions-list': () => {
+      const items = rows.filter((row) => !deletedIds.has(row.id))
+      return { ok: true, value: { available: true, items, archivedIds: items.map((row) => row.id), deleted: [] } }
+    },
+    'sessions-delete-plan': (payload) => ({
+      ok: true,
+      value: {
+        planId: 'batch-plan',
+        sessions: payload.ids.map((id) => ({ ...rows.find((row) => row.id === id) })),
+        consequences: ['deletes-session-log'],
+        expiresAt: Date.now() + 300000,
+      },
+    }),
+    'sessions-delete': () => new Promise((resolve) => {
+      releaseDelete = () => {
+        deletedIds.add('del-a')
+        resolve({ ok: true, value: { results: [
+          { id: 'del-a', ok: true },
+          { id: 'del-b', ok: false, error: 'delete-plan-expired' },
+          { id: 'del-c', ok: false, error: 'delete-failed' },
+        ] } })
+      }
+    }),
+    'sessions-delete-progress': () => ({ ok: true, value: { done: 1, total: 3 } }),
+  }))
+  await openSessionManagerList(renderer)
+  await renderer.findByTestId('sessions-filter-archived').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-delete').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-delete-modal'), true)
+  await renderer.findByTestId('sessions-delete-confirm').props.onClick()
+  await renderer.flush()
+
+  assert.match(renderer.findByTestId('sessions-delete-progress').children.join(''), /正在删除 0\/3/)
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete-progress').length, 0, 'execution progress waits for the first interval')
+  await renderer.advanceTimer(800)
+  await renderer.flush()
+  const progressCalls = calls.filter((call) => call.endpoint === 'sessions-delete-progress')
+  assert.equal(progressCalls.length, 1)
+  assert.deepEqual(progressCalls[0].payload, { planId: 'batch-plan' })
+  assert.match(renderer.findByTestId('sessions-delete-progress').children.join(''), /正在删除 1\/3/)
+
+  releaseDelete()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete').length, 1)
+  assert.equal(renderer.hasTest('sessions-delete-modal'), false)
+  assert.equal(renderer.hasTest('sessions-delete-progress'), false)
+  assert.equal(renderer.hasTest('sessions-row-del-a'), false, 'successful rows disappear immediately')
+  assert.equal(renderer.hasTest('sessions-row-del-b'), true, 'failed rows remain visible')
+  assert.equal(renderer.hasTest('sessions-row-del-c'), true, 'failed rows remain visible')
+  assert.equal(renderer.findByTestId('sessions-selected-count').children.join(''), '已选择 2 项', 'only successful rows are pruned from the selection')
+  assert.equal(renderer.findByTestId('sessions-delete-results-summary').children.join(''), '删除结果：1/3 个会话')
+  const expiredDetail = renderer.findByTestId('sessions-delete-result-del-b').children.join('')
+  assert.match(expiredDetail, /删除计划已过期/)
+  assert.equal(expiredDetail.includes('delete-plan-expired'), false, 'raw error codes are mapped before display')
+  assert.match(renderer.findByTestId('sessions-delete-result-del-c').children.join(''), /会话删除失败，请刷新列表查看/)
+  assert.equal(renderer.hasTest('sessions-batch-error'), false, 'partial item failures use the aggregated results block')
+  renderer.setLocale('en')
+  assert.equal(renderer.findByTestId('sessions-delete-results-summary').children.join(''), 'Delete results: 1/3 sessions')
+  assert.match(renderer.findByTestId('sessions-delete-result-del-b').children.join(''), /delete plan expired/i)
+  assert.match(renderer.findByTestId('sessions-delete-result-del-c').children.join(''), /could not be deleted/i)
+  renderer.disposeFactory()
+})
+
+test('session manager batch delete treats a transport failure as unknown, refreshes the list, and never retries', async () => {
+  const calls = []
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    onCall: (endpoint, payload) => calls.push({ endpoint, payload }),
+    'sessions-delete-plan': (payload) => ({
+      ok: true,
+      value: {
+        planId: 'timeout-plan',
+        sessions: payload.ids.map((id) => ({ ...SESSION_LIST_VALUE.items.find((item) => item.id === id) })),
+        consequences: ['deletes-session-log'],
+        expiresAt: Date.now() + 300000,
+      },
+    }),
+    'sessions-delete': () => Promise.reject(new Error('transport timeout')),
+  }))
+  await openSessionManagerList(renderer)
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-delete').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-delete-confirm').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete').length, 1, 'an uncertain delete is never retried')
+  assert.equal(renderer.hasTest('sessions-delete-modal'), false)
+  assert.equal(renderer.hasTest('sessions-delete-progress'), false)
+  assert.match(renderer.findByTestId('sessions-batch-error').children.join(''), /删除结果待核实/)
+  const listCalls = calls.filter((call) => call.endpoint === 'sessions-list')
+  assert.equal(listCalls.length >= 2, true, 'the client refreshes the read-only list to reconcile the unknown outcome')
+  assert.equal(renderer.pendingTimerDelays().includes(800), false, 'settlement cancels progress polling')
+  await renderer.flush()
+  assert.equal(calls.filter((call) => call.endpoint === 'sessions-delete').length, 1, 'no timer or refresh retries the destructive call')
+  renderer.disposeFactory()
 })
 
 test('session manager shows a legacy-host hint when the subagent filter finds no flags in the list', async () => {

@@ -5251,12 +5251,15 @@ function createEmptyDeletedSessions() {
   return { version: SESSIONS_DELETED_VERSION, items: [] }
 }
 
-async function loadDeletedSessions(dshHome) {
+async function loadDeletedSessions(dshHome, strict = false) {
   try {
     const parsed = JSON.parse(await readFile(join(dshHome, SESSIONS_DELETED_FILE), 'utf8'))
-    if (parsed?.version !== SESSIONS_DELETED_VERSION || !Array.isArray(parsed.items)) return createEmptyDeletedSessions()
-    return { version: SESSIONS_DELETED_VERSION, items: parsed.items.filter((item) => item && typeof item.id === 'string') }
-  } catch (_) {
+    if (parsed?.version !== SESSIONS_DELETED_VERSION || !Array.isArray(parsed.items)) throw new Error('invalid-deletion-history')
+    const items = parsed.items.filter((item) => item && typeof item.id === 'string')
+    if (strict && items.length !== parsed.items.length) throw new Error('invalid-deletion-history')
+    return { version: SESSIONS_DELETED_VERSION, items }
+  } catch (error) {
+    if (strict && error.code !== 'ENOENT') throw error
     return createEmptyDeletedSessions()
   }
 }
@@ -5770,40 +5773,38 @@ function sessionIsLive(ctx, id) {
   return ctx.get('sessions')?.get?.(id) !== undefined
 }
 
-/** 定位一个持久化会话的目录（供删除）。 */
-
-// 轻量定位单个会话（sessions-delete-plan 用）：一次 listSessions 找 header + 一次 stat 目标
-// 目录，不扫其他会话；返回删除确认清单记录（title/cwd/bytes/archived/live/dir）。
 async function resolveSessionForDelete(ctx, id) {
+  return (await resolveSessionsForDelete(ctx, [id]))[0]
+}
+
+// 一份会话表快照；标题和目录只读选中项，限制同时解码的日志数量。
+async function resolveSessionsForDelete(ctx, ids, progress) {
   const sessionQuery = ctx.get('sessionQuery')
-  if (sessionQuery === undefined || typeof sessionQuery.listSessions !== 'function') return undefined
+  if (typeof sessionQuery?.listSessions !== 'function') return []
   const records = await sessionQuery.listSessions()
-  const found = records.find((entry) => entry.header?.id === id)
-  if (found === undefined) return undefined
-  const header = found.header
+  const headers = new Map(records.map(({ header }) => [header?.id, header]))
   const sessionPersistence = ctx.get('sessionPersistence')
-  const location = sessionPersistence?.locate?.(header)
-  if (typeof location?.path !== 'string') return undefined
-  const dir = dirname(location.path)
-  const workspaceRegistry = ctx.get('workspaceRegistry')
-  const archived = workspaceRegistry !== undefined && Array.isArray(workspaceRegistry.archivedSessionIds) && workspaceRegistry.archivedSessionIds.includes(id)
-  // 标题：readTitleSnapshots 单查（存在时）；失败留空（删除确认清单的标题尽力而为）。
-  let title = ''
-  if (typeof sessionQuery.readTitleSnapshots === 'function') {
-    try {
-      const observed = await sessionQuery.readTitleSnapshots([id])
-      if (observed[0]?.status === 'fulfilled' && observed[0].value?.title?.title !== undefined) title = observed[0].value.title.title
-    } catch (_) {}
+  const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds ?? [])
+  const targets = []
+  for (const id of ids) {
+    const header = headers.get(id)
+    const location = header && sessionPersistence?.locate?.(header)
+    if (typeof location?.path !== 'string' || !isAbsolute(location.path)) return []
+    const dir = dirname(resolve(location.path))
+    if (dir === dirname(dir)) return []
+    targets.push({ id, cwd: header.cwd ?? null, archived: archived.has(id), live: sessionIsLive(ctx, id), dir })
   }
-  return {
-    id,
-    title,
-    cwd: header.cwd ?? null,
-    bytes: await sessionDirectoryBytes(ctx, header),
-    archived,
-    live: sessionIsLive(ctx, id),
-    dir,
+  for (let i = 0; i < targets.length; i += 16) {
+    const chunk = targets.slice(i, i + 16)
+    let titles
+    try { titles = await sessionQuery.readTitleSnapshots?.(chunk.map(item => item.id)) } catch (_) {}
+    await Promise.all(chunk.map(async (item, j) => {
+      item.title = titles?.[j]?.value?.title?.title ?? ''
+      item.bytes = await sessionDirectoryBytes(ctx, headers.get(item.id))
+      if (progress) progress.done++
+    }))
   }
+  return targets
 }
 
 // 向既有 Vary 值追加 token；已有（大小写不敏感）则原样返回。
@@ -7332,7 +7333,7 @@ function apply(ctx, featureConfig) {
     coreRoutes,
     mainModelFallback.routes,
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels, locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
-    createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
+    createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),

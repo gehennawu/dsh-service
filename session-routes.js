@@ -25,7 +25,7 @@ export function createSessionsRoutes({
   loadDeletedSessions,
   name,
   resolveSessionBytesForIds,
-  resolveSessionForDelete,
+  resolveSessionsForDelete,
   rpcFailure,
   rpcTechnicalFailure,
   saveDeletedSessions,
@@ -43,6 +43,41 @@ export function createSessionsRoutes({
   let disposed = false
   let executing = false
   const archiveProgress = new Map()
+  const deleteProgress = new Map()
+  let historyBusy = false
+  const deleteGuard = (id) => {
+    if (disposed) return 'unknown-delete-plan'
+    if (sessionIsLive(ctx, id)) return 'live-session-rejected'
+    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
+    if (!Array.isArray(archived) || !archived.includes(id)) return 'session-not-archived'
+  }
+
+  // 每批只读一次历史。逐项原子记录后才允许 rm，不能预先把尚未执行的整批写成已删除。
+  const deleteOne = async (target, history) => {
+    const { id, title, cwd, dir } = target
+    const rejected = deleteGuard(id)
+    if (rejected) return { ok: false, error: rejected }
+    const previous = history.items
+    history.items = previous.filter(item => item.id !== id)
+    history.items.push({ id, title, cwd, deletedAt: Date.now() })
+    await saveDeletedSessions(dshHome, history)
+    try {
+      const changed = deleteGuard(id)
+      if (changed) throw new Error(changed)
+      await rm(dir, { recursive: true, force: true })
+    } catch (error) {
+      history.items = previous
+      await saveDeletedSessions(dshHome, history)
+      if (['session-not-archived', 'live-session-rejected', 'unknown-delete-plan'].includes(error.message)) return { ok: false, error: error.message }
+      return rpcTechnicalFailure(error)
+    }
+    sessionBytesCache.delete(id)
+    if (sessionViewCache.id === id) sessionViewCache.id = null
+    // 官方列表和归档集合分开维护；同步失败不能把已落盘的删除报成失败。
+    try { ctx.emit('api-session/removed', id) } catch (_) {}
+    try { await ctx.get('workspaceRegistry')?.unarchiveSession?.(id) } catch (_) {}
+    return { ok: true, value: { deleted: true, id } }
+  }
   const disposeCleanup = ctx.on?.('worktree/cleanup', (info) => {
     if (disposed || typeof info?.sessionId !== 'string' || !Number.isSafeInteger(info?.cleanup?.revision)
       || !['scheduled', 'retained', 'removed', 'failed'].includes(info.cleanup.status)) return
@@ -51,7 +86,14 @@ export function createSessionsRoutes({
     if (cleanupStates.size >= 1000 && !cleanupStates.has(info.sessionId)) cleanupStates.delete(cleanupStates.keys().next().value)
     cleanupStates.set(info.sessionId, { revision: info.cleanup.revision, status: info.cleanup.status })
   })
-  ctx.effect?.(() => () => { disposed = true; if (typeof disposeCleanup === 'function') disposeCleanup(); archivePlans.clear(); cleanupStates.clear(); archiveProgress.clear() }, 'dsh-service archive confirmations')
+  ctx.effect?.(() => () => {
+    disposed = true
+    if (typeof disposeCleanup === 'function') disposeCleanup()
+    archivePlans.clear()
+    cleanupStates.clear()
+    archiveProgress.clear()
+    deleteProgress.clear()
+  }, 'dsh-service session confirmations')
   const archiveFailure = (error) => ['archive-preview-unavailable', 'session-not-found', 'live-session-rejected', 'archive-plan-stale'].includes(error?.message)
     ? { ok: false, error: error.message }
     : typeof rpcTechnicalFailure === 'function' ? rpcTechnicalFailure(new Error('archive-preview-unavailable')) : { ok: false, error: 'archive-preview-unavailable' }
@@ -307,36 +349,43 @@ export function createSessionsRoutes({
       }
 
     } },
-    'sessions-delete-plan': { feature: 'sessionManager', audit: true, handle: async (payload, rpcEndpoint) => {
-      const id = typeof payload?.id === 'string' ? payload.id : ''
-      if (id === '') return { ok: false, error: 'invalid-session-id' }
+    'sessions-delete-progress': { feature: 'sessionManager', handle: async (payload) => {
+      const progress = deleteProgress.get(payload?.planId ? `run:${payload.planId}` : `preview:${payload?.requestId}`)
+      return progress ? { ok: true, value: { ...progress } } : { ok: false, error: 'unknown-delete-plan' }
+    } },
+    'sessions-delete-plan': { feature: 'sessionManager', audit: true, handle: async (payload) => {
+      const batch = payload?.ids !== undefined
+      const ids = batch ? payload.ids : [payload?.id]
+      if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id.trim()) || new Set(ids).size !== ids.length) return { ok: false, error: 'invalid-session-id' }
+      const requestId = payload?.requestId ?? randomUUID()
+      if (typeof requestId !== 'string' || !/^[\w-]{8,100}$/.test(requestId)) return { ok: false, error: 'invalid-request-id' }
+      const key = `preview:${requestId}`
+      if (deleteProgress.has(key)) return { ok: false, error: 'delete-busy' }
+      const progress = { done: 0, total: ids.length }
+      deleteProgress.set(key, progress)
       try {
-        // 安全教义：只接受宿主列表返回的 id（白名单校验），且必须已归档、非 live。
-        // 只定位目标会话 + stat 目标目录，不做全量列表重扫（v0.35 用户反馈：此前
-        // 复用 listSessionsForManage 会对每个会话 readdir+stat，会话多时确认要等好几秒）。
-        const record = await resolveSessionForDelete(ctx, id)
-        if (record === undefined) return { ok: false, error: 'session-not-found' }
-        if (record.live) return { ok: false, error: 'live-session-rejected' }
-        if (!record.archived) return { ok: false, error: 'session-not-archived' }
-        const planId = randomUUID()
-        sessionDeletePlans.set(planId, { id, title: record.title, cwd: record.cwd, dir: record.dir, bytes: record.bytes, expires: Date.now() + SESSIONS_DELETE_PLAN_TTL_MS })
-        return {
-          ok: true,
-          value: {
-            planId,
-            session: {
-              id,
-              title: record.title,
-              cwd: record.cwd,
-              bytes: record.bytes,
-              archived: true,
-            },
-            // 归档会话早已从官方侧栏隐藏；删除只移除其日志，保留 archivedSessionIds 死 id。
-            consequences: ['deletes-session-log'],
-          },
+        const targets = await resolveSessionsForDelete(ctx, ids, progress)
+        if (targets.length !== ids.length) return { ok: false, error: 'session-not-found' }
+        if (new Set(targets.map(item => item.dir)).size !== targets.length) return { ok: false, error: 'session-not-found' }
+        for (const target of targets) {
+          if (target.live) return { ok: false, error: 'live-session-rejected' }
+          if (!target.archived) return { ok: false, error: 'session-not-archived' }
+          const error = deleteGuard(target.id)
+          if (error) return { ok: false, error }
         }
+        const now = Date.now()
+        for (const [id, plan] of sessionDeletePlans) if (now >= plan.expires) sessionDeletePlans.delete(id)
+        // 旧客户端仍按每个会话申请单项计划，不能让单项占用整批计划的配额。
+        if (batch && [...sessionDeletePlans.values()].filter(plan => plan.batch).length >= 100) return { ok: false, error: 'delete-busy' }
+        const planId = randomUUID()
+        const expiresAt = now + (batch ? planTtl(ids.length) : SESSIONS_DELETE_PLAN_TTL_MS)
+        sessionDeletePlans.set(planId, { targets, batch, expires: expiresAt })
+        const sessions = targets.map(({ id, title, cwd, bytes }) => ({ id, title, cwd, bytes, archived: true }))
+        return { ok: true, value: { planId, ...(batch ? { sessions, expiresAt } : { session: sessions[0] }), consequences: ['deletes-session-log'] } }
       } catch (error) {
         return rpcTechnicalFailure(error)
+      } finally {
+        deleteProgress.delete(key)
       }
 
     } },
@@ -344,47 +393,33 @@ export function createSessionsRoutes({
       const planId = typeof payload?.planId === 'string' ? payload.planId : ''
       const plan = sessionDeletePlans.get(planId)
       if (plan === undefined) return { ok: false, error: 'unknown-delete-plan' }
+      if (historyBusy) return { ok: false, error: 'delete-busy' }
       sessionDeletePlans.delete(planId)
-      if (Date.now() > plan.expires) return { ok: false, error: 'delete-plan-expired' }
+      if (Date.now() >= plan.expires) return { ok: false, error: 'delete-plan-expired' }
+      historyBusy = true
+      const progress = { done: 0, total: plan.targets.length }
+      deleteProgress.set(`run:${planId}`, progress)
       try {
-        // 执行前复检：计划期间会话可能被拉起或从归档集合移除，两种情况都拒绝。
-        if (sessionIsLive(ctx, plan.id)) return { ok: false, error: 'live-session-rejected' }
-        const archivedIds = ctx.get('workspaceRegistry')?.archivedSessionIds
-        if (!Array.isArray(archivedIds) || !archivedIds.includes(plan.id)) return { ok: false, error: 'session-not-archived' }
-        // 先持久化删除记录，再执行不可逆 rm；侧车写失败时日志保持原样。
-        const deleted = await loadDeletedSessions(dshHome)
-        const previousDeleted = { version: deleted.version, items: [...deleted.items] }
-        deleted.items = deleted.items.filter((item) => item.id !== plan.id)
-        deleted.items.push({ id: plan.id, title: plan.title, cwd: plan.cwd ?? null, deletedAt: Date.now() })
-        await saveDeletedSessions(dshHome, deleted)
-        try {
-          await rm(plan.dir, { recursive: true, force: true })
-        } catch (error) {
-          try {
-            await saveDeletedSessions(dshHome, previousDeleted)
-          } catch (rollbackError) {
-            throw new Error(`${error?.message || String(error)}; deleted-record rollback failed: ${rollbackError?.message || String(rollbackError)}`)
+        const history = await loadDeletedSessions(dshHome, true)
+        if (!plan.batch) return await deleteOne(plan.targets[0], history)
+        const results = []
+        let stopped = false
+        for (const target of plan.targets) {
+          // TTL 限制确认时刻；已确认任务不因先前项耗时而失效。记录写入或回滚异常则停止。
+          let result
+          if (!stopped) {
+            try { result = await deleteOne(target, history) } catch { stopped = true }
           }
-          throw error
+          const error = typeof result?.error === 'string' ? result.error : 'delete-failed'
+          results.push(result?.ok ? { id: target.id, ok: true } : { id: target.id, ok: false, error })
+          progress.done++
         }
-        sessionBytesCache.delete(plan.id)
-        if (sessionViewCache.id === plan.id) sessionViewCache.id = null
-        // 同步官方侧（不然要刷新浏览器才正确）：官方客户端会话列表只吃 session/disposed
-        // 派生的 api-session/removed（该事件在官方远程事件 allowlist 内），而插件是在官方
-        // API 之外 rm 日志目录——不补发这条事件，官方侧栏与「已归档会话」页会一直留着幽灵行。
-        // 旧版宿主没有对应监听器时纯等于空操作；监听器抛错也不能反过来把已落盘的删除报成失败
-        // （与 file-write 的 fs/observed 广播同口径）。
-        try { ctx.emit('api-session/removed', plan.id) } catch (_) {}
-        // 归档集合里的死 id 一并清掉：官方归档页把「集合里有、会话已不在」的条目渲染成
-        // 「这里没有可恢复的已归档会话」，死 id 留着会让该页永远停在不可恢复态。官方自己的
-        // 「取消归档」对死 id 也是移除（幂等、无存在性校验），语义一致；删不掉不影响删除结果。
-        const registry = ctx.get('workspaceRegistry')
-        if (registry !== undefined && typeof registry.unarchiveSession === 'function') {
-          try { await registry.unarchiveSession(plan.id) } catch (_) {}
-        }
-        return { ok: true, value: { deleted: true, id: plan.id } }
+        return { ok: true, value: { results } }
       } catch (error) {
         return rpcTechnicalFailure(error)
+      } finally {
+        historyBusy = false
+        deleteProgress.delete(`run:${planId}`)
       }
     } },
     'sessions-clear-deleted': { feature: 'sessionManager', audit: true, handle: async (payload, rpcEndpoint) => {
@@ -400,8 +435,10 @@ export function createSessionsRoutes({
         ids.push(cleanId)
       }
       if (!all && ids.length === 0) return rpcFailure(new Error('invalid-session-ids'))
+      if (historyBusy) return { ok: false, error: 'delete-busy' }
+      historyBusy = true
       try {
-        const deleted = await loadDeletedSessions(dshHome)
+        const deleted = await loadDeletedSessions(dshHome, true)
         let removedCount = 0
         const removedIds = []
         if (all) {
@@ -430,6 +467,8 @@ export function createSessionsRoutes({
         return { ok: true, value: { cleared: true, count: removedCount, ids: removedIds } }
       } catch (error) {
         return rpcTechnicalFailure(error)
+      } finally {
+        historyBusy = false
       }
     } },
   }
