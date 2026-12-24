@@ -1,6 +1,7 @@
 // Host half of @gehennawu/dsh-service
 // 「服务控制」：版本信息 + 检查更新 + 一键重启 dsh web
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
@@ -14,6 +15,121 @@ import https from 'node:https'
 import { brotliCompress, constants as zlibConstants, gzip, zstdCompress } from 'node:zlib'
 import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
+
+const GIT_ACTIVITY_CACHE_MS = 60 * 1000
+const GIT_ACTIVITY_TIMEOUT_MS = 5000
+const GIT_ACTIVITY_MAX_BUFFER = 8 * 1024 * 1024
+const gitExecFile = promisify(execFile)
+
+function gitLocalDayKey(ms, offsetMinutes = 0) {
+  const offset = Number.isFinite(Number(offsetMinutes)) ? Math.max(-840, Math.min(840, Number(offsetMinutes))) : 0
+  const shifted = new Date(ms - offset * 60000)
+  const y = shifted.getUTCFullYear()
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(shifted.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function gitRepoDisplayName(commonDir, fallbackPath, workspaceTitle) {
+  const cleanCommon = typeof commonDir === 'string' ? commonDir.replace(/[\\/]+$/, '') : ''
+  if (cleanCommon !== '') {
+    const base = basename(cleanCommon)
+    if (base === '.git') {
+      const parent = basename(dirname(cleanCommon))
+      if (parent !== '') return parent
+    } else if (base !== '') {
+      return base
+    }
+  }
+  const title = typeof workspaceTitle === 'string' ? workspaceTitle.trim() : ''
+  if (title !== '') return title
+  return basename(fallbackPath) || fallbackPath
+}
+
+async function collectGitActivity(ctx, options = {}) {
+  const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now()
+  const offsetMinutes = Number.isFinite(Number(options.timezoneOffsetMinutes))
+    ? Math.max(-840, Math.min(840, Number(options.timezoneOffsetMinutes)))
+    : 0
+  const todayKey = gitLocalDayKey(now, offsetMinutes)
+  const currentYear = Number(todayKey.slice(0, 4))
+  const requestedYear = Number(options.year)
+  const targetYear = Number.isInteger(requestedYear) && requestedYear >= 1970 && requestedYear <= currentYear
+    ? requestedYear
+    : currentYear
+  const startKey = `${targetYear}-01-01`
+  const endKey = targetYear === currentYear ? todayKey : `${targetYear}-12-31`
+  const workspaceRegistry = ctx.get('workspaceRegistry')
+  const workspaces = workspaceRegistry !== undefined && Array.isArray(workspaceRegistry.list?.())
+    ? workspaceRegistry.list()
+    : []
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  const execOpts = { timeout: GIT_ACTIVITY_TIMEOUT_MS, maxBuffer: GIT_ACTIVITY_MAX_BUFFER, windowsHide: true, env }
+  const seenCommonDirs = new Set()
+  const seenPaths = new Set()
+  const yearSet = new Set([currentYear, targetYear])
+  const repos = []
+  const days = {}
+  let gitAvailable = true
+
+  for (const ws of workspaces) {
+    const wsPath = typeof ws?.path === 'string' ? ws.path.trim() : ''
+    if (wsPath === '' || !isAbsolute(wsPath) || seenPaths.has(wsPath)) continue
+    seenPaths.add(wsPath)
+    if (!existsSync(wsPath)) continue
+    let commonDirRaw = ''
+    try {
+      const res = await gitExecFile('git', ['-C', wsPath, 'rev-parse', '--git-common-dir'], execOpts)
+      commonDirRaw = String(res?.stdout ?? '').trim()
+    } catch (error) {
+      if (error?.code === 'ENOENT') { gitAvailable = false; break }
+      continue
+    }
+    if (commonDirRaw === '') continue
+    const commonDir = resolve(wsPath, commonDirRaw)
+    if (seenCommonDirs.has(commonDir)) continue
+    seenCommonDirs.add(commonDir)
+    const repoId = createHash('sha1').update(commonDir).digest('hex').slice(0, 10)
+    const repoName = gitRepoDisplayName(commonDir, wsPath, ws?.title)
+    let logOut = ''
+    try {
+      const res = await gitExecFile('git', ['-C', wsPath, 'log', '--all', '--format=%at'], execOpts)
+      logOut = String(res?.stdout ?? '')
+    } catch (error) {
+      if (error?.code === 'ENOENT') { gitAvailable = false; break }
+      continue
+    }
+    let repoTotal = 0
+    if (logOut !== '') {
+      const lines = logOut.split('\n')
+      for (let i = 0; i < lines.length; i += 1) {
+        const raw = lines[i].trim()
+        if (raw === '') continue
+        const sec = Number(raw)
+        if (!Number.isFinite(sec) || sec <= 0) continue
+        const dayKey = gitLocalDayKey(sec * 1000, offsetMinutes)
+        const y = Number(dayKey.slice(0, 4))
+        if (y >= 1970 && y <= currentYear) yearSet.add(y)
+        if (dayKey < startKey || dayKey > endKey) continue
+        let bucket = days[dayKey]
+        if (bucket === undefined) {
+          bucket = { total: 0, repos: {} }
+          days[dayKey] = bucket
+        }
+        bucket.total += 1
+        bucket.repos[repoId] = (bucket.repos[repoId] || 0) + 1
+        repoTotal += 1
+      }
+    }
+    if (repoTotal > 0 || targetYear === currentYear) {
+      repos.push({ id: repoId, name: repoName, commits: repoTotal })
+    }
+  }
+
+  repos.sort((a, b) => b.commits - a.commits || a.name.localeCompare(b.name))
+  const years = Array.from(yearSet).sort((a, b) => b - a).slice(0, 10)
+  return { generatedAt: now, available: gitAvailable, year: targetYear, years, repos, days }
+}
 import z from '@deepseek-ai/schemastery'
 import { createBackupIntegrity } from './backup-integrity.js'
 import { createSkillsRoutes } from './skill-routes.js'
@@ -6248,6 +6364,8 @@ function apply(ctx, featureConfig) {
     usageIndexPromise ??= loadUsageIndex(dshHome)
     return usageIndexPromise
   }
+  const gitActivityCache = new Map()
+  const gitActivityInflight = new Map()
   let usageRefreshPromise
   let updateCache
   let updatePromise
@@ -7191,6 +7309,34 @@ function apply(ctx, featureConfig) {
     } },
     'usage-errors': { feature: 'modelUsage', handle: async () => {
       return { ok: true, value: usageErrorSummary(await getUsageIndex()) }
+    } },
+    'git-activity': { handle: async (payload) => {
+      const offset = Number.isFinite(Number(payload?.timezoneOffsetMinutes))
+        ? Math.max(-840, Math.min(840, Number(payload.timezoneOffsetMinutes)))
+        : 0
+      const now = Date.now()
+      const currentYear = Number(gitLocalDayKey(now, offset).slice(0, 4))
+      const rawYear = Number(payload?.year)
+      const year = Number.isInteger(rawYear) && rawYear >= 1970 && rawYear <= currentYear ? rawYear : currentYear
+      const force = payload?.force === true
+      const cacheKey = `${offset}:${year}`
+      if (!force) {
+        const cached = gitActivityCache.get(cacheKey)
+        if (cached !== undefined && now - cached.generatedAt < GIT_ACTIVITY_CACHE_MS) {
+          return { ok: true, value: cached }
+        }
+      }
+      let inflight = gitActivityInflight.get(cacheKey)
+      if (inflight === undefined) {
+        inflight = collectGitActivity(ctx, { timezoneOffsetMinutes: offset, year, now })
+          .then((result) => {
+            gitActivityCache.set(cacheKey, result)
+            return result
+          })
+          .finally(() => { gitActivityInflight.delete(cacheKey) })
+        gitActivityInflight.set(cacheKey, inflight)
+      }
+      return { ok: true, value: await inflight }
     } },
     'usage-refresh': { feature: 'modelUsage', handle: async (payload, rpcEndpoint) => {
       if (usageRefreshPromise === undefined) {

@@ -544,7 +544,8 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(overviewText, /概览.*模型统计.*额度查询.*模型配置.*维护.*配置/)
   assert.doesNotMatch(overviewText, /健康诊断/)
   assert.doesNotMatch(overviewText, /服务控制提醒/)
-  assert.match(overviewText, /进程与运行环境.*平台.*Node 版本.*内存 RSS.*存活会话.*实时负载.*运行时间.*版本信息.*备份快照/)
+  assert.match(overviewText, /进程与运行环境.*平台.*Node 版本.*内存 RSS.*存活会话.*实时负载.*运行时间.*版本信息/)
+  assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card is hidden by default until enabled by user')
   assert.match(overviewText, /报错信息.*最近 48 小时.*模型报错.*2 类.*工具报错.*2 类/)
   const overviewPanel = renderer.text(renderer.findByTestId('tab-panel'))
   assert.doesNotMatch(overviewPanel, /立即健康检查|文件权限|模型使用|备份管理|服务重启/)
@@ -1124,6 +1125,70 @@ test('usage model list re-sorts and relabels when switching between total and to
   assert.equal(renderer.findByTestId('usage-model-sort-hint').children[0], '按今日 token 从多到少排列')
   assert.deepEqual(barValues(), [4300, 3160, 2020])
   assert.doesNotMatch(renderer.text('settings.section'), /google\/gemini/)
+})
+
+test('usage model list renders provider icons, responds to quota adaptation, and respects feature toggle', async () => {
+  const today = new Date().toLocaleDateString('en-CA')
+  const totals = (steps, inputTokens, outputTokens) => ({
+    steps, inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0,
+  })
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 1,
+    projects: [{ id: 'p1', title: 'Workspace', path: '/tmp/ws' }],
+    days: {
+      [today]: {
+        totals: totals(6, 600, 60),
+        projects: [{
+          id: 'p1',
+          totals: totals(6, 600, 60),
+          models: [
+            { id: 'opencode-go/deepseek-v4.1-flash', provider: 'opencode-go', model: 'deepseek-v4.1-flash', totals: totals(3, 300, 30) },
+            { id: 'cpa/gpt-6.3-astra', provider: 'cpa', model: 'gpt-6.3-astra', totals: totals(2, 200, 20) },
+            { id: 'zai-coding-cn/glm-5.3-flash', provider: 'zai-coding-cn', model: 'glm-5.3-flash', totals: totals(1, 100, 10) },
+          ],
+        }],
+      },
+    },
+  }
+  const renderer = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.2.3-alpha.3', instanceId: 'i1' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.2.3-alpha.3', latest: '0.2.3-alpha.3', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: usage }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+
+  const opencodeIcon = renderer.findByTestId('usage-model-icon-opencode-go/deepseek-v4.1-flash')
+  assert.equal(opencodeIcon.props['data-dshsvc-model-icon'], 'opencode')
+  assert.ok(String(opencodeIcon.props.style.WebkitMask).startsWith('url("data:image/svg+xml,'))
+  assert.equal(opencodeIcon.props.style.backgroundColor, 'currentColor')
+
+  const zaiIcon = renderer.findByTestId('usage-model-icon-zai-coding-cn/glm-5.3-flash')
+  assert.equal(zaiIcon.props['data-dshsvc-model-icon'], 'zhipu')
+  assert.ok(String(zaiIcon.props.style.backgroundImage).startsWith('url("data:image/svg+xml,'))
+
+  assert.equal(renderer.hasTest('usage-model-icon-cpa/gpt-6.3-astra'), false)
+
+  renderer.moduleExports().modelProviderIcons.quotaStore.publish({
+    serverTime: Date.now(),
+    providers: [{ provider: 'cpa', adapted: true, kind: 'cliproxy', kindSource: 'config', windows: [] }],
+  })
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('usage-model-icon-cpa/gpt-6.3-astra').props['data-dshsvc-model-icon'], 'cliproxy')
+
+  await renderer.setFeature('modelProviderIcons', false)
+  await renderer.flush()
+  assert.equal(renderer.hasTest('usage-model-icon-opencode-go/deepseek-v4.1-flash'), false)
+  assert.equal(renderer.hasTest('usage-model-icon-cpa/gpt-6.3-astra'), false)
+  assert.equal(renderer.hasTest('usage-model-icon-zai-coding-cn/glm-5.3-flash'), false)
+  assert.ok(renderer.hasTest('usage-model-row-cpa/gpt-6.3-astra'))
 })
 
 test('usage hover reuses daily buckets and a replacement snapshot invalidates even with identical timestamps', async () => {
@@ -1817,7 +1882,7 @@ test('tab and top alerts identify health and backup failures without treating an
 })
 
 test('maintenance aggregate page: diagnostics default, localStorage persistence, fallback, and no duplicate subagent entry', async () => {
-  const rpc = async (channel, endpoint) => {
+  const rpc = async (channel, endpoint, payload = {}) => {
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: false, error: 'offline' }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
@@ -1908,13 +1973,12 @@ test('overview layout aggregates status and actionable items without core action
   assert.match(orderText, /有 1 项需要处理/)
   assert.equal(renderer.hasTest('overview-actionables'), true)
   assert.match(renderer.text('settings.section'), /备份操作失败/)
-  // 仪表盘顺序：状态总览 → 进程与运行环境 → 版本信息 → 备份快照。
+  // 默认仪表盘顺序：状态总览 → 进程与运行环境 → 版本信息（备份快照默认隐藏，可在自定义中按需开启）。
   const firstRuntime = orderText.indexOf('进程与运行环境')
   const firstVersion = orderText.indexOf('版本信息dsh-service')
-  const firstBackup = orderText.indexOf('备份快照')
   assert.ok(orderText.indexOf('有 1 项需要处理') < firstRuntime, 'status summary precedes runtime metrics')
   assert.ok(firstRuntime < firstVersion, 'runtime metrics precede version card')
-  assert.ok(firstVersion < firstBackup, 'version card precedes backup snapshot summary')
+  assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card is off by default')
   // 核心操作按钮已移除：概览不再渲染健康检查/额度查询/创建备份入口。
   assert.equal(renderer.hasTest('overview-core-actions'), false, 'overview core actions row must be gone')
   assert.equal(renderer.hasTest('overview-action-health'), false)
@@ -1968,7 +2032,8 @@ test('overview reviews stale backups only after loading and links to maintenance
   })
   await renderer.load()
   assert.doesNotMatch(renderer.text(), /还没有备份|超过 7 天/)
-  assert.match(renderer.text(), /99\.0\.0 高于已验证版本/)
+  // 高于已验证基线的宿主不再生成概览提示：该信息只留在 README 兼容声明里，不作为概览可行动项。
+  assert.doesNotMatch(renderer.text(), /高于已验证版本|部分功能尚未验证/)
   const item = { id: 'old', name: 'old.tar.gz', sizeBytes: 1024, createdAt: new Date(Date.now() - 8 * 86400000).toISOString() }
   gate.resolve({ ok: true, value: { items: [item], totalBytes: 1024 } })
   await renderer.flush()
@@ -21886,14 +21951,30 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.match(memoryCardText, /100 MB – 112 MB/)
   assert.match(memoryCardText, /3 次采样/)
 
-  // 版本卡美化：双图标徽标与位置在备份快照之前。
+  // 版本卡美化：双图标徽标，且「本次更新内容」与状态指示均为无边框轻量样式。
   assert.equal(renderer.hasTest('version-plugin-icon'), true)
   assert.equal(renderer.hasTest('version-dsh-icon'), true)
+  assert.equal(renderer.findByTestId('version-plugin-notes-toggle').props.className, 'dshsvc-version-changelog-btn')
+  const statusPills = []
+  const collectPills = (node) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(collectPills); return }
+    if (node.props?.className === 'dshsvc-version-status-pill') statusPills.push(node)
+    if (node.children) collectPills(node.children)
+  }
+  collectPills(renderer.findByTestId('version-card'))
+  assert.equal(statusPills.length, 2)
+  for (const pill of statusPills) {
+    assert.equal(pill.props.style.border, 0, 'version status indicator must not use bordered pill UI')
+    assert.equal(pill.props.style.background, 'transparent', 'non-clickable status renders borderless inline')
+  }
 
-  // 备份快照摘要卡：14 份、新鲜度健康，不渲染体积微柱图。
-  const backupCard = renderer.findByTestId('overview-backup-card')
-  assert.match(nodeText(backupCard), /备份快照.*14.*105 MB.*1 天前.*7 天内已备份/)
-  assert.equal(renderer.hasTest('overview-backup-bars'), false)
+  // 自定义面板已移除备份快照摘要卡。
+  assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card has been removed')
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-customize-panel'), true)
+  assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup widget is removed from customizer')
 
   // 48 小时报错对比条（模型 8 次 80% / 工具 2 次 20%）+ 展开后的横向占比条。
   const errorsBar = renderer.findByTestId('overview-errors-bar')
@@ -21903,20 +21984,266 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.equal(renderer.hasTest('overview-error-bar-model-0'), true)
   assert.equal(renderer.hasTest('overview-error-bar-model-1'), true)
 
-  // 点击会话/备份卡片的轻量跳转入口，切到对应维护子页，绝不触发创建备份或多余 RPC。
-  await renderer.findByTestId('overview-goto-sessions').props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.findByTestId('service-panel-root').props['data-dshsvc-page'], 'maintenance')
-  assert.equal(renderer.findByTestId('maintenance-tab-sessions').props['aria-selected'], 'true')
+  assert.equal(renderer.hasTest('overview-goto-sessions'), false, 'live sessions stat card no longer renders a jump link')
+  assert.equal(calls.includes('backup-create'), false, 'overview must never create a backup')
+  assert.equal(calls.includes('cleanup-history'), false, 'overview must not fire unrequested space-cleanup RPCs')
+  assert.equal(calls.includes('usage'), false, 'overview must stay on lightweight usage-errors when usage widget is off')
+  assert.equal(calls.includes('quota'), false, 'overview must not fire quota RPC when quota widget is off')
 
+  // 恢复默认清理持久化，避免影响同进程其它用例（面板仍处于展开态，直接点恢复默认）。
+  await renderer.findByTestId('overview-customize-reset').props.onClick()
+  await renderer.flush()
+
+  renderer.disposeFactory()
+})
+
+test('overview modular widgets support today-focused usage chart, opt-in cards, reordering, empty state, and reset', async () => {
+  const calls = []
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const yesterdayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const rpc = async (channel, endpoint, payload = {}) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-w' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upToDate: false }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 120, rssBytes: 64 * 1024 * 1024, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 1, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 5 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'usage' || endpoint === 'usage-refresh') {
+      return {
+        ok: true,
+        value: {
+          updatedAt: Date.now(),
+          days: {
+            [yesterdayKey]: { totals: { steps: 20, inputTokens: 4000, outputTokens: 2000, cacheReadTokens: 4000, cacheWriteTokens: 0 }, projects: [] },
+            [todayKey]: {
+              totals: { steps: 12, inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 3000, cacheWriteTokens: 0 },
+              projects: [
+                {
+                  id: '/p1',
+                  models: [
+                    { id: 'deepseek/deepseek-chat', totals: { steps: 8, inputTokens: 600, outputTokens: 600, cacheReadTokens: 2400, cacheWriteTokens: 0 } },
+                    { id: 'anthropic/claude-sonnet', totals: { steps: 4, inputTokens: 400, outputTokens: 400, cacheReadTokens: 600, cacheWriteTokens: 0 } },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      }
+    }
+    if (endpoint === 'quota-refresh') return { ok: true, value: {} }
+    if (endpoint === 'quota') {
+      return {
+        ok: true,
+        value: {
+          serverTime: Date.now(),
+          providers: [
+            { provider: 'zai-cn', displayName: '智谱', adapted: true, refreshing: false, windows: [{ id: 'rolling', percent: 0 }, { id: 'weekly', percent: 35 }] },
+            { provider: 'deepseek-api', displayName: 'DeepSeek', adapted: true, refreshing: false, windows: [{ id: 'balance', percent: null, text: '¥88.50' }] },
+            { provider: 'claude-pro', displayName: 'Claude', adapted: true, refreshing: false, windows: [{ id: 'rolling', percent: 80, remaining: true }] },
+          ],
+        },
+      }
+    }
+    if (endpoint === 'cleanup-history') {
+      return {
+        ok: true,
+        value: {
+          latest: {
+            scannedAt: '2026-12-23T08:00:00Z',
+            eligibleBytes: 128 * 1024 * 1024,
+            system: { bytes: 1024 * 1024 * 1024, disk: { total: 100 * 1024 * 1024 * 1024, free: 40 * 1024 * 1024 * 1024, available: 38 * 1024 * 1024 * 1024 } },
+          },
+          history: [
+            { scannedAt: new Date(Date.now() - 2 * 86400000).toISOString(), bytes: 960 * 1024 * 1024 },
+            { scannedAt: new Date(Date.now() - 5 * 86400000).toISOString(), bytes: 900 * 1024 * 1024 },
+          ],
+        },
+      }
+    }
+    if (endpoint === 'git-activity') {
+      const currentYear = new Date().getFullYear()
+      const requestedYear = Number(payload?.year)
+      const year = Number.isInteger(requestedYear) ? requestedYear : currentYear
+      const todayKey = year === currentYear ? new Date().toLocaleDateString('en-CA') : `${year}-06-15`
+      return {
+        ok: true,
+        value: {
+          generatedAt: Date.now(),
+          available: true,
+          year,
+          years: [currentYear, currentYear - 1],
+          repos: [
+            { id: 'r1', name: 'dsh-service', commits: year === currentYear ? 12 : 8 },
+            ...(year === currentYear ? [{ id: 'r2', name: 'workstation', commits: 5 }] : []),
+          ],
+          days: year === currentYear
+            ? { [todayKey]: { total: 17, repos: { r1: 12, r2: 5 } } }
+            : { [todayKey]: { total: 8, repos: { r1: 8 } } },
+        },
+      }
+    }
+    if (endpoint === 'subagent-route') {
+      return {
+        ok: true,
+        value: {
+          mode: 'custom',
+          provider: 'deepseek',
+          model: 'deepseek-chat',
+          reasoningEffort: 'high',
+          models: [{ provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-chat', name: 'DeepSeek Chat' }],
+          fallbacks: [{ provider: 'zai', model: 'glm-5' }],
+          recentFailures: [{ provider: 'zai', model: 'glm-5', code: 'RATE_LIMIT', remainingMs: 60000 }],
+        },
+      }
+    }
+    if (endpoint === 'diagnostics') {
+      return {
+        ok: true,
+        value: {
+          status: 'ok',
+          checkedAt: Date.now(),
+          checks: [
+            { id: 'node-version', status: 'ok', detail: 'v24.22.3:24' },
+            { id: 'plugins', status: 'warning', detail: '10:0:1:0' },
+          ],
+        },
+      }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await renderer.flush()
+
+  // 默认态：所有自选卡均关闭且不发对应 RPC；可点击的「有新版本」无边框。
+  for (const testId of ['overview-backup-card', 'overview-usage-card', 'overview-usage-trend-card', 'overview-quota-card', 'overview-storage-card', 'overview-subagent-card', 'overview-diagnostics-card', 'overview-git-card']) {
+    assert.equal(renderer.hasTest(testId), false, `${testId} should be hidden by default`)
+  }
+  for (const ep of ['usage', 'usage-refresh', 'quota', 'cleanup-history', 'skills-list', 'subagent-route', 'diagnostics', 'git-activity']) {
+    assert.equal(calls.includes(ep), false, `default overview must not call ${ep}`)
+  }
+  const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
+  assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
+
+  // 打开自定义面板，逐一开启 6 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widget-item-skills'), false, 'skills overview widget has been removed')
+  assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
+  assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
+  for (const id of ['usage', 'usageTrend', 'quota', 'storage', 'subagent', 'gitActivity']) {
+    await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
+  }
+  await renderer.findByTestId('overview-widget-up-version').props.onClick({ stopPropagation() {} })
+  await renderer.flush()
+
+  assert.equal(calls.includes('usage'), true, 'opt-in usage widgets paint cached usage immediately')
+  assert.equal(calls.includes('usage-refresh'), true, 'opt-in usage widgets automatically sync fresh usage on overview')
+  assert.equal(calls.includes('cleanup-scan'), false, 'opt-in storage widget never triggers disk scan')
+
+  // 手动刷新按钮：点击额度卡「刷新」会触发各渠道 quota-refresh 并重拉快照。
+  await renderer.findByTestId('overview-refresh-quota').props.onClick()
+  await renderer.flush()
+  assert.equal(calls.includes('quota-refresh'), true, 'quota card manual refresh triggers quota-refresh')
+
+  // 今日模型用量卡聚焦今日：Token 构成条 + 缓存命中率 + 今日模型占比排行（不含 7 天柱图）。
+  const todayUsageText = nodeText(renderer.findByTestId('overview-usage-card'))
+  assert.match(todayUsageText, /今日模型用量.*5K.*12.*75\.0%/)
+  assert.equal(renderer.hasTest('overview-usage-composition'), true)
+  assert.equal(renderer.hasTest('overview-usage-models'), true)
+  assert.equal(renderer.hasTest('overview-usage-model-deepseek/deepseek-chat'), true)
+  assert.equal(renderer.hasTest('overview-usage-bars'), false)
+
+  // 近 7 天用量走势独立成卡：展示 7 天总计、日均、峰值与 7 日堆叠柱 + 折线组合图。
+  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*15K/)
+  assert.equal(renderer.hasTest('overview-usage-trend-bars'), true)
+  assert.equal(renderer.hasTest('overview-usage-trend-line'), true)
+  assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
+  assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
+
+  // 渠道额度、空间占用、子代理路由 3 张卡全部渲染正确：
+  // 额度卡多窗口取最紧约束（35% 而非 0%）、percent:null 的余额窗口显示 ¥88.50 而非 0%、remaining 口径标「剩余」。
+  const quotaCardText = nodeText(renderer.findByTestId('overview-quota-card'))
+  assert.match(quotaCardText, /渠道额度.*智谱.*已用 35%/)
+  assert.match(quotaCardText, /DeepSeek.*¥88\.50/)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('overview-quota-item-deepseek-api')), /0%/)
+  assert.match(quotaCardText, /Claude.*剩余 80%/)
+  assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
+  assert.equal(renderer.hasTest('overview-storage-disk-bar'), true)
+  assert.equal(renderer.hasTest('overview-storage-trend'), true)
+  assert.equal(renderer.hasTest('overview-storage-trend-line'), true)
+  assert.match(nodeText(renderer.findByTestId('overview-storage-trend')), /近 7 天占用变化.*3 次扫描.*\+124 MB \(\+13\.8%\)/)
+  assert.equal(renderer.hasTest('overview-skills-card'), false)
+  assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
+  assert.equal(renderer.hasTest('overview-backup-card'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-subagent-card')), /子代理路由.*DeepSeek \/ DeepSeek Chat.*high.*1 个渠道冷却中.*备用候选 1 个/)
+  const curYear = new Date().getFullYear()
+  const gitCardText = nodeText(renderer.findByTestId('overview-git-card'))
+  assert.match(gitCardText, new RegExp(`仓库提交活跃度.*${curYear} 年共 17 次提交 · 2 个仓库`))
+  assert.equal(renderer.hasTest('overview-git-heatmap'), true)
+  assert.equal(renderer.hasTest('overview-git-repo-dsh-service'), true)
+  await renderer.findByTestId('overview-git-repo-dsh-service').props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`dsh-service · ${curYear} 年共 12 次提交`))
+  await renderer.findByTestId('overview-git-clear-filter').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-git-ranges'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear} 年共 17 次提交 · 2 个仓库`))
+  await renderer.findByTestId(`overview-git-year-${curYear - 1}`).props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 8 次提交 · 1 个仓库`))
+
+  // 卡片内「查看 ▸」可直接跳至对应主/子页。
+  await renderer.findByTestId('overview-goto-subagent').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('service-panel-root').props['data-dshsvc-page'], 'models')
+  assert.equal(renderer.findByTestId('models-tab-subagent').props['aria-selected'], 'true')
   await renderer.findButton('概览').props.onClick()
   await renderer.flush()
-  await renderer.findByTestId('overview-goto-backup').props.onClick()
+  await renderer.findByTestId('overview-goto-storage').props.onClick()
   await renderer.flush()
-  assert.equal(renderer.findByTestId('maintenance-tab-backup').props['aria-selected'], 'true')
-  assert.equal(calls.includes('backup-create'), false, 'overview backup link must never create a backup')
-  assert.equal(calls.includes('cleanup-history'), false, 'overview must not fire unrequested space-cleanup RPCs')
-  assert.equal(calls.includes('usage'), false, 'overview must stay on lightweight usage-errors')
+  assert.equal(renderer.findByTestId('maintenance-tab-cleanup').props['aria-selected'], 'true')
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+
+  // 顺序生效：版本信息在进程与运行环境之前。
+  const reorderedText = renderer.text('settings.section')
+  assert.ok(reorderedText.indexOf('版本信息') < reorderedText.indexOf('进程与运行环境'), 'reordered version card precedes runtime card')
+
+  // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
+  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'quota', 'storage', 'subagent', 'gitActivity']) {
+    await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
+  }
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widgets-empty'), true)
+
+  await renderer.findByTestId('overview-customize-reset').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widgets-empty'), false)
+  assert.equal(renderer.hasTest('version-card'), true)
+  assert.equal(renderer.hasTest('overview-usage-card'), false)
+  assert.equal(renderer.hasTest('overview-usage-trend-card'), false)
+  assert.equal(renderer.hasTest('overview-storage-card'), false)
+  assert.equal(renderer.hasTest('overview-subagent-card'), false)
+  assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
+  assert.equal(renderer.hasTest('overview-quota-card'), false)
+  assert.equal(renderer.hasTest('overview-backup-card'), false)
 
   renderer.disposeFactory()
 })
@@ -21942,7 +22269,10 @@ test('overview hides backup snapshot card when backupMaintenance is disabled and
   await renderer.flush()
 
   assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card respects backupMaintenance feature gate')
-  assert.equal(renderer.hasTest('overview-goto-sessions'), false, 'sessions link respects sessionManager feature gate')
+  assert.equal(renderer.hasTest('overview-goto-sessions'), false, 'live sessions stat card does not render a jump link')
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'disabled backupMaintenance hides backup widget from customizer')
   const meterText = nodeText(renderer.findByTestId('overview-status-meter'))
   assert.match(meterText, /错误 1/)
   assert.match(meterText, /警告 1/)

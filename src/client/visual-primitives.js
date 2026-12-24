@@ -166,21 +166,21 @@
               React.createElement('button', { type: 'button', 'data-testid': cancelTestId, className: svcButtonClass('ghost', 'sm'), disabled: busy, onClick: onCancel }, cancelLabel),
               React.createElement('button', { type: 'button', 'data-testid': confirmTestId, className: svcButtonClass(confirmVariant, 'sm'), 'data-variant': confirmVariant, disabled: busy || confirmDisabled, onClick: onConfirm }, confirmLabel))))
       }
-      // v0.39 徽标工厂：状态/标签统一 pill 语言（10px 字 + 语义淡色底 + 清晰可读文字；success 不用绿字避免浅/深主题低对比）。
+      // v0.39 徽标工厂：状态/标签统一无边框软底 pill 语言（10px 字 + 语义淡色底 + 清晰可读文字；success 不用绿字避免浅/深主题低对比）。
       const svcBadgeStyle = (tone, extra) => Object.assign({
         display: 'inline-flex',
         alignItems: 'center',
         flex: 'none',
         fontSize: '10px',
         lineHeight: '16px',
-        padding: '1px 6px',
+        padding: '1px 7px',
         ...fullRound(999),
         whiteSpace: 'nowrap',
         ...({
-          success: { background: 'rgba(16,185,129,0.14)', border: '1px solid rgba(16,185,129,0.28)', color: 'var(--dsh-svc-text)' },
+          success: { background: 'rgba(16,185,129,0.14)', color: 'var(--dsh-svc-text)' },
           warning: { background: 'rgba(198,128,0,0.14)', color: 'var(--dsh-svc-warning)' },
           danger: { background: 'rgba(220,38,38,0.12)', color: 'var(--dsh-svc-danger)' },
-          info: { background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(59,130,246,0.28)', color: 'var(--dsh-svc-info)' },
+          info: { background: 'rgba(59,130,246,0.14)', color: 'var(--dsh-svc-info)' },
           neutral: { background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)' },
         }[tone] || {}),
       }, extra)
