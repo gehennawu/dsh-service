@@ -9452,9 +9452,9 @@
           // ── 可选概览组件：近 7 天用量走势（默认关，与今日用量共用自动增量同步）──
           const usageTrendSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usageTrend !== true) ? null : (() => {
             const snap = usage
-            // 总量趋势强调色：紫罗兰，与输入蓝/输出橙/缓存青三色堆叠柱区分，明暗主题均可读；
-            // 不走 --dsh-svc-brand——品牌色随 DSH 主题可能解析成近黑，与卡片撞色（用户点名换色）。
-            const trendAccent = '#8b5cf6'
+            // 总量趋势强调色：主题自适应中灰（label-secondary），素净、不与蓝/橙/青堆叠柱抢视觉
+            // （用户点名灰色）；token 随明暗主题翻转，深色主题下不会过暗。
+            const trendAccent = 'var(--dsw-alias-label-secondary, #6b7280)'
             const todayDate = new Date()
             todayDate.setHours(0, 0, 0, 0)
             const recent7 = []
