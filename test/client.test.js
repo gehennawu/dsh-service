@@ -15959,6 +15959,7 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   }
   const syncRpc = async (channel, endpoint, payload) => {
     rpcCalls.push({ endpoint, payload })
+    if (endpoint.startsWith('config-') && payload?.section !== 'overviewWidgets') return { ok: true, value: null }
     if (endpoint === 'config-get') return { ok: true, value: remoteLayout }
     if (endpoint === 'config-set') { remoteLayout = payload.value; return { ok: true, value: remoteLayout } }
     return baseRpc(channel, endpoint)
@@ -15979,7 +15980,8 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
   assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), remoteLayout)
 
-  // 2. 面板内改动即时推后端；恢复默认推 null 并清本地缓存。
+  assert.equal(rpcCalls.some(({ endpoint }) => endpoint === 'git-activity'), false)
+  // 2. 面板内改动即时推后端；恢复默认保留空布局标记并清本地缓存。
   rpcCalls.length = 0
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
@@ -15991,8 +15993,17 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
   const resetCall = rpcCalls.filter((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets').pop()
-  assert.deepEqual(resetCall.payload.value, null)
+  assert.deepEqual(resetCall.payload.value, { order: [], enabled: {} })
   assert.equal(globalThis.localStorage.getItem('dsh-service-overview-widgets'), null)
+  // 另一端仍有旧缓存，重挂载应读取重置标记而不是重新迁移。
+  globalThis.localStorage.setItem('dsh-service-overview-widgets', JSON.stringify(localFirst))
+  rpcCalls.length = 0
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await renderer.flush()
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.gitActivity, false)
+  assert.equal(rpcCalls.some(c => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false)
+  assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), false)
   renderer.disposeFactory()
 
   // 3. 后端为空且本地有自定义 → 首次拉取时自动迁移上后端。
@@ -16007,9 +16018,10 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   const migrateCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
   assert.ok(migrateCall, 'customized local layout must migrate to backend on first pull')
   assert.deepEqual(migrateCall.payload.value, customized)
+  assert.equal(migrateCall.payload.onlyIfAbsent, true)
   rendererMigrate.disposeFactory()
 
-  // 4. 全新浏览器（本地默认）+ 后端为空：推空等价于重置，与设置栏标签同语义。
+  // 4. 全新浏览器不能抢先占用迁移机会或覆盖并发写。
   rpcCalls.length = 0
   remoteLayout = null
   globalThis.localStorage.removeItem('dsh-service-overview-widgets')
@@ -16017,9 +16029,40 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await rendererPristine.load()
   await rendererPristine.flush()
   const pristineCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
-  assert.ok(pristineCall)
-  assert.deepEqual(pristineCall.payload.value, null)
+  assert.equal(pristineCall, undefined)
   rendererPristine.disposeFactory()
+})
+
+test('overview layout ignores stale reads after edits and retries a failed reset on remount', async (t) => {
+  let resolveRead
+  const delayed = new Promise(resolve => { resolveRead = resolve })
+  const writes = []
+  let fail = false
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    if (payload?.section !== 'overviewWidgets') throw new Error(endpoint)
+    if (endpoint === 'config-get') return delayed
+    writes.push(payload.value)
+    return { ok: !fail, value: payload.value }
+  })
+  t.after(() => renderer.disposeFactory())
+  await renderer.load()
+  await renderer.flush()
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('overview-widget-toggle-usage').props.onClick({ stopPropagation() {} })
+  await renderer.flush()
+  resolveRead({ ok: true, value: { order: [], enabled: { usage: false } } })
+  await renderer.flush()
+  assert.equal(writes[0].enabled.usage, true)
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usage, true)
+  fail = true
+  await renderer.findByTestId('overview-customize-reset').props.onClick()
+  await renderer.flush()
+  fail = false
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await renderer.flush()
+  assert.deepEqual(writes.slice(1), [{ order: [], enabled: {} }, { order: [], enabled: {} }])
 })
 
 test('settings nav order: backend sync retries after failure and re-pushes pending writes', async () => {
@@ -22368,8 +22411,8 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   }
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
-  assert.match(nodeText(renderer.findByTestId('overview-status')), /^有 \d+ 条提示$/)
-  assert.equal(renderer.hasTest('overview-status-meter'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-status')), /^有 \d+ 条提示/)
+  assert.match(nodeText(renderer.findByTestId('overview-status-meter')), /提示 \d+/)
   assert.match(nodeText(renderer.findByTestId('overview-actionables')), /检测到新版本可用/)
 
   // 打开自定义面板，逐一开启 4 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
@@ -22432,7 +22475,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-usage-trend-line'), true)
   assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
   assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
-  // 总量趋势强调色为主题自适应中灰（用户点名素净灰），与蓝/橙/青堆叠柱区分。
+  // 总量趋势强调色为主题自适应中灰，与蓝/橙/青堆叠柱区分。
   assert.equal(renderer.findByTestId('overview-usage-trend-line').props.stroke, 'var(--dsw-alias-label-secondary, #6b7280)')
 
   // 空间占用与仓库提交活跃度渲染正确：
@@ -22474,7 +22517,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
     findByClassInGitCard('dshsvc-git-weekdays').children.flat(Infinity).map((span) => Array.isArray(span.children) ? span.children.join('') : (span.children ?? '')),
     ['周一', '', '周三', '', '周五', '', '周日'],
   )
-  // 口径描述随图例同行靠右（用户点名）：容器 flex-end，描述在前、图例（少…）锚最右。
+  // 口径描述随图例同行靠右：容器 flex-end，描述在前、图例（少…）锚最右。
   const findHintRowInGitCard = (node) => {
     const kids = Array.isArray(node.children) ? node.children.flat(Infinity) : []
     for (const child of kids) {

@@ -5098,10 +5098,12 @@ async function saveUnifiedConfig(dshHome, config) {
 // 统一配置写串行化（按 dshHome 分链）：读-改-写整个文件必须排队，否则两台设备
 // 同时首次迁移（并发 config-set）会在读旧快照后互相覆盖，丢失先写区块。
 const unifiedConfigWriteChains = new Map()
-function updateUnifiedConfigSection(dshHome, section, value) {
+function updateUnifiedConfigSection(dshHome, section, value, onlyIfAbsent = false) {
   const previous = unifiedConfigWriteChains.get(dshHome) ?? Promise.resolve()
   const result = previous.then(async () => {
     const current = await loadUnifiedConfig(dshHome)
+    // 迁移前的 GET 可能已过时；必须在同一条写队列里判断，不能覆盖刚保存的布局或重置标记。
+    if (onlyIfAbsent && current[section] != null) return current
     const updated = Object.assign({}, current, { version: UNIFIED_CONFIG_VERSION })
     if (value === null || value === undefined) {
       delete updated[section]
@@ -7502,7 +7504,8 @@ function apply(ctx, featureConfig) {
             return { ok: false, error: 'invalid-section-value' }
           }
         }
-        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized)
+        const migrating = section === 'overviewWidgets' && payload?.onlyIfAbsent === true
+        const updated = await updateUnifiedConfigSection(dshHome, section, sanitized, migrating)
         return { ok: true, value: updated[section] ?? null }
       } catch (error) {
         return rpcTechnicalFailure(error)

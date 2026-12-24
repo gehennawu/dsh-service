@@ -11999,6 +11999,14 @@ test('unified config：概览组件布局区块读写与其它区块互不干扰
   const afterReset = JSON.parse(await readFile(configFile, 'utf8'))
   assert.equal(afterReset.overviewWidgets, undefined)
   assert.deepEqual(afterReset.settingsNav, { order: ['general', 'dsh-service'], hidden: ['plugins'] })
+  // 并发迁移只能填补空缺，不能覆盖已排入写队列的重置。
+  const marker = { order: [], enabled: {} }
+  const [, migrated] = await Promise.all([
+    host.handler('config-set', { section: 'overviewWidgets', value: marker }),
+    host.handler('config-set', { section: 'overviewWidgets', value: saved.value, onlyIfAbsent: true }),
+  ])
+  assert.deepEqual(migrated.value, marker)
+  assert.deepEqual((await host.handler('config-get', { section: 'overviewWidgets' })).value, marker)
 })
 
 test('unified config：峰谷节假日不再有配置区块（判定层只认构建期内联的生成表）', async (t) => {

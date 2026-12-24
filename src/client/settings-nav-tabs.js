@@ -319,35 +319,36 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
       // 拉取失败本会话内可重试；写后端失败挂 pending，下次拉取成功后重推本地。
       // localStorage 仍是首帧缓存，后端成功拉到时为权威事实源。
       // 值形态通用核心：readLocal/writeLocal 操作整个区块值；hasPayload 判远端是否已存过该区块；
-      // isBlank 判本地是否视同「没配置过」（真值且远端为空时推空=重置，假值即首次迁移）。
-      const createSectionValueSync = ({ section, readLocal, writeLocal, hasPayload, isBlank }) => {
-        const state = { synced: false, pushPending: false }
+      // refreshOnMount 区块区分显式重置和空缓存；迁移只允许填充尚未配置的区块。
+      const createSectionValueSync = ({ section, readLocal, writeLocal, hasPayload, isBlank, refreshOnMount = false }) => {
+        let synced = false
+        let revision = 0
+        let pending = null
+        let writing = null
         const persist = (value) => {
-          rpcCall('config-set', { section, value })
-            .then((res) => { if (!res || res.ok !== true) state.pushPending = true })
-            .catch(() => { state.pushPending = true })
-        }
-        const persistReset = () => {
-          rpcCall('config-set', { section, value: null })
-            .then((res) => { if (!res || res.ok !== true) state.pushPending = true })
-            .catch(() => { state.pushPending = true })
-        }
-        const pushLocal = () => {
-          const value = readLocal()
-          if (isBlank(value)) persistReset()
-          else persist(value)
+          const edit = { value }
+          pending = edit
+          revision++
+          const send = async () => {
+            try {
+              const res = await rpcCall('config-set', { section, value })
+              if (res?.ok === true && pending === edit) pending = null
+            } catch (_) {} // 保留最后一次未确认的编辑，下一次挂载重试。
+          }
+          const task = writing ? writing.then(send) : send()
+          writing = task
+          return task.then(() => { if (writing === task) writing = null })
         }
         const pull = async () => {
+          const ticket = ++revision
           try {
+            if (writing) await writing
+            if (ticket !== revision) return
+            if (pending) return persist(pending.value)
             const res = await rpcCall('config-get', { section })
+            if (ticket !== revision) return
             if (!res || res.ok !== true || res.value === undefined) {
-              state.synced = false
-              return
-            }
-            // 本地写已生效但后端落盘失败时，本地是待提交的新事实；先重推，不能让旧远端覆盖它。
-            if (state.pushPending) {
-              state.pushPending = false
-              pushLocal()
+              synced = false
               return
             }
             const remote = res.value
@@ -356,26 +357,23 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
               return
             }
             // 宿主尚未存入该配置，但当前本地已有历史配置 → 自动初次迁移至后端
-            pushLocal()
+            const local = readLocal()
+            if (!refreshOnMount) return persist(isBlank(local) ? null : local)
+            if (isBlank(local)) return
+            const result = await rpcCall('config-set', { section, value: local, onlyIfAbsent: true })
+            if (ticket === revision && result?.ok && hasPayload(result.value)) writeLocal(result.value)
           } catch (_) {
             // 拉取失败（瞬时网络/宿主重启窗口）：允许同会话内下次打开面板重试。
-            state.synced = false
+            if (ticket === revision) synced = false
           }
         }
         return {
           persist,
-          persistReset,
+          persistReset: () => persist(null),
           ensureSynced: () => {
-            if (state.synced) {
-              // 上次写后端失败：本地已生效的配置重推一次，尽量收窄多端漂移窗口。
-              if (state.pushPending) {
-                state.pushPending = false
-                pushLocal()
-              }
-              return
-            }
-            state.synced = true
-            void pull()
+            if (!refreshOnMount && synced && !pending) return
+            synced = true
+            return pull()
           },
         }
       }

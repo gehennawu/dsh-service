@@ -6396,6 +6396,53 @@
         { id: 'gitActivity', defaultEnabled: false, feature: 'gitActivity' },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
+      // 「全部项目」视图把宿主的 项目×错误 分桶再合并成同类一行（计数相加、多项目时标注项目数）；
+      // 选中具体项目时保持宿主原粒度，「跟随项目筛选」的口径不变。
+      const selectOverviewErrors = (list, usageProject) => {
+        const rows = (list || [])
+          .filter((error) => usageProject === 'all' || error.projectId === usageProject)
+        if (usageProject !== 'all') return rows.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+        const merged = new Map()
+        for (const error of rows) {
+          const count = Math.max(0, Number(error.count) || 0)
+          const row = merged.get(error.key)
+          if (row === undefined) merged.set(error.key, { ...error, count, projectIds: [error.projectId] })
+          else {
+            row.count += count
+            if (!row.projectIds.includes(error.projectId)) row.projectIds.push(error.projectId)
+          }
+        }
+        return [...merged.values()].sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+      }
+      const STORAGE_GROWTH_BANDS = [
+        { maxMiB: 100, tone: 'success' },
+        { maxMiB: 200, tone: 'warning', style: { background: 'rgba(234,179,8,0.18)', color: 'var(--dsh-svc-warning)' } },
+        { maxMiB: 500, tone: 'warning' },
+      ]
+      const storageTrendBadgeStyle = (deltaBytes) => {
+        const deltaMiB = deltaBytes / (1024 * 1024)
+        const band = STORAGE_GROWTH_BANDS.find(({ maxMiB }) => deltaMiB <= maxMiB)
+        return band ? svcBadgeStyle(band.tone, band.style) : svcBadgeStyle('danger')
+      }
+      const DISK_USAGE_SEGMENTS = [
+        { upToPct: 50, color: 'var(--dsh-svc-success)' },
+        { upToPct: 75, color: '#eab308' },
+        { upToPct: 90, color: 'var(--dsh-svc-warning)' },
+        { upToPct: 100, color: 'var(--dsh-svc-danger)' },
+      ]
+      const diskUsageSegments = (used, total) => {
+        if (!(total > 0)) return []
+        const usedPct = (used / total) * 100
+        const segments = []
+        let startPct = 0
+        for (const { upToPct, color } of DISK_USAGE_SEGMENTS) {
+          if (usedPct <= startPct) break
+          const widthPct = Math.round((Math.min(usedPct, upToPct) - startPct) * 100) / 100
+          if (widthPct > 0) segments.push({ upToPct, widthPct, color })
+          startPct = upToPct
+        }
+        return segments
+      }
       const defaultOverviewWidgetLayout = () => ({
         order: OVERVIEW_WIDGET_IDS.slice(),
         enabled: Object.fromEntries(OVERVIEW_WIDGET_DEFS.map((item) => [item.id, item.defaultEnabled])),
@@ -6456,6 +6503,7 @@
       let applyRemoteOverviewWidgetLayout = null
       const overviewWidgetsBackend = createSectionValueSync({
         section: 'overviewWidgets',
+        refreshOnMount: true,
         readLocal: () => readOverviewWidgetLayout(),
         writeLocal: (value) => {
           const normalized = normalizeOverviewWidgetLayout(value)
@@ -6554,6 +6602,7 @@
         const [overviewErrors, setOverviewErrors] = useState({ models: [], tools: [] })
         // 概览组件化卡片布局（显隐 + 顺序，localStorage 持久化）与按需自选组件状态。
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
+        const [overviewLayoutReady, setOverviewLayoutReady] = useState(false)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
         const widgetDrag = useRef(null)
         const [widgetDropId, setWidgetDropId] = useState(null)
@@ -6646,9 +6695,15 @@
           ensureSettingsNavBackendSynced()
           // 概览组件布局：挂载即拉后端（远端权威 → 写本地缓存并更新当前视图；远端为空且
           // 本地有自定义 → 首次迁移）。间接层只在本面板存活期有效。
-          applyRemoteOverviewWidgetLayout = (value) => setOverviewWidgets(value)
-          overviewWidgetsBackend.ensureSynced()
-          return () => { applyRemoteOverviewWidgetLayout = null }
+          const applyLayout = (value) => setOverviewWidgets(value)
+          applyRemoteOverviewWidgetLayout = applyLayout
+          // 缓存只负责首帧展示，待权威布局返回（或失败降级）后才启动自选卡的数据请求。
+          overviewWidgetsBackend.ensureSynced().then(() => {
+            if (applyRemoteOverviewWidgetLayout === applyLayout) setOverviewLayoutReady(true)
+          })
+          return () => {
+            if (applyRemoteOverviewWidgetLayout === applyLayout) applyRemoteOverviewWidgetLayout = null
+          }
         }, [])
 
         // 概览是唯一展示版本与更新状态的面板页；其它页首次打开不查询这两个接口。
@@ -6933,7 +6988,7 @@
         //   ② 页面从后台切回前台：`visibilitychange` → 可见时补一次。
         //   ③ 进入统计页或概览启用用量卡片：首次先读持久缓存立即出画，随后增量折叠到最新；后续切回直接补折叠。
         // 概览未开启用量/走势卡片时完全不触发，保持默认概览零折叠开销。
-        const overviewNeedsUsage = overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true
+        const overviewNeedsUsage = overviewLayoutReady && (overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true)
         const usageConsumerActive = activeTab === 'usage' || (activeTab === 'overview' && overviewNeedsUsage)
         useEffect(() => {
           if (!featureEnabled('modelUsage')) return () => {}
@@ -7133,7 +7188,7 @@
           }
         }
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
+          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
           void reloadOverviewStorage()
           const onVisibilityChange = () => {
             try { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return } catch (_) {}
@@ -7147,7 +7202,7 @@
               document.removeEventListener('visibilitychange', onVisibilityChange)
             }
           }
-        }, [activeTab, overviewWidgets.enabled.storage, features.spaceCleanup])
+        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.storage, features.spaceCleanup])
         // 概览自选「仓库提交活跃度」卡：默认关闭；仅开启并在概览页时读取宿主工作区 Git 提交统计。
         const reloadOverviewGit = async (force = false, targetYear = gitYear, isCurrent = () => true) => {
           const requestId = ++overviewGitRequestRef.current
@@ -7176,7 +7231,7 @@
           }
         }
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
+          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
           let active = true
           const load = (force) => {
             if (active) void reloadOverviewGit(force, gitYear, () => active)
@@ -7197,7 +7252,7 @@
               document.removeEventListener('visibilitychange', onVisibilityChange)
             }
           }
-        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
+        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
           if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) setHoveredGitDay(null)
         }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
@@ -8819,26 +8874,8 @@
         }
 
         const renderOverview = () => {
-          // 「全部项目」视图把宿主的 项目×错误 分桶再合并成同类一行（计数相加、多项目时标注项目数）；
-          // 选中具体项目时保持宿主原粒度，「跟随项目筛选」的口径不变。
-          const selectedErrors = (list) => {
-            const rows = (list || [])
-              .filter((error) => usageProject === 'all' || error.projectId === usageProject)
-            if (usageProject !== 'all') return rows.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
-            const merged = new Map()
-            for (const error of rows) {
-              const count = Math.max(0, Number(error.count) || 0)
-              const row = merged.get(error.key)
-              if (row === undefined) merged.set(error.key, { ...error, count, projectIds: [error.projectId] })
-              else {
-                row.count += count
-                if (!row.projectIds.includes(error.projectId)) row.projectIds.push(error.projectId)
-              }
-            }
-            return [...merged.values()].sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
-          }
-          const modelErrors = selectedErrors(overviewErrors.models)
-          const toolErrors = selectedErrors(overviewErrors.tools)
+          const modelErrors = selectOverviewErrors(overviewErrors.models, usageProject)
+          const toolErrors = selectOverviewErrors(overviewErrors.tools, usageProject)
           const modelErrorHits = modelErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
           const toolErrorHits = toolErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
           const totalErrorHits = modelErrorHits + toolErrorHits
@@ -9303,8 +9340,7 @@
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
             : translate(`overview.status.${statusLevel}`, { count: statusItems.length })
-          // 仅有普通提示时，左侧摘要已包含总数，无需再显示整条蓝色占比和重复计数。
-          const statusMeter = statusLevel === 'info' ? null : statusItems.length === 0
+          const statusMeter = statusItems.length === 0
             ? React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                 React.createElement('div', { 'aria-hidden': 'true', style: { width: '56px', height: '6px', ...fullRound('999px'), background: 'var(--dsh-svc-success)' } }),
                 React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.status.healthy')))
@@ -9453,7 +9489,7 @@
           const usageTrendSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usageTrend !== true) ? null : (() => {
             const snap = usage
             // 总量趋势强调色：主题自适应中灰（label-secondary），素净、不与蓝/橙/青堆叠柱抢视觉
-            // （用户点名灰色）；token 随明暗主题翻转，深色主题下不会过暗。
+            // token 随明暗主题翻转，深色主题下不会过暗。
             const trendAccent = 'var(--dsw-alias-label-secondary, #6b7280)'
             const todayDate = new Date()
             todayDate.setHours(0, 0, 0, 0)
@@ -9592,16 +9628,6 @@
             pushTrendPoint(latest?.scannedAt, system?.bytes)
             const trendPoints = Array.from(trendByTime.values()).sort((a, b) => a.ts - b.ts).slice(-28)
             const hasTrend = trendPoints.length >= 2
-            // 增幅徽章按增长量分档着色（用户点名 0~100MB / 100~200MB / 200~500MB / >500MB 四档）：
-            // 释放（负增长）与 ≤100MB 视作健康绿，随增量升温到黄/橙/红；持平仍为中性灰。
-            const storageTrendBadgeStyle = (delta) => {
-              if (delta <= 0) return svcBadgeStyle('success')
-              const deltaMb = delta / (1024 * 1024)
-              if (deltaMb <= 100) return svcBadgeStyle('success')
-              if (deltaMb <= 200) return svcBadgeStyle('warning', { background: 'rgba(234,179,8,0.18)', color: 'var(--dsh-svc-warning)' })
-              if (deltaMb <= 500) return svcBadgeStyle('warning')
-              return svcBadgeStyle('danger')
-            }
             const trendBlock = (() => {
               let deltaBadge = null
               if (hasTrend) {
@@ -9718,23 +9744,8 @@
                       showMid ? React.createElement('span', { style: axisTickStyle }, midLabel) : null,
                       React.createElement('span', { style: Object.assign({}, axisTickStyle, { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 }) }, endAxis)))))
             })()
-            // 磁盘水位条按比例段着色（用户点名）：0–50% 绿、50–75% 黄、75–90% 橙、≥90% 红——
-            // 已用部分按跨段拆成多段连续显示，任一刻度都能从颜色读出水位；预留段（紫）原样跟在已用段后。
-            const DISK_USAGE_SEGMENTS = [
-              { upTo: 50, color: 'var(--dsh-svc-success)' },
-              { upTo: 75, color: '#eab308' },
-              { upTo: 90, color: 'var(--dsh-svc-warning)' },
-              { upTo: 100, color: 'var(--dsh-svc-danger)' },
-            ]
-            const diskUsedPctWidth = Math.min(100, (diskUsed / diskTotal) * 100)
-            const diskUsedSegments = []
-            let diskSegStart = 0
-            for (const seg of DISK_USAGE_SEGMENTS) {
-              if (diskUsedPctWidth <= diskSegStart) break
-              const segWidth = Math.min(diskUsedPctWidth, seg.upTo) - diskSegStart
-              if (segWidth > 0.01) diskUsedSegments.push(React.createElement('div', { key: seg.upTo, style: { height: '100%', width: `${Math.round(segWidth * 100) / 100}%`, background: seg.color } }))
-              diskSegStart = seg.upTo
-            }
+            const diskUsedSegments = diskUsageSegments(diskUsed, diskTotal).map(({ upToPct, widthPct, color }) =>
+              React.createElement('div', { key: upToPct, style: { height: '100%', width: `${widthPct}%`, background: color } }))
             return React.createElement('div', { key: 'overview-storage-card', 'data-testid': 'overview-storage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.storage')),
@@ -9932,7 +9943,7 @@
                                       style: { fontSize: '9.5px', lineHeight: '14px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' },
                                     }, col.monthLabel))),
                                   React.createElement('div', { 'aria-hidden': 'true', className: 'dshsvc-git-weekdays' },
-                                    // 隔行写字（周一/三/五/日），与用量打卡图的标签口径一致；周日为用户点名补充。
+                                    // 隔行写字（周一/三/五/日），与用量打卡图的标签口径一致。
                                     weekdays.map((label, row) => React.createElement('span', { key: row }, row % 2 === 0 ? label : ''))),
                                   React.createElement('div', { 'data-testid': 'overview-git-heatmap', role: 'img', 'aria-label': translate('overview.git.gridLabel', { start: startKey, end: endKey }), className: 'dshsvc-git-grid', style: colTrack },
                                     columns.map((col) => React.createElement('div', { key: col.key, className: 'dshsvc-git-col' },
@@ -9958,7 +9969,7 @@
                                           },
                                         })
                                       })))))),
-                              // 口径描述随图例一起靠右（用户点名「往右移」），图例仍锚最右缘。
+                              // 口径描述随图例一起靠右，图例仍锚最右缘。
                               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } },
                                 React.createElement('span', null, translate('overview.git.scopeHint')),
                                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
@@ -10077,7 +10088,8 @@
             const defaults = defaultOverviewWidgetLayout()
             setOverviewWidgets(defaults)
             resetOverviewWidgetLayoutStorage()
-            overviewWidgetsBackend.persistReset()
+            // 空名单按当前默认值归一化；保留区块，防止其他设备把旧缓存重新迁移回来。
+            overviewWidgetsBackend.persist({ order: [], enabled: {} })
           }
 
           const overviewCustomizePanel = !overviewCustomizeOpen ? null : React.createElement('div', {
