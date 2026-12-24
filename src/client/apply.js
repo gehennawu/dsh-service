@@ -8924,6 +8924,8 @@
           // 静态环境信息（平台、Node 版本）收成顶部紧凑标签行；动态运行数据以 2×2 图形卡呈现：
           // 内存 RSS（30s 轮询趋势折线） / 会话态势（活跃占持久化比例条） / 实时负载（代理+任务分段条） / 运行时间（24h 稳定刻度条）。
           const renderRuntimeCards = () => {
+            const chartColor = '#329e88'
+            const jobColor = '#f3a83b'
             const rssNum = Number(health.rssBytes)
             const rssValid = Number.isFinite(rssNum) && rssNum >= 0
             const rssPoints = overviewRssHistory.slice()
@@ -8944,7 +8946,7 @@
                 return React.createElement('div', null,
                   React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
                     React.createElement('line', { x1: padX, y1: H / 2, x2: W - padX, y2: H / 2, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 1.2, strokeDasharray: '3 3' }),
-                    rssValid ? React.createElement('circle', { cx: W - padX - 2, cy: H / 2, r: 3.2, fill: '#4f8cff' }) : null),
+                    rssValid ? React.createElement('circle', { cx: W - padX - 2, cy: H / 2, r: 3.2, fill: chartColor }) : null),
                   React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling')))
               }
               const values = rssPoints.map((entry) => entry.bytes)
@@ -8959,9 +8961,9 @@
               const lastY = yAt(values[values.length - 1])
               return React.createElement('div', null,
                 React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
-                  React.createElement('path', { d: areaPath, fill: '#4f8cff', fillOpacity: 0.14 }),
-                  React.createElement('path', { d: linePath, fill: 'none', stroke: '#4f8cff', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-                  React.createElement('circle', { cx: lastX, cy: lastY, r: 3, fill: '#4f8cff' })),
+                  React.createElement('path', { d: areaPath, fill: chartColor, fillOpacity: 0.11 }),
+                  React.createElement('path', { d: linePath, fill: 'none', stroke: chartColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+                  React.createElement('circle', { cx: lastX, cy: lastY, r: 3, fill: chartColor })),
                 React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', ...statSubStyle } },
                   React.createElement('span', null, `${formatBytes(minBytes)} – ${formatBytes(maxBytes)}`),
                   React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length }))))
@@ -9008,22 +9010,22 @@
                     React.createElement('span', { style: statValueStyle }, String(liveCount)),
                     React.createElement('span', { style: statSubStyle }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
                   React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                    React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: '#22a884', ...fullRound('999px'), transition: 'width 200ms ease' } })),
+                    React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: chartColor, ...fullRound('999px'), transition: 'width 200ms ease' } })),
                   React.createElement('div', { style: statSubStyle }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionSharePct }) : translate('overview.sessions.liveOnly'))),
                 React.createElement('div', { 'data-testid': 'overview-card-load', style: overviewStatCard },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
                     React.createElement('span', { style: statLabelStyle }, translate('overview.load.title')),
-                    React.createElement('span', { style: svcBadgeStyle(activeTotal > 0 ? 'info' : 'neutral') }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
+                    React.createElement('span', { style: svcBadgeStyle(activeTotal > 0 ? 'success' : 'neutral') }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
                   React.createElement('div', { style: statValueStyle }, String(activeTotal)),
                   React.createElement('div', { 'data-testid': 'overview-load-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: activeAgents > 0 && activeJobs > 0 ? '2px' : 0 } },
-                    activeAgents > 0 ? React.createElement('div', { style: { height: '100%', width: agentPct + '%', background: '#4f8cff' } }) : null,
-                    activeJobs > 0 ? React.createElement('div', { style: { height: '100%', width: jobPct + '%', background: '#f3a83b' } }) : null),
+                    activeAgents > 0 ? React.createElement('div', { style: { height: '100%', width: agentPct + '%', background: chartColor } }) : null,
+                    activeJobs > 0 ? React.createElement('div', { style: { height: '100%', width: jobPct + '%', background: jobColor } }) : null),
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', ...statSubStyle } },
                     React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
-                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#4f8cff' } }),
+                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: chartColor } }),
                       `${translate('health.activeAgents')} ${activeAgents}`),
                     React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
-                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: '#f3a83b' } }),
+                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: jobColor } }),
                       `${translate('health.activeJobs')} ${activeJobs}`))),
                 React.createElement('div', { 'data-testid': 'overview-card-uptime', style: overviewStatCard },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
@@ -9031,7 +9033,7 @@
                     uptimeDays >= 1 ? React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.uptime.days', { days: uptimeDays })) : null),
                   React.createElement('div', { style: statValueStyle }, uptimeValid ? formatUptime(uptimeSec) : '—'),
                   React.createElement('div', { 'data-testid': 'overview-uptime-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                    React.createElement('div', { style: { height: '100%', width: uptimeFillPct + '%', background: '#22a884', ...fullRound('999px') } })),
+                    React.createElement('div', { style: { height: '100%', width: uptimeFillPct + '%', background: chartColor, ...fullRound('999px') } })),
                   React.createElement('div', { style: statSubStyle }, translate('overview.uptime.since', { time: startedText })))))
           }
 
@@ -9331,32 +9333,15 @@
               },
             }, translate('overview.review', { page: translate(primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]) }))
           }
-          const errorLevelCount = statusItems.filter((item) => item.level === 'error').length
-          const warnLevelCount = statusItems.filter((item) => item.level === 'warning').length
-          const infoLevelCount = statusItems.filter((item) => item.level === 'info').length
-          const statusLevel = errorLevelCount > 0 ? 'error'
-            : warnLevelCount > 0 ? 'warning'
-              : infoLevelCount > 0 ? 'info' : 'normal'
+          const statusLevel = statusItems.some((item) => item.level === 'error') ? 'error'
+            : statusItems.some((item) => item.level === 'warning') ? 'warning'
+              : statusItems.length ? 'info' : 'normal'
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
             : translate(`overview.status.${statusLevel}`, { count: statusItems.length })
-          const statusMeter = statusItems.length === 0
-            ? React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
-                React.createElement('div', { 'aria-hidden': 'true', style: { width: '56px', height: '6px', ...fullRound('999px'), background: 'var(--dsh-svc-success)' } }),
-                React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.status.healthy')))
-            : React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flexShrink: 0 } },
-                React.createElement('div', { 'aria-hidden': 'true', style: { width: '64px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '1px' } },
-                  errorLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(errorLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-danger)' } }) : null,
-                  warnLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(warnLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-warning)' } }) : null,
-                  infoLevelCount > 0 ? React.createElement('div', { style: { height: '100%', width: `${(infoLevelCount / statusItems.length) * 100}%`, background: 'var(--dsh-svc-info)' } }) : null),
-                errorLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('danger') }, translate('overview.status.countError', { count: errorLevelCount })) : null,
-                warnLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('warning') }, translate('overview.status.countWarning', { count: warnLevelCount })) : null,
-                infoLevelCount > 0 ? React.createElement('span', { style: svcBadgeStyle('info') }, translate('overview.status.countInfo', { count: infoLevelCount })) : null)
-          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: statusItems.length === 0 ? '12px' : 0 }) },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 } },
-              React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
-              React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText)),
-            statusMeter)
+          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: statusItems.length === 0 ? '12px' : 0 }) },
+            React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
+            React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText))
           const overviewActionablesBlock = statusItems.length === 0
             ? null
             : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, displaySurface, { marginTop: '10px', marginBottom: '12px', padding: '4px 10px' }) },
@@ -9612,6 +9597,7 @@
             const diskUsedPct = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 100) : null
             const scannedLabel = latest?.scannedAt ? `${formatShortDate(latest.scannedAt)} ${formatClockTime(latest.scannedAt)}` : null
             // 近 7 天占用变化趋势：合并 history 与 latest 并按 scannedAt 去重，仅取近 7 天快照、按时间升序排列。
+            const chartColor = '#22c55e'
             const trendCutoff = Date.now() - 7 * 86400000
             const trendByTime = new Map()
             const pushTrendPoint = (scannedAt, rawBytes) => {
@@ -9656,7 +9642,7 @@
                       ? React.createElement('span', {
                           'aria-hidden': 'true',
                           title: `${formatShortDate(only.ts)} ${formatClockTime(only.ts)}: ${formatSize(only.bytes)}`,
-                          style: { position: 'absolute', right: '6px', width: '8px', height: '8px', ...fullRound('50%'), background: '#518ded', boxShadow: '0 0 0 3px rgba(81,141,237,0.18), 0 0 0 1.5px var(--dsh-svc-raised-bg)' },
+                          style: { position: 'absolute', right: '6px', width: '8px', height: '8px', ...fullRound('50%'), background: chartColor, boxShadow: `0 0 0 3px ${chartColor}33, 0 0 0 1.5px var(--dsh-svc-raised-bg)` },
                         })
                       : null),
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', ...statSubStyle } },
@@ -9708,10 +9694,10 @@
                         React.createElement('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' } },
                           React.createElement('defs', null,
                             React.createElement('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' },
-                              React.createElement('stop', { offset: '0%', stopColor: '#518ded', stopOpacity: 0.24 }),
-                              React.createElement('stop', { offset: '100%', stopColor: '#518ded', stopOpacity: 0.02 }))),
+                              React.createElement('stop', { offset: '0%', stopColor: chartColor, stopOpacity: 0.24 }),
+                              React.createElement('stop', { offset: '100%', stopColor: chartColor, stopOpacity: 0.02 }))),
                           React.createElement('path', { d: areaPath, fill: `url(#${gradId})` }),
-                          React.createElement('path', { 'data-testid': 'overview-storage-trend-line', d: linePath, fill: 'none', stroke: '#518ded', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' })),
+                          React.createElement('path', { 'data-testid': 'overview-storage-trend-line', d: linePath, fill: 'none', stroke: chartColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' })),
                         coords.map((c, idx) => {
                           const isLast = idx === coords.length - 1
                           const size = isLast ? 8 : 6
@@ -9732,9 +9718,9 @@
                                 height: `${size}px`,
                                 transform: 'translate(-50%, -50%)',
                                 ...fullRound('50%'),
-                                background: '#518ded',
+                                background: chartColor,
                                 boxShadow: isLast
-                                  ? '0 0 0 3px rgba(81,141,237,0.20), 0 0 0 1.5px var(--dsh-svc-raised-bg)'
+                                  ? `0 0 0 3px ${chartColor}33, 0 0 0 1.5px var(--dsh-svc-raised-bg)`
                                   : '0 0 0 2px var(--dsh-svc-raised-bg)',
                               },
                             }))

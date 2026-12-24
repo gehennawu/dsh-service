@@ -22231,9 +22231,10 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   await renderer.load()
   await renderer.flush()
 
-  // 状态总览健康态：带绿色健康条与「良好」徽标，无 actionables。
+  // 健康态仅保留状态摘要。
   assert.equal(renderer.hasTest('overview-actionables'), false)
-  assert.match(nodeText(renderer.findByTestId('overview-status-meter')), /良好/)
+  assert.equal(nodeText(renderer.findByTestId('overview-status')), '所有系统运行正常')
+  assert.equal(renderer.hasTest('overview-status-meter'), false)
 
   // 静态环境标签行 + 4 张动态运行指标卡。
   assert.match(nodeText(renderer.findByTestId('overview-env-platform')), /Linux · x64/)
@@ -22412,7 +22413,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
   assert.match(nodeText(renderer.findByTestId('overview-status')), /^有 \d+ 条提示/)
-  assert.match(nodeText(renderer.findByTestId('overview-status-meter')), /提示 \d+/)
+  assert.equal(renderer.hasTest('overview-status-meter'), false)
   assert.match(nodeText(renderer.findByTestId('overview-actionables')), /检测到新版本可用/)
 
   // 打开自定义面板，逐一开启 4 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
@@ -22482,7 +22483,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
   assert.equal(renderer.hasTest('overview-storage-disk-bar'), true)
   assert.equal(renderer.hasTest('overview-storage-trend'), true)
-  assert.equal(renderer.hasTest('overview-storage-trend-line'), true)
+  assert.equal(renderer.findByTestId('overview-storage-trend-line').props.stroke, '#22c55e')
   assert.match(nodeText(renderer.findByTestId('overview-storage-trend')), /近 7 天占用变化.*3 次扫描.*\+124 MB \(\+13\.8%\)/)
   // 磁盘水位条按比例段着色：夹具 100GB 已用 60% → 绿(0–50) + 黄(50–60) 两段，预留段(紫 2%)随后。
   const diskBarDiv = renderer.findByTestId('overview-storage-disk-bar').children.find((child) => child?.props?.['aria-hidden'] === 'true')
@@ -22787,7 +22788,7 @@ test('overview git activity keeps the newest year response and ignores stale or 
   renderer.disposeFactory()
 })
 
-test('overview hides backup snapshot card when backupMaintenance is disabled and surfaces multi-level status meter', async () => {
+test('overview hides backup snapshot card when backupMaintenance is disabled and summarizes mixed alerts by highest severity', async () => {
   const nodeText = (node) => {
     if (node === null || node === undefined || typeof node === 'boolean') return ''
     if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -22812,10 +22813,8 @@ test('overview hides backup snapshot card when backupMaintenance is disabled and
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'disabled backupMaintenance hides backup widget from customizer')
-  const meterText = nodeText(renderer.findByTestId('overview-status-meter'))
-  assert.match(meterText, /错误 1/)
-  assert.match(meterText, /警告 1/)
-  assert.match(meterText, /提示 1/)
+  assert.equal(nodeText(renderer.findByTestId('overview-status')), '有 3 项需要处理')
+  assert.equal(renderer.hasTest('overview-status-meter'), false)
   renderer.disposeFactory()
 })
 
