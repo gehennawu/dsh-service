@@ -21988,7 +21988,7 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.equal(calls.includes('backup-create'), false, 'overview must never create a backup')
   assert.equal(calls.includes('cleanup-history'), false, 'overview must not fire unrequested space-cleanup RPCs')
   assert.equal(calls.includes('usage'), false, 'overview must stay on lightweight usage-errors when usage widget is off')
-  assert.equal(calls.includes('quota'), false, 'overview must not fire quota RPC when quota widget is off')
+  assert.equal(calls.includes('quota'), false, 'overview must not fire quota RPCs')
 
   // 恢复默认清理持久化，避免影响同进程其它用例（面板仍处于展开态，直接点恢复默认）。
   await renderer.findByTestId('overview-customize-reset').props.onClick()
@@ -22040,20 +22040,6 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
               ],
             },
           },
-        },
-      }
-    }
-    if (endpoint === 'quota-refresh') return { ok: true, value: {} }
-    if (endpoint === 'quota') {
-      return {
-        ok: true,
-        value: {
-          serverTime: Date.now(),
-          providers: [
-            { provider: 'zai-cn', displayName: '智谱', adapted: true, refreshing: false, windows: [{ id: 'rolling', percent: 0 }, { id: 'weekly', percent: 35 }] },
-            { provider: 'deepseek-api', displayName: 'DeepSeek', adapted: true, refreshing: false, windows: [{ id: 'balance', percent: null, text: '¥88.50' }] },
-            { provider: 'claude-pro', displayName: 'Claude', adapted: true, refreshing: false, windows: [{ id: 'rolling', percent: 80, remaining: true }] },
-          ],
         },
       }
     }
@@ -22130,7 +22116,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.flush()
 
   // 默认态：所有自选卡均关闭且不发对应 RPC；可点击的「有新版本」无边框。
-  for (const testId of ['overview-backup-card', 'overview-usage-card', 'overview-usage-trend-card', 'overview-quota-card', 'overview-storage-card', 'overview-subagent-card', 'overview-diagnostics-card', 'overview-git-card']) {
+  for (const testId of ['overview-backup-card', 'overview-usage-card', 'overview-usage-trend-card', 'overview-storage-card', 'overview-subagent-card', 'overview-diagnostics-card', 'overview-git-card']) {
     assert.equal(renderer.hasTest(testId), false, `${testId} should be hidden by default`)
   }
   for (const ep of ['usage', 'usage-refresh', 'quota', 'cleanup-history', 'skills-list', 'subagent-route', 'diagnostics', 'git-activity']) {
@@ -22139,13 +22125,13 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
 
-  // 打开自定义面板，逐一开启 6 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
+  // 打开自定义面板，逐一开启 5 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-widget-item-skills'), false, 'skills overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
-  for (const id of ['usage', 'usageTrend', 'quota', 'storage', 'subagent', 'gitActivity']) {
+  for (const id of ['usage', 'usageTrend', 'storage', 'subagent', 'gitActivity']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.findByTestId('overview-widget-up-version').props.onClick({ stopPropagation() {} })
@@ -22154,11 +22140,6 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(calls.includes('usage'), true, 'opt-in usage widgets paint cached usage immediately')
   assert.equal(calls.includes('usage-refresh'), true, 'opt-in usage widgets automatically sync fresh usage on overview')
   assert.equal(calls.includes('cleanup-scan'), false, 'opt-in storage widget never triggers disk scan')
-
-  // 手动刷新按钮：点击额度卡「刷新」会触发各渠道 quota-refresh 并重拉快照。
-  await renderer.findByTestId('overview-refresh-quota').props.onClick()
-  await renderer.flush()
-  assert.equal(calls.includes('quota-refresh'), true, 'quota card manual refresh triggers quota-refresh')
 
   // 今日模型用量卡聚焦今日：Token 构成条 + 缓存命中率 + 今日模型占比排行（不含 7 天柱图）。
   const todayUsageText = nodeText(renderer.findByTestId('overview-usage-card'))
@@ -22175,13 +22156,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
   assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
 
-  // 渠道额度、空间占用、子代理路由 3 张卡全部渲染正确：
-  // 额度卡多窗口取最紧约束（35% 而非 0%）、percent:null 的余额窗口显示 ¥88.50 而非 0%、remaining 口径标「剩余」。
-  const quotaCardText = nodeText(renderer.findByTestId('overview-quota-card'))
-  assert.match(quotaCardText, /渠道额度.*智谱.*已用 35%/)
-  assert.match(quotaCardText, /DeepSeek.*¥88\.50/)
-  assert.doesNotMatch(nodeText(renderer.findByTestId('overview-quota-item-deepseek-api')), /0%/)
-  assert.match(quotaCardText, /Claude.*剩余 80%/)
+  // 空间占用、子代理路由 2 张卡全部渲染正确：
   assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
   assert.equal(renderer.hasTest('overview-storage-disk-bar'), true)
   assert.equal(renderer.hasTest('overview-storage-trend'), true)
@@ -22227,7 +22202,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.ok(reorderedText.indexOf('版本信息') < reorderedText.indexOf('进程与运行环境'), 'reordered version card precedes runtime card')
 
   // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
-  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'quota', 'storage', 'subagent', 'gitActivity']) {
+  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'subagent', 'gitActivity']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.flush()
@@ -22242,7 +22217,6 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-storage-card'), false)
   assert.equal(renderer.hasTest('overview-subagent-card'), false)
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
-  assert.equal(renderer.hasTest('overview-quota-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
 
   renderer.disposeFactory()

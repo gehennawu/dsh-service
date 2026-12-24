@@ -6367,7 +6367,7 @@
       const OVERVIEW_RSS_HISTORY_MAX = 30
       const overviewRssHistory = []
       ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
-      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/额度/空间/子代理/仓库提交默认关）与 localStorage 持久化。
+      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/子代理/仓库提交默认关）与 localStorage 持久化。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
       const OVERVIEW_WIDGET_DEFS = [
         { id: 'status', defaultEnabled: true, feature: null },
@@ -6376,7 +6376,6 @@
         { id: 'errors', defaultEnabled: true, feature: 'modelUsage' },
         { id: 'usage', defaultEnabled: false, feature: 'modelUsage' },
         { id: 'usageTrend', defaultEnabled: false, feature: 'modelUsage' },
-        { id: 'quota', defaultEnabled: false, feature: 'quotaLookup' },
         { id: 'storage', defaultEnabled: false, feature: 'spaceCleanup' },
         { id: 'subagent', defaultEnabled: false, feature: 'subagentRoute' },
         { id: 'gitActivity', defaultEnabled: false, feature: null },
@@ -6518,9 +6517,6 @@
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
         const [overviewDragIndex, setOverviewDragIndex] = useState(null)
-        const [overviewQuota, setOverviewQuota] = useState(() => quotaStore.getSnapshot())
-        const [overviewQuotaReady, setOverviewQuotaReady] = useState(() => Array.isArray(quotaStore.getSnapshot()?.providers) && quotaStore.getSnapshot().providers.length > 0)
-        const [overviewQuotaBusy, setOverviewQuotaBusy] = useState(false)
         const [overviewStorage, setOverviewStorage] = useState(null)
         const [overviewStorageReady, setOverviewStorageReady] = useState(false)
         const [overviewStorageBusy, setOverviewStorageBusy] = useState(false)
@@ -7067,54 +7063,6 @@
           if (activeTab !== 'usage' || features.modelProviderIcons === false) return undefined
           return quotaStore.subscribe(() => setUsageIconTick((n) => n + 1))
         }, [activeTab, features.modelProviderIcons])
-        // 概览自选「渠道额度」卡：默认关闭；开启并位于概览时挂入共享 quotaLoop（进页自动拉取 + 刷新中自动补拉落定 + 回到前台补拉）。
-        useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.quota !== true || !featureEnabled('quotaLookup')) return () => {}
-          let active = true
-          const sync = () => {
-            if (!active) return
-            const snap = quotaStore.getSnapshot()
-            setOverviewQuota(snap)
-            if (Array.isArray(snap?.providers)) setOverviewQuotaReady(true)
-          }
-          sync()
-          const unsubscribe = quotaStore.subscribe(sync)
-          acquireQuotaLoop({ all: true })
-          const onVisibilityChange = () => {
-            if (!active) return
-            try {
-              if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-            } catch (_) {}
-            void fetchQuotaSnapshot({ scope: 'all' })
-          }
-          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-            document.addEventListener('visibilitychange', onVisibilityChange)
-          }
-          return () => {
-            active = false
-            unsubscribe()
-            releaseQuotaLoop({ all: true })
-            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-              document.removeEventListener('visibilitychange', onVisibilityChange)
-            }
-          }
-        }, [activeTab, overviewWidgets.enabled.quota, features.quotaLookup])
-        const refreshOverviewQuota = async () => {
-          if (overviewQuotaBusy || !featureEnabled('quotaLookup')) return
-          setOverviewQuotaBusy(true)
-          try {
-            const providers = Array.isArray(overviewQuota?.providers) ? overviewQuota.providers : []
-            const hiddenSet = new Set(readQuotaCardHidden())
-            const targets = providers.filter((item) => item && item.adapted === true && item.enabled !== false && !hiddenSet.has(item.provider))
-            if (targets.length > 0) {
-              await Promise.allSettled(targets.map((item) => rpcCall('quota-refresh', { provider: item.provider })))
-            }
-            await fetchQuotaSnapshot({ scope: 'all' })
-          } catch (_) {
-          } finally {
-            setOverviewQuotaBusy(false)
-          }
-        }
         // 概览自选「空间占用概览」卡：默认关闭；仅读已保存的扫描历史（cleanup-history），绝不触发磁盘扫描。
         const reloadOverviewStorage = async () => {
           if (!featureEnabled('spaceCleanup')) return
@@ -9548,82 +9496,7 @@
                             : null))))
           })()
 
-          // ── 可选概览组件：渠道额度摘要（默认关，开启后挂入共享 quotaLoop 自动刷新与落定补拉）──
-          const quotaSummaryBlock = (features.quotaLookup === false || overviewWidgets.enabled.quota !== true) ? null : (() => {
-            const providers = Array.isArray(overviewQuota?.providers) ? overviewQuota.providers : []
-            const hiddenSet = new Set(readQuotaCardHidden())
-            const adapted = applyQuotaCardOrder(providers.filter((item) => item && item.adapted === true && !hiddenSet.has(item.provider)), readQuotaCardOrder())
-            const anyRefreshing = overviewQuotaBusy || adapted.some((item) => item.refreshing === true)
-            return React.createElement('div', { key: 'overview-quota-card', 'data-testid': 'overview-quota-card', style: card },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
-                React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.quota')),
-                overviewCardActions('overview-refresh-quota', anyRefreshing, () => { void refreshOverviewQuota() }, 'overview-goto-quota', () => { if (canLeaveModelConfig()) setActiveTab('quota') })),
-              React.createElement('div', { style: displaySurface },
-                !overviewQuotaReady
-                  ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
-                  : adapted.length === 0
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.quota.empty'))
-                    : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '8px' } },
-                        adapted.map((item) => {
-                          const windows = Array.isArray(item.windows) ? item.windows : []
-                          // 严格按数值型 percent 判定百分比窗口（绝不把 null/空串经 Number() 误算成 0%），
-                          // 与官方圆环口径一致：多窗口时取最紧约束（压力最高），无百分比窗口时走余额油表或文本/多段窗口。
-                          const percentWindows = windows.filter((win) => win && typeof win.text !== 'string' && quotaWindowPartsText(win, translate) === null && typeof win.percent === 'number' && Number.isFinite(win.percent))
-                          const pressureOf = (win) => (win.remaining === true ? 100 - win.percent : win.percent)
-                          const tightest = percentWindows.length > 0
-                            ? percentWindows.reduce((best, current) => (pressureOf(current) > pressureOf(best) ? current : best), percentWindows[0])
-                            : null
-                          const balanceInfo = tightest === null ? quotaExtractBalance(windows) : null
-                          const gaugeState = balanceInfo !== null
-                            ? computeBalanceGaugeState(balanceInfo.amount, resolveBalanceBaseline(item.provider, balanceInfo.amount, balanceInfo.currency), balanceInfo.currency)
-                            : null
-                          const firstTextWin = tightest === null ? windows.find((win) => win && ((typeof win.text === 'string' && win.text.trim() !== '') || quotaWindowPartsText(win, translate) !== null)) : null
-                          const firstTextVal = firstTextWin
-                            ? (typeof firstTextWin.text === 'string' && firstTextWin.text.trim() !== '' ? firstTextWin.text.trim() : quotaWindowPartsText(firstTextWin, translate))
-                            : null
-                          const errCode = typeof item.errorCode === 'string' && item.errorCode !== '' ? item.errorCode.split(':')[0] : null
-                          let valueText = '—'
-                          let subLabel = null
-                          let barPct = null
-                          let barColor = 'var(--dsw-alias-border-l1)'
-                          if (tightest !== null) {
-                            const pct = Math.max(0, Math.min(100, Math.round(tightest.percent)))
-                            const isRemaining = tightest.remaining === true
-                            barPct = pct
-                            barColor = (isRemaining ? pct <= 20 : pct >= 80) ? 'var(--dsh-svc-danger)'
-                              : (isRemaining ? pct <= 40 : pct >= 60) ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-success)'
-                            valueText = `${translate(isRemaining ? 'quota.panel.remaining' : 'quota.panel.used')} ${pct}%`
-                            subLabel = quotaWindowDisplayLabel(tightest, translate)
-                          } else if (balanceInfo !== null && gaugeState !== null) {
-                            valueText = firstTextVal || `${balanceInfo.currency === 'CNY' ? '¥' : '$'}${balanceInfo.amount.toFixed(2)}`
-                            barPct = Math.max(0, Math.min(100, Math.round(gaugeState.ratio)))
-                            barColor = gaugeState.color
-                            subLabel = firstTextWin ? quotaWindowDisplayLabel(firstTextWin, translate) : null
-                          } else if (firstTextVal !== null) {
-                            valueText = firstTextVal
-                            subLabel = quotaWindowDisplayLabel(firstTextWin, translate)
-                          } else if (errCode !== null) {
-                            valueText = quotaErrorMessage(errCode, translate)
-                          } else if (item.refreshing) {
-                            valueText = translate('version.loading')
-                          }
-                          return React.createElement('div', { key: item.provider, 'data-testid': `overview-quota-item-${item.provider}`, style: overviewStatCard },
-                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
-                              React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' } },
-                                features.modelProviderIcons === false ? null : modelIconNode(item.provider, 13, { flexShrink: 0 }),
-                                item.displayName || item.provider),
-                              React.createElement('span', { style: { fontSize: '12px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', flexShrink: 0, color: errCode !== null && tightest === null && firstTextVal === null ? 'var(--dsh-svc-warning)' : 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, valueText)),
-                            barPct !== null
-                              ? React.createElement('div', { 'aria-hidden': 'true', style: { height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                                  React.createElement('div', { style: { height: '100%', width: barPct + '%', background: barColor, ...fullRound('999px') } }))
-                              : null,
-                            subLabel
-                              ? React.createElement('div', { style: Object.assign({}, statSubStyle, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }), title: subLabel }, subLabel)
-                              : null)
-                        }))))
-          })()
-
-          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──
+          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──
           const storageSummaryBlock = (features.spaceCleanup === false || overviewWidgets.enabled.storage !== true) ? null : (() => {
             const latest = overviewStorage?.latest || null
             const system = latest?.system || null
@@ -10241,7 +10114,6 @@
             errors: modelErrors.length > 0 || toolErrors.length > 0 ? overviewErrorsBlock : null,
             usage: usageSummaryBlock,
             usageTrend: usageTrendSummaryBlock,
-            quota: quotaSummaryBlock,
             storage: storageSummaryBlock,
             subagent: subagentSummaryBlock,
             gitActivity: gitActivitySummaryBlock,
