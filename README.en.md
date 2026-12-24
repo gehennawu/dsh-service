@@ -63,7 +63,7 @@ The Overview uses a customizable widget dashboard, defaulting to: **Status summa
 - **Process and runtime**: platform and Node version sit in a compact environment strip above four visual cards — RSS memory (client-side 30s polling sparkline with delta badge, keeping up to 30 in-memory samples with zero disk usage), session status (live vs. persisted share bar with jump link), live load (active agents vs. background jobs segmented bar), and uptime (24-hour stability bar and start timestamp).
 - **Versions**: icon tiles, borderless monospace version chips, borderless inline changelog toggles, borderless glowing status dot indicators, and an accented inline release-notes panel for both `dsh-service` and `DSH`.
 - **Optional summary widgets (4 available, off by default)**: enable **Today’s model usage** (today's tokens, calls, cache hit rate, input/output/cache composition bar, and top 4 models today), **7-day usage trend** (7-day total, daily average, peak day, and 3-color stacked bar + trend line combo chart), **Storage overview** (data size, eligible cleanup, disk usage bar, and 7-day size trend), or **Git commit activity** (GitHub-style daily commit heatmap and per-repo breakdown across all authors and local branches, deduplicated by commit, excluding remote-tracking branches and tags, with click-to-filter repo rows) from **Customize cards**; each respects its feature toggle.
-- **Recent errors**: when 48-hour errors exist, shows a model vs. tool comparison bar and per-item proportional bars inside the collapsible lists.
+- **Recent errors**: when 48-hour errors exist, shows a model vs. tool comparison bar and per-item proportional bars inside the collapsible lists. In the "all projects" view, identical `tool · code` entries (models: provider/model · code · status) merge into one row with summed counts and an "N projects" note; selecting a single project restores per-project rows.
 
 ### Maintenance and Configuration pages
 
@@ -116,7 +116,7 @@ The cards below the bar chart follow the project filter. The daily average divid
 - Per-model breakdowns switch between Today, Last 7 days and All time.
 - A **daily usage heatmap** covers up to 20 weeks, with a weekday × hour view; both follow the project filter.
 - **Indexed history is permanent**: deleting sessions or projects never subtracts usage. Deleted projects leave the filter but remain in overall totals.
-- View model / tool errors from the last 48 hours; omitted when empty.
+- View model / tool errors from the last 48 hours; omitted when empty. In the "all projects" view identical errors merge into one row with a project-count note; single-project views keep per-project rows.
 - Overview reads recent errors from the existing index without scanning sessions. Usage syncs when you open the statistics page, at local midnight or on return to the foreground while on that page. Manual refresh remains available. No idle polling.
 - Steps without provider-reported tokens are excluded. Unreadable sessions retain stale cached data and are retried while other sessions continue; expand failure details, with new failures bringing the notice back.
 

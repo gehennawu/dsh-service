@@ -662,6 +662,95 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.equal(refreshes, beforeManualRefresh + 1, 'the manual click issues exactly one extra fold')
 })
 
+test('overview errors merge identical kinds across projects in the all-projects view and stay per-project under the filter', async () => {
+  const day = new Date().toLocaleDateString('en-CA')
+  // 真机形态：宿主按 项目×错误 分桶下发，同一 tool·code 在多个项目里各占一条。
+  const usageErrors = {
+    updatedAt: Date.now(),
+    errors: {
+      models: [
+        { key: 'deepseek/deepseek-chat|RATE_LIMIT|429', provider: 'deepseek', model: 'deepseek-chat', code: 'RATE_LIMIT', status: 429, message: 'rate limit exceeded', count: 3, projectId: 'p1', projectTitle: 'Project One' },
+        { key: 'deepseek/deepseek-chat|RATE_LIMIT|429', provider: 'deepseek', model: 'deepseek-chat', code: 'RATE_LIMIT', status: 429, message: 'rate limit exceeded', count: 1, projectId: 'p2', projectTitle: 'Project Two' },
+      ],
+      tools: [
+        { key: 'bash|EXIT_1', tool: 'bash', code: 'EXIT_1', message: 'bash command exited with code 1', count: 40, projectId: 'p1', projectTitle: 'Project One' },
+        { key: 'bash|EXIT_1', tool: 'bash', code: 'EXIT_1', message: 'bash command exited with code 1', count: 30, projectId: 'p2', projectTitle: 'Project Two' },
+        { key: 'bash|EXIT_1', tool: 'bash', code: 'EXIT_1', message: 'bash command exited with code 1', count: 20, projectId: 'p3', projectTitle: 'Project Three' },
+        { key: 'apply_patch|FS_PATCH_MISMATCH', tool: 'apply_patch', code: 'FS_PATCH_MISMATCH', message: 'apply_patch failed (FS_PATCH_MISMATCH)', count: 13, projectId: 'p1', projectTitle: 'Project One' },
+        { key: 'apply_patch|FS_PATCH_MISMATCH', tool: 'apply_patch', code: 'FS_PATCH_MISMATCH', message: 'apply_patch failed (FS_PATCH_MISMATCH)', count: 7, projectId: 'p2', projectTitle: 'Project Two' },
+        { key: 'ssh_exec|TOOL_ERROR', tool: 'ssh_exec', code: 'TOOL_ERROR', message: 'ssh_exec failed (TOOL_ERROR)', count: 9, projectId: 'p1', projectTitle: 'Project One' },
+      ],
+    },
+  }
+  const dayTotals = { steps: 5, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 3000, cacheWriteTokens: 100, cacheHitRate: 3000 / 4100 }
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 3,
+    totals: dayTotals,
+    projects: [
+      { id: 'p1', title: 'Project One', path: '/w1' },
+      { id: 'p2', title: 'Project Two', path: '/w2' },
+      { id: 'p3', title: 'Project Three', path: '/w3' },
+    ],
+    errors: usageErrors.errors,
+    days: {
+      [day]: {
+        totals: dayTotals,
+        projects: [
+          { id: 'p1', title: 'Project One', path: '/w1', totals: dayTotals, models: [] },
+          { id: 'p2', title: 'Project Two', path: '/w2', totals: dayTotals, models: [] },
+          { id: 'p3', title: 'Project Three', path: '/w3', totals: dayTotals, models: [] },
+        ],
+      },
+    },
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-error-merge' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 1, persistedSessions: 3, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 3 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: usageErrors }
+    if (endpoint === 'usage' || endpoint === 'usage-refresh') return { ok: true, value: usage }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+
+  await renderer.load()
+  await renderer.flush()
+
+  // 全部项目视图（默认）：同 tool·code / provider·model·code·status 必须合并为一行，
+  // 否则同一错误在每个项目里各占一行，看起来全是重复报错。
+  assert.match(renderer.text('settings.section'), /报错信息.*最近 48 小时.*模型报错.*1 类.*工具报错.*3 类/)
+  await renderer.findButton('▸ 模型报错（1 类）').props.onClick()
+  await renderer.flush()
+  let expandedText = renderer.text('settings.section')
+  assert.match(expandedText, /deepseek\/deepseek-chat · RATE_LIMIT · 429.*4 次.*2 个项目/)
+  assert.equal(renderer.findAllByTestIdPrefix('overview-error-bar-model-').length, 1)
+  await renderer.findButton('▸ 工具报错（3 类）').props.onClick()
+  await renderer.flush()
+  expandedText = renderer.text('settings.section')
+  // bash·EXIT_1 三项目 40+30+20 合并为一行 90 次；apply_patch 13+7 合并为一行 20 次；单项 ssh_exec 不加项目标注。
+  assert.equal(renderer.findAllByTestIdPrefix('overview-error-bar-tool-').length, 3)
+  assert.match(expandedText, /bash · EXIT_1.*90 次.*3 个项目.*apply_patch · FS_PATCH_MISMATCH.*20 次.*2 个项目.*ssh_exec · TOOL_ERROR.*9 次/)
+  assert.doesNotMatch(expandedText, /40 次|30 次|13 次|7 次/)
+  // 切到具体项目再回概览：恢复「跟随项目筛选」的原始粒度（不合并、不标注项目数）。
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('Project Two').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text('settings.section'), /模型报错.*1 类.*工具报错.*2 类/)
+  const filteredText = renderer.text('settings.section')
+  assert.equal(renderer.findAllByTestIdPrefix('overview-error-bar-tool-').length, 2)
+  assert.match(filteredText, /bash · EXIT_1.*30 次.*apply_patch · FS_PATCH_MISMATCH.*7 次/)
+  assert.doesNotMatch(filteredText, /个项目|90 次|20 次/)
+
+  renderer.disposeFactory()
+})
+
 test('usage chart window switch redraws bars, summary card, and axis labels across 7/14/30/all', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const dayAt = (offset) => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date }
@@ -22185,6 +22274,9 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   }
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
+  assert.match(nodeText(renderer.findByTestId('overview-status')), /^有 \d+ 条提示$/)
+  assert.equal(renderer.hasTest('overview-status-meter'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-actionables')), /检测到新版本可用/)
 
   // 打开自定义面板，逐一开启 4 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()

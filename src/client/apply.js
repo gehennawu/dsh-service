@@ -8790,9 +8790,24 @@
         }
 
         const renderOverview = () => {
-          const selectedErrors = (list) => (list || [])
-            .filter((error) => usageProject === 'all' || error.projectId === usageProject)
-            .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+          // 「全部项目」视图把宿主的 项目×错误 分桶再合并成同类一行（计数相加、多项目时标注项目数）；
+          // 选中具体项目时保持宿主原粒度，「跟随项目筛选」的口径不变。
+          const selectedErrors = (list) => {
+            const rows = (list || [])
+              .filter((error) => usageProject === 'all' || error.projectId === usageProject)
+            if (usageProject !== 'all') return rows.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+            const merged = new Map()
+            for (const error of rows) {
+              const count = Math.max(0, Number(error.count) || 0)
+              const row = merged.get(error.key)
+              if (row === undefined) merged.set(error.key, { ...error, count, projectIds: [error.projectId] })
+              else {
+                row.count += count
+                if (!row.projectIds.includes(error.projectId)) row.projectIds.push(error.projectId)
+              }
+            }
+            return [...merged.values()].sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+          }
           const modelErrors = selectedErrors(overviewErrors.models)
           const toolErrors = selectedErrors(overviewErrors.tools)
           const modelErrorHits = modelErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
@@ -8812,12 +8827,16 @@
                 : errors.map((failure, index) => {
                     const count = Math.max(0, Number(failure.count) || 0)
                     const barPct = Math.max(6, Math.min(100, Math.round((count / maxCount) * 100)))
-                    return React.createElement('div', { key: `${kind}:${failure.projectId}:${failure.key}`, style: { padding: '8px 10px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', borderLeft: `3px solid ${accent}`, color: 'var(--dsw-alias-label-primary)', fontSize: '12px' } },
+                    return React.createElement('div', { key: `${kind}:${failure.key}`, style: { padding: '8px 10px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', borderLeft: `3px solid ${accent}`, color: 'var(--dsw-alias-label-primary)', fontSize: '12px' } },
                       React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontWeight: 600 } },
                         React.createElement('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, kind === 'model'
                           ? `${failure.provider}/${failure.model} · ${failure.code}${failure.status === null ? '' : ` · ${failure.status}`}`
                           : `${failure.tool} · ${failure.code}`),
-                        React.createElement('span', { style: { flexShrink: 0, fontVariantNumeric: 'tabular-nums' } }, translate('usage.errors.count', { count: failure.count }))),
+                        React.createElement('span', { style: { flexShrink: 0, display: 'inline-flex', alignItems: 'baseline', gap: '6px', fontVariantNumeric: 'tabular-nums' } },
+                          React.createElement('span', null, translate('usage.errors.count', { count: failure.count })),
+                          Array.isArray(failure.projectIds) && failure.projectIds.length > 1
+                            ? React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontWeight: 500 } }, translate('usage.errors.projects', { count: failure.projectIds.length }))
+                            : null)),
                       React.createElement('div', { 'data-testid': `overview-error-bar-${kind}-${index}`, 'aria-hidden': 'true', style: { height: '4px', marginTop: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                         React.createElement('div', { style: { height: '100%', width: barPct + '%', background: accent, ...fullRound('999px') } })),
                       React.createElement('div', { style: { color: 'var(--dsw-alias-label-secondary)', marginTop: '4px', overflowWrap: 'anywhere' } }, failure.message))
@@ -9255,7 +9274,8 @@
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
             : translate(`overview.status.${statusLevel}`, { count: statusItems.length })
-          const statusMeter = statusItems.length === 0
+          // 仅有普通提示时，左侧摘要已包含总数，无需再显示整条蓝色占比和重复计数。
+          const statusMeter = statusLevel === 'info' ? null : statusItems.length === 0
             ? React.createElement('div', { 'data-testid': 'overview-status-meter', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                 React.createElement('div', { 'aria-hidden': 'true', style: { width: '56px', height: '6px', ...fullRound('999px'), background: 'var(--dsh-svc-success)' } }),
                 React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.status.healthy')))
