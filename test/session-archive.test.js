@@ -289,6 +289,13 @@ test('preview sanitizes backend failures, returns titles, and releases cleanup l
   assert.equal(f.listeners.has('worktree/cleanup'), false)
 })
 
+test('archive preview classifies only explicit host rejections, never backend error messages', async () => {
+  const f = fixture()
+  f.services.sessionQuery.listSessions = async () => { throw new Error('session-not-found') }
+  const result = await f.invoke('sessions-archive-plan', { ids: ['a'] })
+  assert.deepEqual(result, { ok: false, error: 'archive-preview-unavailable' })
+})
+
 test('concurrent preview requests cannot exceed plan limit', async () => {
   const f = fixture()
   const results = await Promise.all(Array.from({ length: 120 }, () => f.invoke('sessions-archive-plan', { ids: ['a'] })))

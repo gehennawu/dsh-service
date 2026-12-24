@@ -17,17 +17,33 @@ import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
 
 const GIT_ACTIVITY_CACHE_MS = 60 * 1000
+const GIT_ACTIVITY_CACHE_MAX = 16
 const GIT_ACTIVITY_TIMEOUT_MS = 5000
 const GIT_ACTIVITY_MAX_BUFFER = 8 * 1024 * 1024
 const gitExecFile = promisify(execFile)
 
+function normalizeGitActivityOffsetMinutes(value) {
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? Math.max(-840, Math.min(840, numeric)) : 0
+}
+
 function gitLocalDayKey(ms, offsetMinutes = 0) {
-  const offset = Number.isFinite(Number(offsetMinutes)) ? Math.max(-840, Math.min(840, Number(offsetMinutes))) : 0
+  const offset = normalizeGitActivityOffsetMinutes(offsetMinutes)
   const shifted = new Date(ms - offset * 60000)
   const y = shifted.getUTCFullYear()
   const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
   const d = String(shifted.getUTCDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
+}
+
+function parseGitActivityQuery(payload = {}, now = Date.now()) {
+  const stamp = Number.isFinite(Number(now)) ? Number(now) : Date.now()
+  const offsetMinutes = normalizeGitActivityOffsetMinutes(payload?.timezoneOffsetMinutes)
+  const todayKey = gitLocalDayKey(stamp, offsetMinutes)
+  const currentYear = Number(todayKey.slice(0, 4))
+  const rawYear = Number(payload?.year)
+  const year = Number.isInteger(rawYear) && rawYear >= 1970 && rawYear <= currentYear ? rawYear : currentYear
+  return { now: stamp, offsetMinutes, todayKey, currentYear, year }
 }
 
 function gitRepoDisplayName(commonDir, fallbackPath, workspaceTitle) {
@@ -47,16 +63,8 @@ function gitRepoDisplayName(commonDir, fallbackPath, workspaceTitle) {
 }
 
 async function collectGitActivity(ctx, options = {}) {
-  const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now()
-  const offsetMinutes = Number.isFinite(Number(options.timezoneOffsetMinutes))
-    ? Math.max(-840, Math.min(840, Number(options.timezoneOffsetMinutes)))
-    : 0
-  const todayKey = gitLocalDayKey(now, offsetMinutes)
-  const currentYear = Number(todayKey.slice(0, 4))
-  const requestedYear = Number(options.year)
-  const targetYear = Number.isInteger(requestedYear) && requestedYear >= 1970 && requestedYear <= currentYear
-    ? requestedYear
-    : currentYear
+  const query = parseGitActivityQuery(options, options.now === undefined ? Date.now() : options.now)
+  const { now, offsetMinutes, todayKey, currentYear, year: targetYear } = query
   const startKey = `${targetYear}-01-01`
   const endKey = targetYear === currentYear ? todayKey : `${targetYear}-12-31`
   const workspaceRegistry = ctx.get('workspaceRegistry')
@@ -93,7 +101,7 @@ async function collectGitActivity(ctx, options = {}) {
     const repoName = gitRepoDisplayName(commonDir, wsPath, ws?.title)
     let logOut = ''
     try {
-      const res = await gitExecFile('git', ['-C', wsPath, 'log', '--all', '--format=%at'], execOpts)
+      const res = await gitExecFile('git', ['-C', wsPath, 'log', '--branches', '--format=%at'], execOpts)
       logOut = String(res?.stdout ?? '')
     } catch (error) {
       if (error?.code === 'ENOENT') { gitAvailable = false; break }
@@ -133,7 +141,7 @@ async function collectGitActivity(ctx, options = {}) {
 import z from '@deepseek-ai/schemastery'
 import { createBackupIntegrity } from './backup-integrity.js'
 import { createSkillsRoutes } from './skill-routes.js'
-import { createSessionsRoutes } from './session-routes.js'
+import { createSessionsRoutes, sessionOperationState } from './session-routes.js'
 import { createQuotaRoutes } from './quota-routes.js'
 import { createSubagentRoutes } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
@@ -239,6 +247,8 @@ const DEFAULT_FEATURE_SETTINGS = Object.freeze({
   quotaLookup: true,
   backupMaintenance: true,
   spaceCleanup: true,
+  // 概览「仓库提交活跃度」卡独立开关；默认开保持升级前行为，关闭后隐藏卡片并拒绝宿主统计请求。
+  gitActivity: true,
   taskNotifications: true,
   healthz: true,
   skillManager: true,
@@ -5889,26 +5899,24 @@ function sessionIsLive(ctx, id) {
   return ctx.get('sessions')?.get?.(id) !== undefined
 }
 
-async function resolveSessionForDelete(ctx, id) {
-  return (await resolveSessionsForDelete(ctx, [id]))[0]
-}
-
 // 一份会话表快照；标题和目录只读选中项，限制同时解码的日志数量。
 async function resolveSessionsForDelete(ctx, ids, progress) {
   const sessionQuery = ctx.get('sessionQuery')
   if (typeof sessionQuery?.listSessions !== 'function') return []
   const records = await sessionQuery.listSessions()
-  const headers = new Map(records.map(({ header }) => [header?.id, header]))
+  const recordsById = new Map(records.map((record) => [record?.header?.id, record]))
   const sessionPersistence = ctx.get('sessionPersistence')
   const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds ?? [])
   const targets = []
   for (const id of ids) {
-    const header = headers.get(id)
+    const record = recordsById.get(id)
+    const header = record?.header
     const location = header && sessionPersistence?.locate?.(header)
     if (typeof location?.path !== 'string' || !isAbsolute(location.path)) return []
     const dir = dirname(resolve(location.path))
     if (dir === dirname(dir)) return []
-    targets.push({ id, cwd: header.cwd ?? null, archived: archived.has(id), live: sessionIsLive(ctx, id), dir })
+    const state = sessionOperationState({ id, record, archived, isLive: sessionIsLive(ctx, id) })
+    targets.push({ id, cwd: header.cwd ?? null, archived: state.archived, live: state.live, dir })
   }
   for (let i = 0; i < targets.length; i += 16) {
     const chunk = targets.slice(i, i + 16)
@@ -5916,7 +5924,7 @@ async function resolveSessionsForDelete(ctx, ids, progress) {
     try { titles = await sessionQuery.readTitleSnapshots?.(chunk.map(item => item.id)) } catch (_) {}
     await Promise.all(chunk.map(async (item, j) => {
       item.title = titles?.[j]?.value?.title?.title ?? ''
-      item.bytes = await sessionDirectoryBytes(ctx, headers.get(item.id))
+      item.bytes = await sessionDirectoryBytes(ctx, recordsById.get(item.id)?.header)
       if (progress) progress.done++
     }))
   }
@@ -7310,27 +7318,28 @@ function apply(ctx, featureConfig) {
     'usage-errors': { feature: 'modelUsage', handle: async () => {
       return { ok: true, value: usageErrorSummary(await getUsageIndex()) }
     } },
-    'git-activity': { handle: async (payload) => {
-      const offset = Number.isFinite(Number(payload?.timezoneOffsetMinutes))
-        ? Math.max(-840, Math.min(840, Number(payload.timezoneOffsetMinutes)))
-        : 0
-      const now = Date.now()
-      const currentYear = Number(gitLocalDayKey(now, offset).slice(0, 4))
-      const rawYear = Number(payload?.year)
-      const year = Number.isInteger(rawYear) && rawYear >= 1970 && rawYear <= currentYear ? rawYear : currentYear
+    'git-activity': { feature: 'gitActivity', handle: async (payload) => {
+      const { now, offsetMinutes, year } = parseGitActivityQuery(payload)
       const force = payload?.force === true
-      const cacheKey = `${offset}:${year}`
+      const cacheKey = `${offsetMinutes}:${year}`
       if (!force) {
         const cached = gitActivityCache.get(cacheKey)
         if (cached !== undefined && now - cached.generatedAt < GIT_ACTIVITY_CACHE_MS) {
+          gitActivityCache.delete(cacheKey)
+          gitActivityCache.set(cacheKey, cached)
           return { ok: true, value: cached }
         }
+        if (cached !== undefined) gitActivityCache.delete(cacheKey)
       }
       let inflight = gitActivityInflight.get(cacheKey)
       if (inflight === undefined) {
-        inflight = collectGitActivity(ctx, { timezoneOffsetMinutes: offset, year, now })
+        inflight = collectGitActivity(ctx, { timezoneOffsetMinutes: offsetMinutes, year, now })
           .then((result) => {
+            gitActivityCache.delete(cacheKey)
             gitActivityCache.set(cacheKey, result)
+            while (gitActivityCache.size > GIT_ACTIVITY_CACHE_MAX) {
+              gitActivityCache.delete(gitActivityCache.keys().next().value)
+            }
             return result
           })
           .finally(() => { gitActivityInflight.delete(cacheKey) })
@@ -7479,7 +7488,7 @@ function apply(ctx, featureConfig) {
     coreRoutes,
     mainModelFallback.routes,
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels, locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
-    createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
+    createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
@@ -7609,7 +7618,6 @@ export {
   normalizeLlmProviderEntries,
   usageSessionFailure,
   resolveFileEditorTarget,
-  resolveSessionForDelete,
   resolveSkillInvocationState,
   resolveSubagentInjection,
   pickSubagentCandidate,
@@ -7751,7 +7759,6 @@ export default {
   normalizeLlmProviderEntries,
   usageSessionFailure,
   resolveFileEditorTarget,
-  resolveSessionForDelete,
   resolveSkillInvocationState,
   resolveSubagentInjection,
   pickSubagentCandidate,

@@ -269,7 +269,6 @@
           '[data-dshsvc-root] .dshsvc-git-repo-bar{grid-column:1/-1}',
           '[data-dshsvc-root] .dshsvc-overview-model-head{flex-wrap:wrap;row-gap:2px}',
           '[data-dshsvc-root] .dshsvc-overview-model-name{flex:1 1 100%}',
-          '[data-dshsvc-root] .dshsvc-overview-drag-grip{display:none}',
           '[data-dshsvc-root] .dshsvc-overview-widget-row{gap:8px !important;padding:8px !important}',
           '[data-dshsvc-root] .dshsvc-overview-widget-move{width:30px;height:30px;line-height:30px;font-size:13px}',
           '[data-dshsvc-root] [data-testid="overview-customize-list"]{max-height:55vh !important}',
@@ -342,7 +341,7 @@
         return number.toLocaleString()
       }
       // mobileAdaptation 默认关闭（v0.31 用户点名）：宿主与客户端默认值必须一致。
-      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
+      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
       // 特性设置门面：静态 inject 不带任何设置服务，运行时按能力探测接入
       // （configForms → settingsScope → 内存兜底；见 src/client/feature-settings.js）。
       // 0.1.7-alpha.1 移除了 settingsScope，静态依赖它会在该版本阻断整个客户端激活；
@@ -1754,7 +1753,7 @@
       // 分组按现行六页导航归属对齐（运行与观测 / 模型配置 / 维护 / 交互 / 外部能力）。
       // 两处共用同一分组与同一写入路径（featureScope.set，行级 saving 锁）。
       const FEATURE_GROUPS = [
-        ['features.group.runtime', ['modelUsage', 'quotaLookup']],
+        ['features.group.runtime', ['modelUsage', 'quotaLookup', 'gitActivity']],
         ['features.group.models', ['modelCatalog', 'subagentRoute', 'mainModelFallback']],
         ['features.group.maintenance', ['healthDiagnostics', 'sessionManager', 'skillManager', 'backupMaintenance', 'spaceCleanup']],
         ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel']],
@@ -3466,6 +3465,38 @@
       }
       if (sessionMarkdownText !== null) console.info('[dsh-service-md] session detail markdown renderer ready')
 
+      const SESSION_ARCHIVE_ERROR_KEYS = new Map([
+        ['archive-confirmation-required', 'sessions.archive.error.confirmation-required'],
+        ['archive-plan-stale', 'sessions.archive.stale'],
+        ['archive-plan-expired', 'sessions.archive.stale'],
+        ['unknown-archive-plan', 'sessions.archive.stale'],
+        ['archive-plan-limit', 'sessions.archive.limit'],
+        ['archive-limit-exceeded', 'sessions.archive.limit'],
+        ['live-session-rejected', 'sessions.archive.error.live'],
+        ['session-not-found', 'sessions.error.session-not-found'],
+        ['invalid-session-ids', 'sessions.error.invalid-session-ids'],
+        ['feature-disabled', 'sessions.error.feature-disabled'],
+      ])
+      const SESSION_ARCHIVE_ITEM_ERROR_KEYS = new Map([
+        ...SESSION_ARCHIVE_ERROR_KEYS,
+        ['active-session-rejected', 'sessions.archive.error.active-session'],
+        ['archive-result-unknown', 'sessions.archive.error.result-unknown'],
+      ])
+      const SESSION_DELETE_ERROR_SPECS = [
+        ['delete-plan-expired', 'sessions.delete.error.expired', true],
+        ['unknown-delete-plan', 'sessions.error.unknown-delete-plan', true],
+        ['delete-busy', 'sessions.delete.error.busy', true],
+        ['delete-failed', 'sessions.delete.error.failed', false],
+        ['delete-result-unknown', 'sessions.delete.error.unknown', false],
+        ['live-session-rejected', 'sessions.error.live-session-rejected', true],
+        ['session-not-archived', 'sessions.error.session-not-archived', true],
+        ['session-not-found', 'sessions.error.session-not-found', true],
+        ['feature-disabled', 'sessions.error.feature-disabled', true],
+        ['invalid-session-ids', 'sessions.error.invalid-session-ids', true],
+      ]
+      const SESSION_DELETE_ERROR_KEYS = new Map(SESSION_DELETE_ERROR_SPECS.map(([code, key]) => [code, key]))
+      const SESSION_DELETE_PLAN_REJECTED_CODES = new Set(SESSION_DELETE_ERROR_SPECS.filter(([, , reject]) => reject).map(([code]) => code))
+
       function SessionsSection({ standalone = false } = {}) {
         const translate = useTranslation()
         const { useState, useEffect, useRef } = React
@@ -3577,10 +3608,46 @@
         }, [archiveAnnouncement])
         const archiveBusy = useRef(false)
         const archiveGeneration = useRef(0)
+        const archiveProgressClosers = useRef(new Set())
         // 搜索代际：慢的旧查询返回时不得覆盖新查询的结果或收起「搜索中」。
         const searchGeneration = useRef(0)
         const archiveDialog = useRef(null)
-        useEffect(() => () => { archiveGeneration.current += 1 }, [])
+        useEffect(() => () => {
+          archiveGeneration.current += 1
+          for (const close of archiveProgressClosers.current) close()
+          archiveProgressClosers.current.clear()
+        }, [])
+        const beginSessionProgressPolling = ({ closers, generationRef, generation, endpoint, query, stage, total, setProgress, immediate = false }) => {
+          const state = { closed: false, cancel: null }
+          const close = () => {
+            if (state.closed) return
+            state.closed = true
+            closers.current.delete(close)
+            const cancel = state.cancel
+            state.cancel = null
+            if (typeof cancel === 'function') cancel()
+          }
+          const poll = () => {
+            if (state.closed || generation !== generationRef.current) return
+            state.cancel = null
+            void (async () => {
+              try {
+                const res = await rpcCall(endpoint, query)
+                if (state.closed || generation !== generationRef.current) return
+                if (res?.ok && res.value && Number.isSafeInteger(res.value.done) && Number.isSafeInteger(res.value.total)) {
+                  setProgress(stage === undefined ? { done: res.value.done, total: res.value.total } : { stage, done: res.value.done, total: res.value.total })
+                }
+              } catch (_) {}
+              if (state.closed || generation !== generationRef.current) return
+              state.cancel = ctx.timer.timeout(poll, 800)
+            })()
+          }
+          closers.current.add(close)
+          setProgress(stage === undefined ? { done: 0, total } : { stage, done: 0, total })
+          if (immediate) poll()
+          else state.cancel = ctx.timer.timeout(poll, 800)
+          return close
+        }
         useEffect(() => {
           if (archivePlan === null || typeof document === 'undefined') return
           const previous = document.activeElement
@@ -3903,28 +3970,14 @@
         }
         // 归档结果只保留「是否归档 + 失败原因/下一步」；不再展示工作树清理状态，也不
         // 提供状态刷新入口。旧宿主返回的 cleanup 字段兼容保留但一律忽略。
-        const archiveKnownErrorKey = (code) => {
-          if (code === 'archive-confirmation-required') return 'sessions.archive.error.confirmation-required'
-          if (code === 'archive-plan-stale' || code === 'archive-plan-expired' || code === 'unknown-archive-plan') return 'sessions.archive.stale'
-          if (code === 'archive-plan-limit') return 'sessions.archive.limit'
-          if (code === 'archive-limit-exceeded') return 'sessions.archive.limit'
-          if (code === 'live-session-rejected') return 'sessions.archive.error.live'
-          if (code === 'session-not-found') return 'sessions.error.session-not-found'
-          if (code === 'invalid-session-ids') return 'sessions.error.invalid-session-ids'
-          if (code === 'feature-disabled') return 'sessions.error.feature-disabled'
-          return ''
-        }
+        const archiveKnownErrorKey = (code) => SESSION_ARCHIVE_ERROR_KEYS.get(code) ?? ''
         const archivePlanError = (code) => {
           const key = archiveKnownErrorKey(code)
           return key !== '' ? translate(key) : translate('sessions.archive.unavailable')
         }
         const archiveItemError = (code) => {
-          if (code === 'active-session-rejected') return translate('sessions.archive.error.active-session')
-          if (code === 'live-session-rejected') return translate('sessions.archive.error.live')
-          if (code === 'session-not-found') return translate('sessions.error.session-not-found')
-          if (code === 'archive-confirmation-required') return translate('sessions.archive.error.confirmation-required')
-          if (code === 'archive-plan-stale' || code === 'archive-plan-expired') return translate('sessions.archive.stale')
-          if (code === 'archive-result-unknown') return translate('sessions.archive.error.result-unknown')
+          const key = SESSION_ARCHIVE_ITEM_ERROR_KEYS.get(code)
+          if (key !== undefined) return translate(key)
           return mapSessionError(translate, typeof code === 'string' && code !== '' ? code : 'archive-result-unknown')
         }
         const settleArchiveResults = (plan, results) => {
@@ -3974,27 +4027,19 @@
           setArchiveError('')
           setArchiveResults([])
           // 批量执行期间轮询宿主进度（单件归档很快，不轮询）；落定即停并清空展示。
-          let progressClosed = true
           const generationAtStart = archiveGeneration.current
-          const pollProgress = () => {
-            if (progressClosed || archiveGeneration.current !== generationAtStart) return
-            void (async () => {
-              try {
-                const res = await rpcCall('sessions-archive-progress', { planId: plan.planId })
-                if (progressClosed || archiveGeneration.current !== generationAtStart) return
-                if (res?.ok && res.value && Number.isSafeInteger(res.value.done) && Number.isSafeInteger(res.value.total)) {
-                  setArchiveProgress({ done: res.value.done, total: res.value.total })
-                }
-              } catch (_) {}
-              if (progressClosed || archiveGeneration.current !== generationAtStart) return
-              ctx.timer.timeout(pollProgress, 800)
-            })()
-          }
-          if (Array.isArray(plan.sessions) && plan.sessions.length > 1) {
-            progressClosed = false
-            setArchiveProgress({ done: 0, total: plan.sessions.length })
-            pollProgress()
-          }
+          const closeProgress = Array.isArray(plan.sessions) && plan.sessions.length > 1
+            ? beginSessionProgressPolling({
+                closers: archiveProgressClosers,
+                generationRef: archiveGeneration,
+                generation: generationAtStart,
+                endpoint: 'sessions-archive-progress',
+                query: { planId: plan.planId },
+                total: plan.sessions.length,
+                setProgress: setArchiveProgress,
+                immediate: true,
+              })
+            : () => {}
           let results = null
           try {
             const res = await rpcCall('sessions-archive', withoutConfirmation
@@ -4012,7 +4057,7 @@
             await reconcileArchiveOutcome(plan)
             return
           } finally {
-            progressClosed = true
+            closeProgress()
             setArchiveProgress(null)
           }
           if (results !== null) settleArchiveResults(plan, results)
@@ -4195,56 +4240,24 @@
           return `delete-${Date.now().toString(36)}-${randomPart()}-${randomPart()}`
         }
         const deleteErrorFromCode = (code, fallbackKey) => {
-          if (code === 'delete-plan-expired') return translate('sessions.delete.error.expired')
-          if (code === 'unknown-delete-plan') return translate('sessions.error.unknown-delete-plan')
-          if (code === 'delete-busy') return translate('sessions.delete.error.busy')
-          if (code === 'delete-failed') return translate('sessions.delete.error.failed')
-          if (code === 'delete-result-unknown') return translate('sessions.delete.error.unknown')
-          if (code === 'live-session-rejected' || code === 'session-not-archived' || code === 'session-not-found' || code === 'feature-disabled' || code === 'invalid-session-ids') {
-            return mapSessionError(translate, code)
-          }
+          const key = SESSION_DELETE_ERROR_KEYS.get(code)
+          if (key !== undefined) return translate(key)
           return fallbackKey === '' ? '' : translate(fallbackKey)
         }
         const deletePlanError = (code) => deleteErrorFromCode(code, 'sessions.delete.error.plan')
         const deleteItemError = (code) => deleteErrorFromCode(code, 'sessions.delete.error.unknown')
-        const deletePlanRejected = (code) => code === 'unknown-delete-plan'
-          || code === 'delete-plan-expired'
-          || code === 'delete-busy'
-          || code === 'feature-disabled'
-          || code === 'invalid-session-ids'
-          || code === 'live-session-rejected'
-          || code === 'session-not-archived'
-          || code === 'session-not-found'
-        const beginDeleteProgressPolling = (generation, query, stage, total) => {
-          const state = { closed: false, cancel: null }
-          const close = () => {
-            if (state.closed) return
-            state.closed = true
-            deleteProgressClosers.current.delete(close)
-            const cancel = state.cancel
-            state.cancel = null
-            if (typeof cancel === 'function') cancel()
-          }
-          const poll = () => {
-            if (state.closed || generation !== deleteGeneration.current) return
-            state.cancel = null
-            void (async () => {
-              try {
-                const res = await rpcCall('sessions-delete-progress', query)
-                if (state.closed || generation !== deleteGeneration.current) return
-                if (res?.ok && res.value && Number.isSafeInteger(res.value.done) && Number.isSafeInteger(res.value.total)) {
-                  setDeleteProgress({ stage, done: res.value.done, total: res.value.total })
-                }
-              } catch (_) {}
-              if (state.closed || generation !== deleteGeneration.current) return
-              state.cancel = ctx.timer.timeout(poll, 800)
-            })()
-          }
-          deleteProgressClosers.current.add(close)
-          setDeleteProgress({ stage, done: 0, total })
-          state.cancel = ctx.timer.timeout(poll, 800)
-          return close
-        }
+        const deletePlanRejected = (code) => SESSION_DELETE_PLAN_REJECTED_CODES.has(code)
+        const beginDeleteProgressPolling = (generation, query, stage, total) =>
+          beginSessionProgressPolling({
+            closers: deleteProgressClosers,
+            generationRef: deleteGeneration,
+            generation,
+            endpoint: 'sessions-delete-progress',
+            query,
+            stage,
+            total,
+            setProgress: setDeleteProgress,
+          })
         const settleDeleteResults = (plan, results) => {
           const byId = new Map()
           for (const item of results) {
@@ -5045,24 +5058,27 @@
           const now = new Date()
           const months = []
           const years = new Map()
+          const outsideYears = new Set()
           for (let index = SESSIONS_MONTH_WINDOW - 1; index >= 0; index -= 1) {
             const cursor = new Date(now.getFullYear(), now.getMonth() - index, 1)
             months.push({ key: cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0'), count: 0 })
           }
           for (const item of items) {
             const key = sessionMonthKey(item.createdAt)
-            const bucket = months.find((month) => month.key === key)
-            if (bucket !== undefined) { bucket.count += 1; continue }
             if (key === '') continue
-            // 窗口之外按年聚合：每年一根柱（点击下钻该年按月），取代旧「更早」单桶。
             const year = Number(key.slice(0, 4))
             const monthInYear = Number(key.slice(5, 7))
+            const bucket = months.find((month) => month.key === key)
+            if (bucket !== undefined) bucket.count += 1
+            else outsideYears.add(year)
+            // 年度柱统计完整自然年，不因该年部分月份已进入滚动窗口而截断；只要该年有窗口外
+            // 数据就保留年度入口，点击后下钻整年（与近 12 个月月柱有意重叠，而非重复计数）。
             let entry = years.get(year)
             if (entry === undefined) { entry = { year, count: 0, peak: 0, months: new Map() }; years.set(year, entry) }
             entry.count += 1
             entry.months.set(monthInYear, (entry.months.get(monthInYear) || 0) + 1)
           }
-          const yearBars = [...years.values()].sort((a, b) => a.year - b.year).map((entry) => {
+          const yearBars = [...years.values()].filter((entry) => outsideYears.has(entry.year)).sort((a, b) => a.year - b.year).map((entry) => {
             let peak = 0
             for (const count of entry.months.values()) peak = Math.max(peak, count)
             entry.peak = peak
@@ -6377,7 +6393,7 @@
         { id: 'usage', defaultEnabled: false, feature: 'modelUsage' },
         { id: 'usageTrend', defaultEnabled: false, feature: 'modelUsage' },
         { id: 'storage', defaultEnabled: false, feature: 'spaceCleanup' },
-        { id: 'gitActivity', defaultEnabled: false, feature: null },
+        { id: 'gitActivity', defaultEnabled: false, feature: 'gitActivity' },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
       const defaultOverviewWidgetLayout = () => ({
@@ -6515,7 +6531,8 @@
         // 概览组件化卡片布局（显隐 + 顺序，localStorage 持久化）与按需自选组件状态。
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
-        const [overviewDragIndex, setOverviewDragIndex] = useState(null)
+        const widgetDrag = useRef(null)
+        const [widgetDropId, setWidgetDropId] = useState(null)
         const [overviewStorage, setOverviewStorage] = useState(null)
         const [overviewStorageReady, setOverviewStorageReady] = useState(false)
         const [overviewStorageBusy, setOverviewStorageBusy] = useState(false)
@@ -6528,6 +6545,7 @@
         const [gitSelectedRepo, setGitSelectedRepo] = useState(null)
         const [gitReposExpanded, setGitReposExpanded] = useState(false)
         const [hoveredGitDay, setHoveredGitDay] = useState(null)
+        const overviewGitRequestRef = useRef(0)
         const [, setUsageIconTick] = useState(0)
         const [usageBusy, setUsageBusy] = useState(false)
         const [usageError, setUsageError] = useState(null)
@@ -6566,6 +6584,12 @@
         // 纯客户端口径：usage.days 本就全量下发窗口外日期，切窗零 RPC 变化；与 modelScope（模型明细口径）互相独立。
         const [usageRange, setUsageRange] = useState('7')
         const [activeTab, setActiveTab] = useState('overview')
+        useEffect(() => {
+          if (!overviewCustomizeOpen || activeTab !== 'overview') {
+            widgetDrag.current = null
+            setWidgetDropId(null)
+          }
+        }, [activeTab, overviewCustomizeOpen])
         // 维护子页状态提前声明，供按需数据加载判断当前是否仍在该子页。
         const [maintenanceTab, setMaintenanceTab] = useState('subagent')
         const panelMaintenancePage = activeTab === 'maintenance' ? normalizeMaintenanceTab(maintenanceTab, features) : null
@@ -7096,7 +7120,8 @@
           }
         }, [activeTab, overviewWidgets.enabled.storage, features.spaceCleanup])
         // 概览自选「仓库提交活跃度」卡：默认关闭；仅开启并在概览页时读取宿主工作区 Git 提交统计。
-        const reloadOverviewGit = async (force = false, targetYear = gitYear) => {
+        const reloadOverviewGit = async (force = false, targetYear = gitYear, isCurrent = () => true) => {
+          const requestId = ++overviewGitRequestRef.current
           setOverviewGitBusy(true)
           setOverviewGitError(null)
           try {
@@ -7105,7 +7130,8 @@
               year: targetYear,
               timezoneOffsetMinutes: new Date().getTimezoneOffset(),
             })
-            if (res && res.ok !== false && res.value) {
+            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return
+            if (res && res.ok !== false && res.value && res.value.year === targetYear) {
               setOverviewGit(res.value)
               setOverviewGitReady(true)
             } else {
@@ -7113,20 +7139,39 @@
               setOverviewGitError(translate('overview.widgetLoadFailed'))
             }
           } catch (_) {
+            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return
             setOverviewGitReady(true)
             setOverviewGitError(translate('overview.widgetLoadFailed'))
           } finally {
-            setOverviewGitBusy(false)
+            if (overviewGitRequestRef.current === requestId && isCurrent()) setOverviewGitBusy(false)
           }
         }
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true) return () => {}
-          void reloadOverviewGit(false, gitYear)
-          return () => {}
-        }, [activeTab, overviewWidgets.enabled.gitActivity, gitYear])
+          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
+          let active = true
+          const load = (force) => {
+            if (active) void reloadOverviewGit(force, gitYear, () => active)
+          }
+          load(false)
+          const onVisibilityChange = () => {
+            if (!active) return
+            try { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return } catch (_) {}
+            // 切回前台绕过 60s 宿主缓存，读取离开期间可能新增的提交。
+            load(true)
+          }
+          if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', onVisibilityChange)
+          }
+          return () => {
+            active = false
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+              document.removeEventListener('visibilitychange', onVisibilityChange)
+            }
+          }
+        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true) setHoveredGitDay(null)
-        }, [activeTab, overviewWidgets.enabled.gitActivity])
+          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) setHoveredGitDay(null)
+        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
 
         const runDiagnostics = async (force = false) => {
           if (!featureEnabled('healthDiagnostics')) return
@@ -9646,7 +9691,7 @@
           })()
 
           // ── 可选概览组件：仓库提交活跃度（默认关，按自然年切换 GitHub 式热力图 + 仓库分布）──
-          const gitActivitySummaryBlock = (overviewWidgets.enabled.gitActivity !== true) ? null : (() => {
+          const gitActivitySummaryBlock = (overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) ? null : (() => {
             const data = overviewGit
             const repoList = Array.isArray(data?.repos) ? data.repos : []
             const repoNameById = new Map(repoList.map((r) => [r.id, r.name]))
@@ -9907,22 +9952,8 @@
               enabled: Object.assign({}, overviewWidgets.enabled, { [id]: overviewWidgets.enabled[id] !== true }),
             })
           }
-          const moveOverviewWidget = (id, delta) => {
-            const visibleList = orderedAvailableIds.slice()
-            const from = visibleList.indexOf(id)
-            const to = from + delta
-            if (from < 0 || to < 0 || to >= visibleList.length || from === to) return
-            const targetId = visibleList[to]
-            const fullOrder = overviewWidgets.order.slice()
-            const idxA = fullOrder.indexOf(id)
-            const idxB = fullOrder.indexOf(targetId)
-            if (idxA < 0 || idxB < 0) return
-            fullOrder.splice(idxA, 1)
-            fullOrder.splice(idxB, 0, id)
-            commitOverviewWidgets({ order: fullOrder, enabled: overviewWidgets.enabled })
-          }
           const reorderOverviewWidgetTo = (fromId, toId) => {
-            if (!fromId || !toId || fromId === toId) return
+            if (!availableWidgetSet.has(fromId) || !availableWidgetSet.has(toId) || fromId === toId) return
             const fullOrder = overviewWidgets.order.slice()
             const idxFrom = fullOrder.indexOf(fromId)
             const idxTo = fullOrder.indexOf(toId)
@@ -9930,6 +9961,34 @@
             fullOrder.splice(idxFrom, 1)
             fullOrder.splice(idxTo, 0, fromId)
             commitOverviewWidgets({ order: fullOrder, enabled: overviewWidgets.enabled })
+          }
+          const moveOverviewWidget = (id, delta) => reorderOverviewWidgetTo(id, orderedAvailableIds[orderedAvailableIds.indexOf(id) + delta])
+          // 捕获指针后事件始终发给起始行，按实际行边界命中，行间隙归到最近的一行。
+          const widgetTarget = (e, scroll) => {
+            const list = e.currentTarget.parentElement
+            const bounds = list.getBoundingClientRect()
+            const { clientX: x, clientY: y } = e
+            if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null
+            if (scroll && list.scrollHeight > list.clientHeight) {
+              if (y < bounds.top + 28) list.scrollTop -= 14
+              else if (y > bounds.bottom - 28) list.scrollTop += 14
+            }
+            let nearest = null
+            let distance = Number.POSITIVE_INFINITY
+            for (let i = 0; i < list.children.length; i++) {
+              const rect = list.children[i].getBoundingClientRect()
+              const gap = Math.max(rect.top - y, y - rect.bottom, 0)
+              if (gap < distance) { nearest = orderedAvailableIds[i]; distance = gap }
+              if (gap === 0) break
+            }
+            return nearest
+          }
+          const finishWidgetDrag = (e, commit) => {
+            const drag = widgetDrag.current
+            if (!drag || drag.pointerId !== e.pointerId) return
+            widgetDrag.current = null
+            setWidgetDropId(null)
+            if (commit && drag.moved) reorderOverviewWidgetTo(drag.id, widgetTarget(e, false))
           }
           const resetOverviewWidgets = () => {
             const defaults = defaultOverviewWidgetLayout()
@@ -9954,31 +10013,29 @@
             React.createElement('div', { 'data-testid': 'overview-customize-list', style: { display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '380px', overflowY: 'auto', paddingRight: '2px' } },
               orderedAvailableIds.map((id, index) => {
                 const isOn = overviewWidgets.enabled[id] === true
-                const isDragging = overviewDragIndex === index
+                const isDragging = widgetDropId === id
                 return React.createElement('div', {
                   key: id,
                   'data-testid': `overview-widget-item-${id}`,
                   className: 'dshsvc-overview-widget-row',
-                  draggable: true,
-                  onDragStart: (e) => {
-                    try {
-                      e.dataTransfer.setData('text/plain', id)
-                      e.dataTransfer.effectAllowed = 'move'
-                    } catch (_) {}
-                    setOverviewDragIndex(index)
+                  onPointerDown: (e) => {
+                    if (e.button !== 0 || e.isPrimary === false || widgetDrag.current || e.target.closest('button, input, [role="switch"]')) return
+                    if (e.pointerType !== 'mouse' && !e.target.closest('.dshsvc-overview-drag-grip')) return
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    e.stopPropagation()
+                    widgetDrag.current = { id, pointerId: e.pointerId, y: e.clientY, moved: false }
                   },
-                  onDragOver: (e) => {
+                  onPointerMove: (e) => {
+                    const drag = widgetDrag.current
+                    if (!drag || drag.pointerId !== e.pointerId) return
+                    if (!drag.moved && Math.abs(e.clientY - drag.y) < 4) return
+                    drag.moved = true
                     e.preventDefault()
-                    try { e.dataTransfer.dropEffect = 'move' } catch (_) {}
+                    setWidgetDropId(widgetTarget(e, true))
                   },
-                  onDrop: (e) => {
-                    e.preventDefault()
-                    let fromId = null
-                    try { fromId = e.dataTransfer.getData('text/plain') } catch (_) {}
-                    if (fromId && fromId !== id) reorderOverviewWidgetTo(fromId, id)
-                    setOverviewDragIndex(null)
-                  },
-                  onDragEnd: () => setOverviewDragIndex(null),
+                  onPointerUp: (e) => finishWidgetDrag(e, true),
+                  onPointerCancel: (e) => finishWidgetDrag(e, false),
+                  onLostPointerCapture: (e) => finishWidgetDrag(e, false),
                   style: {
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
                     padding: '8px 10px', borderRadius: '8px',
@@ -9990,7 +10047,7 @@
                   },
                 },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: '1 1 auto' } },
-                    React.createElement('span', { className: 'dshsvc-overview-drag-grip', style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px', letterSpacing: '-1px', flexShrink: 0 }, 'aria-hidden': 'true' }, '⋮⋮'),
+                    React.createElement('span', { className: 'dshsvc-overview-drag-grip', style: { display: 'grid', placeItems: 'center', width: '30px', minHeight: '40px', touchAction: 'none', color: 'var(--dsw-alias-label-tertiary)', fontSize: '16px', letterSpacing: '-1px', flexShrink: 0 }, 'aria-hidden': 'true' }, '⋮⋮'),
                     React.createElement('div', { style: { minWidth: 0 } },
                       React.createElement('div', { style: { fontSize: '12.5px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', lineHeight: 1.35 } }, translate(`overview.widget.${id}`)),
                       React.createElement('div', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.4, overflowWrap: 'anywhere' } }, translate(`overview.widget.${id}Desc`)))),

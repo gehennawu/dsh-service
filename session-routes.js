@@ -9,6 +9,21 @@ import { rm } from 'node:fs/promises'
 // Cordis 可以为同一个服务返回不同的代理。只解包比较身份，调用仍走代理保留上下文。
 const cordisOriginal = Symbol.for('cordis.original')
 const serviceIdentity = (service) => service?.[cordisOriginal] ?? service
+const ARCHIVE_FAILURE_CODES = new Set(['archive-preview-unavailable', 'session-not-found', 'live-session-rejected', 'archive-plan-stale'])
+
+export function sessionOperationState({ id, record, archived, isLive }) {
+  return {
+    live: record?.live === true || isLive === true,
+    archived: archived instanceof Set ? archived.has(id) : Array.isArray(archived) && archived.includes(id),
+  }
+}
+
+class SessionOperationRejected extends Error {
+  constructor(code) {
+    super(code)
+    this.code = code
+  }
+}
 
 export function createSessionsRoutes({
   ctx,
@@ -45,11 +60,17 @@ export function createSessionsRoutes({
   const archiveProgress = new Map()
   const deleteProgress = new Map()
   let historyBusy = false
+  const inspectSession = (id, { record, archived } = {}) => sessionOperationState({
+    id,
+    record,
+    archived: archived === undefined ? ctx.get('workspaceRegistry')?.archivedSessionIds : archived,
+    isLive: sessionIsLive(ctx, id),
+  })
   const deleteGuard = (id) => {
     if (disposed) return 'unknown-delete-plan'
-    if (sessionIsLive(ctx, id)) return 'live-session-rejected'
-    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
-    if (!Array.isArray(archived) || !archived.includes(id)) return 'session-not-archived'
+    const state = inspectSession(id)
+    if (state.live) return 'live-session-rejected'
+    if (!state.archived) return 'session-not-archived'
   }
 
   // 每批只读一次历史。逐项原子记录后才允许 rm，不能预先把尚未执行的整批写成已删除。
@@ -63,12 +84,12 @@ export function createSessionsRoutes({
     await saveDeletedSessions(dshHome, history)
     try {
       const changed = deleteGuard(id)
-      if (changed) throw new Error(changed)
+      if (changed) throw new SessionOperationRejected(changed)
       await rm(dir, { recursive: true, force: true })
     } catch (error) {
       history.items = previous
       await saveDeletedSessions(dshHome, history)
-      if (['session-not-archived', 'live-session-rejected', 'unknown-delete-plan'].includes(error.message)) return { ok: false, error: error.message }
+      if (error instanceof SessionOperationRejected) return { ok: false, error: error.code }
       return rpcTechnicalFailure(error)
     }
     sessionBytesCache.delete(id)
@@ -94,23 +115,30 @@ export function createSessionsRoutes({
     archiveProgress.clear()
     deleteProgress.clear()
   }, 'dsh-service session confirmations')
-  const archiveFailure = (error) => ['archive-preview-unavailable', 'session-not-found', 'live-session-rejected', 'archive-plan-stale'].includes(error?.message)
-    ? { ok: false, error: error.message }
+  const archiveFailure = (error) => error instanceof SessionOperationRejected && ARCHIVE_FAILURE_CODES.has(error.code)
+    ? { ok: false, error: error.code }
     : typeof rpcTechnicalFailure === 'function' ? rpcTechnicalFailure(new Error('archive-preview-unavailable')) : { ok: false, error: 'archive-preview-unavailable' }
-  const archiveRecords = async (ids) => {
+  const readArchiveSnapshot = async (ids) => {
     const query = ctx.get('sessionQuery')
-    if (typeof query?.listSessions !== 'function') throw new Error('archive-preview-unavailable')
+    if (typeof query?.listSessions !== 'function') throw new SessionOperationRejected('archive-preview-unavailable')
     const records = await query.listSessions()
     const titles = typeof query.readTitleSnapshots === 'function' ? await query.readTitleSnapshots(ids) : []
-    if (titles.some(item => item.status === 'rejected')) throw new Error('archive-preview-unavailable')
-    const recordsById = new Map(records.map((item) => [item.header.id, item]))
-    const titlesById = new Map(titles.map((item) => [item.sessionId, item]))
-    const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds || [])
+    if (titles.some(item => item.status === 'rejected')) throw new SessionOperationRejected('archive-preview-unavailable')
+    return {
+      query,
+      recordsById: new Map(records.map((item) => [item.header.id, item])),
+      titlesById: new Map(titles.map((item) => [item.sessionId, item])),
+      archived: new Set(ctx.get('workspaceRegistry')?.archivedSessionIds || []),
+    }
+  }
+  const archiveRecords = async (ids) => {
+    const { query, recordsById, titlesById, archived } = await readArchiveSnapshot(ids)
     return await mapWithConcurrency(ids, ARCHIVE_READ_CONCURRENCY, async (id) => {
       const record = recordsById.get(id)
-      if (!record) throw new Error('session-not-found')
-      if (record.live || sessionIsLive(ctx, id)) throw new Error('live-session-rejected')
-      if (archived.has(id)) throw new Error('archive-plan-stale')
+      if (!record) throw new SessionOperationRejected('session-not-found')
+      const state = inspectSession(id, { record, archived })
+      if (state.live) throw new SessionOperationRejected('live-session-rejected')
+      if (state.archived) throw new SessionOperationRejected('archive-plan-stale')
       const title = titlesById.get(id)?.value?.title?.title
       const risk = await archiveWorktreeRisk(query, id)
       return { id, title: typeof title === 'string' ? title : id, archived: false, cwd: record.header.cwd ?? null, createdAt: record.header.createdAt ?? null, ...risk }
@@ -131,23 +159,17 @@ export function createSessionsRoutes({
   // 执行前的廉价整批校验：表头/标题/归档态任一变化仍整批作废；worktree 风险不在此复读
   // （由逐项临档前的新鲜复读兜住）。比旧版的全量 readSession 复读便宜两个数量级。
   const archiveHeaderVerify = async (planSessions) => {
-    const query = ctx.get('sessionQuery')
-    if (typeof query?.listSessions !== 'function') throw new Error('archive-preview-unavailable')
-    const records = await query.listSessions()
-    const recordsById = new Map(records.map((item) => [item.header.id, item]))
-    const titles = typeof query.readTitleSnapshots === 'function' ? await query.readTitleSnapshots(planSessions.map(item => item.id)) : []
-    if (titles.some(item => item.status === 'rejected')) throw new Error('archive-preview-unavailable')
-    const titlesById = new Map(titles.map((item) => [item.sessionId, item]))
-    const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds || [])
+    const { recordsById, titlesById, archived } = await readArchiveSnapshot(planSessions.map(item => item.id))
     for (const expected of planSessions) {
       const record = recordsById.get(expected.id)
-      if (!record) throw new Error('session-not-found')
-      if (record.live || sessionIsLive(ctx, expected.id)) throw new Error('live-session-rejected')
-      if (archived.has(expected.id)) throw new Error('archive-plan-stale')
+      if (!record) throw new SessionOperationRejected('session-not-found')
+      const state = inspectSession(expected.id, { record, archived })
+      if (state.live) throw new SessionOperationRejected('live-session-rejected')
+      if (state.archived) throw new SessionOperationRejected('archive-plan-stale')
       const title = titlesById.get(expected.id)?.value?.title?.title
       if ((typeof title === 'string' ? title : expected.id) !== expected.title
         || (record.header.cwd ?? null) !== expected.cwd
-        || (record.header.createdAt ?? null) !== expected.createdAt) throw new Error('archive-plan-stale')
+        || (record.header.createdAt ?? null) !== expected.createdAt) throw new SessionOperationRejected('archive-plan-stale')
     }
   }
   const archiveWorktreeRisk = async (query, id) => {
@@ -301,7 +323,7 @@ export function createSessionsRoutes({
               results.push({ id: item.id, archived: false, error: 'archive-plan-stale' })
               continue
             }
-            if (sessionIsLive(ctx, item.id)) {
+            if (inspectSession(item.id).live) {
               results.push({ id: item.id, archived: false, error: 'live-session-rejected' })
               continue
             }

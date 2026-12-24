@@ -13194,9 +13194,43 @@ test('session manager overview charts filter the list and prune batch selections
   assert.equal(renderer.hasTest('sessions-row-ov-arch'), true, 'total metric cell clears chart filters without touching the scope')
 })
 
+test('session overview year bars aggregate the full calendar year alongside the rolling month window', async (t) => {
+  const previousTZ = process.env.TZ
+  process.env.TZ = 'Asia/Shanghai'
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-15T12:00:00Z') })
+  const at = (year, month, day) => new Date(year, month, day, 12).getTime()
+  const items = [
+    { id: 'fy-jan-1', title: 'Jan 1', cwd: '/p1', createdAt: at(2025, 0, 5), live: false, persisted: true, archived: false },
+    { id: 'fy-jan-2', title: 'Jan 2', cwd: '/p1', createdAt: at(2025, 0, 10), live: false, persisted: true, archived: false },
+    { id: 'fy-jan-3', title: 'Jan 3', cwd: '/p1', createdAt: at(2025, 0, 15), live: false, persisted: true, archived: false },
+    { id: 'fy-apr-1', title: 'Apr 1', cwd: '/p1', createdAt: at(2025, 3, 10), live: false, persisted: true, archived: false },
+    { id: 'fy-apr-2', title: 'Apr 2', cwd: '/p1', createdAt: at(2025, 3, 20), live: false, persisted: true, archived: false },
+  ]
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-list': () => ({ ok: true, value: { available: true, items, archivedIds: [], deleted: [] } }),
+    'sessions-bytes': () => ({ ok: true, value: { bytes: {} } }),
+  }))
+  try {
+    await openSessionManagerList(renderer)
+    const yearBar = renderer.findByTestId('sessions-overview-year-2025')
+    assert.match(yearBar.props.title, /2025.*· 5$/, 'year bar counts January sessions outside the window plus April sessions inside it')
+    await yearBar.props.onClick()
+    await renderer.flush()
+    assert.match(renderer.findByTestId('sessions-overview-month-2025-01').props.title, /2025-01: 3$/)
+    assert.match(renderer.findByTestId('sessions-overview-month-2025-04').props.title, /2025-04: 2$/, 'drilled months retain the part of the year already visible in the rolling window')
+  } finally {
+    renderer.disposeFactory()
+    t.mock.timers.reset()
+    if (previousTZ === undefined) delete process.env.TZ
+    else process.env.TZ = previousTZ
+  }
+})
+
 test('session manager batch archive shows live progress while the host executes', async () => {
   let releaseArchive = null
+  const calls = []
   const renderer = sessionManagerRenderer(createSessionRpcMock({
+    onCall: (endpoint) => calls.push(endpoint),
     'sessions-list': (payload) => {
       const scope = payload?.scope || 'all'
       if (scope !== 'all') return { ok: true, value: { available: true, items: [], archivedIds: [], deleted: [] } }
@@ -13236,6 +13270,8 @@ test('session manager batch archive shows live progress while the host executes'
   const progressNode = renderer.findByTestId('sessions-archive-progress')
   const progressText = Array.isArray(progressNode.children) ? progressNode.children.join('') : String(progressNode.children)
   assert.match(progressText, /正在归档 1\/2/)
+  assert.equal(renderer.pendingTimerDelays().includes(800), true, 'archive progress chains a cancellable timer')
+  const progressCallsBeforeSettle = calls.filter((endpoint) => endpoint === 'sessions-archive-progress').length
   releaseArchive()
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-progress'), false, 'progress line clears when execution settles')
@@ -13243,6 +13279,45 @@ test('session manager batch archive shows live progress while the host executes'
   const announcement = renderer.findByTestId('sessions-archive-announcement')
   const announcementText = Array.isArray(announcement.children) ? announcement.children.join('') : String(announcement.children)
   assert.match(announcementText, /2\/2/, 'all-success settles via the live announcement, not a result block')
+  assert.equal(renderer.pendingTimerDelays().includes(800), false, 'settlement cancels the archive progress timer')
+  assert.equal(calls.filter((endpoint) => endpoint === 'sessions-archive-progress').length, progressCallsBeforeSettle)
+})
+
+test('session manager unmount cancels pending archive progress polling', async () => {
+  let releaseArchive = null
+  const calls = []
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    onCall: (endpoint) => calls.push(endpoint),
+    'sessions-list': () => ({ ok: true, value: { available: true, items: [
+      { id: 'um-a', title: 'Unmount A', cwd: '/workspace', createdAt: 3000, live: false, persisted: true, archived: false, bytes: 100 },
+      { id: 'um-b', title: 'Unmount B', cwd: '/workspace', createdAt: 2000, live: false, persisted: true, archived: false, bytes: 200 },
+    ], archivedIds: [], deleted: [] } }),
+    'sessions-archive': () => new Promise((resolve) => {
+      releaseArchive = () => resolve({ ok: true, value: { results: [
+        { id: 'um-a', archived: true, cleanup: { status: 'unknown' } },
+        { id: 'um-b', archived: true, cleanup: { status: 'unknown' } },
+      ] } })
+    }),
+    'sessions-archive-progress': () => ({ ok: true, value: { done: 1, total: 2 } }),
+  }))
+  await openSessionManagerList(renderer)
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-select-all').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-batch-archive').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('sessions-archive-confirm').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.pendingTimerDelays().includes(800), true)
+  const progressCalls = calls.filter((endpoint) => endpoint === 'sessions-archive-progress').length
+  renderer.unmount('settings.section')
+  assert.equal(renderer.pendingTimerDelays().includes(800), false, 'unmount cancels the pending archive progress timer')
+  await renderer.flush()
+  assert.equal(calls.filter((endpoint) => endpoint === 'sessions-archive-progress').length, progressCalls, 'no archive progress RPC is sent after unmount')
+  releaseArchive()
+  await renderer.flush()
+  renderer.disposeFactory()
 })
 
 test('session manager batch delete previews once with progress after 800ms and rejects failed previews as a whole', async () => {
@@ -22114,6 +22189,35 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   // 打开自定义面板，逐一开启 4 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
+  const dragWidget = async (fromIndex, y, cancel = false) => {
+    const rows = ['status', 'runtime', 'version'].map((_, i) => ({
+      getBoundingClientRect: () => ({ top: i * 60, bottom: i * 60 + 54 }),
+    }))
+    const list = { children: rows, getBoundingClientRect: () => ({ top: 0, bottom: 180, left: 0, right: 300 }) }
+    let captured
+    const row = () => renderer.findByTestId('overview-widget-item-runtime').props
+    const event = { pointerType: 'touch', pointerId: 7, button: 0, clientX: 23, clientY: fromIndex * 60 + 25,
+      target: { closest: selector => selector === '.dshsvc-overview-drag-grip' },
+      currentTarget: { parentElement: list, setPointerCapture: id => { captured = id } },
+      preventDefault() {}, stopPropagation() {} }
+    row().onPointerDown(event)
+    assert.equal(captured, 7)
+    event.clientY = y
+    row().onPointerMove(event)
+    await renderer.flush()
+    if (cancel) row().onPointerCancel(event)
+    else row().onPointerUp(event)
+    await renderer.flush()
+  }
+  const savedOrder = () => JSON.parse(localStorage.getItem('dsh-service-overview-widgets'))?.order.slice(0, 3)
+  await dragWidget(1, 150, true)
+  assert.equal(savedOrder(), undefined)
+  await dragWidget(1, 118) // 两行之间的间隙
+  assert.deepEqual(savedOrder(), ['status', 'version', 'runtime'])
+  const draggedText = renderer.text('settings.section')
+  assert.ok(draggedText.indexOf('版本信息') < draggedText.indexOf('进程与运行环境'), 'dragging down one row must swap the adjacent cards')
+  await dragWidget(2, 88)
+  assert.deepEqual(savedOrder(), ['status', 'runtime', 'version'])
   assert.equal(renderer.hasTest('overview-widget-item-skills'), false, 'skills overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
@@ -22200,6 +22304,211 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
 
+  renderer.disposeFactory()
+})
+
+test('overview git activity widget respects the independent gitActivity feature toggle', async () => {
+  const calls = []
+  const currentYear = new Date().getFullYear()
+  const todayKey = new Date().toLocaleDateString('en-CA')
+  const gitValue = {
+    generatedAt: Date.now(),
+    available: true,
+    year: currentYear,
+    years: [currentYear, currentYear - 1],
+    repos: [{ id: 'r1', name: 'repo', commits: 4 }],
+    days: { [todayKey]: { total: 4, repos: { r1: 4 } } },
+  }
+  const rpc = async (channel, endpoint, payload) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'git-gate' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'git-activity') return { ok: true, value: gitValue }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+  const renderer = createRenderer(rpc, {
+    featureSettings: { gitActivity: false },
+    initialStorage: {
+      'dsh-service-overview-widgets': JSON.stringify({ order: ['gitActivity'], enabled: { gitActivity: true } }),
+    },
+  })
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  await renderer.load()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-git-card'), false, 'disabled gitActivity hides an enabled persisted widget')
+  assert.equal(calls.includes('git-activity'), false, 'disabled gitActivity issues no RPC')
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widget-item-gitActivity'), false, 'disabled gitActivity hides the widget from customizer')
+
+  const dictionaries = renderer.dictionaries('dsh-service')
+  assert.equal(dictionaries.zh['features.gitActivity'], '仓库提交活跃度')
+  assert.equal(dictionaries.en['features.gitActivity'], 'Git commit activity')
+  assert.equal(dictionaries.zh['features.desc.gitActivity'], '在概览统计工作区本地 Git 分支的每日提交活跃度')
+  assert.equal(dictionaries.en['features.desc.gitActivity'], 'Track daily local Git branch commit activity in the overview')
+
+  await renderer.setFeature('gitActivity', true)
+  await renderer.flush()
+  assert.equal(calls.includes('git-activity'), true, 'enabling gitActivity loads the persisted widget')
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), /仓库提交活跃度.*4 次提交/)
+  renderer.disposeFactory()
+})
+
+test('overview git activity auto-refreshes with force when the page returns to foreground', async () => {
+  const previousDocument = globalThis.document
+  const visListeners = new Set()
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(type, handler) { if (type === 'visibilitychange') visListeners.add(handler) },
+    removeEventListener(type, handler) { if (type === 'visibilitychange') visListeners.delete(handler) },
+  }
+  const fireVisibility = (state) => {
+    globalThis.document.visibilityState = state
+    for (const handler of [...visListeners]) handler()
+  }
+  const calls = []
+  const currentYear = new Date().getFullYear()
+  const todayKey = new Date().toLocaleDateString('en-CA')
+  const valueFor = (count) => ({
+    generatedAt: Date.now(),
+    available: true,
+    year: currentYear,
+    years: [currentYear],
+    repos: [{ id: 'r1', name: 'repo', commits: count }],
+    days: { [todayKey]: { total: count, repos: { r1: count } } },
+  })
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  let renderer
+  try {
+    renderer = createRenderer(async (channel, endpoint, payload) => {
+      if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'git-visible' } }
+      if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+      if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+      if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+      if (endpoint === 'git-activity') {
+        calls.push({ ...payload })
+        return { ok: true, value: valueFor(payload.force === true ? 5 : 3) }
+      }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    }, {
+      initialStorage: {
+        'dsh-service-overview-widgets': JSON.stringify({ order: ['gitActivity'], enabled: { gitActivity: true } }),
+      },
+    })
+    await renderer.load()
+    await renderer.flush()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].force, false)
+    assert.ok(visListeners.size >= 1, 'enabled git activity widget subscribes to visibilitychange')
+    assert.match(nodeText(renderer.findByTestId('overview-git-card')), /3 次提交/)
+
+    fireVisibility('hidden')
+    await renderer.flush()
+    assert.equal(calls.length, 1, 'hiding the page does not issue a refresh')
+
+    fireVisibility('visible')
+    await renderer.flush()
+    assert.equal(calls.length, 2, 'returning to foreground refreshes the active widget')
+    assert.equal(calls[1].force, true, 'foreground refresh bypasses the host cache')
+    assert.match(nodeText(renderer.findByTestId('overview-git-card')), /5 次提交/)
+  } finally {
+    renderer?.disposeFactory()
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  }
+})
+
+test('overview git activity keeps the newest year response and ignores stale or mismatched years', async () => {
+  const currentYear = new Date().getFullYear()
+  const previousYear = currentYear - 1
+  const currentDay = new Date().toLocaleDateString('en-CA')
+  const valueFor = (year, count) => ({
+    generatedAt: Date.now(),
+    available: true,
+    year,
+    years: [currentYear, previousYear],
+    repos: [{ id: 'r1', name: 'repo', commits: count }],
+    days: { [year === currentYear ? currentDay : `${year}-06-15`]: { total: count, repos: { r1: count } } },
+  })
+  const pending = []
+  let gitRequests = 0
+  let returnMismatchedYear = false
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'git-race' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'git-activity') {
+      gitRequests += 1
+      if (returnMismatchedYear) return { ok: true, value: valueFor(previousYear, 99) }
+      if (gitRequests === 1) return { ok: true, value: valueFor(currentYear, 1) }
+      return new Promise((resolve) => {
+        pending.push({ year: payload.year, resolve })
+      })
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }, {
+    initialStorage: {
+      'dsh-service-overview-widgets': JSON.stringify({ order: ['gitActivity'], enabled: { gitActivity: true } }),
+    },
+  })
+  await renderer.load()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${currentYear} 年共 1 次提交`))
+
+  await renderer.findByTestId(`overview-git-year-${previousYear}`).props.onClick()
+  await renderer.flush()
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].year, previousYear)
+
+  await renderer.findByTestId(`overview-git-year-${currentYear}`).props.onClick()
+  await renderer.flush()
+  assert.equal(pending.length, 2)
+  assert.equal(pending[1].year, currentYear)
+
+  pending[1].resolve({ ok: true, value: valueFor(currentYear, 7) })
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${currentYear} 年共 7 次提交`))
+
+  pending[0].resolve({ ok: true, value: valueFor(previousYear, 9) })
+  await renderer.flush()
+  const afterStale = nodeText(renderer.findByTestId('overview-git-card'))
+  assert.match(afterStale, new RegExp(`${currentYear} 年共 7 次提交`), 'late older-year response must not replace newer data')
+  assert.doesNotMatch(afterStale, /9 次提交/)
+
+  returnMismatchedYear = true
+  await renderer.findByTestId('overview-refresh-git').props.onClick()
+  await renderer.flush()
+  const afterMismatch = nodeText(renderer.findByTestId('overview-git-card'))
+  assert.match(afterMismatch, new RegExp(`${currentYear} 年共 7 次提交`), 'a response for another year is rejected')
+  assert.doesNotMatch(afterMismatch, /99 次提交/)
   renderer.disposeFactory()
 })
 
@@ -22482,9 +22791,11 @@ test('configuration feature switches render summary bar and grouped responsive c
 
   assert.equal(renderer.hasTest('features-groups-root'), true)
   assert.equal(renderer.hasTest('features-groups-grid'), true)
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 14 \/ 17 项功能/)
-  assert.match(nodeText(renderer.findByTestId('features-group-runtime')), /运行与观测.*2\/2/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 18 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-group-runtime')), /运行与观测.*3\/3/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*0\/1/)
+  assert.match(nodeText(renderer.findByTestId('feature-card-gitActivity')), /仓库提交活跃度.*在概览统计工作区本地 Git 分支的每日提交活跃度/)
+  assert.equal(renderer.findByTestId('feature-switch-gitActivity').props['aria-checked'], 'true')
   const cardNode = renderer.findByTestId('feature-card-modelUsage')
   assert.match(nodeText(cardNode), /模型统计.*按项目与日期统计 Token、费用与报错/)
   assert.equal(cardNode.props.style.borderLeft, undefined, 'compact grouped list rows have no left accent stripe')
@@ -22493,7 +22804,7 @@ test('configuration feature switches render summary bar and grouped responsive c
 
   await renderer.findByTestId('feature-switch-healthz').props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 17 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 16 \/ 18 项功能/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*1\/1/)
   renderer.disposeFactory()
 })

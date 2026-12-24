@@ -2812,6 +2812,7 @@ test('legacy settings section schema resolves to plain JSON booleans, never vola
     quotaLookup: true,
     backupMaintenance: true,
     spaceCleanup: true,
+    gitActivity: true,
     taskNotifications: true,
     healthz: false,
     skillManager: true,
@@ -2878,7 +2879,7 @@ test('legacy settings.register stays authoritative when a host exposes both regi
 test('feature settings namespace defaults on and disabled capabilities hot-enable through public Host seams', async () => {
   const routes = []
   const { handler, registeredSettings, updateFeatureSettings } = createHost({
-    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
+    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, gitActivity: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
     services: {
       webServer: {
         register(route) {
@@ -2897,6 +2898,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     quotaLookup: true,
     backupMaintenance: true,
     spaceCleanup: true,
+    gitActivity: true,
     taskNotifications: true,
     healthz: true,
     skillManager: true,
@@ -2922,6 +2924,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     quotaLookup: true,
     backupMaintenance: true,
     spaceCleanup: true,
+    gitActivity: true,
     taskNotifications: true,
     healthz: true,
     skillManager: true,
@@ -2939,11 +2942,11 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
 
-  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write', 'cleanup-settings-save', 'cleanup-scan-version', 'cleanup-history', 'cleanup-scan', 'cleanup-scan-cancel', 'cleanup-plan', 'cleanup-commit', 'project-folders', 'project-start', 'project-status', 'project-cancel']) {
+  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'git-activity', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write', 'cleanup-settings-save', 'cleanup-scan-version', 'cleanup-history', 'cleanup-scan', 'cleanup-scan-cancel', 'cleanup-plan', 'cleanup-commit', 'project-folders', 'project-start', 'project-status', 'project-cancel']) {
     assert.deepEqual(await handler(endpoint, {}), { ok: false, error: 'feature-disabled' }, endpoint)
   }
 
-  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, fileEditor: true })
+  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, fileEditor: true })
   assert.notDeepEqual(await handler('cleanup-history', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('project-folders', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
@@ -2952,9 +2955,123 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
   assert.notDeepEqual(await handler('permissions-repair', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('usage', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('usage-errors', {}), { ok: false, error: 'feature-disabled' })
+  assert.notDeepEqual(await handler('git-activity', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('quota', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('backup-list', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('file-read', { address: 'dsh-resource://file/session/missing/a.md' }), { ok: false, error: 'feature-disabled' })
+})
+
+function runGitActivityFixtureGit(args, cwd, extraEnv = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, { cwd, env: { ...process.env, ...extraEnv } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => { stderr += chunk })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0) resolve(stdout.trim())
+      else reject(new Error(`git ${args.join(' ')} failed (${code}): ${stderr.trim()}`))
+    })
+  })
+}
+
+async function initGitActivityRepo(root) {
+  const repo = join(root, 'repo')
+  await mkdir(repo)
+  await runGitActivityFixtureGit(['init'], repo)
+  await runGitActivityFixtureGit(['config', 'user.name', 'Activity Test'], repo)
+  await runGitActivityFixtureGit(['config', 'user.email', 'activity@example.invalid'], repo)
+  return repo
+}
+
+async function commitGitActivityFixture(repo, message, iso) {
+  await runGitActivityFixtureGit(
+    ['commit', '--allow-empty', '-m', message],
+    repo,
+    { GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso },
+  )
+}
+
+test('git-activity counts local branches only and normalizes year and timezone offsets', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 15, 12) })
+  const root = await mkdtemp(join(tmpdir(), 'dsh-service-git-activity-'))
+  let host
+  try {
+    const repo = await initGitActivityRepo(root)
+    const iso = new Date(Date.now() - 120_000).toISOString()
+    await commitGitActivityFixture(repo, 'local branch commit', iso)
+    const branch = await runGitActivityFixtureGit(['rev-parse', '--abbrev-ref', 'HEAD'], repo)
+    await runGitActivityFixtureGit(['checkout', '--detach'], repo)
+    await commitGitActivityFixture(repo, 'tag only commit', new Date(Date.now() - 90_000).toISOString())
+    await runGitActivityFixtureGit(['tag', 'only-tag'], repo)
+    await commitGitActivityFixture(repo, 'remote tracking only commit', new Date(Date.now() - 60_000).toISOString())
+    const remoteCommit = await runGitActivityFixtureGit(['rev-parse', 'HEAD'], repo)
+    await runGitActivityFixtureGit(['update-ref', 'refs/remotes/origin/feature', remoteCommit], repo)
+    await runGitActivityFixtureGit(['checkout', branch], repo)
+
+    host = createHost({
+      featureSettings: {},
+      services: { workspaceRegistry: { list: () => [{ id: 'repo', title: 'Activity Repo', path: repo }] } },
+      env: { DSH_HOME: join(root, 'home') },
+    })
+    const currentYear = new Date().getFullYear()
+    const invalidYear = await host.handler('git-activity', { year: 9999, timezoneOffsetMinutes: 0 })
+    assert.equal(invalidYear.ok, true)
+    assert.equal(invalidYear.value.year, currentYear)
+    assert.equal(invalidYear.value.available, true)
+    assert.equal(invalidYear.value.repos.length, 1)
+    assert.equal(invalidYear.value.repos[0].commits, 1, 'only the local branch commit is counted')
+    const total = Object.values(invalidYear.value.days).reduce((sum, bucket) => sum + bucket.total, 0)
+    assert.equal(total, 1, 'tag-only and remote-tracking-only commits are excluded')
+
+    const high = await host.handler('git-activity', { timezoneOffsetMinutes: 9999 })
+    const highClamped = await host.handler('git-activity', { timezoneOffsetMinutes: 840 })
+    assert.deepEqual(high, highClamped, 'offsets above +14h clamp to +840 minutes')
+    const low = await host.handler('git-activity', { timezoneOffsetMinutes: -9999 })
+    const lowClamped = await host.handler('git-activity', { timezoneOffsetMinutes: -840 })
+    assert.deepEqual(low, lowClamped, 'offsets below -14h clamp to -840 minutes')
+  } finally {
+    host?.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('git-activity caches per offset/year in a bounded LRU and force bypasses the cache', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 15, 12) })
+  const root = await mkdtemp(join(tmpdir(), 'dsh-service-git-cache-'))
+  let host
+  try {
+    const repo = await initGitActivityRepo(root)
+    await commitGitActivityFixture(repo, 'first commit', new Date(Date.now() - 120_000).toISOString())
+    host = createHost({
+      featureSettings: {},
+      services: { workspaceRegistry: { list: () => [{ id: 'repo', path: repo }] } },
+      env: { DSH_HOME: join(root, 'home') },
+    })
+    const year = new Date().getFullYear()
+    const call = (offset, force = false) => host.handler('git-activity', { year, timezoneOffsetMinutes: offset, force })
+    const total = (response) => Object.values(response.value.days).reduce((sum, bucket) => sum + bucket.total, 0)
+
+    const first = await call(0)
+    assert.equal(first.ok, true)
+    assert.equal(total(first), 1)
+    await commitGitActivityFixture(repo, 'second commit', new Date(Date.now() - 60_000).toISOString())
+    assert.deepEqual(await call(0), first, 'same offset/year hits the cached snapshot')
+    const forced = await call(0, true)
+    assert.equal(total(forced), 2, 'force bypasses the cached snapshot')
+
+    for (let offset = 1; offset <= 16; offset += 1) {
+      const filled = await call(offset)
+      assert.equal(filled.ok, true)
+    }
+    await commitGitActivityFixture(repo, 'third commit', new Date(Date.now() - 30_000).toISOString())
+    const evicted = await call(0)
+    assert.equal(total(evicted), 3, 'the least-recently-used key was evicted after 16 newer cache keys')
+  } finally {
+    host?.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('healthz feature setting unregisters and re-registers the route without restarting the plugin', async () => {
@@ -11335,6 +11452,39 @@ test('session management delete is two-phase: plan lists consequences, live reje
   assert.equal(afterList.ok, true)
   assert.equal(afterList.value.items.some((item) => item.id === 'session-beta'), false)
   assert.equal(afterList.value.deleted.some((item) => item.id === 'session-beta'), true)
+})
+
+test('session management single delete plan expires after five minutes through the real host wiring', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1700000000000 })
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-sessions-delete-ttl-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const services = sessionManagerServices()
+  const betaDir = join(dshHome, 'cold-root', 'session-beta')
+  await mkdir(betaDir, { recursive: true })
+  await writeFile(join(betaDir, 'session.jsonl'), '{"seq":0}\n')
+  const { handler } = createHost({
+    services: {
+      sessionQuery: services.sessionQuery,
+      workspaceRegistry: services.workspaceRegistry,
+      sessions: services.sessions,
+      sessionPersistence: { locate: ({ id }) => ({ kind: 'jsonl', path: join(dshHome, 'cold-root', id, 'session.jsonl') }) },
+    },
+    env: { DSH_HOME: dshHome },
+  })
+
+  const abandoned = await handler('sessions-delete-plan', { id: 'session-beta' })
+  const expired = await handler('sessions-delete-plan', { id: 'session-beta' })
+  assert.equal(expired.ok, true)
+  t.mock.timers.tick(5 * 60 * 1000)
+  assert.equal((await handler('sessions-delete', { planId: expired.value.planId })).error, 'delete-plan-expired')
+  await stat(betaDir)
+
+  const valid = await handler('sessions-delete-plan', { id: 'session-beta' })
+  assert.equal(valid.ok, true)
+  assert.equal((await handler('sessions-delete', { planId: abandoned.value.planId })).error, 'unknown-delete-plan')
+  t.mock.timers.tick(5 * 60 * 1000 - 1)
+  assert.equal((await handler('sessions-delete', { planId: valid.value.planId })).value.deleted, true)
+  await assert.rejects(stat(betaDir), { code: 'ENOENT' })
 })
 
 test('session management delete syncs official session list and archive set instead of waiting for a browser reload', async (t) => {
