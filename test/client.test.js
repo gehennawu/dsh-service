@@ -22081,20 +22081,6 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
         },
       }
     }
-    if (endpoint === 'subagent-route') {
-      return {
-        ok: true,
-        value: {
-          mode: 'custom',
-          provider: 'deepseek',
-          model: 'deepseek-chat',
-          reasoningEffort: 'high',
-          models: [{ provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-chat', name: 'DeepSeek Chat' }],
-          fallbacks: [{ provider: 'zai', model: 'glm-5' }],
-          recentFailures: [{ provider: 'zai', model: 'glm-5', code: 'RATE_LIMIT', remainingMs: 60000 }],
-        },
-      }
-    }
     if (endpoint === 'diagnostics') {
       return {
         ok: true,
@@ -22125,13 +22111,14 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
 
-  // 打开自定义面板，逐一开启 5 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
+  // 打开自定义面板，逐一开启 4 张自选卡，并将「版本信息」上移到「进程与运行环境」之前。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-widget-item-skills'), false, 'skills overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
-  for (const id of ['usage', 'usageTrend', 'storage', 'subagent', 'gitActivity']) {
+  assert.equal(renderer.hasTest('overview-widget-item-subagent'), false, 'subagent overview widget has been removed')
+  for (const id of ['usage', 'usageTrend', 'storage', 'gitActivity']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.findByTestId('overview-widget-up-version').props.onClick({ stopPropagation() {} })
@@ -22156,7 +22143,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
   assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
 
-  // 空间占用、子代理路由 2 张卡全部渲染正确：
+  // 空间占用与仓库提交活跃度渲染正确：
   assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
   assert.equal(renderer.hasTest('overview-storage-disk-bar'), true)
   assert.equal(renderer.hasTest('overview-storage-trend'), true)
@@ -22165,7 +22152,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-skills-card'), false)
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
-  assert.match(nodeText(renderer.findByTestId('overview-subagent-card')), /子代理路由.*DeepSeek \/ DeepSeek Chat.*high.*1 个渠道冷却中.*备用候选 1 个/)
+  assert.equal(renderer.hasTest('overview-subagent-card'), false)
   const curYear = new Date().getFullYear()
   const gitCardText = nodeText(renderer.findByTestId('overview-git-card'))
   assert.match(gitCardText, new RegExp(`仓库提交活跃度.*${curYear} 年共 17 次提交 · 2 个仓库`))
@@ -22183,12 +22170,6 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 8 次提交 · 1 个仓库`))
 
   // 卡片内「查看 ▸」可直接跳至对应主/子页。
-  await renderer.findByTestId('overview-goto-subagent').props.onClick()
-  await renderer.flush()
-  assert.equal(renderer.findByTestId('service-panel-root').props['data-dshsvc-page'], 'models')
-  assert.equal(renderer.findByTestId('models-tab-subagent').props['aria-selected'], 'true')
-  await renderer.findButton('概览').props.onClick()
-  await renderer.flush()
   await renderer.findByTestId('overview-goto-storage').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('maintenance-tab-cleanup').props['aria-selected'], 'true')
@@ -22202,7 +22183,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.ok(reorderedText.indexOf('版本信息') < reorderedText.indexOf('进程与运行环境'), 'reordered version card precedes runtime card')
 
   // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
-  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'subagent', 'gitActivity']) {
+  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.flush()

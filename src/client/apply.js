@@ -6367,7 +6367,7 @@
       const OVERVIEW_RSS_HISTORY_MAX = 30
       const overviewRssHistory = []
       ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
-      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/子代理/仓库提交默认关）与 localStorage 持久化。
+      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/仓库提交默认关）与 localStorage 持久化。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
       const OVERVIEW_WIDGET_DEFS = [
         { id: 'status', defaultEnabled: true, feature: null },
@@ -6377,7 +6377,6 @@
         { id: 'usage', defaultEnabled: false, feature: 'modelUsage' },
         { id: 'usageTrend', defaultEnabled: false, feature: 'modelUsage' },
         { id: 'storage', defaultEnabled: false, feature: 'spaceCleanup' },
-        { id: 'subagent', defaultEnabled: false, feature: 'subagentRoute' },
         { id: 'gitActivity', defaultEnabled: false, feature: null },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
@@ -6521,10 +6520,6 @@
         const [overviewStorageReady, setOverviewStorageReady] = useState(false)
         const [overviewStorageBusy, setOverviewStorageBusy] = useState(false)
         const [overviewStorageError, setOverviewStorageError] = useState(null)
-        const [overviewSubagent, setOverviewSubagent] = useState(() => readSubagentRouteCache())
-        const [overviewSubagentReady, setOverviewSubagentReady] = useState(() => readSubagentRouteCache() !== null)
-        const [overviewSubagentBusy, setOverviewSubagentBusy] = useState(false)
-        const [overviewSubagentError, setOverviewSubagentError] = useState(null)
         const [overviewGit, setOverviewGit] = useState(null)
         const [overviewGitReady, setOverviewGitReady] = useState(false)
         const [overviewGitBusy, setOverviewGitBusy] = useState(false)
@@ -7100,33 +7095,6 @@
             }
           }
         }, [activeTab, overviewWidgets.enabled.storage, features.spaceCleanup])
-        // 概览自选「子代理路由」卡：默认关闭；仅开启并在概览页时读取当前路由配置。
-        const reloadOverviewSubagent = async () => {
-          if (!featureEnabled('subagentRoute')) return
-          setOverviewSubagentBusy(true)
-          setOverviewSubagentError(null)
-          try {
-            const res = await rpcCall('subagent-route', {})
-            if (res && res.ok !== false && res.value) {
-              setOverviewSubagent(res.value)
-              writeSubagentRouteCache(res.value)
-              setOverviewSubagentReady(true)
-            } else {
-              setOverviewSubagentReady(true)
-              setOverviewSubagentError(translate('overview.widgetLoadFailed'))
-            }
-          } catch (_) {
-            setOverviewSubagentReady(true)
-            setOverviewSubagentError(translate('overview.widgetLoadFailed'))
-          } finally {
-            setOverviewSubagentBusy(false)
-          }
-        }
-        useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.subagent !== true || !featureEnabled('subagentRoute')) return () => {}
-          void reloadOverviewSubagent()
-          return () => {}
-        }, [activeTab, overviewWidgets.enabled.subagent, features.subagentRoute])
         // 概览自选「仓库提交活跃度」卡：默认关闭；仅开启并在概览页时读取宿主工作区 Git 提交统计。
         const reloadOverviewGit = async (force = false, targetYear = gitYear) => {
           setOverviewGitBusy(true)
@@ -9677,50 +9645,6 @@
                           trendBlock)))
           })()
 
-          // ── 可选概览组件：子代理路由（默认关，只读 subagent-route）──
-          const subagentSummaryBlock = (features.subagentRoute === false || overviewWidgets.enabled.subagent !== true) ? null : (() => {
-            const snap = overviewSubagent
-            const mode = typeof snap?.mode === 'string' && snap.mode !== '' ? snap.mode : 'inherit'
-            const modeLabel = translate(`subagent.mode.${mode}`)
-            const providerId = typeof snap?.provider === 'string' ? snap.provider : ''
-            const modelId = typeof snap?.model === 'string' ? snap.model : ''
-            const modelMeta = Array.isArray(snap?.models) ? snap.models.find((m) => m.provider === providerId && m.id === modelId) : null
-            const providerDisplay = modelMeta?.providerName || providerId
-            const modelDisplay = modelMeta?.name || modelId
-            const fallbacks = Array.isArray(snap?.fallbacks) ? snap.fallbacks : []
-            const failures = Array.isArray(snap?.recentFailures) ? snap.recentFailures : []
-            const effort = typeof snap?.reasoningEffort === 'string' ? snap.reasoningEffort : ''
-            return React.createElement('div', { key: 'overview-subagent-card', 'data-testid': 'overview-subagent-card', style: card },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
-                React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.subagent')),
-                overviewCardActions('overview-refresh-subagent', overviewSubagentBusy, () => { void reloadOverviewSubagent() }, 'overview-goto-subagent', () => { if (!canLeaveModelConfig()) return; setModelsTab('subagent'); setActiveTab('models') })),
-              React.createElement('div', { style: displaySurface },
-                overviewSubagentError && !snap
-                  ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewSubagentError)
-                  : !overviewSubagentReady && !snap
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
-                    : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-                          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
-                            React.createElement('span', { style: svcBadgeStyle(mode === 'custom' ? 'info' : mode === 'follow' ? 'success' : 'neutral') }, modeLabel),
-                            mode === 'custom' && modelDisplay
-                              ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', minWidth: 0, overflowWrap: 'anywhere' } },
-                                  features.modelProviderIcons === false ? null : modelIconNode(providerId, 14, { flexShrink: 0 }),
-                                  `${providerDisplay} / ${modelDisplay}`)
-                              : null,
-                            mode === 'custom' && effort
-                              ? React.createElement('span', { style: svcBadgeStyle('neutral') }, effort)
-                              : null),
-                          failures.length > 0
-                            ? React.createElement('span', { style: svcBadgeStyle('warning') }, translate('overview.subagent.cooldown', { count: failures.length }))
-                            : null),
-                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } },
-                          mode !== 'custom' ? React.createElement('span', null, translate(`subagent.mode.${mode}.desc`)) : null,
-                          mode === 'custom' || mode === 'follow'
-                            ? React.createElement('span', null, translate('overview.subagent.fallbacks', { count: fallbacks.length }))
-                            : null))))
-          })()
-
           // ── 可选概览组件：仓库提交活跃度（默认关，按自然年切换 GitHub 式热力图 + 仓库分布）──
           const gitActivitySummaryBlock = (overviewWidgets.enabled.gitActivity !== true) ? null : (() => {
             const data = overviewGit
@@ -10115,7 +10039,6 @@
             usage: usageSummaryBlock,
             usageTrend: usageTrendSummaryBlock,
             storage: storageSummaryBlock,
-            subagent: subagentSummaryBlock,
             gitActivity: gitActivitySummaryBlock,
           }
           const enabledWidgetIds = orderedAvailableIds.filter((id) => overviewWidgets.enabled[id] === true)
