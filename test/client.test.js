@@ -22447,6 +22447,41 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   const gitCardText = nodeText(renderer.findByTestId('overview-git-card'))
   assert.match(gitCardText, new RegExp(`仓库提交活跃度.*${curYear} 年共 17 次提交 · 2 个仓库`))
   assert.equal(renderer.hasTest('overview-git-heatmap'), true)
+  // 星期标签列隔行写字：周一/周三/周五/周日（周日为本次补充），周二/周四/周六留空。
+  const findByClassInGitCard = (className) => {
+    const stack = [renderer.findByTestId('overview-git-card')]
+    while (stack.length > 0) {
+      const node = stack.pop()
+      if (!node || typeof node !== 'object') continue
+      if (node.props?.className === className) return node
+      if (Array.isArray(node.children)) stack.push(...node.children.slice().reverse())
+      else if (node.children && typeof node.children === 'object') stack.push(node.children)
+    }
+    return null
+  }
+  assert.deepEqual(
+    findByClassInGitCard('dshsvc-git-weekdays').children.flat(Infinity).map((span) => Array.isArray(span.children) ? span.children.join('') : (span.children ?? '')),
+    ['周一', '', '周三', '', '周五', '', '周日'],
+  )
+  // 口径描述随图例同行靠右（用户点名）：容器 flex-end，描述在前、图例（少…）锚最右。
+  const findHintRowInGitCard = (node) => {
+    const kids = Array.isArray(node.children) ? node.children.flat(Infinity) : []
+    for (const child of kids) {
+      const text = Array.isArray(child?.children) ? child.children.join('') : String(child?.children ?? '')
+      if (child?.props && text === '全部作者 · 本地全部分支（按提交去重）') return node
+    }
+    for (const child of kids) {
+      if (child && typeof child === 'object') {
+        const hit = findHintRowInGitCard(child)
+        if (hit) return hit
+      }
+    }
+    return null
+  }
+  const gitHintRow = findHintRowInGitCard(renderer.findByTestId('overview-git-card'))
+  assert.ok(gitHintRow, 'scope hint row must exist inside the git card')
+  assert.equal(gitHintRow.props.style.justifyContent, 'flex-end')
+  assert.match(nodeText(gitHintRow.children[1]), /少/)
   assert.equal(renderer.hasTest('overview-git-repo-dsh-service'), true)
   await renderer.findByTestId('overview-git-repo-dsh-service').props.onClick()
   await renderer.flush()

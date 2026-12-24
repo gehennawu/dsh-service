@@ -9902,7 +9902,8 @@
                                       style: { fontSize: '9.5px', lineHeight: '14px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' },
                                     }, col.monthLabel))),
                                   React.createElement('div', { 'aria-hidden': 'true', className: 'dshsvc-git-weekdays' },
-                                    weekdays.map((label, row) => React.createElement('span', { key: row }, row === 0 || row === 2 || row === 4 ? label : ''))),
+                                    // 隔行写字（周一/三/五/日），与用量打卡图的标签口径一致；周日为用户点名补充。
+                                    weekdays.map((label, row) => React.createElement('span', { key: row }, row % 2 === 0 ? label : ''))),
                                   React.createElement('div', { 'data-testid': 'overview-git-heatmap', role: 'img', 'aria-label': translate('overview.git.gridLabel', { start: startKey, end: endKey }), className: 'dshsvc-git-grid', style: colTrack },
                                     columns.map((col) => React.createElement('div', { key: col.key, className: 'dshsvc-git-col' },
                                       col.days.map((cell) => {
@@ -9927,7 +9928,8 @@
                                           },
                                         })
                                       })))))),
-                              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } },
+                              // 口径描述随图例一起靠右（用户点名「往右移」），图例仍锚最右缘。
+                              React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } },
                                 React.createElement('span', null, translate('overview.git.scopeHint')),
                                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                                   React.createElement('span', null, translate('usage.heatmap.less')),
