@@ -9452,6 +9452,9 @@
           // ── 可选概览组件：近 7 天用量走势（默认关，与今日用量共用自动增量同步）──
           const usageTrendSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usageTrend !== true) ? null : (() => {
             const snap = usage
+            // 总量趋势强调色：紫罗兰，与输入蓝/输出橙/缓存青三色堆叠柱区分，明暗主题均可读；
+            // 不走 --dsh-svc-brand——品牌色随 DSH 主题可能解析成近黑，与卡片撞色（用户点名换色）。
+            const trendAccent = '#8b5cf6'
             const todayDate = new Date()
             todayDate.setHours(0, 0, 0, 0)
             const recent7 = []
@@ -9508,7 +9511,7 @@
                               : null,
                             // 折线层：列宽无 gap（靠列内 padding 留缝），列心恒为 (i + 0.5) / 7，与 HTML 圆点在任意宽度下逐像素重合。
                             React.createElement('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', zIndex: 2, pointerEvents: 'none' } },
-                              React.createElement('path', { 'data-testid': 'overview-usage-trend-line', d: linePath, fill: 'none', stroke: 'var(--dsh-svc-brand, #4f8cff)', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' })),
+                              React.createElement('path', { 'data-testid': 'overview-usage-trend-line', d: linePath, fill: 'none', stroke: trendAccent, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' })),
                             React.createElement('div', { 'data-testid': 'overview-usage-trend-bars', className: 'dshsvc-overview-trend-bars' },
                               recent7.map((entry, idx) => {
                                 const ratio = ratioOf(entry.tokens)
@@ -9520,7 +9523,7 @@
                                   className: 'dshsvc-overview-trend-col',
                                   title: `${entry.key}: ${fmtOverviewTokens(entry.tokens)} (${entry.steps})`,
                                 },
-                                  React.createElement('span', { className: 'dshsvc-overview-trend-val', style: { bottom: `calc(${yPct}% + 9px)`, color: isToday ? 'var(--dsh-svc-brand)' : entry.tokens > 0 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.tokens > 0 ? fmtOverviewTokens(entry.tokens) : '0'),
+                                  React.createElement('span', { className: 'dshsvc-overview-trend-val', style: { bottom: `calc(${yPct}% + 9px)`, color: isToday ? trendAccent : entry.tokens > 0 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.tokens > 0 ? fmtOverviewTokens(entry.tokens) : '0'),
                                   entry.tokens > 0
                                     ? React.createElement('div', { className: 'dshsvc-overview-trend-bar', style: { height: `${yPct}%`, minHeight: '2px' } },
                                         entry.input > 0 ? React.createElement('div', { style: { width: '100%', height: `${(entry.input / entry.tokens) * 100}%`, background: '#79aaf7' } }) : null,
@@ -9534,7 +9537,7 @@
                                       bottom: `${yPct}%`,
                                       width: `${dotSize}px`,
                                       height: `${dotSize}px`,
-                                      background: entry.tokens > 0 || isToday ? 'var(--dsh-svc-brand, #4f8cff)' : 'var(--dsw-alias-border-l2)',
+                                      background: entry.tokens > 0 || isToday ? trendAccent : 'var(--dsw-alias-border-l2)',
                                       boxShadow: '0 0 0 2px var(--dsh-svc-raised-bg)',
                                     },
                                   }))
@@ -9542,14 +9545,14 @@
                           React.createElement('div', { className: 'dshsvc-overview-trend-dates' },
                             recent7.map((entry, idx) => {
                               const isToday = idx === recent7.length - 1
-                              return React.createElement('span', { key: entry.key, className: 'dshsvc-overview-trend-day', style: { color: isToday ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.label)
+                              return React.createElement('span', { key: entry.key, className: 'dshsvc-overview-trend-day', style: { color: isToday ? trendAccent : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.label)
                             }))),
                         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                           [['usage.input', '#79aaf7'], ['usage.output', '#f1b35b'], ['usage.cache', '#48c7b0']].map(([labelKey, color]) => React.createElement('span', { key: labelKey, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                             React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: color } }),
                             translate(labelKey))),
                           React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
-                            React.createElement('span', { 'aria-hidden': 'true', style: { width: '12px', height: '2px', borderRadius: '1px', background: 'var(--dsh-svc-brand, #4f8cff)' } }),
+                            React.createElement('span', { 'aria-hidden': 'true', style: { width: '12px', height: '2px', borderRadius: '1px', background: trendAccent } }),
                             translate('overview.usageTrend.totalLine')),
                           hasData && avgTokens > 0
                             ? React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },

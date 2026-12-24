@@ -22432,6 +22432,8 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-usage-trend-line'), true)
   assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
   assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
+  // 总量趋势强调色为紫罗兰（用户点名替换随主题变黑的品牌色），与蓝/橙/青堆叠柱区分。
+  assert.equal(renderer.findByTestId('overview-usage-trend-line').props.stroke, '#8b5cf6')
 
   // 空间占用与仓库提交活跃度渲染正确：
   assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
