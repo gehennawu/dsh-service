@@ -9592,6 +9592,16 @@
             pushTrendPoint(latest?.scannedAt, system?.bytes)
             const trendPoints = Array.from(trendByTime.values()).sort((a, b) => a.ts - b.ts).slice(-28)
             const hasTrend = trendPoints.length >= 2
+            // 增幅徽章按增长量分档着色（用户点名 0~100MB / 100~200MB / 200~500MB / >500MB 四档）：
+            // 释放（负增长）与 ≤100MB 视作健康绿，随增量升温到黄/橙/红；持平仍为中性灰。
+            const storageTrendBadgeStyle = (delta) => {
+              if (delta <= 0) return svcBadgeStyle('success')
+              const deltaMb = delta / (1024 * 1024)
+              if (deltaMb <= 100) return svcBadgeStyle('success')
+              if (deltaMb <= 200) return svcBadgeStyle('warning', { background: 'rgba(234,179,8,0.18)', color: 'var(--dsh-svc-warning)' })
+              if (deltaMb <= 500) return svcBadgeStyle('warning')
+              return svcBadgeStyle('danger')
+            }
             const trendBlock = (() => {
               let deltaBadge = null
               if (hasTrend) {
@@ -9599,10 +9609,10 @@
                 const lastVal = trendPoints[trendPoints.length - 1].bytes
                 const delta = lastVal - firstVal
                 if (Math.abs(delta) < 1024 * 1024) {
-                  deltaBadge = React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('overview.storage.trendFlat'))
+                  deltaBadge = React.createElement('span', { 'data-testid': 'overview-storage-trend-badge', style: svcBadgeStyle('neutral') }, translate('overview.storage.trendFlat'))
                 } else {
                   const pctText = firstVal > 0 ? ` (${delta > 0 ? '+' : '-'}${Math.round((Math.abs(delta) / firstVal) * 1000) / 10}%)` : ''
-                  deltaBadge = React.createElement('span', { style: svcBadgeStyle(delta > 0 ? 'warning' : 'success') }, `${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}${pctText}`)
+                  deltaBadge = React.createElement('span', { 'data-testid': 'overview-storage-trend-badge', style: storageTrendBadgeStyle(delta) }, `${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}${pctText}`)
                 }
               }
               const header = React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
@@ -9708,6 +9718,23 @@
                       showMid ? React.createElement('span', { style: axisTickStyle }, midLabel) : null,
                       React.createElement('span', { style: Object.assign({}, axisTickStyle, { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 }) }, endAxis)))))
             })()
+            // 磁盘水位条按比例段着色（用户点名）：0–50% 绿、50–75% 黄、75–90% 橙、≥90% 红——
+            // 已用部分按跨段拆成多段连续显示，任一刻度都能从颜色读出水位；预留段（紫）原样跟在已用段后。
+            const DISK_USAGE_SEGMENTS = [
+              { upTo: 50, color: 'var(--dsh-svc-success)' },
+              { upTo: 75, color: '#eab308' },
+              { upTo: 90, color: 'var(--dsh-svc-warning)' },
+              { upTo: 100, color: 'var(--dsh-svc-danger)' },
+            ]
+            const diskUsedPctWidth = Math.min(100, (diskUsed / diskTotal) * 100)
+            const diskUsedSegments = []
+            let diskSegStart = 0
+            for (const seg of DISK_USAGE_SEGMENTS) {
+              if (diskUsedPctWidth <= diskSegStart) break
+              const segWidth = Math.min(diskUsedPctWidth, seg.upTo) - diskSegStart
+              if (segWidth > 0.01) diskUsedSegments.push(React.createElement('div', { key: seg.upTo, style: { height: '100%', width: `${Math.round(segWidth * 100) / 100}%`, background: seg.color } }))
+              diskSegStart = seg.upTo
+            }
             return React.createElement('div', { key: 'overview-storage-card', 'data-testid': 'overview-storage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.storage')),
@@ -9736,7 +9763,7 @@
                                   React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.storage.diskUsage', { total: formatSize(diskTotal), pct: diskUsedPct })),
                                   scannedLabel ? React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
                                 React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex' } },
-                                  React.createElement('div', { style: { height: '100%', width: `${Math.min(100, (diskUsed / diskTotal) * 100)}%`, background: diskUsedPct >= 90 ? 'var(--dsh-svc-danger)' : diskUsedPct >= 75 ? 'var(--dsh-svc-warning)' : '#518ded' } }),
+                                  ...diskUsedSegments,
                                   diskReserved > 0 ? React.createElement('div', { style: { height: '100%', width: `${Math.min(100, (diskReserved / diskTotal) * 100)}%`, background: '#9b7bf5' } }) : null))
                             : (scannedLabel ? React.createElement('div', { style: statSubStyle }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
                           trendBlock)))

@@ -22441,6 +22441,15 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-storage-trend'), true)
   assert.equal(renderer.hasTest('overview-storage-trend-line'), true)
   assert.match(nodeText(renderer.findByTestId('overview-storage-trend')), /近 7 天占用变化.*3 次扫描.*\+124 MB \(\+13\.8%\)/)
+  // 磁盘水位条按比例段着色：夹具 100GB 已用 60% → 绿(0–50) + 黄(50–60) 两段，预留段(紫 2%)随后。
+  const diskBarDiv = renderer.findByTestId('overview-storage-disk-bar').children.find((child) => child?.props?.['aria-hidden'] === 'true')
+  assert.deepEqual(diskBarDiv.children.map((seg) => [seg.props.style.background, seg.props.style.width]), [
+    ['var(--dsh-svc-success)', '50%'],
+    ['#eab308', '10%'],
+    ['#9b7bf5', '2%'],
+  ])
+  // 增幅徽章四档着色：+124MB 落 100~200MB 档 → 黄色底（防回退到单色 warning）。
+  assert.equal(renderer.findByTestId('overview-storage-trend-badge').props.style.background, 'rgba(234,179,8,0.18)')
   assert.equal(renderer.hasTest('overview-skills-card'), false)
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
