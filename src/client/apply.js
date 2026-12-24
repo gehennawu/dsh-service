@@ -369,7 +369,7 @@
       // ── 设置栏左侧标签手动排序与显隐：正文已整段抽至 src/client/settings-nav-tabs.js
       // （工厂作用域分片，清单见 scripts/client-source.mjs）。工厂在本位原位调用，返回值
       // 解构回原名供下游（导航管理子页、额度卡、版本通知等）零改动消费。
-      const { settingsNavBackend, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
+      const { settingsNavBackend, createSectionBackendSync, createSectionValueSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
       const persistSettingsNavToBackend = settingsNavBackend.persist
       const persistSettingsNavReset = settingsNavBackend.persistReset
 
@@ -6442,6 +6442,30 @@
       const resetOverviewWidgetLayoutStorage = () => {
         try { localStorage.removeItem(OVERVIEW_WIDGETS_STORAGE_KEY) } catch (_) {}
       }
+      // 「本地视为未配置」判据：顺序与显隐都与默认一致时不做远端迁移，
+      // 避免从未自定义过的浏览器把默认布局写上后端。
+      const isDefaultOverviewWidgetLayout = (layout) => {
+        const fallback = defaultOverviewWidgetLayout()
+        if (!layout || typeof layout !== 'object') return true
+        if (JSON.stringify(layout.order) !== JSON.stringify(fallback.order)) return false
+        return OVERVIEW_WIDGET_IDS.every((id) => (layout.enabled?.[id] === true) === (fallback.enabled[id] === true))
+      }
+      // 概览组件布局的后端同步：沿用统一配置三步（远端权威覆盖本地、写后端失败挂 pending
+      // 重推、远端为空且本地有自定义时首次迁移上后端）。writeLocal 经间接层落到当前面板
+      // 实例的 setState——这里位于工厂作用域，早于组件创建、拿不到 hook。
+      let applyRemoteOverviewWidgetLayout = null
+      const overviewWidgetsBackend = createSectionValueSync({
+        section: 'overviewWidgets',
+        readLocal: () => readOverviewWidgetLayout(),
+        writeLocal: (value) => {
+          const normalized = normalizeOverviewWidgetLayout(value)
+          writeOverviewWidgetLayout(normalized)
+          if (applyRemoteOverviewWidgetLayout !== null) applyRemoteOverviewWidgetLayout(normalized)
+        },
+        hasPayload: (value) => value !== null && typeof value === 'object'
+          && (Array.isArray(value.order) || (value.enabled !== null && typeof value.enabled === 'object')),
+        isBlank: (value) => isDefaultOverviewWidgetLayout(value),
+      })
       // ── 模型配置页（src/client/model-config.js）─────────────────
       // 页面内提供供应商、子代理路由与当前会话的主模型回退设置。
       // SubagentSection 是 apply 内的函数声明，晚于本处定义但早于 ServicePanel 调用，
@@ -6620,6 +6644,11 @@
 
         useEffect(() => {
           ensureSettingsNavBackendSynced()
+          // 概览组件布局：挂载即拉后端（远端权威 → 写本地缓存并更新当前视图；远端为空且
+          // 本地有自定义 → 首次迁移）。间接层只在本面板存活期有效。
+          applyRemoteOverviewWidgetLayout = (value) => setOverviewWidgets(value)
+          overviewWidgetsBackend.ensureSynced()
+          return () => { applyRemoteOverviewWidgetLayout = null }
         }, [])
 
         // 概览是唯一展示版本与更新状态的面板页；其它页首次打开不查询这两个接口。
@@ -9965,6 +9994,8 @@
             const normalized = normalizeOverviewWidgetLayout(next)
             setOverviewWidgets(normalized)
             writeOverviewWidgetLayout(normalized)
+            // 本地已生效即推后端（失败由同步器挂 pending，下次挂载重推收窄多端漂移）。
+            overviewWidgetsBackend.persist(normalized)
           }
           const toggleOverviewWidget = (id) => {
             commitOverviewWidgets({
@@ -10014,6 +10045,7 @@
             const defaults = defaultOverviewWidgetLayout()
             setOverviewWidgets(defaults)
             resetOverviewWidgetLayoutStorage()
+            overviewWidgetsBackend.persistReset()
           }
 
           const overviewCustomizePanel = !overviewCustomizeOpen ? null : React.createElement('div', {

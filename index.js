@@ -515,7 +515,7 @@ const QUOTA_UNUSABLE_STATUS_RE = /^(?:http-status|upstream-status):4\d\d$/i
 const UNIFIED_CONFIG_FILE = 'dsh-service-config.json'
 const UNIFIED_CONFIG_VERSION = 1
 const MAX_UNIFIED_CONFIG_BYTES = 128 * 1024
-const CONFIG_ALLOWED_SECTIONS = Object.freeze(['settingsNav', 'quotaCards'])
+const CONFIG_ALLOWED_SECTIONS = Object.freeze(['settingsNav', 'quotaCards', 'overviewWidgets'])
 const NAV_ITEM_ID_RE = /^[A-Za-z0-9._-]{1,64}$/
 const MAX_NAV_ITEMS = 64
 
@@ -5036,6 +5036,37 @@ function sanitizeQuotaCardsConfig(value) {
   return { order, hidden }
 }
 
+// 概览组件布局：order 名单成员是插件自定的组件 id，enabled 是 id→布尔映射。组件 id 的
+// 内容白名单在客户端（normalizeOverviewWidgetLayout 读取端兜底：未知 id 丢弃、缺失 id 补齐），
+// 宿主只做类型/长度/数量约束，不硬编码组件清单——新增组件不需要同步改宿主白名单。
+const OVERVIEW_WIDGET_ID_MAX = 64
+function sanitizeOverviewWidgetsConfig(value) {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'object' || Array.isArray(value)) return null
+
+  const idOk = (id) => {
+    const trimmed = typeof id === 'string' ? id.trim() : ''
+    return trimmed !== '' && trimmed.length <= OVERVIEW_WIDGET_ID_MAX
+  }
+
+  let order = null
+  if (Array.isArray(value.order)) {
+    order = value.order.filter(idOk).map((id) => id.trim()).slice(0, MAX_NAV_ITEMS)
+  }
+
+  let enabled = null
+  if (value.enabled && typeof value.enabled === 'object' && !Array.isArray(value.enabled)) {
+    enabled = {}
+    for (const [rawId, flag] of Object.entries(value.enabled)) {
+      if (typeof flag !== 'boolean' || !idOk(rawId)) continue
+      if (Object.keys(enabled).length >= MAX_NAV_ITEMS) break
+      enabled[rawId.trim()] = flag
+    }
+  }
+
+  return { order, enabled }
+}
+
 async function loadUnifiedConfig(dshHome) {
   try {
     const target = join(dshHome, UNIFIED_CONFIG_FILE)
@@ -7465,6 +7496,12 @@ function apply(ctx, featureConfig) {
             return { ok: false, error: 'invalid-section-value' }
           }
         }
+        if (section === 'overviewWidgets') {
+          sanitized = sanitizeOverviewWidgetsConfig(payload?.value)
+          if (payload?.value !== null && payload?.value !== undefined && sanitized === null) {
+            return { ok: false, error: 'invalid-section-value' }
+          }
+        }
         const updated = await updateUnifiedConfigSection(dshHome, section, sanitized)
         return { ok: true, value: updated[section] ?? null }
       } catch (error) {
@@ -7644,6 +7681,7 @@ export {
   saveUnifiedConfig,
   updateUnifiedConfigSection,
   sanitizeSettingsNavConfig,
+  sanitizeOverviewWidgetsConfig,
   // 模型配置工作台（v1.10）：领域纯函数经 index.js 再导出，测试从 '../index.js' 导入的
   // 既有约定保持不变（旧分支 test/workbench.test.js 即此形状）。
   WORKBENCH_SIDECAR_VERSION,
@@ -7785,4 +7823,5 @@ export default {
   saveUnifiedConfig,
   updateUnifiedConfigSection,
   sanitizeSettingsNavConfig,
+  sanitizeOverviewWidgetsConfig,
 }

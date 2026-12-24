@@ -15883,12 +15883,13 @@ test('settings nav order: backend sync on startup and local migration', async ()
 
   const syncRpc = async (channel, endpoint, payload) => {
     rpcCalls.push({ endpoint, payload })
+    // 本测试只裁决 settingsNav 区块：其余区块（如概览组件布局，挂载即拉取）一律回空值、不碰远端状态。
     if (endpoint === 'config-get') {
-      return { ok: true, value: remoteConfig }
+      return { ok: true, value: payload?.section === 'settingsNav' ? remoteConfig : null }
     }
     if (endpoint === 'config-set') {
-      remoteConfig = payload.value
-      return { ok: true, value: remoteConfig }
+      if (payload?.section === 'settingsNav') remoteConfig = payload.value
+      return { ok: true, value: payload?.section === 'settingsNav' ? remoteConfig : null }
     }
     return testSettingsNavRpc(channel, endpoint)
   }
@@ -15929,13 +15930,96 @@ test('settings nav order: backend sync on startup and local migration', async ()
   await rendererMigrate.flush()
 
   // 验证 config-set 被调用以迁移本地配置
-  const migrateCall = rpcCalls.find((c) => c.endpoint === 'config-set')
+  const migrateCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'settingsNav')
   assert.ok(migrateCall, 'should auto-migrate local settings to backend')
   assert.equal(migrateCall.payload.section, 'settingsNav')
   assert.deepEqual(migrateCall.payload.value, {
     order: ['general', 'plugins', 'dsh-service'],
     hidden: ['models'],
   })
+})
+
+test('overview widgets layout: backend wins over local, persists changes, and migrates customized local on first pull', async () => {
+  const rpcCalls = []
+  let remoteLayout = null
+  const todayKey = new Date().toLocaleDateString('en-CA')
+  const dayTotals = { steps: 2, inputTokens: 100, outputTokens: 50, cacheReadTokens: 200, cacheWriteTokens: 0, cacheHitRate: 2 / 3 }
+  const baseRpc = async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-widgets-sync' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 1, persistedSessions: 3, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 3 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'usage' || endpoint === 'usage-refresh') {
+      return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: dayTotals, projects: [], days: { [todayKey]: { totals: dayTotals, projects: [] } } } }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+  const syncRpc = async (channel, endpoint, payload) => {
+    rpcCalls.push({ endpoint, payload })
+    if (endpoint === 'config-get') return { ok: true, value: remoteLayout }
+    if (endpoint === 'config-set') { remoteLayout = payload.value; return { ok: true, value: remoteLayout } }
+    return baseRpc(channel, endpoint)
+  }
+
+  // 1. 远端权威：后端已有布局（usage 前置并开启）时覆盖本地缓存，且不做迁移。
+  remoteLayout = {
+    order: ['usage', 'status', 'runtime', 'version', 'errors', 'usageTrend', 'storage', 'gitActivity'],
+    enabled: { status: true, runtime: true, version: true, errors: true, usage: true, usageTrend: false, storage: false, gitActivity: false },
+  }
+  const localFirst = { order: ['gitActivity', 'status', 'runtime', 'version', 'errors', 'usage', 'usageTrend', 'storage'], enabled: { status: true, runtime: true, version: true, errors: true, usage: false, usageTrend: false, storage: false, gitActivity: true } }
+  const renderer = createRenderer(syncRpc, {
+    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify(localFirst) },
+  })
+  await renderer.load()
+  await renderer.flush()
+  assert.ok(rpcCalls.some((c) => c.endpoint === 'config-get' && c.payload?.section === 'overviewWidgets'))
+  assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
+  assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), remoteLayout)
+
+  // 2. 面板内改动即时推后端；恢复默认推 null 并清本地缓存。
+  rpcCalls.length = 0
+  await renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('overview-widget-toggle-usage').props.onClick({ stopPropagation() {} })
+  await renderer.flush()
+  const toggleCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
+  assert.ok(toggleCall, 'widget toggle must persist to backend')
+  assert.equal(toggleCall.payload.value.enabled.usage, false)
+  await renderer.findByTestId('overview-customize-reset').props.onClick()
+  await renderer.flush()
+  const resetCall = rpcCalls.filter((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets').pop()
+  assert.deepEqual(resetCall.payload.value, null)
+  assert.equal(globalThis.localStorage.getItem('dsh-service-overview-widgets'), null)
+  renderer.disposeFactory()
+
+  // 3. 后端为空且本地有自定义 → 首次拉取时自动迁移上后端。
+  rpcCalls.length = 0
+  remoteLayout = null
+  const customized = { order: ['storage', 'status', 'runtime', 'version', 'errors', 'usage', 'usageTrend', 'gitActivity'], enabled: { status: true, runtime: true, version: true, errors: true, usage: false, usageTrend: false, storage: true, gitActivity: false } }
+  const rendererMigrate = createRenderer(syncRpc, {
+    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify(customized) },
+  })
+  await rendererMigrate.load()
+  await rendererMigrate.flush()
+  const migrateCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
+  assert.ok(migrateCall, 'customized local layout must migrate to backend on first pull')
+  assert.deepEqual(migrateCall.payload.value, customized)
+  rendererMigrate.disposeFactory()
+
+  // 4. 全新浏览器（本地默认）+ 后端为空：推空等价于重置，与设置栏标签同语义。
+  rpcCalls.length = 0
+  remoteLayout = null
+  globalThis.localStorage.removeItem('dsh-service-overview-widgets')
+  const rendererPristine = createRenderer(syncRpc)
+  await rendererPristine.load()
+  await rendererPristine.flush()
+  const pristineCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
+  assert.ok(pristineCall)
+  assert.deepEqual(pristineCall.payload.value, null)
+  rendererPristine.disposeFactory()
 })
 
 test('settings nav order: backend sync retries after failure and re-pushes pending writes', async () => {
@@ -15946,6 +16030,11 @@ test('settings nav order: backend sync retries after failure and re-pushes pendi
 
   const syncRpc = async (channel, endpoint, payload) => {
     rpcCalls.push({ endpoint, payload })
+    // 其余区块（概览组件布局）不参与本测试裁决：回空值即可，不碰远端状态与失败开关。
+    if (payload?.section !== 'settingsNav') {
+      if (endpoint === 'config-get') return { ok: true, value: null }
+      if (endpoint === 'config-set') return { ok: true, value: null }
+    }
     if (endpoint === 'config-get') {
       if (configGetShouldFail) throw new Error('host restarting')
       return { ok: true, value: remoteConfig }
@@ -16023,6 +16112,11 @@ test('settings nav order: ok:false pulls retry and pending local writes win over
   let remoteConfig = { order: ['models', 'general', 'dsh-service'], hidden: ['plugins'] }
   const syncRpc = async (channel, endpoint, payload) => {
     rpcCalls.push({ endpoint, payload })
+    // 其余区块（概览组件布局）不参与本测试裁决：回空值即可，不碰远端状态。
+    if (payload?.section !== 'settingsNav') {
+      if (endpoint === 'config-get') return { ok: true, value: null }
+      if (endpoint === 'config-set') return { ok: true, value: null }
+    }
     if (endpoint === 'config-get') {
       if (configGetMode === 'error-response') return { ok: false, error: 'restarting' }
       return { ok: true, value: remoteConfig }
@@ -16048,14 +16142,14 @@ test('settings nav order: ok:false pulls retry and pending local writes win over
   })
   await renderer.load()
   await renderer.flush()
-  assert.equal(rpcCalls.filter((call) => call.endpoint === 'config-get').length, 1)
+  assert.equal(rpcCalls.filter((call) => call.endpoint === 'config-get' && call.payload?.section === 'settingsNav').length, 1)
 
   // ok:false 不是成功同步：下一次打开必须重试。
   configGetMode = 'success'
   renderer.unmount('settings.section')
   renderer.mount('settings.section')
   await renderer.flush()
-  assert.equal(rpcCalls.filter((call) => call.endpoint === 'config-get').length, 2)
+  assert.equal(rpcCalls.filter((call) => call.endpoint === 'config-get' && call.payload?.section === 'settingsNav').length, 2)
 
   // 独立实例制造真实竞态：首次拉取失败（backendSynced=false），随后本地写失败挂 pending；
   // 下次拉取成功拿到旧远端时，本地 pending 必须优先重推，不能被旧值覆盖。

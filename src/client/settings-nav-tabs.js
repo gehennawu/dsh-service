@@ -315,13 +315,15 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         }
       }
 
-      // 统一配置区块的后端同步（设置栏标签、额度卡排序共用一份实现）：
+      // 统一配置区块的后端同步（设置栏标签、额度卡排序、概览组件布局共用一份实现）：
       // 拉取失败本会话内可重试；写后端失败挂 pending，下次拉取成功后重推本地。
       // localStorage 仍是首帧缓存，后端成功拉到时为权威事实源。
-      const createSectionBackendSync = ({ section, readOrder, readHidden, writeLocal }) => {
+      // 值形态通用核心：readLocal/writeLocal 操作整个区块值；hasPayload 判远端是否已存过该区块；
+      // isBlank 判本地是否视同「没配置过」（真值且远端为空时推空=重置，假值即首次迁移）。
+      const createSectionValueSync = ({ section, readLocal, writeLocal, hasPayload, isBlank }) => {
         const state = { synced: false, pushPending: false }
-        const persist = (order, hidden) => {
-          rpcCall('config-set', { section, value: { order, hidden } })
+        const persist = (value) => {
+          rpcCall('config-set', { section, value })
             .then((res) => { if (!res || res.ok !== true) state.pushPending = true })
             .catch(() => { state.pushPending = true })
         }
@@ -331,10 +333,9 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
             .catch(() => { state.pushPending = true })
         }
         const pushLocal = () => {
-          const order = readOrder()
-          const hidden = readHidden()
-          if ((order && order.length > 0) || (hidden && hidden.length > 0)) persist(order, hidden)
-          else persistReset()
+          const value = readLocal()
+          if (isBlank(value)) persistReset()
+          else persist(value)
         }
         const pull = async () => {
           try {
@@ -350,9 +351,8 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
               return
             }
             const remote = res.value
-            const hasRemote = remote !== null && typeof remote === 'object' && (Array.isArray(remote.order) || Array.isArray(remote.hidden))
-            if (hasRemote) {
-              writeLocal(Array.isArray(remote.order) ? remote.order : null, Array.isArray(remote.hidden) ? remote.hidden : [])
+            if (hasPayload(remote)) {
+              writeLocal(remote)
               return
             }
             // 宿主尚未存入该配置，但当前本地已有历史配置 → 自动初次迁移至后端
@@ -380,6 +380,22 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         }
       }
 
+      // order/hidden 形态（设置栏标签、额度卡排序）的适配层：与通用核心同语义，
+      // 既有调用者签名不变——persist 保持两参（order, hidden）。空 order+hidden 视同「没配置过」。
+      const createSectionBackendSync = ({ section, readOrder, readHidden, writeLocal }) => {
+        const backend = createSectionValueSync({
+          section,
+          readLocal: () => ({ order: readOrder(), hidden: readHidden() }),
+          writeLocal: (value) => writeLocal(Array.isArray(value.order) ? value.order : null, Array.isArray(value.hidden) ? value.hidden : []),
+          hasPayload: (value) => value !== null && typeof value === 'object' && (Array.isArray(value.order) || Array.isArray(value.hidden)),
+          isBlank: (value) => !((value.order && value.order.length > 0) || (value.hidden && value.hidden.length > 0)),
+        })
+        return {
+          ...backend,
+          persist: (order, hidden) => backend.persist({ order, hidden }),
+        }
+      }
+
       const settingsNavBackend = createSectionBackendSync({
         section: 'settingsNav',
         readOrder: () => readSettingsNavOrder(),
@@ -391,5 +407,5 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         },
       })
   const ensureSettingsNavBackendSynced = settingsNavBackend.ensureSynced
-  return { settingsNavBackend, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
+  return { settingsNavBackend, createSectionBackendSync, createSectionValueSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
 }

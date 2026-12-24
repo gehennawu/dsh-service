@@ -11953,6 +11953,54 @@ test('unified config：额度卡排序区块读写与设置栏标签区块互不
   assert.deepEqual(afterReset.settingsNav, { order: ['general', 'dsh-service'], hidden: ['plugins'] })
 })
 
+test('unified config：概览组件布局区块读写与其它区块互不干扰', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-overview-widgets-config-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const host = createHost({ env: { DSH_HOME: dshHome } })
+
+  // 1. 未设置时返回 null；非法值与非法 section 一律拒绝。
+  assert.equal((await host.handler('config-get', { section: 'overviewWidgets' })).value, null)
+  assert.deepEqual(await host.handler('config-set', { section: 'overviewWidgets', value: 'nope' }), { ok: false, error: 'invalid-section-value' })
+  assert.deepEqual(await host.handler('config-set', { section: 'overviewWidget', value: {} }), { ok: false, error: 'invalid-section' })
+
+  // 2. 组件 id 只做类型/非空/长度约束（内容白名单在客户端读取端兜底）；enabled 只保留
+  //    布尔映射，非布尔值与非法 id 条目被过滤，数量封顶 64，未知字段被剥离。
+  const saved = await host.handler('config-set', {
+    section: 'overviewWidgets',
+    value: {
+      order: ['usage', 'status', '', 42, 'x'.repeat(65), 'storage'],
+      enabled: { usage: true, storage: false, broken: 'yes', '': true, 42: 1 },
+      extraField: 'should-be-stripped',
+    },
+  })
+  assert.equal(saved.ok, true)
+  assert.deepEqual(saved.value, {
+    order: ['usage', 'status', 'storage'],
+    enabled: { usage: true, storage: false },
+  })
+  const capped = await host.handler('config-set', {
+    section: 'overviewWidgets',
+    value: { enabled: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`w${i}`, true])) },
+  })
+  assert.equal(capped.ok, true)
+  assert.equal(Object.keys(capped.value.enabled).length, 64)
+
+  // 3. 落盘 0600，与设置栏标签区块并存互不覆盖。（先回写目标值，磁盘取最后一次写入状态）
+  await host.handler('config-set', { section: 'overviewWidgets', value: { order: ['usage', 'status', 'storage'], enabled: { usage: true, storage: false } } })
+  await host.handler('config-set', { section: 'settingsNav', value: { order: ['general', 'dsh-service'], hidden: ['plugins'] } })
+  const configFile = join(dshHome, 'dsh-service-config.json')
+  const diskRaw = JSON.parse(await readFile(configFile, 'utf8'))
+  assert.deepEqual(diskRaw.overviewWidgets, { order: ['usage', 'status', 'storage'], enabled: { usage: true, storage: false } })
+  assert.deepEqual(diskRaw.settingsNav, { order: ['general', 'dsh-service'], hidden: ['plugins'] })
+  assert.equal((await stat(configFile)).mode & 0o777, 0o600)
+
+  // 4. 重置只清自己这一块。
+  assert.deepEqual(await host.handler('config-set', { section: 'overviewWidgets', value: null }), { ok: true, value: null })
+  const afterReset = JSON.parse(await readFile(configFile, 'utf8'))
+  assert.equal(afterReset.overviewWidgets, undefined)
+  assert.deepEqual(afterReset.settingsNav, { order: ['general', 'dsh-service'], hidden: ['plugins'] })
+})
+
 test('unified config：峰谷节假日不再有配置区块（判定层只认构建期内联的生成表）', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-holidays-config-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
