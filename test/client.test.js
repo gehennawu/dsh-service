@@ -585,14 +585,14 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.ok(usageChart.props.style.background)
   assert.equal(renderer.findByTestId('usage-y-axis').props['aria-label'], 'token 纵轴')
   assert.equal(renderer.findAllByTestIdPrefix('usage-grid-').length, 5)
-  assert.match(text, /4\.3K.*3\.2K.*2\.2K.*1\.1K.*0/)
+  assert.match(text, /4\.3千.*3\.23千.*2\.15千.*1\.08千.*0/)
   assert.match(usageChart.props.style.borderBottom, /solid/)
   assert.match(text, /输入 tok.*输出 tok.*缓存 tok/)
   const statisticsRegion = renderer.findByTestId('usage-statistics-region')
   assert.equal(statisticsRegion.props.style.background, 'transparent')
   assert.match(text, /今日.*输入 tok.*输出 tok.*缓存 tok.*成功模型步骤.*缓存命中率/)
   assert.match(text, /近 7 天.*输入 tok.*输出 tok.*缓存 tok.*成功模型步骤.*缓存命中率/)
-  assert.match(text, /token 总量.*4\.3K/)
+  assert.match(text, /token 总量.*4\.3千/)
   assert.equal(renderer.findAllByTestIdPrefix('usage-summary-today-').length, 6)
   assert.equal(renderer.findAllByTestIdPrefix('usage-summary-range-').length, 6)
   for (const id of ['usage-period-today', 'usage-period-range']) {
@@ -600,7 +600,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
     assert.equal(periodCard.props.style.background, 'var(--dsh-svc-raised-bg)')
     assert.equal(periodCard.props.style.border, '1px solid var(--dsw-alias-border-l1)')
   }
-  assert.match(text, /1K|3K|4\.1K/)
+  assert.match(text, /1千|3千|4\.1千/)
   assert.match(text, /5 次/)
   assert.match(text, /deepseek\/deepseek-chat.*openai\/gpt-5.*anthropic\/claude/)
   assert.doesNotMatch(text, /google\/gemini/)
@@ -613,7 +613,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.notEqual(renderer.findByTestId('usage-model-scope-all').props.style.color, 'var(--dsw-alias-brand-primary)')
   let topModelBars = renderer.findAllByTestIdPrefix('usage-model-bar-')
   assert.deepEqual(topModelBars.map((bar) => Number(bar.props['data-value'])), [4300, 3160, 2020])
-  assert.equal(topModelBars[0].props['aria-label'], 'deepseek/deepseek-chat：今日 4.3K token')
+  assert.equal(topModelBars[0].props['aria-label'], 'deepseek/deepseek-chat：今日 4.3千 token')
   assert.equal(topModelBars[0].children[0].props.style.width, '100%')
   assert.equal(topModelBars[1].children[0].props.style.width, '73.49%')
   assert.equal(renderer.findAllByTestIdPrefix('usage-model-segment-').length, 9)
@@ -637,8 +637,8 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.equal(tooltip.props.style.position, 'fixed')
   assert.equal(tooltip.props.style.left, '232px')
   assert.equal(tooltip.props.style.top, '152px')
-  // 四行明细 + 三行汇总：总量按 token 紧凑格式，命中率取宿主加权值 3000/4100 ≈ 73.2%。
-  assert.equal(tooltip.children[0].includes(`日期：${day}\n输入 1,000 token\n输出 200 token\n缓存命中 3,100 token\ntoken 总量 4.3K\n成功模型步骤 5 次\n缓存命中率 73.2%`), true)
+  // 悬停显示完整数值，命中率取宿主加权值 3000/4100 ≈ 73.2%。
+  assert.equal(tooltip.children[0].includes(`日期：${day}\n输入 1,000 token\n输出 200 token\n缓存命中 3,100 token\ntoken 总量 4,300\n成功模型步骤 5 次\n缓存命中率 73.2%`), true)
   visibleSegment.props.onMouseLeave()
   await renderer.flush()
   assert.doesNotMatch(renderer.text('settings.section'), /日期：.*输入.*Token/)
@@ -657,6 +657,18 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.ok(refreshes >= 1, 'entering the usage page folds at least once')
   assert.match(renderer.text('settings.section'), /输入 tok.*缓存命中率.*73\.2%/)
   const beforeManualRefresh = refreshes
+  const unit = () => renderer.findByTestId('usage-token-format')
+  assert.equal(unit().children[0], '1万')
+  unit().props.onClick()
+  await renderer.flush()
+  assert.equal(unit().children[0], '10,000')
+  assert.equal(renderer.findByTestId('usage-summary-today-0').children[1].children[0], '4,300')
+  assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4,300/)
+  assert.match(renderer.findAllByTestIdPrefix('usage-model-bar-')[0].props['aria-label'], /4,300/)
+  unit().props.onClick()
+  await renderer.flush()
+  assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4\.3千/)
+  assert.equal(refreshes, beforeManualRefresh)
   await renderer.findButton('刷新统计').props.onClick()
   await renderer.flush()
   assert.equal(refreshes, beforeManualRefresh + 1, 'the manual click issues exactly one extra fold')
@@ -818,14 +830,15 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   const refreshButton = renderer.findByTestId('usage-refresh')
   const actions = renderer.findNode((node) => node.props?.className === 'dshsvc-usage-actions').node
   assert.ok(header.children.includes(actions))
-  assert.deepEqual(actions.children, [rangeTabs, refreshButton], 'range buttons precede refresh in the same action row')
+  assert.equal(actions.children[0], rangeTabs)
+  assert.deepEqual(actions.children[1].children, [renderer.findByTestId('usage-token-format'), refreshButton])
   assert.equal(rangeTabs.props.className, 'dshsvc-usage-ranges')
   assert.match(refreshButton.props.className, /\bdshsvc-usage-refresh\b/)
   assertActiveRange('7')
   assert.equal(bars().length, 7)
   assert.deepEqual(xLabels(), [dayLabel(6), dayLabel(5), dayLabel(4), dayLabel(3), dayLabel(2), dayLabel(1), dayLabel(0)])
-  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5K/)
-  assert.doesNotMatch(rangeCardText(), /2\.2K/)
+  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5千/)
+  assert.doesNotMatch(rangeCardText(), /2\.2千/)
 
   await switchRange('14')
   assertActiveRange('14')
@@ -834,8 +847,8 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   // 标签锚定右端隔 2 天：今天必标（末槽），向左每 2 槽一标，空槽占位。
   assert.deepEqual(xLabels(), ['', dayLabel(12), '', dayLabel(10), '', dayLabel(8), '', dayLabel(6), '', dayLabel(4), '', dayLabel(2), '', dayLabel(0)])
   assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, '3px')
-  assert.match(rangeCardText(), /近 14 天.*token 总量\s*2\.2K/)
-  assert.doesNotMatch(rangeCardText(), /3\.1K/)
+  assert.match(rangeCardText(), /近 14 天.*token 总量\s*2\.2千/)
+  assert.doesNotMatch(rangeCardText(), /3\.1千/)
 
   await switchRange('30')
   assertActiveRange('30')
@@ -843,7 +856,7 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(29)}`)
   assert.deepEqual(xLabels(), ['', '', '', '', dayLabel(25), '', '', '', '', dayLabel(20), '', '', '', '', dayLabel(15), '', '', '', '', dayLabel(10), '', '', '', '', dayLabel(5), '', '', '', '', dayLabel(0)])
   assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, '2px')
-  assert.match(rangeCardText(), /近 30 天.*token 总量\s*3\.1K/)
+  assert.match(rangeCardText(), /近 30 天.*token 总量\s*3\.1千/)
 
   // 累计：从索引最早日期铺到今天（含中间空日共 41 根柱），40 天前的独占日进图。
   await switchRange('all')
@@ -852,8 +865,8 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   assert.equal(bars()[0].props['data-testid'], `usage-bar-${dayKey(40)}`)
   assert.equal(xLabels().filter(Boolean).length, 7, 'all-time labels thin to at most eight ticks')
   assert.equal(xLabels().at(-1), dayLabel(0))
-  assert.match(rangeCardText(), /累计.*token 总量\s*4\.2K/)
-  assert.equal(renderer.findByTestId('usage-chart-summary').children[0], '索引内累计用量 4.2K token')
+  assert.match(rangeCardText(), /累计.*token 总量\s*4\.2千/)
+  assert.equal(renderer.findByTestId('usage-chart-summary').children[0], '索引内累计用量 4.2千 token')
 
   // 刷新使模型聚合缓存重算；主图保持累计时，明细的近 7 天仍只取固定周窗口。
   await renderer.findByTestId('usage-model-scope-week').props.onClick()
@@ -866,17 +879,17 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   await switchRange('7')
   assertActiveRange('7')
   assert.equal(bars().length, 7)
-  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5K/)
+  assert.match(rangeCardText(), /近 7 天.*token 总量\s*1\.5千/)
 
-  // 单位按每个原始数值选择：未达十亿仍用 M，恰好十亿用 B。
+  // 纵轴、汇总和柱状图标签随显示模式切换，原始数据不变。
   usage.days = { [dayKey(0)]: dayBucket(1_000_000_000), [dayKey(1)]: dayBucket(999_900_000) }
   await renderer.findByTestId('usage-refresh').props.onClick()
   await renderer.flush()
   const axisLabels = renderer.findByTestId('usage-y-axis').children[0].map((tick) => tick.children[0])
-  assert.deepEqual(axisLabels, ['1B', '750M', '500M', '250M', '0'])
-  assert.match(rangeCardText(), /token 总量\s*2B/)
+  assert.deepEqual(axisLabels, ['10亿', '7.5亿', '5亿', '2.5亿', '0'])
+  assert.match(rangeCardText(), /token 总量\s*20亿/)
   assert.equal(renderer.findByTestId(`usage-segment-${dayKey(1)}-inputTokens`).props['data-value'], 999_900_000)
-  assert.equal(renderer.findNode((node) => node.props?.['aria-label'] === `${dayLabel(1)} 总用量 999.9M token`)?.node.type, 'div')
+  assert.equal(renderer.findNode((node) => node.props?.['aria-label'] === `${dayLabel(1)} 总用量 10亿 token`)?.node.type, 'div')
 })
 
 test('usage partial failures stay visible globally, explain stale rows in zh/en, and clear after recovery', async () => {
@@ -1193,21 +1206,21 @@ test('usage model list re-sorts and relabels when switching between total and to
   assert.equal(renderer.findByTestId('usage-model-scope-today').props.style.color, 'var(--dsw-alias-brand-primary)')
   assert.deepEqual(barValues(), [4300, 3160, 2020])
   assert.doesNotMatch(renderer.text('settings.section'), /google\/gemini/)
-  assert.equal(renderer.findByTestId('usage-model-bar-deepseek/deepseek-chat').props['aria-label'], 'deepseek/deepseek-chat：今日 4.3K token')
+  assert.equal(renderer.findByTestId('usage-model-bar-deepseek/deepseek-chat').props['aria-label'], 'deepseek/deepseek-chat：今日 4.3千 token')
   // 切到近 7 天：昨日巨量的 gemini 登顶 [8600, 6450, 3160]，claude 被折叠（第 9 天旧用量不计入）。
   await renderer.findByTestId('usage-model-scope-week').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('usage-model-sort-hint').children[0], '按近 7 天 token 从多到少排列')
   assert.deepEqual(barValues(), [8600, 6450, 3160])
   assert.match(renderer.text('settings.section'), /▸ 展开其余 1 个模型/)
-  assert.equal(renderer.findByTestId('usage-model-bar-google/gemini').props['aria-label'], 'google/gemini：近 7 天 8.6K token')
+  assert.equal(renderer.findByTestId('usage-model-bar-google/gemini').props['aria-label'], 'google/gemini：近 7 天 8.6千 token')
   // 切到累计：第 9 天旧用量并入，claude（4020）反超 gpt-5 进入前三。
   await renderer.findByTestId('usage-model-scope-all').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('usage-model-sort-hint').children[0], '按累计 token 从多到少排列')
   assert.deepEqual(barValues(), [8600, 6450, 4020])
   assert.match(renderer.text('settings.section'), /▸ 展开其余 1 个模型/)
-  assert.equal(renderer.findByTestId('usage-model-bar-anthropic/claude').props['aria-label'], 'anthropic/claude：累计 4K token')
+  assert.equal(renderer.findByTestId('usage-model-bar-anthropic/claude').props['aria-label'], 'anthropic/claude：累计 4.02千 token')
   // 切回默认今日口径：排序恢复初始视图。
   await renderer.findByTestId('usage-model-scope-today').props.onClick()
   await renderer.flush()
@@ -1533,6 +1546,148 @@ test('usage project tabs hide projects whose folder is gone while totals keep th
   assert.equal(renderer.findByTestId('usage-summary-today-0').children[1].children[0], '55')
 })
 
+test('usage project tabs sort by most recent statistics, collapse overflow behind +N, and preserve active selection', async () => {
+  const totals = { steps: 2, inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
+  const dayKey = (offset) => {
+    const d = new Date()
+    d.setDate(d.getDate() - offset)
+    const pad = (v) => String(v).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  }
+  // 8 个可见项目 + 1 个已删除项目：故意按字母序输入，但最近有统计的时间不同；
+  // 同时故意不提供 lastUsedAt，验证客户端在旧宿主上按 usage.days 也能按最近有统计排序。
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 8,
+    totals,
+    projects: [
+      { id: 'p-a', title: 'Alpha', path: '/a' },
+      { id: 'p-b', title: 'Beta', path: '/b' },
+      { id: 'p-c', title: 'Charlie', path: '/c' },
+      { id: 'p-d', title: 'Delta', path: '/d' },
+      { id: 'p-e', title: 'Echo', path: '/e' },
+      { id: 'p-f', title: 'Foxtrot', path: '/f' },
+      { id: 'p-g', title: 'Golf', path: '/g' },
+      { id: 'p-h', title: 'Hotel', path: '/h' },
+      { id: 'p-gone', title: 'Gone', path: '/gone', missing: true },
+    ],
+    errors: { models: [], tools: [] },
+    days: {
+      [dayKey(0)]: { totals, projects: [{ id: 'p-h', title: 'Hotel', totals, models: [] }] },
+      [dayKey(1)]: { totals, projects: [{ id: 'p-f', title: 'Foxtrot', totals, models: [] }] },
+      [dayKey(2)]: { totals, projects: [{ id: 'p-d', title: 'Delta', totals, models: [] }] },
+      [dayKey(3)]: { totals, projects: [{ id: 'p-b', title: 'Beta', totals, models: [] }] },
+      [dayKey(4)]: { totals, projects: [{ id: 'p-g', title: 'Golf', totals, models: [] }] },
+      [dayKey(5)]: { totals, projects: [{ id: 'p-e', title: 'Echo', totals, models: [] }] },
+      [dayKey(6)]: { totals, projects: [{ id: 'p-c', title: 'Charlie', totals, models: [] }] },
+      // p-a 没有任何统计记录，应排最后。
+    },
+    hours: [],
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', instanceId: 'inst-proj-collapse' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 8, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: usage }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+
+  const shownProjectIds = () => renderer
+    .findAllByTestIdPrefix('usage-project-tab-')
+    .map((node) => node.props['data-testid'].slice('usage-project-tab-'.length))
+
+  // 默认折叠：全部项目 + 最近有统计的前 5 个（Hotel, Foxtrot, Delta, Beta, Golf），剩余 3 个折叠为 +3。
+  assert.equal(renderer.findByTestId('usage-project-tabs').props.className, 'dshsvc-usage-projects')
+  assert.equal(renderer.findByTestId('usage-project-tabs-row').props['data-expanded'], 'false')
+  assert.equal(renderer.findByTestId('usage-project-tabs-list').props.className, 'dshsvc-usage-project-list')
+  assert.deepEqual(shownProjectIds(), ['all', 'p-h', 'p-f', 'p-d', 'p-b', 'p-g'])
+  let toggle = renderer.findByTestId('usage-project-tabs-toggle')
+  assert.equal(toggle.children[0], '+3')
+  assert.equal(toggle.props['data-hidden-count'], 3)
+  assert.equal(toggle.props['aria-expanded'], 'false')
+  assert.equal(toggle.props['aria-label'], '展开其余 3 个项目')
+
+  // 点击 +3 展开全部 8 个可见项目（已删除的 p-gone 不出现），并按最近有统计顺序排列。
+  await toggle.props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('usage-project-tabs-row').props['data-expanded'], 'true')
+  assert.deepEqual(shownProjectIds(), ['all', 'p-h', 'p-f', 'p-d', 'p-b', 'p-g', 'p-e', 'p-c', 'p-a'])
+  toggle = renderer.findByTestId('usage-project-tabs-toggle')
+  assert.equal(toggle.children[0], '收起')
+  assert.equal(toggle.props['aria-expanded'], 'true')
+
+  // 选中位于折叠区的项目 p-c 后再收起：折叠态将当前选中项前置紧邻「全部项目」（窄屏横滑时立即可见，仍维持 5 个项目 + +3）。
+  await renderer.findByTestId('usage-project-tab-p-c').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('usage-project-tabs-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('usage-project-tabs-row').props['data-expanded'], 'false')
+  assert.deepEqual(shownProjectIds(), ['all', 'p-c', 'p-h', 'p-f', 'p-d', 'p-b'])
+  assert.equal(renderer.findByTestId('usage-project-tab-p-c').props.style.color, 'var(--dsw-alias-brand-primary)')
+  assert.equal(renderer.findByTestId('usage-project-tabs-toggle').children[0], '+3')
+
+  // 切回「全部项目」后，折叠态恢复为最近 5 个项目。
+  await renderer.findByTestId('usage-project-tab-all').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(shownProjectIds(), ['all', 'p-h', 'p-f', 'p-d', 'p-b', 'p-g'])
+})
+
+test('usage project tabs prefer host lastUsedAt order and hide collapse toggle when visible projects fit limit', async () => {
+  const totals = { steps: 1, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
+  const today = (() => { const d = new Date(); const pad = (v) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` })()
+  // 总共 6 个项目但有 2 个已删除 → 可见仅 4 个（≤5），不显示折叠按钮；同一天内按宿主下发的小时级 lastUsedAt 排序。
+  const usage = {
+    updatedAt: Date.now(),
+    indexedSessions: 4,
+    totals,
+    projects: [
+      { id: 'p-1', title: 'Alpha', path: '/1', lastUsedAt: Date.parse('2026-08-20T08:00:00.000Z') },
+      { id: 'p-2', title: 'Beta', path: '/2', lastUsedAt: Date.parse('2026-08-20T16:00:00.000Z') },
+      { id: 'p-3', title: 'Charlie', path: '/3', lastUsedAt: Date.parse('2026-08-20T12:00:00.000Z') },
+      { id: 'p-4', title: 'Delta', path: '/4', lastUsedAt: 0 },
+      { id: 'p-gone-1', title: 'Gone 1', path: '/g1', missing: true, lastUsedAt: Date.parse('2026-08-21T00:00:00.000Z') },
+      { id: 'p-gone-2', title: 'Gone 2', path: '/g2', missing: true, lastUsedAt: Date.parse('2026-08-21T01:00:00.000Z') },
+    ],
+    errors: { models: [], tools: [] },
+    days: {
+      [today]: {
+        totals,
+        projects: [
+          { id: 'p-1', title: 'Alpha', totals, models: [] },
+          { id: 'p-2', title: 'Beta', totals, models: [] },
+          { id: 'p-3', title: 'Charlie', totals, models: [] },
+        ],
+      },
+    },
+    hours: [],
+  }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', instanceId: 'inst-proj-fit' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 4, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: usage }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+
+  assert.deepEqual(
+    renderer.findAllByTestIdPrefix('usage-project-tab-').map((node) => node.props['data-testid'].slice('usage-project-tab-'.length)),
+    ['all', 'p-2', 'p-3', 'p-1', 'p-4'],
+  )
+  assert.equal(renderer.hasTest('usage-project-tabs-toggle'), false, 'must not show collapse button when visible projects fit within limit')
+})
+
 test('usage forecast follows the selected project without new requests or counting today', async () => {
   const calls = []
   const totals = { steps: 1, inputTokens: 200, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0 }
@@ -1620,7 +1775,7 @@ test('usage tooltip derives the weighted cache hit rate when the host omits it',
   const text = renderer.findByTestId('usage-tooltip').children[0]
   // 3000 / (1000 + 3000 + 100) = 73.17% → 73.2%
   assert.match(text, /缓存命中率 73\.2%/)
-  assert.match(text, /token 总量 4\.3K/)
+  assert.match(text, /token 总量 4,300/)
   assert.match(text, /成功模型步骤 7 次/)
 })
 
@@ -2297,12 +2452,16 @@ test('settings mount automatically shows separate DSH and plugin update states w
   assert.doesNotMatch(text, /检查更新/)
   assert.equal(renderer.findByTestId('version-dsh-link').props.href, 'https://github.com/deepseek-ai/DeepSeek-Harness/releases')
   assert.equal(renderer.findByTestId('version-plugin-link').props.href, 'https://github.com/gehennawu/dsh-service/releases')
+  assert.equal(renderer.findByTestId('version-plugin-link').props.title, '跳转到 GitHub 查看 dsh-service 发布记录')
+  assert.equal(renderer.findByTestId('version-dsh-link').props.title, '跳转到 GitHub 查看 DSH 发布记录')
+  assert.equal(renderer.findByTestId('version-dsh-icon').children[0].props.fill, 'currentColor')
+  assert.equal(renderer.findByTestId('version-plugin-icon').children[0].props.stroke, 'currentColor')
 
   // 适配声明整条移除（2026-09-21）：版本号行只剩 「dsh-service 版本号」+ 状态/入口，
   // 不再出现任何 DSH 适配区间文案，也不再有常驻声明节点。
   assert.doesNotMatch(text, /适配 DSH|0\.1\.1-rc\.2 ~ /, 'the standing adaptation notice is gone')
   assert.equal(renderer.hasTest('version-dsh-support-bound'), false, 'no support-bound node remains')
-  assert.match(text, /dsh-service 0\.9\.0\s*本次更新内容\s*已是最新版本/, 'the row is version + notes entry + status')
+  assert.match(text, /dsh-service 0\.9\.0\s*更新日志\s*已是最新版本/, 'the row is version + notes entry + status')
 
   // 「本次更新内容」入口挂在**当前版本号之后**：与状态侧分开，
   // 读作「这一版改了什么」的注脚——两行都有，且都在版本号所在的 identity 列里。
@@ -2396,6 +2555,7 @@ test('version card expands the release notes inline and renders them without an 
     if (endpoint === 'health') return { ok: false, error: 'not relevant' }
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'release-history') return { ok: true, value: Array.from({ length: 8 }, (_, i) => ({ version: `1.8.${7-i}`, notes: `previous release ${7-i}` })) }
     if (endpoint === 'release-notes') {
       assert.deepEqual(payload, { kind: 'plugin' }, 'the payload carries only the closed kind field')
       return { ok: true, value: { version: '1.9.4', tag: 'v1.9.4', title: 'v1.9.4', notes, truncated: false, notesLimit: 20000, publishedAt: '2026-09-21T07:28:11Z', prerelease: false, url: 'https://github.com/gehennawu/dsh-service/releases/tag/v1.9.4' } }
@@ -2425,6 +2585,15 @@ test('version card expands the release notes inline and renders them without an 
   assert.equal(body.children[0].children[0], notes)
   assert.equal(renderer.findByTestId('version-plugin-notes-toggle').props['aria-expanded'], 'true')
 
+  const chip = v => renderer.findByTestId(`version-plugin-release-${v}`)
+  assert.equal(chip('1.9.4').props['aria-pressed'], true)
+  assert.equal(renderer.hasTest('version-plugin-release-1.8.0'), false)
+  chip('1.8.7').props.onClick()
+  await renderer.flush()
+  assert.equal(chip('1.8.7').props['aria-pressed'], true)
+  assert.match(renderer.text('settings.section'), /previous release 7/)
+  assert.doesNotMatch(renderer.text('settings.section'), /模型统计：新增日用量热力日历/)
+
   // 收起：正文消失；再展开直接命中面板内缓存，不重发 RPC。
   await renderer.findByTestId('version-plugin-notes-toggle').props.onClick()
   await renderer.flush()
@@ -2433,6 +2602,8 @@ test('version card expands the release notes inline and renders them without an 
   await renderer.flush()
   assert.equal(renderer.hasTest('version-plugin-notes'), true)
   assert.equal(calls.filter((call) => call.endpoint === 'release-notes').length, 1, 're-expanding must reuse the in-panel cache')
+  assert.equal(chip('1.9.4').props['aria-pressed'], true)
+  assert.equal(calls.filter(call => call.endpoint === 'release-history').length, 1)
   assert.equal(countFrames(renderer), 0, 'expanded or not, the release body is never an embedded frame')
 })
 
@@ -2522,6 +2693,20 @@ test('release notes panel covers the DSH row, the empty body, truncation, the pe
   await failed.flush()
   assert.equal(failed.hasTest('version-plugin-notes-current-error'), true)
   assert.match(failed.text('settings.section'), /读取更新内容失败，请稍后重试/)
+})
+
+test('changelog keeps the installed version chip when the host lacks release-history', async () => {
+  const renderer = createRenderer(async (_, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', pluginVersion: '2.3.1' } }
+    if (endpoint === 'release-notes') return { ok: true, value: { version: '2.3.1', notes: 'installed notes' } }
+    return rpcError('unknown-endpoint')
+  })
+  await renderer.load()
+  renderer.findByTestId('version-plugin-notes-toggle').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text('settings.section'), /installed notes/)
+  assert.equal(renderer.hasTest('version-plugin-release-2.3.1'), true, 'missing installed version chip')
+  assert.match(renderer.text('settings.section'), /重启 DSH 后刷新页面/)
 })
 
 test('release notes fall back to pre-wrapped plain text when the shell has no markdown renderer', async () => {
@@ -17496,7 +17681,7 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
     assert.equal(usageCalls, 1, 'entering the usage page reads the cached snapshot first')
     assert.equal(refreshCalls, 1, 'entering the usage page folds once even though the index is under five minutes old')
     assert.deepEqual(usageCallOrder.slice(0, 2), ['usage', 'refresh'], 'the cached read precedes the fold')
-    assert.match(renderer.text('settings.section'), /输入 token\s*2K/, 'the freshly folded value is rendered')
+    assert.match(renderer.text('settings.section'), /输入 token\s*2千/, 'the freshly folded value is rendered')
 
     // 关键：**没有固定周期**——统计页不再挂任何分钟级轮询定时器。
     // 排除既有的 5s 健康轮询（本功能之外的固定存在），只看统计自己有没有排分钟级轮询。
@@ -17634,13 +17819,13 @@ test('usage paints the cached snapshot first on entering the usage page and fold
     assert.equal(refreshCalls, 1, 'the fold is already running')
     assert.equal(typeof releaseRefresh, 'function')
     // 折叠还在飞：首屏已经用缓存画出来，并明确显示「刷新中…」而不是空白等待。
-    assert.match(renderer.text('settings.section'), /输入 token\s*1K/, 'the cached value paints before the fold settles')
+    assert.match(renderer.text('settings.section'), /输入 token\s*1千/, 'the cached value paints before the fold settles')
     assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新中…')
     assert.equal(renderer.findByTestId('usage-refresh').props.disabled, true)
 
     releaseRefresh()
     await renderer.flush()
-    assert.match(renderer.text('settings.section'), /输入 token\s*3K/, 'the fold replaces the cached value when it lands')
+    assert.match(renderer.text('settings.section'), /输入 token\s*3千/, 'the fold replaces the cached value when it lands')
     assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新统计')
     assert.equal(renderer.findByTestId('usage-refresh').props.disabled, false)
     assert.equal(usageCalls, 1, 'the cached snapshot is not re-read on later folds')
@@ -22327,6 +22512,8 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
         ok: true,
         value: {
           updatedAt: Date.now(),
+          indexedSessions: 2,
+          projects: [{ id: '/p1', title: 'Project One' }],
           days: {
             [yesterdayKey]: { totals: { steps: 20, inputTokens: 4000, outputTokens: 2000, cacheReadTokens: 4000, cacheWriteTokens: 0 }, projects: [] },
             [todayKey]: {
@@ -22350,7 +22537,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
         ok: true,
         value: {
           latest: {
-            scannedAt: '2026-12-23T08:00:00Z',
+            scannedAt: new Date().toISOString(),
             eligibleBytes: 128 * 1024 * 1024,
             system: { bytes: 1024 * 1024 * 1024, disk: { total: 100 * 1024 * 1024 * 1024, free: 40 * 1024 * 1024 * 1024, available: 38 * 1024 * 1024 * 1024 } },
           },
@@ -22464,20 +22651,30 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
 
   // 今日模型用量卡聚焦今日：Token 构成条 + 缓存命中率 + 今日模型占比排行（不含 7 天柱图）。
   const todayUsageText = nodeText(renderer.findByTestId('overview-usage-card'))
-  assert.match(todayUsageText, /今日模型用量.*5K.*12.*75\.0%/)
+  assert.match(todayUsageText, /今日模型用量.*5千.*12.*75\.0%/)
+  const todayNumber = renderer.findByTestId('overview-token-today')
+  assert.equal(todayNumber.props.title, '5,000 token')
+  assert.equal(todayNumber.type, 'span')
+  assert.equal(todayNumber.props.onClick, undefined)
+  assert.match(renderer.findByTestId('overview-refresh-usage').props.title, /上次更新：/)
+  assert.match(renderer.findByTestId('overview-refresh-storage').props.title, /扫描于/)
   assert.equal(renderer.hasTest('overview-usage-composition'), true)
   assert.equal(renderer.hasTest('overview-usage-models'), true)
   assert.equal(renderer.hasTest('overview-usage-model-deepseek/deepseek-chat'), true)
   assert.equal(renderer.hasTest('overview-usage-bars'), false)
 
   // 近 7 天用量走势独立成卡：展示 7 天总计、日均、峰值与 7 日堆叠柱 + 折线组合图。
-  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*15K/)
+  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*1\.5万/)
   assert.equal(renderer.hasTest('overview-usage-trend-bars'), true)
   assert.equal(renderer.hasTest('overview-usage-trend-line'), true)
   assert.equal(renderer.hasTest('overview-usage-trend-avg-line'), true)
+  assert.equal(nodeText(renderer.findByTestId('overview-usage-trend-avg-label')), '日均2.14千')
+  const trendPlot = renderer.findNode(node => node.props?.className === 'dshsvc-overview-trend-plot').node
+  assert.deepEqual(trendPlot.children.filter(child => child?.props?.style?.borderTop).map(child => child.props['data-testid']), ['overview-usage-trend-avg-line'])
+  assert.equal(renderer.findNode(node => node.props?.['data-peak'] === true).node.props.style.background, 'var(--dsh-svc-brand)')
+  assert.match(renderer.findNode(node => node.props?.['data-today'] === true && node.props.className === 'dshsvc-overview-trend-dot').node.props.style.border, /solid/)
   assert.match(String(renderer.findByTestId('overview-usage-trend-line').props.d), /^M .* L /)
-  // 总量趋势强调色为主题自适应中灰，与蓝/橙/青堆叠柱区分。
-  assert.equal(renderer.findByTestId('overview-usage-trend-line').props.stroke, 'var(--dsw-alias-label-secondary, #6b7280)')
+  assert.equal(renderer.findByTestId('overview-usage-trend-line').props.stroke, 'color-mix(in srgb, #8085ec 65%, var(--dsw-alias-label-primary))')
 
   // 空间占用与仓库提交活跃度渲染正确：
   assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /空间占用概览.*1 GB.*128 MB.*38 GB/)
@@ -22494,6 +22691,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   ])
   // 增幅徽章四档着色：+124MB 落 100~200MB 档 → 黄色底（防回退到单色 warning）。
   assert.equal(renderer.findByTestId('overview-storage-trend-badge').props.style.background, 'rgba(234,179,8,0.18)')
+  assert.match(renderer.findByTestId('overview-storage-trend-badge').props.title, /首次扫描：.*900 MB\n最近扫描：.*1 GB\n净变化：\+124 MB \(\+13\.8%\)/)
   assert.equal(renderer.hasTest('overview-skills-card'), false)
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
@@ -22561,6 +22759,15 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 8 次提交 · 1 个仓库`))
 
   // 卡片内「查看 ▸」可直接跳至对应主/子页。
+  await renderer.findByTestId('overview-goto-usage-trend').props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('usage-region-header')), /1万/)
+  await renderer.findByTestId('usage-token-format').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-usage-card')), /今日模型用量.*5,000.*12.*75\.0%/)
+  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*15,000/)
   await renderer.findByTestId('overview-goto-storage').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('maintenance-tab-cleanup').props['aria-selected'], 'true')
@@ -22880,6 +23087,8 @@ test('backup page renders KPI overview, size trend chart, row size bars, and gra
   await renderer.flush()
 
   assert.equal(renderer.hasTest('backup-overview-panel'), true)
+  assert.equal(renderer.findByTestId('backup-kpi-grid').props.className, 'dshsvc-backup-kpis')
+  assert.equal(renderer.findByTestId('backup-toolbar-actions').props.className, 'dshsvc-backup-toolbar-actions')
   assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /7 MB/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /3 份/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-freshness')), /今天/)
@@ -22890,6 +23099,7 @@ test('backup page renders KPI overview, size trend chart, row size bars, and gra
   assert.equal(renderer.hasTest('backup-row-latest-bk-new'), true)
   assert.equal(renderer.hasTest('backup-row-latest-bk-old'), false)
   assert.equal(renderer.hasTest('backup-row-size-bar-bk-new'), true)
+  assert.equal(renderer.findByTestId('backup-row-bk-new').children[0].props.className, 'dshsvc-backup-row-main')
   assert.equal(calls.includes('backup-estimate'), false, 'estimate must stay strictly on demand')
 
   await renderer.findByTestId('backup-estimate').props.onClick()

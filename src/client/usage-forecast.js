@@ -91,8 +91,8 @@ function buildUsageForecast({ usage, project = 'all', now = Date.now(), metric =
   return { version: 1, todayKey: keyAt(0), status, baseline, previous, extra }
 }
 
-function createUsageForecast({ useTranslation, formatTokens }) {
-  function UsageForecast({ usage, project = 'all', now, cardStyle }) {
+function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
+  function UsageForecast({ usage, project = 'all', now, cardStyle, formatTokens = defaultFormat }) {
     const t = useTranslation()
     const [metric, setMetric] = React.useState(() => {
       try {

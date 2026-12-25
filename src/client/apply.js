@@ -150,10 +150,15 @@
           '}',
           '[data-dshsvc-root] .dshsvc-version-row{transition:background var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-version-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.05))}',
-          '[data-dshsvc-root] .dshsvc-version-identity>a:hover{color:var(--dsh-svc-brand) !important}',
+          '[data-dshsvc-root] .dshsvc-version-identity>a{text-decoration:none}',
+          '[data-dshsvc-root] .dshsvc-version-identity>a:is(:hover,:focus-visible){color:var(--dsh-svc-brand) !important;text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] .dshsvc-version-changelog-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 8px;border-radius:6px;font:inherit;font-size:12px;font-weight:500;line-height:18px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-version-changelog-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsh-svc-brand)}',
           '[data-dshsvc-root] .dshsvc-version-changelog-btn[aria-expanded="true"]{background:rgba(79,140,255,0.12);color:var(--dsh-svc-brand)}',
+          '[data-dshsvc-root] .dshsvc-release-chip{font:inherit;font-size:12px;font-variant-numeric:tabular-nums;line-height:18px;padding:4px 9px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;max-width:100%;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-release-chip:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-raised-bg))}',
+          '[data-dshsvc-root] .dshsvc-release-chip[aria-pressed="true"]{color:var(--dsw-alias-label-primary);border-color:currentColor;background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-raised-bg))}',
+          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-release-chip{min-height:36px}}',
           '[data-dshsvc-root] .dshsvc-version-status-pill{transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] button.dshsvc-version-status-pill:hover{background:rgba(198,128,0,0.20) !important}',
           // 只约束头部，图表与热力图的 fixed 提示框仍相对视口定位。
@@ -161,6 +166,30 @@
           '[data-dshsvc-root] .dshsvc-usage-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}',
           '[data-dshsvc-root] .dshsvc-usage-ranges{display:flex;gap:2px;flex-wrap:wrap;min-inline-size:0}',
           '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{white-space:nowrap}',
+          // 顶部项目筛选容器：自身作为尺寸查询容器，窄屏（≤560px）折叠态单行横滑并将 +N 固定在右侧，避免数字标识落单或被挤到多行末尾；展开态全宽折行并将「收起」置于末行右端。
+          '[data-dshsvc-root] .dshsvc-usage-projects{container-name:dshsvc-usage-projects;container-type:inline-size;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-token-format{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;width:66px;min-height:24px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:550;font-variant-numeric:tabular-nums;cursor:pointer}',
+          '[data-dshsvc-root] .dshsvc-token-format[data-compact="true"]{color:var(--dsh-svc-brand);background:color-mix(in srgb,var(--dsh-svc-brand) 8%,transparent)}',
+          '[data-dshsvc-root] .dshsvc-token-format:hover{border-color:currentColor}',
+          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-token-format{min-height:var(--dsh-svc-control-h,36px)}}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row{display:flex;align-items:center;gap:8px;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-usage-project-list{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:1 1 auto;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-usage-project-tab{flex:none;white-space:nowrap;max-inline-size:220px;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}',
+          '[data-dshsvc-root] .dshsvc-usage-project-toggle{flex:none;align-self:flex-start;margin-block-start:6px;display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-usage-project-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"]{flex-wrap:wrap;gap:4px 14px}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"] .dshsvc-usage-project-list{display:contents}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"] .dshsvc-usage-project-toggle{align-self:center;margin-inline-start:auto;margin-block:4px}',
+          '@container dshsvc-usage-projects (max-width:560px){',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row{flex-wrap:nowrap;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-usage-project-list{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-usage-project-list::-webkit-scrollbar{display:none}',
+          '[data-dshsvc-root] .dshsvc-usage-project-tab{max-inline-size:148px;min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-usage-project-toggle{align-self:center;margin-block-start:0;min-block-size:var(--dsh-svc-control-h-compact,32px);min-inline-size:36px;padding:3px 10px;font-size:12px}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"]{flex-wrap:wrap;gap:2px 6px;padding-block-end:4px}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"] .dshsvc-usage-project-list{display:contents;overflow:visible}',
+          '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"] .dshsvc-usage-project-toggle{margin-inline-start:auto;margin-block:4px}',
+          '}',
           // 窄面板的操作行与图表同宽；刷新位置不随文案或忙碌状态跳动。
           '@container dshsvc-usage (max-width:560px){',
           '[data-dshsvc-root] .dshsvc-usage-actions{flex-basis:100%}',
@@ -169,6 +198,38 @@
           '}',
           '@media (pointer:coarse){',
           '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-usage-project-tab{min-block-size:var(--dsh-svc-control-h,36px)}',
+          '[data-dshsvc-root] .dshsvc-usage-project-toggle{min-block-size:var(--dsh-svc-control-h-compact,32px);min-inline-size:36px;padding:3px 10px}',
+          '}',
+          // 备份维护页容器查询：窄屏/移动端不依赖移动手势开关即可自适应，避免 3 卡 2 列留下空位、4 项指标 3+1 落单及行内按钮挤压文件名。
+          '[data-dshsvc-root] .dshsvc-backup-page{container-name:dshsvc-backup;container-type:inline-size;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-backup-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--dsh-svc-raised-bg);border:1px solid var(--dsw-alias-border-l1);margin-bottom:10px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-info{min-inline-size:0;flex:1 1 200px;display:grid;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}',
+          '[data-dshsvc-root] .dshsvc-backup-progress-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}',
+          '[data-dshsvc-root] .dshsvc-backup-row-main{display:flex;justify-content:space-between;gap:12px;align-items:center}',
+          '[data-dshsvc-root] .dshsvc-backup-row-info{display:flex;align-items:center;gap:10px;min-inline-size:0;flex:1 1 auto}',
+          '[data-dshsvc-root] .dshsvc-backup-row-actions{display:flex;gap:6px;flex-shrink:0}',
+          '[data-dshsvc-root] .dshsvc-backup-row-actions:empty{display:none}',
+          '[data-dshsvc-root] .dshsvc-backup-preflight-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}',
+          '@container dshsvc-backup (max-width:520px){',
+          '[data-dshsvc-root] .dshsvc-backup-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '[data-dshsvc-root] .dshsvc-backup-kpis>[data-testid="backup-kpi-versions"]{grid-column:1 / -1}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar{gap:10px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-info{flex-basis:100%}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-actions{flex:1 1 100%;min-inline-size:0}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-actions>button,[data-dshsvc-root] .dshsvc-backup-toolbar-actions>label{flex:1 1 0;min-inline-size:0;min-height:var(--dsh-svc-control-h,36px) !important;height:auto !important;justify-content:center}',
+          '[data-dshsvc-root] .dshsvc-backup-progress-steps{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '[data-dshsvc-root] .dshsvc-backup-row-main{flex-wrap:wrap;row-gap:8px}',
+          '[data-dshsvc-root] .dshsvc-backup-row-info{flex:1 1 100%;align-items:flex-start}',
+          '[data-dshsvc-root] .dshsvc-backup-row-actions{flex:1 1 100%;gap:8px}',
+          '[data-dshsvc-root] .dshsvc-backup-row-actions>button{flex:1 1 0;min-inline-size:0;min-block-size:32px;justify-content:center}',
+          '[data-dshsvc-root] .dshsvc-backup-preflight-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '}',
+          '@container dshsvc-backup (max-width:290px){',
+          '[data-dshsvc-root] .dshsvc-backup-kpis{grid-template-columns:minmax(0,1fr)}',
+          '[data-dshsvc-root] .dshsvc-backup-kpis>[data-testid="backup-kpi-versions"]{grid-column:auto}',
           '}',
           // 搜索命中定位闪烁（jumpScrollToHit）。
           '@keyframes dshsv-locate-flash{0%,100%{background-color:rgba(198,128,0,0.10)}30%,70%{background-color:rgba(198,128,0,0.45)}}.dshsv-locate-flash{animation:dshsv-locate-flash 2s ease}',
@@ -228,10 +289,16 @@
           // 概览组件容器查询与移动端窄屏适配（不依赖移动手势开关，桌面窄弹窗与手机同样生效）。
           '[data-dshsvc-root] [data-testid="overview-widgets-container"]{container-type:inline-size;container-name:dshsvc-overview}',
           '[data-dshsvc-root] .dshsvc-overview-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
+          '[data-dshsvc-root] .dshsvc-overview-trend-val span[title]{pointer-events:auto}',
+          '[data-dshsvc-root] .dshsvc-number-hint:hover{text-decoration:underline dotted;text-underline-offset:3px}',
+          '[data-dshsvc-root] .dshsvc-overview-link[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none}',
+          '[data-dshsvc-root] .dshsvc-overview-link[title]{position:relative}',
+          '[data-dshsvc-root] .dshsvc-overview-link:has(svg){display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px}',
+          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-overview-link:has(svg){min-width:36px;min-height:36px}}',
           '[data-dshsvc-root] .dshsvc-overview-kpi-val{font-size:16px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-overview-trend-chart{display:flex;flex-direction:column;gap:6px;padding-top:2px}',
           '[data-dshsvc-root] .dshsvc-overview-trend-plot{position:relative;height:104px;margin-top:22px;border-bottom:1px solid var(--dsw-alias-border-l2)}',
-          '[data-dshsvc-root] .dshsvc-overview-trend-bars{position:relative;z-index:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:100%;align-items:end}',
+          '[data-dshsvc-root] .dshsvc-overview-trend-bars{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:100%;align-items:end}',
           '[data-dshsvc-root] .dshsvc-overview-trend-col{position:relative;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 4px;min-width:0;box-sizing:border-box}',
           '[data-dshsvc-root] .dshsvc-overview-trend-bar{width:100%;max-width:34px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 1px 1px;overflow:hidden;opacity:0.72;transition:opacity var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-overview-trend-col:hover .dshsvc-overview-trend-bar{opacity:1}',
@@ -271,7 +338,6 @@
           '[data-dshsvc-root] .dshsvc-overview-model-name{flex:1 1 100%}',
           '[data-dshsvc-root] .dshsvc-overview-widget-row{gap:8px !important;padding:8px !important}',
           '[data-dshsvc-root] .dshsvc-overview-widget-move{width:30px;height:30px;line-height:30px;font-size:13px}',
-          '[data-dshsvc-root] [data-testid="overview-customize-list"]{max-height:55vh !important}',
           '}',
           '@media (pointer:coarse){',
           '[data-dshsvc-root] .dshsvc-overview-customize-btn{min-block-size:32px;padding:5px 10px}',
@@ -6367,6 +6433,7 @@
 
       // 跳过会话告警的「已关闭」记忆键。存的是**失败集合指纹**（见 ServicePanel 内注释），
       // 不是布尔值——同组失败关掉后不再提示，出现新的失败会话则指纹变化、告警重新出现。
+      const USAGE_FORMAT_KEY = 'dsh-service-usage-token-format'
       const USAGE_FAILURE_DISMISS_KEY = 'dsh-service-usage-failures-dismissed'
 
       // 统计同步的触发**边沿**（不再是固定周期）：三处边沿各管一类「数据确实变了」的场景，
@@ -6637,6 +6704,7 @@
         // 热力块维度切换：'day' = 每日日历（默认），'hour' = 打卡图（星期 × 小时）。
         const [heatScope, setHeatScope] = useState('day')
         const [usageProject, setUsageProject] = useState('all')
+        const [usageProjectsExpanded, setUsageProjectsExpanded] = useState(false)
         const usageDataCacheRef = useRef(null)
         // 统计页按需同步与三处触发边沿共用同一个 sync（后者经此 ref 取用，避免把函数写进
         // 依赖数组导致 effect 每轮重建定时器/监听）。null = 面板未挂载或未启用。
@@ -6655,6 +6723,20 @@
         const [modelScope, setModelScope] = useState('today')
         // 主图窗口：'7'=近 7 天（默认，保持既有视图）/ '14' / '30' / 'all'=宿主索引内最早日期铺到今天（含中间空日）。
         // 纯客户端口径：usage.days 本就全量下发窗口外日期，切窗零 RPC 变化；与 modelScope（模型明细口径）互相独立。
+        const [rawTokens, setRawTokens] = useState(() => {
+          try { return localStorage.getItem(USAGE_FORMAT_KEY) === 'raw' } catch (_) { return false }
+        })
+        const chineseUnits = currentUiLocale() === 'zh'
+        const formatTokenValue = (value) => {
+          const n = Number(value)
+          if (!Number.isFinite(n)) return '0'
+          if (rawTokens) return n.toLocaleString('en-US')
+          if (!chineseUnits) return formatCompactCount(n, { billions: true })
+          if (n >= 1e8) return `${Math.round(n / 1e6) / 100}亿`
+          if (n >= 1e4) return `${Math.round(n / 100) / 100}万`
+          if (n >= 1e3) return `${Math.round(n / 10) / 100}千`
+          return String(n)
+        }
         const [usageRange, setUsageRange] = useState('7')
         const [activeTab, setActiveTab] = useState('overview')
         useEffect(() => {
@@ -6679,6 +6761,8 @@
         const notesHostUnsupportedRef = useRef(false)
         const latestNotesHostUnsupportedRef = useRef(false)
         const [notesState, setNotesState] = useState({ kind: null, variant: null, phase: 'idle', value: null, error: null })
+        const [releaseHistory, setReleaseHistory] = useState({})
+        const [selectedRelease, setSelectedRelease] = useState(null)
         // 请求序号：收起（含外点关闭）与换行都 +1，让在飞的旧响应落地时自我作废——
         // 否则「关掉面板后才回来的 release 正文」会把面板又点亮，看起来像关不掉。
         const notesRequestRef = useRef(0)
@@ -6805,6 +6889,15 @@
           notesRequestRef.current += 1
           setNotesState({ kind: null, variant: null, phase: 'idle', value: null, error: null })
         }
+        const loadHistory = async (kind) => {
+          const store = value => setReleaseHistory(prev => ({ ...prev, [kind]: value }))
+          store('loading')
+          try {
+            const res = await rpcCall('release-history', { kind })
+            if (res?.error === 'unknown-endpoint') return store('unsupported')
+            store(res?.ok && Array.isArray(res.value) ? res.value : 'error')
+          } catch (_) { store('error') }
+        }
         const toggleNotes = async (kind, variant) => {
           if (notesHostUnsupportedRef.current === true) return
           const current = notesState.kind === kind && notesState.variant === variant ? notesState : null
@@ -6813,6 +6906,9 @@
             collapseNotes()
             return
           }
+          setSelectedRelease(null)
+          // 列表与单版正文独立加载，旧宿主或列表失败时仍能查看原入口的正文。
+          if (!releaseHistory[kind] || releaseHistory[kind] === 'error') loadHistory(kind)
           const cached = notesCacheRef.current[notesSlot(kind, variant)]
           if (cached !== undefined) {
             notesRequestRef.current += 1
@@ -7791,7 +7887,6 @@
            const usageValue = (totals, metricName) => metricName === 'cacheTokens'
             ? totals.cacheReadTokens + totals.cacheWriteTokens
             : totals[metricName] || 0
-          const formatTokenValue = (value) => formatCompactCount(value, { billions: true, invalid: '0' })
           const formatUsageValue = (value, metricName) => metricName === 'cacheHitRate'
             ? (Number(value) * 100).toFixed(1) + '%'
             : metricName === 'steps'
@@ -8069,11 +8164,12 @@
             const key = dateKey(date)
             const entry = heatTotalsByDay.get(key) || { total: 0, steps: 0 }
             const level = heatLevel(entry.total)
-            if (!data.heatLabels.has(key)) {
+            const labelKey = `${rawTokens}:${key}`
+            if (!data.heatLabels.has(labelKey)) {
               const day = date.toLocaleDateString(heatLocale, { month: 'short', day: 'numeric' })
-              data.heatLabels.set(key, translate('usage.heatmap.cell', { date: day, total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() }))
+              data.heatLabels.set(labelKey, translate('usage.heatmap.cell', { date: day, total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() }))
             }
-            const label = data.heatLabels.get(key)
+            const label = data.heatLabels.get(labelKey)
             return {
               key,
               'data-testid': `usage-heatmap-cell-${key}`,
@@ -8164,12 +8260,87 @@
             React.createElement('span', null, translate('usage.heatmap.more'))),
           hoveredHeatDay ? React.createElement('div', { 'data-testid': 'usage-heatmap-tooltip', style: { position: 'fixed', left: `${hoveredHeatDay.x + 12}px`, top: `${hoveredHeatDay.y + 12}px`, zIndex: 1000, pointerEvents: 'none', padding: '7px 9px', borderRadius: '6px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)', fontSize: '12px', fontWeight: 600, whiteSpace: 'pre-line', textAlign: 'left' } }, hoveredHeatDay.label) : null)
 
+          const USAGE_PROJECT_COLLAPSED_LIMIT = 5
+          const rawVisibleProjects = usage && Array.isArray(usage.projects)
+            ? usage.projects.filter((project) => project.missing !== true)
+            : []
+          const usageHasActivity = (totals) => {
+            if (!totals || typeof totals !== 'object') return false
+            return Number(totals.steps || 0) > 0
+              || Number(totals.inputTokens || 0) + Number(totals.outputTokens || 0) + Number(totals.cacheReadTokens || 0) + Number(totals.cacheWriteTokens || 0) > 0
+          }
+          // 优先使用宿主下发的精确小时级 lastUsedAt；若连接旧宿主未提供该字段，则按 usage.days 兜底推算最近有统计的日期。
+          const fallbackProjectLastUsed = new Map()
+          if (rawVisibleProjects.some((project) => typeof project.lastUsedAt !== 'number' || !Number.isFinite(project.lastUsedAt))) {
+            for (const [dayKey, bucket] of Object.entries(usage?.days || {})) {
+              const dayTime = Date.parse(`${dayKey}T00:00:00.000Z`)
+              if (!Number.isFinite(dayTime)) continue
+              for (const entry of (Array.isArray(bucket?.projects) ? bucket.projects : [])) {
+                if (!usageHasActivity(entry?.totals)) continue
+                if (dayTime > (fallbackProjectLastUsed.get(entry.id) || 0)) fallbackProjectLastUsed.set(entry.id, dayTime)
+              }
+            }
+          }
+          const projectRecency = (project) => (typeof project.lastUsedAt === 'number' && Number.isFinite(project.lastUsedAt))
+            ? project.lastUsedAt
+            : (fallbackProjectLastUsed.get(project.id) || 0)
+          const sortedUsageProjects = [...rawVisibleProjects].sort((a, b) =>
+            (projectRecency(b) - projectRecency(a))
+            || String(a.title || '').localeCompare(String(b.title || ''))
+            || String(a.id || '').localeCompare(String(b.id || '')))
+          const canCollapseUsageProjects = sortedUsageProjects.length > USAGE_PROJECT_COLLAPSED_LIMIT
+          let visibleUsageProjects = sortedUsageProjects
+          if (canCollapseUsageProjects && !usageProjectsExpanded) {
+            const topProjects = sortedUsageProjects.slice(0, USAGE_PROJECT_COLLAPSED_LIMIT)
+            const selectedProject = usageProject !== 'all' && !topProjects.some((project) => project.id === usageProject)
+              ? sortedUsageProjects.find((project) => project.id === usageProject)
+              : null
+            // 折叠态若当前选中项目原本位于折叠区，则将其前置到紧邻「全部项目」的位置，窄屏横滑时无需滑动即可直接看到当前筛选。
+            visibleUsageProjects = selectedProject
+              ? [selectedProject, ...sortedUsageProjects.slice(0, USAGE_PROJECT_COLLAPSED_LIMIT - 1)]
+              : topProjects
+          }
+          const hiddenUsageProjectCount = sortedUsageProjects.length - visibleUsageProjects.length
+          const formatHint = translate(rawTokens ? 'usage.showCompact' : 'usage.showRaw')
+          const formatToggle = React.createElement('button', {
+            type: 'button', className: 'dshsvc-token-format', 'data-testid': 'usage-token-format',
+            'data-compact': String(!rawTokens), title: formatHint, 'aria-label': `${formatTokenValue(10000)} · ${formatHint}`,
+            onClick: () => {
+              setRawTokens(!rawTokens)
+              setHoveredHeatDay(null)
+              try { localStorage.setItem(USAGE_FORMAT_KEY, rawTokens ? 'compact' : 'raw') } catch (_) {}
+            },
+          }, formatTokenValue(10000), React.createElement('span', { 'aria-hidden': true, style: { fontSize: '13px' } }, '⇄'))
+          const hasProjects = Array.isArray(usage?.projects) && usage.projects.length > 0
+
           return React.createElement('div', { key: 'usage-section', 'data-testid': 'usage-card', style: card },
-            usage && Array.isArray(usage.projects) && usage.projects.length > 0
-              ? React.createElement('div', { 'data-testid': 'usage-project-tabs', style: { display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '12px', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
-                  React.createElement('button', { style: Object.assign({}, inlineTab, usageProject === 'all' ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject('all') }, translate('usage.allProjects')),
-                  // 项目文件夹已删除的条目不再提供入口（其用量仍计入「全部」总量与热力图）。
-                  usage.projects.filter((project) => project.missing !== true).map((project) => React.createElement('button', { key: project.id, style: Object.assign({}, inlineTab, usageProject === project.id ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject(project.id) }, project.title)))
+            hasProjects
+              ? React.createElement('div', {
+                  'data-testid': 'usage-project-tabs',
+                  className: 'dshsvc-usage-projects',
+                  style: { marginBottom: '12px', borderBottom: '1px solid var(--dsw-alias-border-l1)' },
+                },
+                  React.createElement('div', {
+                    'data-testid': 'usage-project-tabs-row',
+                    'data-expanded': String(usageProjectsExpanded),
+                    className: 'dshsvc-usage-projects-row',
+                  },
+                    React.createElement('div', { 'data-testid': 'usage-project-tabs-list', className: 'dshsvc-usage-project-list' },
+                      React.createElement('button', { type: 'button', 'data-testid': 'usage-project-tab-all', className: 'dshsvc-usage-project-tab', style: Object.assign({}, inlineTab, usageProject === 'all' ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject('all') }, translate('usage.allProjects')),
+                      // 项目文件夹已删除的条目不再提供入口（其用量仍计入「全部」总量与热力图）；默认按最近有统计排序，超出上限时折叠并以 +N 标识。
+                      visibleUsageProjects.map((project) => React.createElement('button', { key: project.id, type: 'button', 'data-testid': `usage-project-tab-${project.id}`, className: 'dshsvc-usage-project-tab', title: project.title, style: Object.assign({}, inlineTab, usageProject === project.id ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }), onClick: () => setUsageProject(project.id) }, project.title))),
+                    canCollapseUsageProjects
+                      ? React.createElement('button', {
+                          type: 'button',
+                          'data-testid': 'usage-project-tabs-toggle',
+                          'data-hidden-count': hiddenUsageProjectCount,
+                          'aria-expanded': String(usageProjectsExpanded),
+                          'aria-label': usageProjectsExpanded ? translate('usage.projects.collapseHint') : translate('usage.projects.expand', { count: hiddenUsageProjectCount }),
+                          title: usageProjectsExpanded ? translate('usage.projects.collapseHint') : translate('usage.projects.expand', { count: hiddenUsageProjectCount }),
+                          className: 'dshsvc-usage-project-toggle',
+                          onClick: () => setUsageProjectsExpanded((value) => !value),
+                        }, usageProjectsExpanded ? translate('usage.projects.collapse') : `+${hiddenUsageProjectCount}`)
+                      : null))
               : null,
             usageFailureWarning,
             usage && usage.indexedSessions > 0
@@ -8192,8 +8363,10 @@
                             setUsageRange(rangeId)
                           },
                         }, translate(`usage.range.tab.${rangeId}`)))),
-                      React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: `${svcButtonClass('neutral', 'sm')} dshsvc-usage-refresh`, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))),
-                  React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: '42px minmax(0, 1fr)', gridTemplateRows: '164px', alignContent: 'center', boxSizing: 'content-box', height: '180px', padding: '24px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
+                      React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', marginInlineStart: 'auto' } },
+                        formatToggle,
+                        React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: `${svcButtonClass('neutral', 'sm')} dshsvc-usage-refresh`, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'))))),
+                  React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: `${Math.max(42, ...chartTicks.map(tick => formatTokenValue(tick).length * 7 + 13))}px minmax(0, 1fr)`, gridTemplateRows: '164px', alignContent: 'center', boxSizing: 'content-box', height: '180px', padding: '24px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                     React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                       chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
                     React.createElement('div', { 'data-testid': 'usage-plot', style: { position: 'relative', height: '164px' } },
@@ -8236,9 +8409,9 @@
                     const hitRate = Number.isFinite(Number(totals.cacheHitRate))
                       ? Number(totals.cacheHitRate)
                       : (denominator === 0 ? 0 : Number(totals.cacheReadTokens || 0) / denominator)
-                    return `${translate('usage.tooltip.date', { date: hoveredUsageSegment.date })}\n${translate('usage.tooltip.input', { value: Number(totals.inputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.output', { value: Number(totals.outputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.cache', { value: Number((totals.cacheReadTokens || 0) + (totals.cacheWriteTokens || 0)).toLocaleString() })}\n${translate('usage.tooltip.total', { value: formatTokenValue(totalValue) })}\n${translate('usage.tooltip.steps', { value: Number(totals.steps || 0).toLocaleString() })}\n${translate('usage.tooltip.hitRate', { value: (hitRate * 100).toFixed(1) + '%' })}`
+                    return `${translate('usage.tooltip.date', { date: hoveredUsageSegment.date })}\n${translate('usage.tooltip.input', { value: Number(totals.inputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.output', { value: Number(totals.outputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.cache', { value: Number((totals.cacheReadTokens || 0) + (totals.cacheWriteTokens || 0)).toLocaleString() })}\n${translate('usage.tooltip.total', { value: totalValue.toLocaleString('en-US') })}\n${translate('usage.tooltip.steps', { value: Number(totals.steps || 0).toLocaleString() })}\n${translate('usage.tooltip.hitRate', { value: (hitRate * 100).toFixed(1) + '%' })}`
                   })()) : null,
-                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle }),
+                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle, formatTokens: formatTokenValue }),
                   React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '10px' } },
                     summaryBlock('today', 'usage.today', todayTotals),
                     summaryBlock('range', `usage.range.${usageRange}`, rangeTotals)),
@@ -8597,12 +8770,12 @@
               diff.profiles?.preservedProfilesKnown === false ? React.createElement('div', null, translate('backup.diff.unknown'))
                 : row('preserved', 'backup.diff.preserved', diff.profiles?.preservedProfilesCount, diff.profiles?.preservedProfiles))
           }
-          const backupBlock = React.createElement('div', { key: 'backup-section' },
+          const backupBlock = React.createElement('div', { key: 'backup-section', className: 'dshsvc-backup-page' },
             React.createElement('div', { style: sectionTitle }, translate('backup.title')),
             React.createElement('div', { style: { marginTop: '6px' } },
-              // ── 图形化备份概览区：3 KPI 卡片 + 快照体积走势图 ──
+              // ── 图形化备份概览区：3 KPI 卡片（宽屏 3 列，窄屏前两卡并排 + 版本卡通栏，无空位）──
               React.createElement('div', { 'data-testid': 'backup-overview-panel', style: { display: 'grid', gap: '10px', marginBottom: '12px' } },
-                React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' } },
+                React.createElement('div', { 'data-testid': 'backup-kpi-grid', className: 'dshsvc-backup-kpis' },
                   // 卡 1：备份存储总量
                   React.createElement('div', { 'data-testid': 'backup-kpi-storage', style: backupKpiCard },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
@@ -8642,21 +8815,8 @@
                             : null)
                       : React.createElement('div', { style: backupKpiSub }, translate(backupCount > 0 ? 'backup.visual.versionUnrecorded' : 'backup.visual.emptyHint'))))),
               // 现代化操作工具条：说明、空间预估入口与创建/导入主按钮整合
-              React.createElement('div', {
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  flexWrap: 'wrap',
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  background: 'var(--dsh-svc-raised-bg)',
-                  border: '1px solid var(--dsw-alias-border-l1)',
-                  marginBottom: '10px',
-                },
-              },
-                React.createElement('div', { style: { minWidth: '200px', flex: '1 1 auto', display: 'grid', gap: '6px' } },
+              React.createElement('div', { className: 'dshsvc-backup-toolbar' },
+                React.createElement('div', { className: 'dshsvc-backup-toolbar-info' },
                   React.createElement('p', { style: Object.assign({}, hint, { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }) }, translate('backup.description')),
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                     React.createElement('button', {
@@ -8666,7 +8826,7 @@
                       disabled: backupBusy || backupImportBusy || estimate === 'loading',
                       onClick: estimateBackup,
                     }, translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action')))),
-                React.createElement('div', { 'data-testid': 'backup-toolbar-actions', style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
+                React.createElement('div', { 'data-testid': 'backup-toolbar-actions', className: 'dshsvc-backup-toolbar-actions' },
                   React.createElement('button', {
                     type: 'button',
                     className: svcButtonClass('brandGhost', 'sm'),
@@ -8698,7 +8858,7 @@
                       React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' } }, backupProgressDetail ? `${backupProgressDetail} · ${backupProgressPercent}%` : `${backupProgressPercent}%`)),
                     React.createElement('div', { style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                       React.createElement('div', { style: { height: '100%', width: backupProgressPercent + '%', background: 'var(--dsh-svc-success)', ...fullRound('999px'), transition: 'width 240ms ease' } })),
-                    React.createElement('div', { 'data-testid': 'backup-progress-steps', style: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' } },
+                    React.createElement('div', { 'data-testid': 'backup-progress-steps', className: 'dshsvc-backup-progress-steps' },
                       BACKUP_PHASE_ORDER.map((phaseKey, idx) => {
                         const stepNum = idx + 1
                         const done = stepNum < backupProgressStep
@@ -8739,8 +8899,8 @@
                           color: 'var(--dsw-alias-label-primary)',
                         },
                       },
-                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' } },
-                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' } },
+                      React.createElement('div', { className: 'dshsvc-backup-row-main' },
+                        React.createElement('div', { className: 'dshsvc-backup-row-info' },
                           React.createElement('div', { style: { width: '32px', height: '32px', borderRadius: '7px', background: isLatestRow ? 'rgba(79, 140, 255, 0.12)' : 'var(--dsw-alias-bg-layer-2)', border: isLatestRow ? '1px solid rgba(79, 140, 255, 0.28)' : '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: isLatestRow ? '#4f8cff' : 'var(--dsw-alias-label-secondary)' } },
                             React.createElement('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' },
                               React.createElement('polyline', { points: '21 8 21 21 3 21 3 8' }),
@@ -8758,7 +8918,7 @@
                               ? React.createElement('div', { 'data-testid': `backup-row-size-bar-${item.id}`, 'aria-hidden': 'true', style: { marginTop: '5px', maxWidth: '180px', height: '3px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                                   React.createElement('div', { style: { height: '100%', width: rowBarPct + '%', background: isLatestRow ? '#4f8cff' : 'rgba(79, 140, 255, 0.5)', ...fullRound('999px') } }))
                               : null)),
-                        React.createElement('div', { style: { display: 'flex', gap: '6px', flexShrink: 0 } },
+                        React.createElement('div', { className: 'dshsvc-backup-row-actions' },
                           backupDeleteId === item.id || backupRestoreId === item.id
                             ? null
                             : React.createElement('button', { className: svcButtonClass('row'), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
@@ -8787,7 +8947,7 @@
                                         (backupRestoreReport.dshVersion ?? backupRestorePlan?.reportSummary?.dshVersion)
                                           ? React.createElement('span', { 'data-testid': 'backup-source-version', style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10.5px' }) }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
                                           : null),
-                                      React.createElement('div', { 'data-testid': 'backup-preflight-metrics', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '6px', marginTop: '8px' } },
+                                      React.createElement('div', { 'data-testid': 'backup-preflight-metrics', className: 'dshsvc-backup-preflight-metrics' },
                                         React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
                                           React.createElement('div', { style: { fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.visual.preflightEntries')),
                                           React.createElement('div', { style: { fontSize: '13px', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(backupRestoreReport.archive?.entryCount || 0))),
@@ -9074,8 +9234,7 @@
           // 有更新时状态文本本身可点击：小三角 + 「有新版本：…」整体切换新版 release 内容的展开/收起。
           const chevronIcon = (open) => React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block', transition: 'transform 150ms ease', transform: open ? 'rotate(90deg)' : 'none' } },
             React.createElement('path', { d: 'M9 6l6 6-6 6' }))
-          // 「本次更新内容」入口：紧跟在当前版本号之后，有可解析版本就常驻——与是否有新版本无关，
-          // 用户想看的往往正是当前这一版改了什么。只服务 `variant='current'`（读当前这一版）；
+          // 更新日志默认选中当前版；
           // 「有新版本」那条路不在这里，它是状态文本本身可点（见 versionRow）。
           const notesEntry = (id) => {
             if (notesHostUnsupportedRef.current === true) return null
@@ -9089,29 +9248,17 @@
               className: 'dshsvc-version-changelog-btn',
             }, chevronIcon(open), React.createElement('span', null, translate('update.notes.button')))
           }
+          // DSH Web 官方 favicon 的鲸鱼轮廓，随主题前景色显示。
           const versionIcon = (id) => {
-            const isPlugin = id === 'plugin'
-            const color = isPlugin ? '#4f8cff' : '#22a884'
-            const bg = isPlugin ? 'rgba(79, 140, 255, 0.14)' : 'rgba(34, 168, 132, 0.14)'
-            const elements = isPlugin
-              ? (Array.isArray(SVG_ICONS?.service) ? SVG_ICONS.service : [['rect', { width: '20', height: '8', x: '2', y: '2', rx: '2' }], ['rect', { width: '20', height: '8', x: '2', y: '14', rx: '2' }]])
-              : [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: '12', x2: '20', y1: '19', y2: '19' }]]
+            const plugin = id === 'plugin'
             return React.createElement('span', {
-              'aria-hidden': 'true',
-              'data-testid': `version-${id}-icon`,
-              style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '7px', background: bg, color, flexShrink: 0 },
-            }, React.createElement('svg', {
-              xmlns: 'http://www.w3.org/2000/svg',
-              width: 14,
-              height: 14,
-              viewBox: '0 0 24 24',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 2,
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-              style: { display: 'block' },
-            }, elements.map(([tag, attrs], index) => React.createElement(tag, Object.assign({ key: index }, attrs)))))
+              'aria-hidden': 'true', 'data-testid': `version-${id}-icon`,
+              style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', color: 'var(--dsw-alias-label-primary)', flexShrink: 0 },
+            }, plugin
+              ? React.createElement('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
+                  SVG_ICONS.service.map(([tag, attrs], key) => React.createElement(tag, { ...attrs, key })))
+              : React.createElement('svg', { width: 22, height: 22, viewBox: '0 0 50 50', fill: 'currentColor' },
+                  React.createElement('path', { d: 'M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398ZM26.3433 24.6001C26.3433 24.248 26.6191 23.9678 26.9658 23.9678C27.0444 23.9678 27.1152 23.9839 27.1782 24.0078C27.2651 24.04 27.3438 24.0879 27.4067 24.1602C27.5171 24.272 27.5801 24.4321 27.5801 24.6001C27.5801 24.9521 27.3042 25.2319 26.9575 25.2319C26.6108 25.2319 26.3433 24.9521 26.3433 24.6001ZM32.6064 27.8799C32.2046 28.0479 31.8027 28.1919 31.4165 28.208C30.8179 28.2397 30.1641 27.9922 29.8096 27.688C29.2583 27.2158 28.8643 26.9521 28.6987 26.1279C28.6279 25.7759 28.6675 25.2319 28.7305 24.9199C28.8721 24.248 28.7144 23.8159 28.2495 23.4238C27.8716 23.104 27.3911 23.0161 26.8633 23.0161C26.666 23.0161 26.4849 22.9277 26.3511 22.856C26.1304 22.7441 25.9492 22.4639 26.1226 22.1201C26.1777 22.0078 26.4458 21.7358 26.5088 21.688C27.2256 21.272 28.0527 21.4077 28.8169 21.7197C29.5259 22.0161 30.0615 22.5601 30.834 23.3281C31.6216 24.2559 31.7632 24.5117 32.2124 25.208C32.5669 25.752 32.8901 26.312 33.1104 26.9521C33.2446 27.3521 33.0713 27.6802 32.6064 27.8799Z' })))
           }
           const versionRow = (id, label, fallbackVersion, state, action, latestNotes, topBorder) => {
             const statusText = !state
@@ -9180,7 +9327,6 @@
               lineHeight: '18px',
               whiteSpace: 'nowrap',
               marginLeft: '16px',
-              textDecoration: 'none',
             }
             // 行内只有三件 inline 级内容落列：label、版本号、入口按钮；status 占第四列靠右。
             // 行内样式的 flex 布局是 @supports 缺席时的回落面，共享列由上面的 CSS 覆盖。
@@ -9188,7 +9334,7 @@
               React.createElement('div', { className: 'dshsvc-version-identity', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
                 React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 650, whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' } }, versionIcon(id), `${label} `),
                 state?.url
-                  ? React.createElement('a', { 'data-testid': `version-${id}-link`, href: state.url, target: '_blank', rel: 'noreferrer', style: versionBadgeStyle }, state.current || fallbackVersion || translate('version.loading'))
+                  ? React.createElement('a', { 'data-testid': `version-${id}-link`, href: state.url, title: translate('version.github', { name: label }), target: '_blank', rel: 'noreferrer', style: versionBadgeStyle }, state.current || fallbackVersion || translate('version.loading'))
                   : React.createElement('code', { style: versionBadgeStyle }, state?.current || fallbackVersion || translate('version.loading')),
                 // 入口紧跟在当前版本号之后：读作「这一版改了什么」的注脚。
                 notesEntry(id)),
@@ -9229,12 +9375,39 @@
             if (notesState.kind !== kind || notesState.phase === 'idle') return null
             const variant = notesState.variant === 'latest' ? 'latest' : 'current'
             const testId = (suffix) => `version-${kind}-notes-${variant}${suffix}`
-            const meta = notesState.phase === 'ready' ? notesState.value : null
-            const body = notesState.phase === 'loading'
+            const info = kind === 'plugin' ? pluginState : dshUpdate
+            const initial = notesState.value?.version || (variant === 'latest' ? info?.latest : info?.current || (kind === 'plugin' ? pluginVersion : version))
+            const list = releaseHistory[kind]
+            const history = Array.isArray(list) ? list : []
+            const versions = history.map(entry => entry.version)
+            if (initial && !versions.includes(initial)) {
+              if (versions.length >= 8) versions.pop()
+              versions.push(initial)
+              versions.sort((a, b) => compareSemver(b, a) || 0)
+            }
+            const selected = history.find(entry => entry.version === selectedRelease && entry.version !== initial)
+            const meta = selected || notesState.value || history.find(entry => entry.version === initial) || null
+            const phase = meta ? 'ready' : notesState.phase
+            const chips = versions.length > 0 ? React.createElement('div', {
+              role: 'group', 'aria-label': translate('update.notes.versions'),
+              style: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
+            }, ...versions.slice(0, 8).map(v => React.createElement('button', {
+              key: v, type: 'button', className: 'dshsvc-release-chip',
+              'data-testid': `version-${kind}-release-${v}`,
+              'aria-label': translate('update.notes.version', { version: v }),
+              'aria-pressed': v === (selected?.version || initial),
+              onClick: () => setSelectedRelease(v === initial ? null : v),
+            }, v))) : null
+            const historyStatus = typeof list === 'string'
+              ? React.createElement('div', { role: 'status', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', minHeight: '28px' } },
+                  translate(list === 'unsupported' ? 'update.notes.historyUnsupported' : list === 'loading' ? 'update.notes.historyLoading' : 'update.notes.historyFailed'),
+                  list === 'error' ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'xs'), onClick: () => loadHistory(kind) }, translate('update.notes.retry')) : null)
+              : null
+            const body = phase === 'loading'
               ? React.createElement('p', { 'data-testid': testId('-loading'), style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('update.notes.loading'))
               // 待定态（上游先发 npm、release 稍后补）：中性文字 + 「重试」按钮，不是错误。
               // 红色 + role="alert" 会把它讲成故障，而这里既不是故障、用户也无事可做。
-              : notesState.phase === 'pending'
+              : phase === 'pending'
                 ? React.createElement('div', { 'data-testid': testId('-pending'), style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
                     React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
                       translate('update.notes.error.release-not-found')),
@@ -9244,7 +9417,7 @@
                       onClick: () => { loadNotes(kind, variant) },
                       className: svcButtonClass('ghost', 'xs'),
                     }, translate('update.notes.retry')))
-                : notesState.phase === 'error'
+                : phase === 'error'
                   ? React.createElement('p', { 'data-testid': testId('-error'), role: 'alert', style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' } },
                       translate('update.notes.error.' + (typeof notesState.error === 'string' && notesState.error !== '' ? notesState.error : 'release-unavailable')))
                   : typeof meta?.notes === 'string' && meta.notes.trim() !== ''
@@ -9255,7 +9428,7 @@
                     : React.createElement('p', { 'data-testid': testId('-empty'), style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('update.notes.empty'))
             const metaLine = meta === null ? [] : [
               // 新版正文先把版本号摆出来：状态行只写「有新版本：x」，正文头部再明确这一份是哪一版。
-              variant === 'latest' && typeof meta.version === 'string' && meta.version !== ''
+              (variant === 'latest' || selected) && typeof meta.version === 'string' && meta.version !== ''
                 ? React.createElement('span', { key: 'version', style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, translate('update.notes.version', { version: meta.version }))
                 : null,
               meta.publishedAt
@@ -9264,7 +9437,9 @@
               meta.prerelease === true ? React.createElement('span', { key: 'prerelease', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, translate('update.notes.prerelease')) : null,
               meta.truncated === true ? React.createElement('span', { key: 'truncated' }, translate('update.notes.truncated', { chars: Number(meta.notesLimit) > 0 ? meta.notesLimit : 20000 })) : null,
             ].filter((node) => node !== null)
-            return React.createElement('div', { 'data-testid': `version-${kind}-notes`, 'data-dshsvc-notes-panel': '', ref: notesPanelRef, style: { marginTop: '4px', marginBottom: '6px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', borderLeft: '3px solid var(--dsh-svc-brand)', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '8px' } },
+            return React.createElement('div', { 'data-testid': `version-${kind}-notes`, 'data-dshsvc-notes-panel': '', ref: notesPanelRef, style: { marginTop: '4px', marginBottom: '6px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '8px' } },
+              chips,
+              historyStatus,
               body,
               metaLine.length > 0
                 ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, ...metaLine)
@@ -9349,18 +9524,31 @@
                   React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
                   React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
                   reviewItem(item.page))))
-          const fmtOverviewTokens = (value) => formatCompactCount(value, { billions: true, invalid: '0' })
           const fmtOverviewDayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
+          const tokenValue = (value, id, context = '') => {
+            const title = context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
+            return React.createElement('span', { className: 'dshsvc-number-hint', title, 'data-testid': id }, formatTokenValue(value))
+          }
+          const refreshIcon = React.createElement('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+            React.createElement('path', { d: 'M20 5v6h-6 M20 11a8 8 0 1 0-1.6 6' }))
+          const refreshTitle = (timestamp, scanned = false) => {
+            const date = new Date(timestamp)
+            if (!timestamp || !Number.isFinite(date.getTime())) return translate('overview.refresh')
+            const time = date.toLocaleString(chineseUnits ? 'zh-CN' : 'en-US')
+            return `${translate('overview.refresh')} · ${translate(scanned ? 'overview.storage.scannedAt' : 'overview.updatedAt', { time })}`
+          }
+          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto, title) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
             onRefresh
               ? React.createElement('button', {
                   type: 'button',
                   'data-testid': refreshTestId,
+                  title,
+                  'aria-label': busy ? translate('overview.refreshing') : title,
                   disabled: busy === true,
                   className: 'dshsvc-overview-link',
                   style: { color: 'var(--dsw-alias-label-secondary)', opacity: busy === true ? 0.55 : 1, cursor: busy === true ? 'default' : 'pointer' },
                   onClick: onRefresh,
-                }, translate(busy === true ? 'overview.refreshing' : 'overview.refresh'))
+                }, busy ? translate('overview.refreshing') : refreshIcon)
               : null,
             React.createElement('button', { type: 'button', 'data-testid': gotoTestId, className: 'dshsvc-overview-link', onClick: onGoto }, translate('overview.viewLink')))
           // ── 可选概览组件：今日模型用量（默认关，开启后进概览自动同步最新用量，聚焦今日构成与模型排行）──
@@ -9412,7 +9600,7 @@
             return React.createElement('div', { key: 'overview-usage-card', 'data-testid': 'overview-usage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usage')),
-                overviewCardActions('overview-refresh-usage', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') })),
+                overviewCardActions('overview-refresh-usage', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt))),
               React.createElement('div', { style: displaySurface },
                 usageError && snap === null
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
@@ -9424,7 +9612,7 @@
                           React.createElement('div', { className: 'dshsvc-overview-kpis' },
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.todayTokens')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, fmtOverviewTokens(totalTokens))),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(totalTokens, 'overview-token-today'))),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.todaySteps')),
                               React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, steps.toLocaleString())),
@@ -9436,13 +9624,13 @@
                                 React.createElement('div', { 'aria-hidden': 'true', style: { height: '8px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
                                   compSegments.filter((seg) => seg.value > 0).map((seg) => React.createElement('div', {
                                     key: seg.key,
-                                    title: `${seg.label}: ${fmtOverviewTokens(seg.value)}`,
+                                    title: `${seg.label}: ${seg.value.toLocaleString('en-US')}`,
                                     style: { height: '100%', width: Math.max(2, (seg.value / totalTokens) * 100) + '%', background: seg.color },
                                   }))),
                                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
                                   compSegments.map((seg) => React.createElement('span', { key: seg.key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                                     React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: seg.color, flexShrink: 0 } }),
-                                    `${seg.label} ${fmtOverviewTokens(seg.value)} (${Math.round((seg.value / totalTokens) * 100)}%)`))))
+                                    `${seg.label} `, tokenValue(seg.value), ` (${Math.round((seg.value / totalTokens) * 100)}%)`))))
                             : null,
                           topModels.length > 0
                             ? React.createElement('div', { 'data-testid': 'overview-usage-models', style: { display: 'grid', gap: '7px', paddingTop: '8px', borderTop: '1px solid var(--dsh-svc-border)' } },
@@ -9460,7 +9648,7 @@
                                         features.modelProviderIcons === false ? null : modelIconNode(providerKey, 13, { flexShrink: 0 }),
                                         item.id),
                                       React.createElement('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 } },
-                                        `${fmtOverviewTokens(item.total)} · ${sharePct}% · ${translate('overview.usage.modelCalls', { count: item.steps })}`)),
+                                        tokenValue(item.total), ` · ${sharePct}% · ${translate('overview.usage.modelCalls', { count: item.steps })}`)),
                                     React.createElement('div', { 'aria-hidden': 'true', style: { height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                                       React.createElement('div', { style: { height: '100%', width: barW + '%', display: 'flex', overflow: 'hidden', ...fullRound('999px') } },
                                         item.input > 0 ? React.createElement('div', { style: { height: '100%', width: `${(item.input / Math.max(1, item.total)) * 100}%`, background: '#79aaf7' } }) : null,
@@ -9473,9 +9661,8 @@
           // ── 可选概览组件：近 7 天用量走势（默认关，与今日用量共用自动增量同步）──
           const usageTrendSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usageTrend !== true) ? null : (() => {
             const snap = usage
-            // 总量趋势强调色：主题自适应中灰（label-secondary），素净、不与蓝/橙/青堆叠柱抢视觉
-            // token 随明暗主题翻转，深色主题下不会过暗。
-            const trendAccent = 'var(--dsw-alias-label-secondary, #6b7280)'
+            // 靛蓝与青色柱体区分，用主题前景色调节明暗。
+            const trendAccent = 'color-mix(in srgb, #8085ec 65%, var(--dsw-alias-label-primary))'
             const todayDate = new Date()
             todayDate.setHours(0, 0, 0, 0)
             const recent7 = []
@@ -9500,12 +9687,13 @@
               const y = (1 - ratioOf(entry.tokens)) * 100
               return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`
             }).join(' ')
+            const avgGutter = avgTokens > 0 ? Math.max(42, formatTokenValue(avgTokens).length * 7 + 14) : 0
             const avgPct = hasData ? Math.min(100, (avgTokens / maxTokens) * 100) : 0
             const ready = snap !== null || !usageBusy
             return React.createElement('div', { key: 'overview-usage-trend-card', 'data-testid': 'overview-usage-trend-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usageTrend')),
-                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') })),
+                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt))),
               React.createElement('div', { style: displaySurface },
                 usageError && snap === null
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
@@ -9515,20 +9703,21 @@
                         React.createElement('div', { className: 'dshsvc-overview-kpis' },
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usage.sevenDays')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, fmtOverviewTokens(sevenTotal))),
+                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(sevenTotal, 'overview-token-week'))),
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usageTrend.dailyAvg')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, fmtOverviewTokens(avgTokens))),
+                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(avgTokens, 'overview-token-average'))),
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usageTrend.peakDay')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, peakEntry.tokens > 0 ? `${fmtOverviewTokens(peakEntry.tokens)} (${peakEntry.label})` : '—'))),
-                        React.createElement('div', { className: 'dshsvc-overview-trend-chart' },
+                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, peakEntry.tokens > 0 ? React.createElement('span', null, tokenValue(peakEntry.tokens, 'overview-token-peak'), ` (${peakEntry.label})`) : '—'))),
+                        React.createElement('div', { style: { overflowX: 'auto' } },
+                          React.createElement('div', { className: 'dshsvc-overview-trend-chart', style: { paddingRight: `${avgGutter}px`, boxSizing: 'content-box', minWidth: `${Math.max(36, ...recent7.map(entry => formatTokenValue(entry.tokens).length * 7 + 10)) * 7}px` } },
                           React.createElement('div', { className: 'dshsvc-overview-trend-plot' },
-                            // 水平参考网格线（顶/中）与日均虚线，所有坐标与柱/折线/圆点共享同一线性比例。
-                            React.createElement('div', { 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, top: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', pointerEvents: 'none' } }),
-                            React.createElement('div', { 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, top: '50%', borderTop: '1px solid var(--dsw-alias-border-l1)', pointerEvents: 'none' } }),
                             hasData && avgTokens > 0
-                              ? React.createElement('div', { 'data-testid': 'overview-usage-trend-avg-line', 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, bottom: `${avgPct.toFixed(2)}%`, borderTop: '1px dashed var(--dsw-alias-border-l2)', zIndex: 2, pointerEvents: 'none' } })
+                              ? React.createElement('div', { 'data-testid': 'overview-usage-trend-avg-line', 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, bottom: `${avgPct.toFixed(2)}%`, borderTop: '1px dashed var(--dsw-alias-border-l2)', zIndex: 2, pointerEvents: 'none' } },
+                                  React.createElement('span', { 'data-testid': 'overview-usage-trend-avg-label', style: { position: 'absolute', left: 'calc(100% + 6px)', transform: 'translateY(-50%)', display: 'grid', textAlign: 'center', lineHeight: 1.35, fontSize: '10px', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
+                                    React.createElement('span', null, translate('overview.usageTrend.avgShort')),
+                                    React.createElement('strong', null, formatTokenValue(avgTokens))))
                               : null,
                             // 折线层：列宽无 gap（靠列内 padding 留缝），列心恒为 (i + 0.5) / 7，与 HTML 圆点在任意宽度下逐像素重合。
                             React.createElement('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', zIndex: 2, pointerEvents: 'none' } },
@@ -9538,13 +9727,16 @@
                                 const ratio = ratioOf(entry.tokens)
                                 const yPct = (ratio * 100).toFixed(2)
                                 const isToday = idx === recent7.length - 1
-                                const dotSize = isToday ? 9 : 7
+                                const isPeak = hasData && entry.tokens === peakEntry.tokens
+                                const pointContext = `${entry.key} · ${translate('overview.usage.modelCalls', { count: entry.steps })}${isPeak ? ` · ${translate('overview.usageTrend.peakDay')}` : ''}\n`
+                                const dotColor = isPeak ? 'var(--dsh-svc-brand)' : trendAccent
+                                const dotSize = isToday || isPeak ? 9 : 7
                                 return React.createElement('div', {
                                   key: entry.key,
                                   className: 'dshsvc-overview-trend-col',
-                                  title: `${entry.key}: ${fmtOverviewTokens(entry.tokens)} (${entry.steps})`,
+                                  title: `${entry.key}: ${entry.tokens.toLocaleString('en-US')} (${entry.steps})`,
                                 },
-                                  React.createElement('span', { className: 'dshsvc-overview-trend-val', style: { bottom: `calc(${yPct}% + 9px)`, color: isToday ? trendAccent : entry.tokens > 0 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.tokens > 0 ? fmtOverviewTokens(entry.tokens) : '0'),
+                                  React.createElement('span', { className: 'dshsvc-overview-trend-val', style: { bottom: `calc(${yPct}% + 9px)`, color: isPeak || isToday ? 'var(--dsw-alias-label-primary)' : entry.tokens > 0 ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)', fontWeight: isPeak ? 700 : isToday ? 650 : 400 } }, tokenValue(entry.tokens, undefined, pointContext)),
                                   entry.tokens > 0
                                     ? React.createElement('div', { className: 'dshsvc-overview-trend-bar', style: { height: `${yPct}%`, minHeight: '2px' } },
                                         entry.input > 0 ? React.createElement('div', { style: { width: '100%', height: `${(entry.input / entry.tokens) * 100}%`, background: '#79aaf7' } }) : null,
@@ -9554,11 +9746,14 @@
                                   React.createElement('span', {
                                     'aria-hidden': 'true',
                                     className: 'dshsvc-overview-trend-dot',
+                                    'data-peak': isPeak, 'data-today': isToday,
                                     style: {
                                       bottom: `${yPct}%`,
                                       width: `${dotSize}px`,
                                       height: `${dotSize}px`,
-                                      background: entry.tokens > 0 || isToday ? trendAccent : 'var(--dsw-alias-border-l2)',
+                                      boxSizing: 'border-box',
+                                      border: isToday ? `2px solid ${dotColor}` : undefined,
+                                      background: isToday && isPeak ? `radial-gradient(circle, ${dotColor} 1.5px, var(--dsh-svc-raised-bg) 2px)` : isToday ? 'var(--dsh-svc-raised-bg)' : entry.tokens > 0 ? dotColor : 'var(--dsw-alias-border-l2)',
                                       boxShadow: '0 0 0 2px var(--dsh-svc-raised-bg)',
                                     },
                                   }))
@@ -9567,7 +9762,7 @@
                             recent7.map((entry, idx) => {
                               const isToday = idx === recent7.length - 1
                               return React.createElement('span', { key: entry.key, className: 'dshsvc-overview-trend-day', style: { color: isToday ? trendAccent : 'var(--dsw-alias-label-tertiary)', fontWeight: isToday ? 650 : 400 } }, entry.label)
-                            }))),
+                            })))),
                         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                           [['usage.input', '#79aaf7'], ['usage.output', '#f1b35b'], ['usage.cache', '#48c7b0']].map(([labelKey, color]) => React.createElement('span', { key: labelKey, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                             React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: color } }),
@@ -9620,12 +9815,16 @@
                 const firstVal = trendPoints[0].bytes
                 const lastVal = trendPoints[trendPoints.length - 1].bytes
                 const delta = lastVal - firstVal
-                if (Math.abs(delta) < 1024 * 1024) {
-                  deltaBadge = React.createElement('span', { 'data-testid': 'overview-storage-trend-badge', style: svcBadgeStyle('neutral') }, translate('overview.storage.trendFlat'))
-                } else {
-                  const pctText = firstVal > 0 ? ` (${delta > 0 ? '+' : '-'}${Math.round((Math.abs(delta) / firstVal) * 1000) / 10}%)` : ''
-                  deltaBadge = React.createElement('span', { 'data-testid': 'overview-storage-trend-badge', style: storageTrendBadgeStyle(delta) }, `${delta > 0 ? '+' : '-'}${formatSize(Math.abs(delta))}${pctText}`)
-                }
+                const flat = Math.abs(delta) < 1024 * 1024
+                const sign = delta > 0 ? '+' : delta < 0 ? '-' : ''
+                const pctText = firstVal > 0 ? ` (${sign}${Math.round((Math.abs(delta) / firstVal) * 1000) / 10}%)` : ''
+                const change = `${sign}${formatSize(Math.abs(delta))}${pctText}`
+                const scanLabel = point => `${formatShortDate(point.scannedAt)} ${formatClockTime(point.scannedAt)} · ${formatSize(point.bytes)}`
+                const title = translate('overview.storage.trendHint', { first: scanLabel(trendPoints[0]), last: scanLabel(trendPoints[trendPoints.length - 1]), change })
+                deltaBadge = React.createElement('span', {
+                  'data-testid': 'overview-storage-trend-badge', className: 'dshsvc-number-hint', title,
+                  style: { ...(flat ? svcBadgeStyle('neutral') : storageTrendBadgeStyle(delta)), cursor: 'help' },
+                }, flat ? translate('overview.storage.trendFlat') : change)
               }
               const header = React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0, flexWrap: 'wrap' } },
@@ -9735,7 +9934,7 @@
             return React.createElement('div', { key: 'overview-storage-card', 'data-testid': 'overview-storage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.storage')),
-                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => { void reloadOverviewStorage() }, 'overview-goto-storage', () => jumpToMaintenance('cleanup'))),
+                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => { void reloadOverviewStorage() }, 'overview-goto-storage', () => jumpToMaintenance('cleanup'), refreshTitle(latest?.scannedAt, true))),
               React.createElement('div', { style: displaySurface },
                 overviewStorageError
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewStorageError)
@@ -9873,11 +10072,13 @@
             const refreshBtn = React.createElement('button', {
               type: 'button',
               'data-testid': 'overview-refresh-git',
+              title: refreshTitle(data?.generatedAt),
+              'aria-label': overviewGitBusy ? translate('overview.refreshing') : refreshTitle(data?.generatedAt),
               className: 'dshsvc-overview-link',
               style: { color: overviewGitBusy ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)', fontWeight: 500, cursor: overviewGitBusy ? 'default' : 'pointer' },
               disabled: overviewGitBusy,
               onClick: () => { void reloadOverviewGit(true) },
-            }, translate(overviewGitBusy ? 'usage.refreshing' : 'overview.refresh'))
+            }, overviewGitBusy ? translate('overview.refreshing') : refreshIcon)
             const colTrack = { gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }
 
             return React.createElement('div', { key: 'overview-git-card', 'data-testid': 'overview-git-card', style: card },
@@ -10092,7 +10293,7 @@
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-reset', onClick: resetOverviewWidgets, className: svcButtonClass('ghost', 'sm') }, translate('overview.customize.reset')),
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-done', onClick: () => setOverviewCustomizeOpen(false), className: svcButtonClass('primary', 'sm') }, translate('overview.customize.done')))),
-            React.createElement('div', { 'data-testid': 'overview-customize-list', style: { display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '380px', overflowY: 'auto', paddingRight: '2px' } },
+            React.createElement('div', { 'data-testid': 'overview-customize-list', style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
               orderedAvailableIds.map((id, index) => {
                 const isOn = overviewWidgets.enabled[id] === true
                 const isDragging = widgetDropId === id

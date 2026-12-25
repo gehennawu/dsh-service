@@ -770,7 +770,7 @@ function releaseTagFor(kind, version) {
   return null
 }
 
-function fetchReleaseNotes(kind, version) {
+function fetchReleaseNotes(kind, version = null) {
   return new Promise((resolve, reject) => {
     let settled = false
     const fail = (error) => {
@@ -784,14 +784,15 @@ function fetchReleaseNotes(kind, version) {
       resolve(value)
     }
 
+    const history = version === null
     const tag = releaseTagFor(kind, version)
     const repository = RELEASE_REPOS[kind]
-    if (tag === null || repository === undefined) {
+    if ((!history && tag === null) || repository === undefined) {
       fail(new Error('invalid-release-target'))
       return
     }
 
-    const url = `${GITHUB_API}/repos/${repository}/releases/tags/${tag}`
+    const url = `${GITHUB_API}/repos/${repository}/releases` + (history ? '?per_page=8' : `/tags/${tag}`)
     const request = https.get(url, {
       timeout: 10000,
       headers: {
@@ -812,7 +813,7 @@ function fetchReleaseNotes(kind, version) {
       response.setEncoding('utf8')
       response.on('data', (chunk) => {
         bytes += Buffer.byteLength(chunk)
-        if (bytes > MAX_RELEASE_RESPONSE_BYTES) {
+        if (bytes > MAX_RELEASE_RESPONSE_BYTES * (history ? 4 : 1)) {
           fail(new Error('GitHub API 响应过大'))
           request.destroy()
           return
@@ -823,7 +824,21 @@ function fetchReleaseNotes(kind, version) {
       response.on('end', () => {
         if (settled) return
         try {
-          const data = JSON.parse(body)
+          const result = JSON.parse(body)
+          if (!history) return succeed(releaseEntry(result, version, tag))
+          const entries = new Map()
+          const prefix = kind === 'dsh' ? 'dsh-v' : 'v'
+          for (const item of result.slice(0, 8)) {
+            if (item?.draft || typeof item?.tag_name !== 'string' || !item.tag_name.startsWith(prefix)) continue
+            const v = item.tag_name.slice(prefix.length)
+            if (parseSemver(v) !== null && releaseTagFor(kind, v) === item.tag_name) entries.set(v, releaseEntry(item, v, item.tag_name))
+          }
+          succeed([...entries.values()])
+        } catch (_) {
+          fail(new Error('解析 GitHub release 响应失败'))
+        }
+
+        function releaseEntry(data, version, tag) {
           const rawNotes = typeof data?.body === 'string' ? data.body : ''
           // 正文只作为**纯文本**下发：不解析 HTML、不改写结构，客户端按不可信文本渲染。
           // 超长一律截断（release 正文是给人看的，不是数据面）。
@@ -832,7 +847,7 @@ function fetchReleaseNotes(kind, version) {
           // 不剔就会把标签当字面文本显示出来。剔除只会减少内容，绝不引入标记。
           const flattened = rawNotes.replace(/<[^>]*>/g, '')
           const truncated = flattened.length > MAX_RELEASE_NOTES_CHARS
-          succeed({
+          return {
             version,
             tag: typeof data?.tag_name === 'string' ? data.tag_name : tag,
             title: typeof data?.name === 'string' && data.name !== '' ? data.name : tag,
@@ -843,9 +858,7 @@ function fetchReleaseNotes(kind, version) {
             publishedAt: typeof data?.published_at === 'string' ? data.published_at : null,
             prerelease: data?.prerelease === true,
             url: typeof data?.html_url === 'string' ? data.html_url : `https://github.com/${repository}/releases/tag/${tag}`,
-          })
-        } catch (_) {
-          fail(new Error('解析 GitHub release 响应失败'))
+          }
         }
       })
     })
@@ -3441,12 +3454,20 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
   const result = { updatedAt: index.updatedAt, indexedSessions, detachedSessions, successfulSessions: indexedSessions - failedSessions.filter((failure) => failure.stale).length, failedSessions, totals: emptyUsageTotals(), days: {}, hours: {}, errors: { models: [], tools: [] } }
   const projects = new Map()
   const projectVisibility = new Map()
+  const projectLastUsed = new Map()
   const recentCutoff = Date.now() - USAGE_ERROR_WINDOW_MS
   for (const session of allSessions) {
     projects.set(session.project.id, session.project)
     // 项目文件夹被删只影响「按项目」筛选入口的可见性；用量本身照旧进总量与日期桶。
     if (!projectVisibility.has(session.project.id)) projectVisibility.set(session.project.id, !usageProjectMissing(session.project))
     for (const [hour, source] of Object.entries(session.hours || {})) {
+      const hourTokens = (source?.totals?.inputTokens || 0) + (source?.totals?.outputTokens || 0) + (source?.totals?.cacheReadTokens || 0) + (source?.totals?.cacheWriteTokens || 0)
+      if ((source?.totals?.steps || 0) > 0 || hourTokens > 0) {
+        const hourTime = Date.parse(`${hour}:00:00.000Z`)
+        if (Number.isFinite(hourTime) && hourTime > (projectLastUsed.get(session.project.id) || 0)) {
+          projectLastUsed.set(session.project.id, hourTime)
+        }
+      }
       const day = localDayForHour(hour, timezoneOffsetMinutes)
       const dayBucket = result.days[day] || (result.days[day] = { totals: emptyUsageTotals(), projects: new Map() })
       addUsageTotals(dayBucket.totals, source.totals)
@@ -3475,7 +3496,15 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
   result.errors = collectUsageErrors(index, recentCutoff, true)
   const finishTotals = (totals) => ({ ...totals, cacheHitRate: cacheHitRate(totals) })
   result.totals = finishTotals(result.totals)
-  result.projects = [...projects.values()].sort((a, b) => a.title.localeCompare(b.title))
+  // missing 只对「项目文件夹已不存在」的条目为真，客户端据此隐藏项目分页按钮；
+  // lastUsedAt 为该项目最近一次有统计记录的小时桶时间戳（无记录为 0），默认按最近有统计降序排列。
+  result.projects = [...projects.values()]
+    .map((project) => ({
+      ...project,
+      lastUsedAt: projectLastUsed.get(project.id) || 0,
+      missing: projectVisibility.get(project.id) === false,
+    }))
+    .sort((a, b) => (b.lastUsedAt - a.lastUsedAt) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
   for (const bucket of Object.values(result.days)) {
     bucket.totals = finishTotals(bucket.totals)
     bucket.projects = [...bucket.projects.values()].map((project) => ({
@@ -3489,8 +3518,6 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
     totals: finishTotals(bucket.totals),
     projects: [...bucket.projects.values()].map((project) => ({ ...project, totals: finishTotals(project.totals) })).sort((a, b) => a.id.localeCompare(b.id)),
   })).sort((a, b) => a.weekday - b.weekday || a.hour - b.hour)
-  // missing 只对「项目文件夹已不存在」的条目为真，客户端据此隐藏项目分页按钮。
-  result.projects = result.projects.map((project) => ({ ...project, missing: projectVisibility.get(project.id) === false }))
   return result
 }
 
@@ -6413,6 +6440,7 @@ function apply(ctx, featureConfig) {
   // release 正文缓存：键 `kind@版本`——同一 kind 的「当前版本」与「可用新版本」各占一槽，
   // 版本一变即自然失效，不必手工清理。
   const releaseNotesCache = new Map()
+  const releaseHistoryCache = new Map()
   const quotaThrottle = createQuotaThrottle()
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
@@ -7264,6 +7292,19 @@ function apply(ctx, featureConfig) {
     // iframe 载体（官方右栏浏览器 tab）拿不到 release 正文，只能由宿主取数据、按纯文本下发。
     // 载荷只有 kind 一个**闭集**字段：版本号一律宿主侧解析（插件取磁盘已装、DSH 取运行版本），
     // 浏览器既不送 URL 也不送版本串——安全教义「零输入拼接」不因本端点放宽。
+    'release-history': { handle: async (payload) => {
+      const kind = payload?.kind
+      if (kind !== 'dsh' && kind !== 'plugin') return { ok: false, error: 'unknown-kind' }
+      const now = Date.now()
+      const cached = releaseHistoryCache.get(kind)
+      if (cached && now < cached.until) return cached.request
+      const request = fetchReleaseNotes(kind).then(value => ({ ok: true, value }), () => {
+        releaseHistoryCache.delete(kind)
+        return { ok: false, error: 'release-unavailable' }
+      })
+      releaseHistoryCache.set(kind, { until: now + 600000, request })
+      return request
+    } },
     'release-notes': { handle: async (payload, rpcEndpoint) => {
       const kind = payload?.kind
       if (kind !== 'dsh' && kind !== 'plugin') return { ok: false, error: 'unknown-kind' }

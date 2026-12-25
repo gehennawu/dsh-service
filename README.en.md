@@ -79,7 +79,7 @@ The Overview uses a customizable widget dashboard, defaulting to: **Status summa
 
 - Shows the current DSH and plugin versions, linking to GitHub Releases
 - Automatically checks npm **stable + preview** (latest / next dist-tags)
-- "What's new" opens release notes for the running version; an available-update link opens the new release notes in place. Press Escape to close.
+- “Changelog” opens on the current version. Use the version buttons to browse up to eight releases, or click the available-update link to open the new release directly. Press Escape to close.
 - One-click upgrade with automatic restart; when no process manager is detected, it confirms the consequences first, keeps running, and shows manual-restart instructions
 - Between the upgrade landing and the process restart (common in a manual-launch environment) the version row reads "Installed X — restart to take effect" and the upgrade button is withdrawn; reopening the panel or refreshing the page keeps that state until the process is restarted
 
@@ -112,7 +112,7 @@ The cards below the bar chart follow the project filter. The daily average divid
 
 ![Model statistics](./screenshots/model-usage_en.png)
 
-- Input / output / cache token trends switch between 7-day, 14-day, 30-day and all-time windows (default: last 7 days; all time covers everything since the index was built), filtered by project. Hover for totals, successful model steps and cache hit rates.
+- Input / output / cache token trends switch between 7-day, 14-day, 30-day and all-time windows (default: last 7 days; all time covers everything since the index was built), filtered by project. Top project tabs default to sorting by most recent recorded usage, collapsing projects beyond 5 behind a `+N` toggle. Hover for totals, successful model steps and cache hit rates.
 - Per-model breakdowns switch between Today, Last 7 days and All time.
 - A **daily usage heatmap** covers up to 20 weeks, with a weekday × hour view; both follow the project filter.
 - **Indexed history is permanent**: deleting sessions or projects never subtracts usage. Deleted projects leave the filter but remain in overall totals.

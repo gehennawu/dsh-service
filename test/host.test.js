@@ -1183,6 +1183,71 @@ test('usage retention keeps deleted sessions in totals and exposes the hourly pu
   assert.equal(afterRemoval.value.totals.inputTokens, 200, 'missing project still counts toward the total')
 })
 
+test('usage projects sort by most recent recorded statistics with alphabetical tie-breaker', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-project-recency-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const dirs = {}
+  for (const name of ['alpha', 'beta', 'gamma', 'delta', 'zeta']) {
+    dirs[name] = join(dshHome, name)
+    await mkdir(dirs[name], { recursive: true })
+  }
+  const workspaces = [
+    { id: 'p-alpha', title: 'Alpha', path: dirs.alpha },
+    { id: 'p-beta', title: 'Beta', path: dirs.beta },
+    { id: 'p-gamma', title: 'Gamma', path: dirs.gamma },
+    { id: 'p-delta', title: 'Delta', path: dirs.delta },
+    { id: 'p-zeta', title: 'Zeta', path: dirs.zeta },
+  ]
+  const eventsBySession = {
+    's-alpha': [
+      { seq: 0, time: Date.parse('2026-08-18T08:00:00.000Z'), type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-chat' } } } },
+      { seq: 1, time: Date.parse('2026-08-18T08:15:00.000Z'), type: 'assistant/message', data: { usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+    ],
+    's-beta': [
+      { seq: 0, time: Date.parse('2026-08-20T09:00:00.000Z'), type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-chat' } } } },
+      { seq: 1, time: Date.parse('2026-08-20T09:10:00.000Z'), type: 'assistant/message', data: { usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+    ],
+    's-gamma': [
+      { seq: 0, time: Date.parse('2026-08-20T09:00:00.000Z'), type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-chat' } } } },
+      { seq: 1, time: Date.parse('2026-08-20T09:20:00.000Z'), type: 'assistant/message', data: { usage: { inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+    ],
+    's-zeta': [
+      { seq: 0, time: Date.parse('2026-08-20T15:00:00.000Z'), type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-chat' } } } },
+      { seq: 1, time: Date.parse('2026-08-20T15:05:00.000Z'), type: 'assistant/message', data: { usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+    ],
+    // Delta 只有会话但没有 token 统计，应排在最后。
+    's-delta': [
+      { seq: 0, time: Date.parse('2026-08-21T12:00:00.000Z'), type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-chat' } } } },
+    ],
+  }
+  const snapshots = [
+    { header: { id: 's-alpha', cwd: dirs.alpha }, revision: 'r1' },
+    { header: { id: 's-beta', cwd: dirs.beta }, revision: 'r1' },
+    { header: { id: 's-gamma', cwd: dirs.gamma }, revision: 'r1' },
+    { header: { id: 's-delta', cwd: dirs.delta }, revision: 'r1' },
+    { header: { id: 's-zeta', cwd: dirs.zeta }, revision: 'r1' },
+  ]
+  const { handler } = createHost({
+    services: {
+      sessionPersistence: {
+        listSnapshots: async () => snapshots,
+        readFrom: async (id) => ({ meta: {}, events: eventsBySession[id] || [] }),
+      },
+      workspaceRegistry: { list: () => workspaces },
+    },
+    env: { DSH_HOME: dshHome },
+  })
+  const built = await handler('usage-refresh', {})
+  assert.equal(built.ok, true)
+  // Zeta (08-20T15) > Beta & Gamma (08-20T09, 同小时按名称 Beta < Gamma) > Alpha (08-18T08) > Delta (无统计, lastUsedAt=0)
+  assert.deepEqual(
+    built.value.projects.map((project) => project.id),
+    ['p-zeta', 'p-beta', 'p-gamma', 'p-alpha', 'p-delta'],
+  )
+  assert.equal(built.value.projects[0].lastUsedAt, Date.parse('2026-08-20T15:00:00.000Z'))
+  assert.equal(built.value.projects[4].lastUsedAt, 0)
+})
+
 test('usage index version mismatch retains deleted sessions without detached flag as detached history', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-usage-rebuild-deleted-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -4033,6 +4098,20 @@ test('release-notes fetches the release body from a host-built GitHub URL and st
   assert.equal(result.value.prerelease, false)
   // 唯一出网地址 = 宿主常量拼出的固定 API 路径；载荷只有 kind，浏览器不参与任何 URL 片段。
   assert.deepEqual(requests, ['https://api.github.com/repos/gehennawu/dsh-service/releases/tags/v9.9.9'])
+})
+
+test('release-history filters tags by repository, strips HTML and caches the list', async (t) => {
+  const requests = mockReleaseApi(t, { body: [
+    { tag_name: 'dsh-v0.3.0-rc.4', body: '<b>changes</b>' },
+    { tag_name: 'v2.0.0' }, { tag_name: 'dsh-vbad' }, { tag_name: 'dsh-v1.0.0', draft: true },
+  ] })
+  const { handler } = createHost()
+  assert.equal((await handler('release-history', { kind: 'other' })).error, 'unknown-kind')
+  const result = await handler('release-history', { kind: 'dsh' })
+  assert.deepEqual(result.value.map(v => [v.version, v.notes]), [['0.3.0-rc.4', 'changes']])
+  await handler('release-history', { kind: 'dsh' })
+  assert.equal(requests.length, 1)
+  assert.match(requests[0], /DeepSeek-Harness\/releases\?per_page=8$/)
 })
 
 test('release-notes maps the DSH kind to the dsh-v tag and caches the successful body', async (t) => {
