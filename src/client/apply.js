@@ -152,15 +152,17 @@
           '[data-dshsvc-root] .dshsvc-version-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.05))}',
           '[data-dshsvc-root] .dshsvc-version-identity>a{text-decoration:none}',
           '[data-dshsvc-root] .dshsvc-version-identity>a:is(:hover,:focus-visible){color:var(--dsh-svc-brand) !important;text-decoration:underline dotted;text-underline-offset:3px}',
-          '[data-dshsvc-root] .dshsvc-version-changelog-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 8px;border-radius:6px;font:inherit;font-size:12px;font-weight:500;line-height:18px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-version-changelog-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);min-height:28px;box-sizing:border-box;padding:3px 8px;border-radius:6px;font:inherit;font-size:12px;font-weight:500;line-height:18px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-version-changelog-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsh-svc-brand)}',
-          '[data-dshsvc-root] .dshsvc-version-changelog-btn[aria-expanded="true"]{background:rgba(79,140,255,0.12);color:var(--dsh-svc-brand)}',
-          '[data-dshsvc-root] .dshsvc-release-chip{font:inherit;font-size:12px;font-variant-numeric:tabular-nums;line-height:18px;padding:4px 9px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;max-width:100%;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-version-changelog-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08));color:var(--dsh-svc-brand)}',
+          '[data-dshsvc-root] .dshsvc-release-chip{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12px;font-variant-numeric:tabular-nums;line-height:18px;padding:4px 9px;border-radius:9px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;max-width:100%;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-release-chip:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-raised-bg))}',
           '[data-dshsvc-root] .dshsvc-release-chip[aria-pressed="true"]{color:var(--dsw-alias-label-primary);border-color:currentColor;background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-raised-bg))}',
           '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-release-chip{min-height:36px}}',
-          '[data-dshsvc-root] .dshsvc-version-status-pill{transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
-          '[data-dshsvc-root] button.dshsvc-version-status-pill:hover{background:rgba(198,128,0,0.20) !important}',
+          '[data-dshsvc-root] button.dshsvc-version-status-pill:is(:hover,:focus-visible,[aria-expanded="true"]){background:var(--dsw-alias-interactive-bg-hover) !important}',
+          '[data-dshsvc-root] button.dshsvc-version-status-pill:is(:hover,:focus-visible)>span{text-decoration:underline dotted;text-underline-offset:3px}',
+          '@media (pointer:coarse){[data-dshsvc-root] button.dshsvc-version-status-pill,[data-dshsvc-root] .dshsvc-version-changelog-btn{min-height:36px !important}}',
+          '@media (prefers-reduced-motion:reduce){[data-dshsvc-root] :is(.dshsvc-version-status-pill,.dshsvc-version-changelog-btn) svg{transition:none !important}}',
           // 只约束头部，图表与热力图的 fixed 提示框仍相对视口定位。
           '[data-dshsvc-root] .dshsvc-usage-header{container-name:dshsvc-usage;container-type:inline-size}',
           '[data-dshsvc-root] .dshsvc-usage-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-inline-size:0;max-inline-size:100%;margin-inline-start:auto}',
@@ -168,14 +170,14 @@
           '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{white-space:nowrap}',
           // 顶部项目筛选容器：自身作为尺寸查询容器，窄屏（≤560px）折叠态单行横滑并将 +N 固定在右侧，避免数字标识落单或被挤到多行末尾；展开态全宽折行并将「收起」置于末行右端。
           '[data-dshsvc-root] .dshsvc-usage-projects{container-name:dshsvc-usage-projects;container-type:inline-size;min-inline-size:0}',
-          '[data-dshsvc-root] .dshsvc-token-format{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;width:66px;min-height:24px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:550;font-variant-numeric:tabular-nums;cursor:pointer}',
+          '[data-dshsvc-root] .dshsvc-token-format{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;width:66px;min-height:24px;padding:1px 5px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;corner-shape:round;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:550;font-variant-numeric:tabular-nums;cursor:pointer}',
           '[data-dshsvc-root] .dshsvc-token-format[data-compact="true"]{color:var(--dsh-svc-brand);background:color-mix(in srgb,var(--dsh-svc-brand) 8%,transparent)}',
           '[data-dshsvc-root] .dshsvc-token-format:hover{border-color:currentColor}',
           '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-token-format{min-height:var(--dsh-svc-control-h,36px)}}',
           '[data-dshsvc-root] .dshsvc-usage-projects-row{display:flex;align-items:center;gap:8px;min-inline-size:0}',
           '[data-dshsvc-root] .dshsvc-usage-project-list{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:1 1 auto;min-inline-size:0}',
           '[data-dshsvc-root] .dshsvc-usage-project-tab{flex:none;white-space:nowrap;max-inline-size:220px;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}',
-          '[data-dshsvc-root] .dshsvc-usage-project-toggle{flex:none;align-self:flex-start;margin-block-start:6px;display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-usage-project-toggle{flex:none;align-self:flex-start;margin-block-start:6px;display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;corner-shape:round;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;box-sizing:border-box;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-usage-project-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}',
           '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"]{flex-wrap:wrap;gap:4px 14px}',
           '[data-dshsvc-root] .dshsvc-usage-projects-row[data-expanded="true"] .dshsvc-usage-project-list{display:contents}',
@@ -203,15 +205,19 @@
           '}',
           // 备份维护页容器查询：窄屏/移动端不依赖移动手势开关即可自适应，避免 3 卡 2 列留下空位、4 项指标 3+1 落单及行内按钮挤压文件名。
           '[data-dshsvc-root] .dshsvc-backup-page{container-name:dshsvc-backup;container-type:inline-size;min-inline-size:0}',
-          '[data-dshsvc-root] .dshsvc-backup-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
-          '[data-dshsvc-root] .dshsvc-backup-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:var(--dsh-svc-raised-bg);border:1px solid var(--dsw-alias-border-l1);margin-bottom:10px}',
-          '[data-dshsvc-root] .dshsvc-backup-toolbar-info{min-inline-size:0;flex:1 1 200px;display:grid;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-backup-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px;padding:14px 16px;border-radius:10px;background:var(--dsh-svc-raised-bg)}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-info{min-inline-size:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin-bottom:12px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-info button{color:var(--dsh-svc-brand);padding-inline:0;border-color:transparent;background:transparent}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-info button:is(:hover,:focus-visible){text-decoration:underline dotted;text-underline-offset:3px}',
+          '[data-dshsvc-root] .dshsvc-backup-toolbar-actions label:focus-within{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-backup-toolbar-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}',
           '[data-dshsvc-root] .dshsvc-backup-progress-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}',
           '[data-dshsvc-root] .dshsvc-backup-row-main{display:flex;justify-content:space-between;gap:12px;align-items:center}',
           '[data-dshsvc-root] .dshsvc-backup-row-info{display:flex;align-items:center;gap:10px;min-inline-size:0;flex:1 1 auto}',
           '[data-dshsvc-root] .dshsvc-backup-row-actions{display:flex;gap:6px;flex-shrink:0}',
           '[data-dshsvc-root] .dshsvc-backup-row-actions:empty{display:none}',
+          '[data-dshsvc-root] .dshsvc-backup-row-actions>button:not(:hover):not(:focus-visible){border-color:transparent;background:transparent}',
           '[data-dshsvc-root] .dshsvc-backup-preflight-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}',
           '@container dshsvc-backup (max-width:520px){',
           '[data-dshsvc-root] .dshsvc-backup-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}',
@@ -273,7 +279,7 @@
           ':where([data-dshsvc-root] button,[data-testid="features-groups-root"] button){color:inherit}',
           ':where([data-dshsvc-root] a){color:var(--dsh-svc-info)}',
           '[data-dshsvc-root] .dshsvc-page{width:100%;max-width:var(--dsh-svc-content-max);margin:0 auto}',
-          '[data-dshsvc-root] button:focus-visible,[data-dshsvc-root] [role="switch"]:focus-visible,[data-dshsvc-root] select:focus-visible,[data-dshsvc-root] input:focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px;border-radius:var(--dsh-svc-radius-control)}',
+          '[data-dshsvc-root] button:focus-visible,[data-dshsvc-root] [role="switch"]:focus-visible,[data-dshsvc-root] select:focus-visible,[data-dshsvc-root] input:focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] select{background-color:var(--dsh-svc-content-bg);color:var(--dsh-svc-text)}',
           '[data-dshsvc-root] select option,[data-dshsvc-root] select optgroup{background-color:var(--dsh-svc-content-bg);color:var(--dsh-svc-text)}',
           'body[data-ds-dark-theme] [data-dshsvc-root] select,body[data-ds-dark-theme] [data-dshsvc-root] input[type="date"],body[data-ds-dark-theme] [data-dshsvc-root] input[type="time"]{color-scheme:dark}',
@@ -290,11 +296,34 @@
           '[data-dshsvc-root] [data-testid="overview-widgets-container"]{container-type:inline-size;container-name:dshsvc-overview}',
           '[data-dshsvc-root] .dshsvc-overview-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
           '[data-dshsvc-root] .dshsvc-overview-trend-val span[title]{pointer-events:auto}',
+          '[data-dshsvc-root] :is(time,[data-quota-card],[data-testid^="quota-reset-"],[data-testid^="usage-summary-"],[data-testid^="usage-model-row-"],[data-testid^="sessions-meta-"],.dshsvc-backup-row-info){font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] .dshsvc-number-hint{cursor:default;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] a[href]:is(:hover,:focus-visible){color:var(--dsh-svc-brand);text-decoration:underline dotted;text-underline-offset:3px}',
+          '[data-dshsvc-root] :is(a[href],[role=button],summary):focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
+          '@media (hover:hover) and (pointer:fine){[data-dshsvc-root] .dshsvc-rank-touch{display:none}}',
           '[data-dshsvc-root] .dshsvc-number-hint:hover{text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]{position:relative}',
           '[data-dshsvc-root] .dshsvc-overview-link:has(svg){display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px}',
           '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-overview-link:has(svg){min-width:36px;min-height:36px}}',
+          // 刷新入口（概览卡与额度卡共用）：15px 单色图标、桌面 28×28 / 粗指针 36×36，
+          // 旋转/对勾/警示原位切换，宽度不随状态文本变化；键盘焦点可读完整提示。
+          '[data-dshsvc-root] .dshsvc-refresh-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:0;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn:hover:not(:disabled):not([aria-disabled="true"]){background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08));color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn:disabled,[data-dshsvc-root] .dshsvc-refresh-btn[aria-disabled="true"]{cursor:default;opacity:.55}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-phase="success"]{color:var(--dsw-alias-state-success-primary)}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-phase="error"]{color:var(--dsw-alias-state-warn-primary)}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn[title]{position:relative}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none;font-size:12px;font-weight:400;line-height:1.4;white-space:normal;text-align:left}',
+          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-refresh-btn{min-width:36px;min-height:36px}}',
+          '@keyframes dshsvc-refresh-spin{to{transform:rotate(360deg)}}',
+          '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-busy="true"] svg{animation:dshsvc-refresh-spin 700ms linear infinite}',
+          '@media (prefers-reduced-motion:reduce){[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-busy="true"] svg{animation:none}}',
+          // 正常额度卡把更新时间收进刷新提示；触屏（没有 hover）仍能在卡内读到时间。
+          // 失败/缓存行加 data-persistent="true"，桌面也保持可见。
+          '[data-dshsvc-root] .dshsvc-quota-updated{display:none}',
+          '[data-dshsvc-root] .dshsvc-quota-updated[data-persistent="true"]{display:inline}',
+          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-quota-updated{display:inline}}',
           '[data-dshsvc-root] .dshsvc-overview-kpi-val{font-size:16px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-overview-trend-chart{display:flex;flex-direction:column;gap:6px;padding-top:2px}',
           '[data-dshsvc-root] .dshsvc-overview-trend-plot{position:relative;height:104px;margin-top:22px;border-bottom:1px solid var(--dsw-alias-border-l2)}',
@@ -302,12 +331,16 @@
           '[data-dshsvc-root] .dshsvc-overview-trend-col{position:relative;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 4px;min-width:0;box-sizing:border-box}',
           '[data-dshsvc-root] .dshsvc-overview-trend-bar{width:100%;max-width:34px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 1px 1px;overflow:hidden;opacity:0.72;transition:opacity var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-overview-trend-col:hover .dshsvc-overview-trend-bar{opacity:1}',
-          '[data-dshsvc-root] .dshsvc-overview-trend-dot{position:absolute;left:50%;transform:translate(-50%,50%);border-radius:50%;pointer-events:none;z-index:3}',
+          '[data-dshsvc-root] .dshsvc-overview-trend-dot{position:absolute;left:50%;transform:translate(-50%,50%);border-radius:50%;corner-shape:round;pointer-events:none;z-index:3}',
           '[data-dshsvc-root] .dshsvc-overview-trend-val{position:absolute;left:50%;transform:translateX(-50%);font-size:10px;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;z-index:4}',
           '[data-dshsvc-root] .dshsvc-overview-trend-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}',
           '[data-dshsvc-root] .dshsvc-overview-trend-day{font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}',
           '[data-dshsvc-root] .dshsvc-git-frame{border-radius:8px;padding:12px 14px 10px;background:var(--dsh-svc-raised-bg);border:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:8px}',
           '[data-dshsvc-root] .dshsvc-git-scroll{overflow-x:auto;padding-bottom:2px}',
+          '[data-dshsvc-root] .dshsvc-git-scroll-wrap{position:relative;min-width:0}',
+          '[data-dshsvc-root] .dshsvc-git-fade{position:absolute;top:0;bottom:2px;width:16px;pointer-events:none;z-index:2}',
+          '[data-dshsvc-root] .dshsvc-git-fade-left{left:0;background:linear-gradient(to right,var(--dsh-svc-raised-bg),transparent)}',
+          '[data-dshsvc-root] .dshsvc-git-fade-right{right:0;background:linear-gradient(to left,var(--dsh-svc-raised-bg),transparent)}',
           '[data-dshsvc-root] .dshsvc-git-matrix{--git-gap:clamp(2px,0.32cqi,3px);display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:7px;row-gap:3px;align-items:center;min-width:520px;width:100%}',
           '[data-dshsvc-root] .dshsvc-git-months{display:grid;column-gap:var(--git-gap);height:14px;align-items:end}',
           '[data-dshsvc-root] .dshsvc-git-weekdays{display:grid;grid-template-rows:repeat(7,minmax(0,1fr));row-gap:var(--git-gap);align-self:stretch;align-items:center;text-align:right;font-size:9.5px;line-height:1;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
@@ -371,7 +404,8 @@
           '[data-testid^="sessions-project-header-"]{transition:background var(--dsh-svc-dur-fast,120ms)}',
           '[data-testid^="sessions-project-header-"]:hover{background:var(--dsw-alias-bg-layer-3,#f2f3f5)}',
           '[data-testid^="sessions-row-"]:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,0.03))}',
-          '[data-testid^="sessions-title-"]:hover{color:var(--dsw-alias-brand-primary,#4e68f3)}',
+          '[data-dshsvc-root] [data-testid^="sessions-title-"][data-clickable="true"]:is(:hover,:focus-visible){--dsh-svc-title-color:var(--dsh-svc-brand)}',
+          '[data-dshsvc-session-menu] button:focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-testid^="backup-row-"]:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,0.03))}',
           // 主导航条：单行连续分段条（窄设置弹窗 ~556px 下 6 标签单行等比平铺不折成 4+2；超窄屏横滑无滚动条）。
           '[data-dshsvc-root] .dshsvc-tabs{display:flex;align-items:center;flex-wrap:nowrap;gap:2px;width:100%;box-sizing:border-box;padding:3px;border:0.5px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
@@ -642,6 +676,149 @@
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。
       const { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot } = createQuotaCore({ ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount })
       createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled, featureScope, notifyState, fireNotification, NOTIFY_KIND_KEYS })
+
+      // 完整本地日期时间（含秒）：额度更新时间与倒计时悬停提示共用。只把已经成功的时间戳
+      // 交给它；请求发起时刻不得冒充成功时刻。
+      function formatLocalDateTime(timestamp) {
+        const date = new Date(timestamp)
+        if (!Number.isFinite(date.getTime())) return ''
+        const digits = (value) => String(value).padStart(2, '0')
+        return `${date.getFullYear()}-${digits(date.getMonth() + 1)}-${digits(date.getDate())} ${digits(date.getHours())}:${digits(date.getMinutes())}:${digits(date.getSeconds())}`
+      }
+      function formatLocalDateTimeWithWeekday(timestamp) {
+        const date = new Date(timestamp)
+        if (!Number.isFinite(date.getTime())) return ''
+        const zh = currentUiLocale() === 'zh'
+        let weekday = ''
+        try {
+          weekday = new Intl.DateTimeFormat(zh ? 'zh-CN' : 'en-US', { weekday: 'long' }).format(date)
+        } catch (_) {}
+        const base = formatLocalDateTime(timestamp)
+        if (weekday === '') return base
+        const split = base.indexOf(' ')
+        return zh ? `${base.slice(0, split)} ${weekday} ${base.slice(split + 1)}` : `${weekday}, ${base}`
+      }
+
+      // 概览与额度卡共用同一枚 15px 单色刷新图标与同一套原位反馈按钮。
+      const refreshGlyph = () => React.createElement('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        React.createElement('path', { d: 'M20 5v6h-6 M20 11a8 8 0 1 0-1.6 6' }))
+      const refreshCheckGlyph = () => React.createElement('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        React.createElement('path', { d: 'M20 6 9 17l-5-5' }))
+      const refreshWarnGlyph = () => React.createElement('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        React.createElement('path', { d: 'M12 3 2.6 20h18.8L12 3z' }),
+        React.createElement('path', { d: 'M12 9v5' }),
+        React.createElement('circle', { cx: 12, cy: 17.2, r: 0.9, fill: 'currentColor', stroke: 'none' }))
+      function refreshButtonNode(options = {}) {
+        const { testId, title, ariaLabel, busy, disabled, phase, failureMessage, onClick, className, translate } = options
+        const t = typeof translate === 'function' ? translate : (key) => key
+        const isBusy = busy === true || phase === 'spinning'
+        const baseTitle = typeof title === 'string' ? title : ''
+        const reason = typeof failureMessage === 'string' && failureMessage !== '' ? failureMessage : ''
+        const shownTitle = phase === 'error' && reason !== '' ? `${baseTitle} · ${reason}` : baseTitle
+        const statusText = phase === 'spinning'
+          ? t('refresh.status.refreshing')
+          : phase === 'success'
+            ? t('refresh.status.success')
+            : phase === 'error'
+              ? (reason !== '' ? t('refresh.status.failed', { reason }) : t('refresh.status.failedUnknown'))
+              : ''
+        const icon = isBusy || phase === 'idle' || phase === undefined || phase === null
+          ? refreshGlyph()
+          : phase === 'success' ? refreshCheckGlyph() : refreshWarnGlyph()
+        return React.createElement('button', {
+          type: 'button',
+          'data-testid': testId,
+          title: shownTitle,
+          'aria-label': ariaLabel || shownTitle,
+          'aria-busy': isBusy ? 'true' : 'false',
+          // 请求中不设原生 disabled：否则正在这个按钮上的键盘焦点会丢。用 aria-disabled
+          // 与 onClick 守卫阻止重入；真正不可用（暂停、配置写入中）仍保留原生 disabled。
+          disabled: disabled === true,
+          'aria-disabled': (disabled === true || isBusy) ? 'true' : 'false',
+          'data-refresh-phase': phase || 'idle',
+          'data-refresh-busy': isBusy ? 'true' : 'false',
+          className: `dshsvc-refresh-btn${className ? ` ${className}` : ''}`,
+          onClick: (event) => {
+            if (disabled === true || isBusy) return
+            if (typeof onClick === 'function') onClick(event)
+          },
+        }, icon, React.createElement('span', {
+          role: 'status',
+          'aria-live': 'polite',
+          'aria-atomic': 'true',
+          'data-testid': `${testId}-status`,
+          style: { position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 },
+        }, statusText))
+      }
+      // 手动刷新反馈（概览 / 额度卡各自持有）：旋转 → 成功对勾约 1 秒 → 恢复；
+      // 失败保留警示与原因；只由手动触发，自动刷新不会亮对勾；销毁清计时器；旧响应按 token 丢弃。
+      // 所有 id 账本用 Map：id 可含 provider 名，绝不落普通对象原型键。
+      function useRefreshFeedback() {
+        const [states, setStates] = useState(() => new Map())
+        const timersRef = useRef(new Map())
+        const tokensRef = useRef(new Map())
+        const phasesRef = useRef(new Map())
+        const mountedRef = useRef(true)
+        const clearTimer = (id) => {
+          const disposer = timersRef.current.get(id)
+          if (typeof disposer === 'function') {
+            try { disposer() } catch (_) {}
+            timersRef.current.delete(id)
+          }
+        }
+        useEffect(() => {
+          // StrictMode 会 setup→cleanup→setup：setup 必须把 mounted 置回 true，否则运行期
+          // 永远认为已卸载。token 账本在 cleanup 中只递增不重置，避免旧请求与新请求同号（ABA）。
+          mountedRef.current = true
+          return () => {
+            mountedRef.current = false
+            for (const id of [...timersRef.current.keys()]) clearTimer(id)
+            for (const id of [...tokensRef.current.keys()]) tokensRef.current.set(id, (tokensRef.current.get(id) || 0) + 1)
+            phasesRef.current = new Map()
+          }
+        }, [])
+        const setPhase = (id, phase, message) => {
+          phasesRef.current.set(id, phase)
+          setStates((previous) => {
+            const next = new Map(previous)
+            next.set(id, { phase, message: message || '' })
+            return next
+          })
+        }
+        const run = async (id, action, options = {}) => {
+          if (options.disabled === true || options.busy === true || phasesRef.current.get(id) === 'spinning') return false
+          const token = (tokensRef.current.get(id) || 0) + 1
+          tokensRef.current.set(id, token)
+          clearTimer(id)
+          setPhase(id, 'spinning', '')
+          let outcome
+          try {
+            outcome = await action()
+          } catch (_) {
+            outcome = { ok: false }
+          }
+          if (!mountedRef.current || tokensRef.current.get(id) !== token) return false
+          // 同一数据的另一入口已发起请求：按「跳过」处理，既不重复取数，也不误报失败/成功。
+          if (outcome !== null && typeof outcome === 'object' && outcome.skipped === true) {
+            setPhase(id, 'idle', '')
+            return false
+          }
+          if (outcome === true || outcome?.ok === true) {
+            setPhase(id, 'success', '')
+            timersRef.current.set(id, ctx.timer.timeout(() => {
+              timersRef.current.delete(id)
+              if (mountedRef.current && tokensRef.current.get(id) === token && phasesRef.current.get(id) === 'success') setPhase(id, 'idle', '')
+            }, 1000))
+            return true
+          }
+          const reason = outcome !== null && typeof outcome === 'object' && typeof outcome.message === 'string' ? outcome.message : ''
+          setPhase(id, 'error', reason || (typeof options.failureMessage === 'string' ? options.failureMessage : ''))
+          return false
+        }
+        const phaseOf = (id) => (states.get(id)?.phase || 'idle')
+        const messageOf = (id) => (states.get(id)?.message || '')
+        return { run, phaseOf, messageOf }
+      }
 
       // ─── 峰谷时段（v0.25 deepseek，v1.3.1 起扩表到 zai-coding-cn）─────────────
       // 各家计费口径同族：非高峰时段按高峰价格的一半计/抵扣。北京时间固定 UTC+8 无夏令时：
@@ -985,11 +1162,17 @@
         let resetNode = null
         if (typeof window.resetsAt === 'string') {
           const at = Date.parse(window.resetsAt)
-          if (Number.isFinite(at) && at > Date.now()) {
+          const now = Date.now()
+          if (Number.isFinite(at) && at > now) {
+            const remaining = at - now
+            const countdown = remaining < 60000
+              ? translate('quota.resetImminent')
+              : translate('quota.resetIn', { time: humanizeDuration(remaining, translate) })
             resetNode = React.createElement('div', {
               'data-testid': inCard ? `quota-card-reset-${provider}-${window.id}` : `quota-reset-${window.id}`,
+              title: formatLocalDateTimeWithWeekday(at),
               style: { fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-tertiary)' },
-            }, translate('quota.resetIn', { time: humanizeDuration(at - Date.now(), translate) }))
+            }, countdown)
           }
         }
         // 文本窗口：单值 text（余额/套餐名）或 parts 多段汇总（Workbuddy 网关的账号/区域用量）。
@@ -1719,7 +1902,7 @@
                   'aria-expanded': String(panelResetOpen),
                   onClick: () => setPanelResetOpen(!panelResetOpen),
                   style: { display: 'flex', alignItems: 'center', alignSelf: 'flex-start', fontSize: '11px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, textAlign: 'left' },
-                }, `${panelResetOpen ? '▾' : '▸'} ${translate('quota.resetCard.codexTitle')}`)
+                }, controlGlyph('expand', panelResetOpen), `${translate('quota.resetCard.codexTitle')}`)
               : null,
             collapsedNearest !== null ? React.createElement('div', {
               'data-testid': 'quota-panel-reset-nearest',
@@ -2612,6 +2795,15 @@
         return translate('skills.error', { error: code })
       }
 
+      function controlGlyph(name, open = false) {
+        const paths = {
+          close: 'M6 6l12 12M6 18L18 6',
+          expand: 'M9 5l7 7-7 7',
+          warning: 'M12 3L2 21h20L12 3zM12 9v5m0 3v.2',
+          generate: 'M10 4l2.5 6.5L19 13l-6.5 2.5L10 22l-2.5-6.5L1 13l6.5-2.5zM19 2v6m-3-3h6',
+        }
+        return React.createElement('svg', { 'aria-hidden': true, width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', style: { verticalAlign: 'middle', flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined } }, React.createElement('path', { d: paths[name] }))
+      }
       function SkillsSection() {
         const translate = useTranslation()
         const SKILLS_RENDER_BATCH = 30
@@ -2854,27 +3046,27 @@
           const usageLine = entry.usage === '' ? null : React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '2px', lineHeight: 1.45, overflowWrap: 'anywhere' } },
             translate('skills.apply.usage') + '：' + entry.usage)
           // AI 注释块：只存插件侧车索引、只在面板展示；正文变更后自动标记过期。
-          const noteLine = entry.note !== undefined ? React.createElement('div', { 'data-testid': 'skill-note-' + entry.name, style: { marginTop: '6px', padding: '7px 10px', borderRadius: '7px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l2)', borderLeft: entry.note.stale === true ? '3px solid var(--dsh-svc-warning)' : '3px solid var(--dsh-svc-success)', fontSize: '11.5px', lineHeight: 1.55, color: 'var(--dsw-alias-label-secondary)', display: 'flex', gap: '8px', alignItems: 'flex-start' } },
+          const noteLine = entry.note !== undefined ? React.createElement('div', { 'data-testid': 'skill-note-' + entry.name, style: { marginTop: '6px', padding: '7px 10px', borderRadius: '7px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l2)', fontSize: '14px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)', display: 'flex', gap: '8px', alignItems: 'flex-start' } },
             React.createElement('div', { style: { minWidth: 0, flex: 1 } },
-              entry.note.stale === true ? React.createElement('div', { style: { marginBottom: '3px', color: 'var(--dsw-alias-state-warn-primary)' } }, '⚠ ' + translate('skills.note.stale')) : null,
+              entry.note.stale === true ? React.createElement('div', { style: { marginBottom: '3px', color: 'var(--dsw-alias-state-warn-primary)' } }, controlGlyph('warning'), ' ', translate('skills.note.stale')) : null,
               React.createElement('div', { style: { overflowWrap: 'anywhere' } },
                 React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('skills.apply.description') + '：'),
                 React.createElement('span', null, entry.note.description)),
               entry.note.usage === '' ? null : React.createElement('div', { style: { overflowWrap: 'anywhere', marginTop: '3px' } },
                 React.createElement('span', { style: { fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('skills.apply.usage') + '：'),
                 React.createElement('span', null, entry.note.usage))),
-            React.createElement('button', { type: 'button', 'data-testid': 'skill-note-remove-' + entry.name, onClick: () => void clearNote(entry), title: translate('skills.note.remove'), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '13px', flexShrink: 0, lineHeight: 1 } }, '✕')) : null
+            React.createElement('button', { type: 'button', 'data-testid': 'skill-note-remove-' + entry.name, onClick: () => void clearNote(entry), 'aria-label': translate('skills.note.remove'), title: translate('skills.note.remove'), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '13px', flexShrink: 0, lineHeight: 1 } }, controlGlyph('close'))) : null
           const invalidLine = entry.invalid !== undefined ? React.createElement('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-state-warn-primary)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-            '⚠ ', invalidLegacy ? translate('skills.invalid.legacy') : translate('skills.invalid.other', { reason: entry.invalid }),
+            controlGlyph('warning'), ' ', invalidLegacy ? translate('skills.invalid.legacy') : translate('skills.invalid.other', { reason: entry.invalid }),
             invalidLegacy && entry.writable ? React.createElement('button', { type: 'button', 'data-testid': 'skill-fix-' + entry.name, onClick: () => void fixLegacyKeys(entry), title: confirmingKey === entry.id + ':fix' ? translate('skills.switch.confirm') : undefined, style: { fontSize: '11px', padding: '2px 9px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsw-alias-state-warn-primary)', background: confirmingKey === entry.id + ':fix' ? 'rgba(198,128,0,0.14)' : 'transparent', color: 'var(--dsw-alias-state-warn-primary)', cursor: 'pointer' } }, confirmingKey === entry.id + ':fix' ? translate('skills.switch.confirm') : translate('skills.fix.legacy')) : null) : null
           const switches = entry.invalid === undefined ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '7px', alignItems: 'flex-end', flexShrink: 0 } },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.switch.model'),
               pillSwitch(entry.invocation.model, { testid: 'skill-switch-model-' + entry.name, disabled: !entry.writable, armed: confirmingKey === entry.id + ':model', title: confirmingKey === entry.id + ':model' ? translate('skills.switch.confirm') : undefined, onClick: () => void toggleSkill(entry, 'model') })),
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } }, translate('skills.switch.user'),
               pillSwitch(entry.invocation.user, { testid: 'skill-switch-user-' + entry.name, disabled: !entry.writable, armed: confirmingKey === entry.id + ':user', title: confirmingKey === entry.id + ':user' ? translate('skills.switch.confirm') : undefined, onClick: () => void toggleSkill(entry, 'user') })),
-            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-' + entry.name, onClick: () => void openDescribe(entry), className: svcButtonClass('row'), style: { fontSize: '11px', padding: '3px 10px' } }, '✨ ' + translate('skills.describe.button')) : null) : null
+            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skill-describe-' + entry.name, onClick: () => void openDescribe(entry), className: svcButtonClass('row'), style: { fontSize: '11px', padding: '3px 10px' } }, controlGlyph('generate'), ' ', translate('skills.describe.button')) : null) : null
           const headerRow = React.createElement('button', { type: 'button', 'data-testid': 'skill-header-' + entry.name, 'aria-expanded': String(expanded), onClick: () => toggleSkillExpanded(entry.id), style: { display: 'flex', alignItems: 'flex-start', gap: '8px', width: '100%', padding: 0, border: 0, background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' } },
-            React.createElement('span', { 'aria-hidden': 'true', style: { flexShrink: 0, fontSize: '11px', lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary)' } }, expanded ? '▾' : '▸'),
+            React.createElement('span', { 'aria-hidden': 'true', style: { flexShrink: 0, fontSize: '11px', lineHeight: '20px', color: 'var(--dsw-alias-label-tertiary)' } }, controlGlyph('expand', expanded)),
             React.createElement('div', { style: { minWidth: 0, flex: 1 } }, nameLine))
           const body = expanded ? React.createElement('div', { 'data-testid': 'skill-body-' + entry.name, style: { marginTop: '2px' } },
             React.createElement('div', { style: { display: 'flex', gap: '12px', alignItems: 'flex-start', justifyContent: 'space-between' } },
@@ -2904,7 +3096,7 @@
           return React.createElement('div', { key: 'skill-describe-' + entry.id, 'data-testid': 'skill-describe-dialog', style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '12px', padding: '14px 16px', marginBottom: '14px', background: 'var(--dsh-svc-raised-bg)' } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' } },
               React.createElement('div', { style: { fontSize: '14px', fontWeight: 700 } }, translate('skills.describe.title', { name: entry.name })),
-              React.createElement('button', { type: 'button', onClick: () => setDescribe(null), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '15px' } }, '✕')),
+              React.createElement('button', { type: 'button', 'aria-label': translate('skills.close'), onClick: () => setDescribe(null), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '15px' } }, controlGlyph('close'))),
             models === null && error === '' ? React.createElement('p', { style: hint }, translate('skills.describe.models.loading')) : null,
             (models === null && error !== '') || models?.length === 0 ? React.createElement('button', { type: 'button', 'data-testid': 'skill-models-retry', onClick: () => void openDescribe(entry), className: svcButtonClass('neutral', 'sm') }, translate('editor.retry')) : null,
             models !== null && models.length === 0 ? React.createElement('p', { style: hint }, translate('skills.describe.models.empty')) : null,
@@ -3198,7 +3390,7 @@
           return React.createElement('div', { 'data-testid': 'skills-batch-card', style: { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '13px 15px', margin: '12px 0', background: 'var(--dsh-svc-raised-bg)' } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' } },
               React.createElement('div', { style: { fontSize: '13.5px', fontWeight: 700 } }, translate('skills.batch.title')),
-              React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-collapse', onClick: () => setBatchCardOpen(false), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '12px' } }, translate('skills.batch.collapse') + ' ▴')),
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-collapse', onClick: () => setBatchCardOpen(false), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '12px' } }, translate('skills.batch.collapse'), ' ', controlGlyph('expand', true))),
             React.createElement('p', { style: { ...hint, marginTop: '4px' } }, translate('skills.batch.hint')),
             modelsError ? React.createElement('div', { style: hint }, mapSkillErrorMessage(translate, modelsError), ' ',
               React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-models-retry', onClick: () => void refreshBatchModels(), className: svcButtonClass('neutral', 'sm') }, translate('editor.retry'))) : null,
@@ -3224,7 +3416,7 @@
               if (batchPlan === null || batchPlan.skipped.length === 0) return null
               return React.createElement('div', { 'data-testid': 'skills-batch-skipped', style: { marginTop: '6px' } },
                 React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-skipped-toggle', onClick: () => setSkippedOpen((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '11.5px', padding: 0 } },
-                  (skippedOpen ? '▾ ' : '▸ ') + translate('skills.skippedList') + '（' + batchPlan.skipped.length + '）'),
+                  controlGlyph('expand', skippedOpen), ' ', translate('skills.skippedList') + '（' + batchPlan.skipped.length + '）'),
                 skippedOpen ? React.createElement('div', { style: { marginTop: '4px', fontSize: '11.5px', lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary)' } },
                   batchPlan.skipped.map((item, index) => React.createElement('div', { key: item.id ?? index, 'data-testid': 'skills-batch-skipped-item' },
                     (item.name === '' ? item.id : item.name) + translate('skills.colon') + skipReasonLabel(item.reason)))) : null)
@@ -3235,7 +3427,7 @@
               if (batchPlan === null || annotatedItems.length === 0) return null
               return React.createElement('div', { 'data-testid': 'skills-batch-annotated', style: { marginTop: '6px' } },
                 React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-annotated-toggle', onClick: () => setAnnotatedListOpen((value) => !value), style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '11.5px', padding: 0 } },
-                  (annotatedListOpen ? '▾ ' : '▸ ') + translate('skills.batch.annotatedList') + '（' + annotatedItems.length + '）'),
+                  controlGlyph('expand', annotatedListOpen), ' ', translate('skills.batch.annotatedList') + '（' + annotatedItems.length + '）'),
                 annotatedListOpen ? React.createElement('div', { style: { marginTop: '4px', fontSize: '11.5px', lineHeight: 1.6, color: 'var(--dsh-svc-warning)' } },
                   annotatedItems.map((item, index) => React.createElement('div', { key: item.id ?? index, 'data-testid': 'skills-batch-annotated-item' },
                     (item.name === '' ? item.id : item.name)))) : null)
@@ -3246,7 +3438,7 @@
               const logLines = Array.isArray(batch.logs) ? batch.logs : []
               const logNode = logLines.length === 0 ? null : React.createElement('div', null,
                 React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-log-toggle', onClick: () => setBatchLogOpen((value) => !value), style: { marginTop: '7px', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer', fontSize: '11.5px', padding: 0 } },
-                  (batchLogOpen ? '▾ ' : '▸ ') + translate('skills.log.title') + '（' + logLines.length + '）'),
+                  controlGlyph('expand', batchLogOpen), ' ', translate('skills.log.title') + '（' + logLines.length + '）'),
                 batchLogOpen ? renderLogBox('skills-batch-log', logLines.slice(-30).map((line) => formatSkillLogLine(translate, line)), false) : null)
               return React.createElement('div', { style: { marginTop: '10px' } },
                 React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '5px' } },
@@ -3273,7 +3465,7 @@
             action: React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
               // 条目默认折叠：一键全开/全收当前可见条目（过滤后只作用于命中的那些）。
               React.createElement('button', { type: 'button', 'data-testid': 'skills-expand-all', 'data-variant': 'neutral', disabled: visibleEntries.length === 0, className: svcButtonClass('neutral', 'sm'), onClick: () => toggleAllVisible() }, allVisibleExpanded ? translate('skills.collapseAll') : translate('skills.expandAll')),
-              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => void load() }, '↻')),
+              React.createElement('button', { type: 'button', 'data-testid': 'skills-refresh', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => void load(), 'aria-label': translate('skills.refresh'), title: translate('skills.refresh') }, refreshGlyph())),
           }),
           renderSkillsOverview(),
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' } },
@@ -3282,7 +3474,7 @@
               hasFacetFilters ? React.createElement('div', { 'data-testid': 'skills-active-filters', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                 React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '11px', padding: '2px 7px' }) }, translate('skills.visual.filterActive', { shown: visibleEntries.length, total: allEntries.length })),
                 React.createElement('button', { type: 'button', 'data-testid': 'skills-clear-filters', className: svcButtonClass('ghost', 'sm'), onClick: clearFacetFilters }, translate('skills.visual.clearFilters'))) : null),
-            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), className: svcButtonClass('ghost', 'sm'), ...(batchCardOpen ? { style: { borderColor: 'var(--dsw-alias-label-dimmed)' } } : {}) }, (batchCardOpen ? '▾ ' : '▸ ') + translate('skills.batch.toggle')) : null),
+            data !== null && data.llmAvailable ? React.createElement('button', { type: 'button', 'data-testid': 'skills-batch-toggle', 'aria-expanded': String(batchCardOpen), onClick: () => setBatchCardOpen((value) => !value), className: svcButtonClass('ghost', 'sm'), ...(batchCardOpen ? { style: { borderColor: 'var(--dsw-alias-label-dimmed)' } } : {}) }, controlGlyph('expand', batchCardOpen), ' ', translate('skills.batch.toggle')) : null),
           loading && data === null ? React.createElement('p', { style: hint }, '…') : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
           data !== null ? React.createElement('p', { style: hint }, translate('skills.fileScope')) : null,
@@ -3316,9 +3508,92 @@
         while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1 }
         return (unit === 0 ? String(size) : size.toFixed(1)) + ' ' + units[unit]
       }
+      // 仅用于浏览摘要。按本地日历退一天，夏令时切换日不一定有 24 小时。
+      function browseTime(value, translate, now = new Date()) {
+        const date = new Date(value)
+        if (!(date.getTime() > 0)) return { label: translate('sessions.status.unavailableTime') }
+        const pad = n => String(n).padStart(2, '0')
+        const day = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+        const yesterday = new Date(now)
+        yesterday.setDate(now.getDate() - 1)
+        const key = day(date)
+        const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+        const prefix = key === day(now) ? translate('overview.backup.today')
+          : key === day(yesterday) ? translate('time.yesterday')
+          : date.getFullYear() === now.getFullYear() ? key.slice(5) : null
+        return { label: prefix ? `${prefix} ${clock}` : key, title: `${key} ${clock}:${pad(date.getSeconds())}` }
+      }
       function formatSessionTime(value, translate) {
-        if (typeof value !== 'number' || value <= 0) return translate('sessions.status.unavailableTime')
-        try { return new Date(value).toLocaleString() } catch (_) { return String(value) }
+        const { label, title } = browseTime(value, translate)
+        return React.createElement('time', { title, dateTime: title ? new Date(value).toISOString() : undefined, className: 'dshsvc-number-hint' }, label)
+      }
+      // 会话行目录显示名：默认只显示末级目录；同名路径逐级补父级目录直到彼此可区分。
+      // 根目录保持 "/"，空值不进入映射（调用方不渲染目录）；完整路径由调用方放在 title 上。
+      function sessionPathLabels(paths) {
+        const unique = []
+        const seen = new Set()
+        for (const value of Array.isArray(paths) ? paths : []) {
+          if (typeof value !== 'string' || value === '') continue
+          const raw = value.length > 1 ? (value.replace(/[\\/]+$/, '') || value) : value
+          if (seen.has(raw)) continue
+          seen.add(raw)
+          unique.push(raw)
+        }
+        const segments = new Map()
+        const labels = new Map()
+        for (const raw of unique) {
+          const parts = raw.split(/[\\/]+/).filter(Boolean)
+          segments.set(raw, parts)
+          labels.set(raw, parts.length > 0 ? parts[parts.length - 1] : raw)
+        }
+        // 每轮只给仍有同名冲突的路径补一级父目录；全部展开仍重名时停止，避免死循环。
+        for (let round = 0; round <= 32; round += 1) {
+          const groups = new Map()
+          for (const raw of unique) {
+            const label = labels.get(raw)
+            const group = groups.get(label) || []
+            group.push(raw)
+            groups.set(label, group)
+          }
+          let changed = false
+          for (const group of groups.values()) {
+            if (group.length < 2) continue
+            for (const raw of group) {
+              const parts = segments.get(raw)
+              const label = labels.get(raw)
+              const depth = label.includes('/') ? label.split('/').length : 1
+              if (depth < parts.length) {
+                labels.set(raw, parts.slice(-(depth + 1)).join('/'))
+                changed = true
+              }
+            }
+          }
+          if (!changed) break
+        }
+        return labels
+      }
+      // 会话行「更多」菜单浮层定位：默认右缘对齐触发钮、向下展开；
+      // 触到视口左右/下缘时水平收回、垂直翻到上方，最后仍越界则夹回安全区。
+      function sessionMenuPosition(trigger, menu, viewport, gutter = 8) {
+        const t = trigger || {}
+        const m = menu || {}
+        const v = viewport || {}
+        const width = Number.isFinite(v.width) && v.width > 0 ? v.width : 1024
+        const height = Number.isFinite(v.height) && v.height > 0 ? v.height : 768
+        const menuWidth = Number.isFinite(m.width) && m.width > 0 ? m.width : 148
+        const menuHeight = Number.isFinite(m.height) && m.height > 0 ? m.height : 120
+        const right = Number.isFinite(t.right) ? t.right : (Number.isFinite(t.left) ? t.left : 0)
+        const left = Number.isFinite(t.left) ? t.left : right
+        const bottom = Number.isFinite(t.bottom) ? t.bottom : (Number.isFinite(t.top) ? t.top : 0)
+        const top = Number.isFinite(t.top) ? t.top : bottom
+        let x = right - menuWidth
+        if (x > width - gutter - menuWidth) x = width - gutter - menuWidth
+        if (x < gutter) x = gutter
+        let y = bottom + 4
+        if (y + menuHeight > height - gutter) y = top - menuHeight - 4
+        if (y < gutter) y = gutter
+        if (y + menuHeight > height - gutter) y = Math.max(gutter, height - gutter - menuHeight)
+        return { top: Math.round(y), left: Math.round(x) }
       }
       // 会话总览（图形区）：月份桶键按本地时区取 YYYY-MM；调色板与 project-space 方块图同源。
       function sessionMonthKey(value) {
@@ -3469,6 +3744,8 @@
       // **模块级**（页面加载期间一直存活，设置面板关闭只是组件卸载、数据保留；刷新页面才清零）。
       // 测试替代环境的 ?test= 查询串让每个 renderer 独立评估本模块，互不污染。
       const sessionPanelListCache = { all: undefined, archived: undefined, deleted: undefined }
+      // 每个 scope 上次成功读取的时刻：刷新失败时与旧列表一起展示，不把这次请求的发起时间冒充成功时间。
+      const sessionPanelListUpdatedAt = { all: null, archived: null, deleted: null }
       const sessionPanelBytesCache = new Map()
       // v0.36 详情正文 markdown：复用官方渲染器 @deepseek-ai/dsh-client-ui-primitives 的
       // MarkdownText（untrusted 安全设计，老 DSH 缺席时 try/catch 回落纯文本）。
@@ -3572,10 +3849,13 @@
         // 测试替身 React 的 useState 只接受直接值（不接受初始化函数），模块缓存读取放表达式里。
         const cachedArchivedList = sessionPanelListCache.archived
         const [list, setList] = useState(cachedArchivedList !== undefined ? cachedArchivedList : null)
+        const [listUpdatedAt, setListUpdatedAt] = useState(sessionPanelListUpdatedAt.archived ?? null)
         // v0.36：列表/体积为模块级缓存——面板关闭再打开直接复用（零 RPC 秒开），
         // 切换筛选走同一缓存；「刷新」按钮强制重拉（用户反馈：关闭再打开不该重新加载）。
         const [loading, setLoading] = useState(cachedArchivedList === undefined)
         const [error, setError] = useState('')
+        // 强制刷新失败但仍有可见列表：保留旧列表并标过期，不把整块替换成错误页。
+        const [refreshError, setRefreshError] = useState('')
         // v0.36：行体积懒加载——bytesById 初始自模块级缓存，跨面板关闭复用
         //（刷新浏览器/宿主重启后宿主另有内存缓存接管 sessions-bytes 秒回）。
         const [bytesById, setBytesById] = useState(Object.fromEntries(sessionPanelBytesCache))
@@ -3668,7 +3948,10 @@
           const active = document.activeElement
           if (active && active !== document.body && active !== pending.trigger) return
           const buttons = pending.row?.querySelectorAll?.('button') || []
-          const replacement = Array.from(buttons).find(button => button.getAttribute?.('data-testid') === 'sessions-row-unarchive-' + pending.id)
+          const replacement = Array.from(buttons).find(button => {
+            const testId = button.getAttribute?.('data-testid')
+            return testId === 'sessions-row-unarchive-' + pending.id || testId === 'sessions-row-more-' + pending.id
+          })
           const next = replacement || buttons[0]
           next?.focus?.()
         }, [archiveAnnouncement])
@@ -3678,6 +3961,11 @@
         // 搜索代际：慢的旧查询返回时不得覆盖新查询的结果或收起「搜索中」。
         const searchGeneration = useRef(0)
         const archiveDialog = useRef(null)
+        // 会话行操作区「更多」菜单：一次只开一行；关闭后焦点回到触发钮。
+        const [rowMenu, setRowMenu] = useState(null)
+        const rowMenuPanel = useRef(null)
+        const rowMenuTriggers = useRef(new Map())
+        const rowMenuOpenId = rowMenu !== null ? rowMenu.id : null
         useEffect(() => () => {
           archiveGeneration.current += 1
           for (const close of archiveProgressClosers.current) close()
@@ -3733,6 +4021,83 @@
           return () => { document.removeEventListener?.('keydown', keydown); if (previous?.isConnected !== false) previous?.focus?.() }
         }, [archivePlan])
 
+        // 会话行「更多」菜单——外点/ Esc 关闭、Esc 后焦点回到触发钮；
+        // 打开后量一次实际浮层尺寸做边界避让，并把焦点送进第一项（键盘可达）。
+        useEffect(() => {
+          if (rowMenu === null || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined
+          const id = rowMenu.id
+          const onPointerDown = (event) => {
+            const target = event?.target
+            const panel = rowMenuPanel.current
+            if (panel !== null && panel !== undefined && typeof panel.contains === 'function' && panel.contains(target)) return
+            const trigger = rowMenuTriggers.current.get(id)
+            if (trigger !== null && trigger !== undefined && typeof trigger.contains === 'function' && trigger.contains(target)) return
+            setRowMenu(null)
+          }
+          const onFocusIn = (event) => {
+            const target = event?.target
+            const panel = rowMenuPanel.current
+            if (panel !== null && panel !== undefined && typeof panel.contains === 'function' && panel.contains(target)) return
+            const trigger = rowMenuTriggers.current.get(id)
+            if (trigger !== null && trigger !== undefined && typeof trigger.contains === 'function' && trigger.contains(target)) return
+            setRowMenu(null)
+          }
+          const onScroll = (event) => {
+            const target = event?.target
+            const panel = rowMenuPanel.current
+            if (panel !== null && panel !== undefined && typeof panel.contains === 'function' && panel.contains(target)) return
+            setRowMenu(null)
+          }
+          const onResize = () => setRowMenu(null)
+          const onKeyDown = (event) => {
+            if (event?.key !== 'Escape') return
+            event.preventDefault?.()
+            event.stopPropagation?.()
+            setRowMenu(null)
+            const trigger = rowMenuTriggers.current.get(id)
+            if (trigger !== null && trigger !== undefined && typeof trigger.focus === 'function') trigger.focus()
+          }
+          document.addEventListener('pointerdown', onPointerDown, true)
+          document.addEventListener('focusin', onFocusIn)
+          document.addEventListener('scroll', onScroll, true)
+          document.addEventListener('keydown', onKeyDown)
+          if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', onResize)
+          return () => {
+            document.removeEventListener?.('pointerdown', onPointerDown, true)
+            document.removeEventListener?.('focusin', onFocusIn)
+            document.removeEventListener?.('scroll', onScroll, true)
+            document.removeEventListener?.('keydown', onKeyDown)
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize)
+          }
+        }, [rowMenuOpenId])
+        useEffect(() => {
+          if (rowMenu === null) return undefined
+          const panel = rowMenuPanel.current
+          if (panel === null || panel === undefined) return undefined
+          if (typeof panel.querySelector === 'function') {
+            const first = panel.querySelector('[role="menuitem"]:not(:disabled)')
+            if (first !== null && first !== undefined && typeof first.focus === 'function') first.focus()
+          }
+          if (typeof window === 'undefined') return undefined
+          const trigger = rowMenuTriggers.current.get(rowMenu.id)
+          if (!trigger || typeof trigger.getBoundingClientRect !== 'function' || typeof panel.getBoundingClientRect !== 'function') return undefined
+          try {
+            const triggerRect = trigger.getBoundingClientRect()
+            const menuRect = panel.getBoundingClientRect()
+            const viewport = {
+              width: typeof window.innerWidth === 'number' && window.innerWidth > 0 ? window.innerWidth : 1024,
+              height: typeof window.innerHeight === 'number' && window.innerHeight > 0 ? window.innerHeight : 768,
+            }
+            const position = sessionMenuPosition(triggerRect, { width: menuRect.width, height: menuRect.height }, viewport)
+            if (position.top !== rowMenu.top || position.left !== rowMenu.left) setRowMenu({ ...rowMenu, top: position.top, left: position.left })
+          } catch (_) {}
+          return undefined
+        }, [rowMenuOpenId])
+        // 列表切换（筛选/排序/搜索/批量/详情/刷新）一律收起当前行菜单，避免菜单悬在旧行上。
+        useEffect(() => {
+          setRowMenu(null)
+        }, [list, filter, sort, search, searchScopeArchived, batchMode, detail])
+
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' }
         const chipButton = svcRowActionStyle()
@@ -3750,15 +4115,22 @@
           const target = scope !== undefined ? scope : scopeForFilter(filter)
           const cached = sessionPanelListCache[target]
           const reuse = !options.force && cached !== undefined
+          const keepVisible = options.force === true
+            && list !== null && Array.isArray(list.items) && list.items.length > 0
+            && scopeForFilter(filterRef.current) === target
           if (reuse) {
             setList(cached)
+            setListUpdatedAt(sessionPanelListUpdatedAt[target] ?? null)
             setError('')
+            setRefreshError('')
             setLoading(false)
             // 打开面板（组件重挂载）走 silent：秒显缓存后再后台静默刷新一次——
             // 不置 loading、失败保留缓存视图；普通缓存命中（切换筛选）零 RPC 直接返回。
             if (options.silent !== true) return
           } else {
-            setLoading(true)
+            if (options.silent !== true) setRefreshError('')
+            // 有数据时刷新不清空；只有首载或切换范围时才占位。
+            if (!keepVisible) setLoading(true)
           }
           try {
             const res = await rpcCall('sessions-list', { scope: target })
@@ -3768,13 +4140,23 @@
               // 视图只在仍处于该 scope 时原地更新（filterRef 是发起后最新值）。
               if (scopeForFilter(filterRef.current) === target) {
                 setList(res.value)
+                const loadedAt = Date.now()
+                sessionPanelListUpdatedAt[target] = loadedAt
+                setListUpdatedAt(loadedAt)
                 setError('')
+                setRefreshError('')
               }
             } else if (!(reuse && options.silent)) {
-              setError(mapSessionError(translate, res.error || 'unknown'))
+              const message = mapSessionError(translate, res.error || 'unknown')
+              if (keepVisible) setRefreshError(message)
+              else setError(message)
             }
           } catch (_) {
-            if (!(reuse && options.silent)) setError(translate('sessions.error.network'))
+            if (!(reuse && options.silent)) {
+              const message = translate('sessions.error.network')
+              if (keepVisible) setRefreshError(message)
+              else setError(message)
+            }
           } finally {
             if (!(reuse && options.silent)) setLoading(false)
           }
@@ -3784,6 +4166,7 @@
           if (key === filter) return
           archiveGeneration.current += 1
           setArchivePlan(null)
+          setRowMenu(null)
           setFilter(key)
           setBatchMode(false)
           setSelectedIds([])
@@ -3898,6 +4281,7 @@
         const openDetail = (sessionId, view, hitItems, event, targetSeq) => {
           archiveGeneration.current += 1
           setArchivePlan(null)
+          setRowMenu(null)
           setBatchMode(false)
           setSelectedIds([])
           setBatchResult('')
@@ -4133,8 +4517,11 @@
           if (archiveBusy.current || archivePlan !== null) return
           const batch = options.batch === true
           const trigger = options.trigger
+          const focusRow = trigger && typeof trigger.closest === 'function'
+            ? trigger.closest('[data-dshsvc-session-actions]')
+            : null
           const focusTarget = !batch && trigger && typeof document !== 'undefined' && document.activeElement === trigger
-            ? { trigger, id: ids[0], row: trigger.parentElement }
+            ? { trigger, id: ids[0], row: focusRow || trigger.parentElement }
             : null
           archiveFocus.current = null
           setArchiveAnnouncement('')
@@ -4546,6 +4933,7 @@
           })
         }, [list, filter, batchMode, subagentOnly, projectFilter, monthFilter])
         const enterBatchMode = () => {
+          setRowMenu(null)
           setBatchMode(true)
           setSelectedIds([])
           setBatchResult('')
@@ -4745,41 +5133,232 @@
           }
         }
 
+        const closeRowMenu = (restoreFocus = false) => {
+          const id = rowMenu !== null ? rowMenu.id : null
+          setRowMenu(null)
+          if (!restoreFocus || id === null) return
+          const trigger = rowMenuTriggers.current.get(id)
+          if (trigger !== null && trigger !== undefined && typeof trigger.focus === 'function') trigger.focus()
+        }
+        const openRowMenu = (id, event, itemCount, separated) => {
+          event?.stopPropagation?.()
+          if (rowMenu !== null && rowMenu.id === id) {
+            setRowMenu(null)
+            return
+          }
+          const trigger = event?.currentTarget ?? rowMenuTriggers.current.get(id)
+          let position = { top: 0, left: 0 }
+          if (trigger !== null && trigger !== undefined && typeof trigger.getBoundingClientRect === 'function') {
+            try {
+              const viewport = {
+                width: typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024,
+                height: typeof window !== 'undefined' && Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768,
+              }
+              position = sessionMenuPosition(trigger.getBoundingClientRect(), {
+                width: 148,
+                height: 8 + itemCount * 28 + (separated ? 9 : 0),
+              }, viewport)
+            } catch (_) {}
+          }
+          setRowMenu({ id, top: position.top, left: position.left })
+        }
+        // 目录显示名基于当前 scope 的完整列表计算，图表/搜索/文字筛选不改变同一批目录的写法。
+        const cwdSource = list !== null && Array.isArray(filter === 'deleted' ? list.deleted : list.items)
+          ? (filter === 'deleted' ? list.deleted : list.items)
+          : []
+        const cwdLabels = sessionPathLabels(cwdSource.map((entry) => entry && entry.cwd))
         const listRow = (item) => {
           const isDeleted = item._deleted === true
           const id = item.id
           const title = isDeleted ? (item.title || translate('sessions.row.noTitle')) : (item.title !== '' ? item.title : translate('sessions.row.noTitle'))
           const live = item.live === true
-          const archived = isDeleted || item.archived === true
+          const isArchived = item.archived === true
+          const archived = isArchived || isDeleted
           const selected = selectedSet.has(id)
+          const clickableTitle = !batchMode && !isDeleted
           // v0.36：体积懒加载——未返回前不占位（无「—」），返回后行内显示。
           const sizeBit = (() => {
             const value = bytesById[id]
             return typeof value === 'number' && value > 0 ? formatBytes(value) : null
           })()
+          const rowTime = isDeleted ? item.deletedAt : item.createdAt
+          const rowTimeInfo = rowTime ? browseTime(rowTime, translate) : null
+          // 状态只在标题旁出现一次；meta 只留目录末级、体积与浏览时间。
+          const rawCwd = typeof item.cwd === 'string' && item.cwd !== ''
+            ? (item.cwd.length > 1 ? (item.cwd.replace(/[\\/]+$/, '') || item.cwd) : item.cwd)
+            : ''
+          const cwdLabel = rawCwd !== '' ? (cwdLabels.get(rawCwd) || item.cwd) : ''
           const metaBits = [
-            live ? translate('sessions.row.live') : (archived ? translate('sessions.row.archived') : null),
-            isDeleted ? translate('sessions.row.deleted') : null,
-            item.cwd ? translate('sessions.detail.cwd', { cwd: item.cwd }) : null,
+            rawCwd !== '' ? translate('sessions.detail.cwd', { cwd: cwdLabel }) : null,
             sizeBit,
-            isDeleted ? (item.deletedAt ? formatSessionTime(item.deletedAt, translate) : null) : (item.createdAt ? formatSessionTime(item.createdAt, translate) : null),
+            rowTimeInfo !== null ? rowTimeInfo.label : null,
           ].filter(Boolean)
+          const metaTitle = [
+            rawCwd !== '' ? item.cwd : '',
+            rowTimeInfo !== null && typeof rowTimeInfo.title === 'string' ? rowTimeInfo.title : '',
+          ].filter(Boolean).join('\n')
           const actions = []
           if (!isDeleted) {
-            actions.push(React.createElement('button', { key: 'view', type: 'button', 'data-testid': 'sessions-row-view-' + id, className: svcButtonClass('row'), onClick: (event) => openDetail(id, 'events', null, event) }, translate('sessions.action.view')))
-            actions.push(React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-row-export-' + id, className: svcButtonClass('row'), disabled: exportingId === id, onClick: () => void doExport(id) }, exportingId === id ? translate('sessions.detail.exporting') : translate('sessions.action.export')))
+            actions.push(React.createElement('button', { key: 'view', type: 'button', 'data-testid': 'sessions-row-view-' + id, className: svcButtonClass('row'), onClick: (event) => { event?.stopPropagation?.(); openDetail(id, 'events', null, event) } }, translate('sessions.action.view')))
+            const exportLabel = exportingId === id ? translate('sessions.detail.exporting') : translate('sessions.action.export')
+            actions.push(React.createElement('button', {
+              key: 'export',
+              type: 'button',
+              'data-testid': 'sessions-row-export-' + id,
+              'aria-label': exportLabel,
+              title: exportLabel,
+              disabled: exportingId === id,
+              className: svcButtonClass('quiet', 'xs'),
+              onClick: (event) => { event?.stopPropagation?.(); void doExport(id) },
+              style: { minWidth: '28px', minHeight: '28px', padding: '4px', border: 'none', color: 'var(--dsw-alias-label-secondary)' },
+            }, React.createElement('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+              React.createElement('path', { d: 'M12 3v11' }),
+              React.createElement('path', { d: 'm7 10 5 5 5-5' }),
+              React.createElement('path', { d: 'M5 19h14' }))))
+          }
+          // 低频动作按原可用性进「更多」菜单：归档/恢复为普通项，删除/清除为危险项。
+          const menuItems = []
+          if (!isDeleted) {
             if (!live && !archived) {
-              actions.push(React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-row-archive-' + id, className: svcButtonClass('row'), disabled: archivingId === id, onClick: (event) => void doArchive(id, event) }, archivingId === id ? translate('sessions.status.working') : translate('sessions.action.archive')))
+              menuItems.push({
+                key: 'archive',
+                testId: 'sessions-row-archive-' + id,
+                label: archivingId === id ? translate('sessions.status.working') : translate('sessions.action.archive'),
+                disabled: archivingId === id,
+                danger: false,
+                run: (trigger) => { void doArchive(id, { currentTarget: trigger }) },
+              })
             }
-            if (archived && list?.canUnarchive !== false) {
-              actions.push(React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-row-unarchive-' + id, className: svcButtonClass('row'), disabled: unarchivingId === id, onClick: () => void doUnarchive(id) }, unarchivingId === id ? translate('sessions.status.working') : translate('sessions.action.unarchive')))
+            if (isArchived && list?.canUnarchive !== false) {
+              menuItems.push({
+                key: 'unarchive',
+                testId: 'sessions-row-unarchive-' + id,
+                label: unarchivingId === id ? translate('sessions.status.working') : translate('sessions.action.unarchive'),
+                disabled: unarchivingId === id,
+                danger: false,
+                run: () => { void doUnarchive(id) },
+              })
             }
-            if (!live && archived) {
-              actions.push(React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-row-delete-' + id, className: svcButtonClass('dangerGhost', 'sm'), onClick: () => void requestDelete(id) }, translate('sessions.action.delete')))
+            if (!live && isArchived) {
+              menuItems.push({
+                key: 'delete',
+                testId: 'sessions-row-delete-' + id,
+                label: translate('sessions.action.delete'),
+                disabled: false,
+                danger: true,
+                run: () => { void requestDelete(id) },
+              })
             }
           } else {
-            actions.push(React.createElement('button', { key: 'clear', type: 'button', 'data-testid': 'sessions-row-clear-' + id, className: svcButtonClass('dangerGhost', 'sm'), onClick: () => void requestClear(item) }, translate('sessions.action.clear')))
+            menuItems.push({
+              key: 'clear',
+              testId: 'sessions-row-clear-' + id,
+              label: translate('sessions.action.clear'),
+              disabled: false,
+              danger: true,
+              run: () => { requestClear(item) },
+            })
           }
+          const normalItems = menuItems.filter((entry) => !entry.danger)
+          const dangerItems = menuItems.filter((entry) => entry.danger)
+          const menuSeparated = normalItems.length > 0 && dangerItems.length > 0
+          const menuOpen = !batchMode && rowMenuOpenId === id && menuItems.length > 0
+          const useMenuPortal = quotaCreatePortal !== null && typeof document !== 'undefined'
+            && document.body !== null && document.body !== undefined
+          const menuSurface = {
+            minWidth: '132px',
+            maxWidth: 'min(240px, calc(100vw - 16px))',
+            display: 'grid',
+            gap: '2px',
+            padding: '4px',
+            borderRadius: '10px',
+            border: '1px solid var(--dsw-alias-border-l2)',
+            background: 'var(--dsw-alias-bg-overlay)',
+            boxShadow: '0 8px 24px var(--dsw-alias-bg-mask-drop, rgba(0,0,0,0.18))',
+            boxSizing: 'border-box',
+          }
+          const renderMenuItem = (entry) => React.createElement('button', {
+            key: entry.key,
+            type: 'button',
+            role: 'menuitem',
+            'data-testid': entry.testId,
+            disabled: entry.disabled === true,
+            className: svcButtonClass(entry.danger ? 'dangerGhost' : 'ghost', 'sm'),
+            onClick: (event) => {
+              event?.stopPropagation?.()
+              const trigger = rowMenuTriggers.current.get(id) || null
+              setRowMenu(null)
+              if (trigger !== null && trigger !== undefined && typeof trigger.focus === 'function') trigger.focus()
+              entry.run(trigger)
+            },
+            style: { justifyContent: 'flex-start', minHeight: '28px', whiteSpace: 'nowrap', borderColor: 'transparent', width: '100%' },
+          }, entry.label)
+          const menuChildren = []
+          for (const entry of normalItems) menuChildren.push(renderMenuItem(entry))
+          if (menuSeparated) menuChildren.push(React.createElement('div', { key: 'separator', role: 'separator', 'aria-orientation': 'horizontal', style: { height: '1px', background: 'var(--dsw-alias-border-l2)', margin: '3px 4px' } }))
+          for (const entry of dangerItems) menuChildren.push(renderMenuItem(entry))
+          const menuNode = menuOpen ? React.createElement('div', {
+            ref: rowMenuPanel,
+            role: 'menu',
+            'aria-label': translate('sessions.action.more'),
+            'data-testid': 'sessions-row-menu-' + id,
+            'data-dshsvc-session-menu': 'true',
+            'data-dshsvc-root': '',
+            onClick: (event) => event?.stopPropagation?.(),
+            onBlur: (event) => {
+              const next = event?.relatedTarget
+              const panel = rowMenuPanel.current
+              if (next !== null && next !== undefined && panel !== null && panel !== undefined && typeof panel.contains === 'function' && panel.contains(next)) return
+              setRowMenu(null)
+            },
+            onKeyDown: (event) => {
+              if (event?.key === 'Escape') {
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                closeRowMenu(true)
+                return
+              }
+              if (event?.key !== 'ArrowDown' && event?.key !== 'ArrowUp' && event?.key !== 'Home' && event?.key !== 'End') return
+              const items = Array.from(rowMenuPanel.current?.querySelectorAll?.('[role="menuitem"]:not(:disabled)') || [])
+              if (items.length === 0) return
+              event.preventDefault?.()
+              const index = items.indexOf(event.target)
+              let next = index
+              if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length
+              else if (event.key === 'ArrowUp') next = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length
+              else if (event.key === 'Home') next = 0
+              else if (event.key === 'End') next = items.length - 1
+              items[next]?.focus?.()
+            },
+            ...(useMenuPortal
+              ? { style: { ...menuSurface, position: 'fixed', top: rowMenu.top + 'px', left: rowMenu.left + 'px', zIndex: 1100 } }
+              : { style: { ...menuSurface, position: 'absolute', top: 'calc(100% + 4px)', right: 0, zIndex: 20 } }),
+          }, ...menuChildren) : null
+          const renderedMenu = menuNode === null ? null : (useMenuPortal ? quotaCreatePortal(menuNode, document.body) : menuNode)
+          const moreButton = menuItems.length > 0 ? React.createElement('button', {
+            key: 'more',
+            ref: (node) => {
+              if (node !== null && node !== undefined) rowMenuTriggers.current.set(id, node)
+              else rowMenuTriggers.current.delete(id)
+            },
+            type: 'button',
+            'data-testid': 'sessions-row-more-' + id,
+            'aria-haspopup': 'menu',
+            'aria-expanded': String(menuOpen),
+            'aria-label': translate('sessions.action.more') + ' · ' + title,
+            title: translate('sessions.action.more'),
+            className: svcButtonClass('quiet', 'xs'),
+            onClick: (event) => openRowMenu(id, event, menuItems.length, menuSeparated),
+            style: {
+              minWidth: '28px',
+              minHeight: '28px',
+              padding: '4px',
+              border: 'none',
+              color: menuOpen ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+              background: menuOpen ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+            },
+          }, React.createElement('span', { 'aria-hidden': true, style: { display: 'inline-flex' } }, React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'currentColor' }, React.createElement('circle', { cx: 5, cy: 12, r: 1.8 }), React.createElement('circle', { cx: 12, cy: 12, r: 1.8 }), React.createElement('circle', { cx: 19, cy: 12, r: 1.8 })))) : null
+          if (moreButton !== null) actions.push(moreButton)
           return React.createElement('div', {
             key: id,
             'data-testid': 'sessions-row-' + id,
@@ -4788,7 +5367,7 @@
             'data-dshsvc-session-row': 'true',
             'data-selected': batchMode && selected ? 'true' : undefined,
             onClick: batchMode ? () => toggleSelected(id) : undefined,
-            style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: batchMode ? '9px 2px 9px 8px' : '9px 8px', borderBottom: '1px solid var(--dsh-svc-border)', background: 'transparent', borderRadius: '6px', boxShadow: batchMode && selected ? 'inset 3px 0 0 var(--dsw-alias-brand-primary)' : 'none', cursor: batchMode ? 'pointer' : 'default' },
+            style: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: batchMode ? '9px 2px 9px 8px' : '9px 8px', borderBottom: '1px solid var(--dsh-svc-border)', background: 'transparent', borderRadius: '6px', boxShadow: batchMode && selected ? 'inset 3px 0 0 var(--dsw-alias-brand-primary)' : 'none', cursor: batchMode ? 'pointer' : 'default' },
           },
             React.createElement('div', { 'data-dshsvc-session-info': 'true', style: { display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0, flex: '1 1 auto' } },
               batchMode ? React.createElement('input', {
@@ -4804,19 +5383,31 @@
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                   React.createElement('span', {
                     'data-testid': 'sessions-title-' + id,
-                    onClick: !batchMode && !isDeleted ? (event) => { event.stopPropagation(); openDetail(id, 'events', null, event) } : undefined,
-                    style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: !batchMode && !isDeleted ? 'pointer' : 'default', transition: 'color var(--dsh-svc-dur-fast, 120ms)' },
+                    'data-clickable': clickableTitle ? 'true' : undefined,
+                    title,
+                    role: clickableTitle ? 'button' : undefined,
+                    tabIndex: clickableTitle ? 0 : undefined,
+                    'aria-label': clickableTitle ? title : undefined,
+                    onClick: clickableTitle ? (event) => { event?.stopPropagation?.(); openDetail(id, 'events', null, event) } : undefined,
+                    onKeyDown: clickableTitle ? (event) => {
+                      if (event?.key !== 'Enter' && event?.key !== ' ') return
+                      event.preventDefault?.()
+                      event.stopPropagation?.()
+                      openDetail(id, 'events', null, event)
+                    } : undefined,
+                    style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-title-color, var(--dsw-alias-label-primary))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, maxWidth: '100%', flex: '0 1 auto', cursor: clickableTitle ? 'pointer' : 'default', borderRadius: '3px', transition: 'color var(--dsh-svc-dur-fast, 120ms)' },
                   }, title),
                   live ? React.createElement('span', { 'data-testid': 'sessions-tag-live-' + id, style: svcBadgeStyle('success') }, translate('sessions.row.live')) : null,
-                  archived ? React.createElement('span', { 'data-testid': 'sessions-tag-archived-' + id, style: svcBadgeStyle('warning') }, translate('sessions.row.archived')) : null,
-                  isDeleted ? React.createElement('span', { style: svcBadgeStyle('danger') }, translate('sessions.row.deleted')) : null,
+                  !isDeleted && isArchived ? React.createElement('span', { 'data-testid': 'sessions-tag-archived-' + id, style: svcBadgeStyle('warning') }, translate('sessions.row.archived')) : null,
+                  isDeleted ? React.createElement('span', { 'data-testid': 'sessions-tag-deleted-' + id, style: svcBadgeStyle('danger') }, translate('sessions.row.deleted')) : null,
                   !isDeleted && item.subagent === true ? React.createElement('span', { 'data-testid': 'sessions-tag-subagent-' + id, style: svcBadgeStyle('info') }, translate('sessions.row.subagent')) : null),
-                React.createElement('div', { 'data-testid': 'sessions-meta-' + id, style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '3px' } }, metaBits.join(' · ')))),
+                React.createElement('div', { 'data-testid': 'sessions-meta-' + id, title: metaTitle !== '' ? metaTitle : undefined, style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '3px' } }, metaBits.join(' · ')))),
             !batchMode ? React.createElement('div', {
               onClick: (event) => event.stopPropagation(),
               'data-dshsvc-session-actions': 'true',
               style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' },
-            }, ...actions) : null)
+            }, ...actions) : null,
+            renderedMenu)
         }
 
         const eventCard = (event, index) => {
@@ -4858,8 +5449,8 @@
             const remainingHits = searchResult.hits.length - shownHits.length
             return [
               ...shownHits.map((hit) => React.createElement('div', { key: hit.sessionId, 'data-testid': 'sessions-hit-' + hit.sessionId, style: { padding: '9px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-3)', marginBottom: '6px' } },
-              React.createElement('button', { type: 'button', 'data-testid': 'sessions-hit-open-' + hit.sessionId, style: { ...chipButton, border: 0, padding: 0, textAlign: 'left', display: 'inline', maxWidth: '100%' }, onClick: (event) => openDetail(hit.sessionId, 'search', hit.items, event) },
-                React.createElement('span', { style: { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, hit.title !== '' ? hit.title : translate('sessions.row.noTitle')),
+              React.createElement('button', { type: 'button', 'data-testid': 'sessions-hit-open-' + hit.sessionId, title: hit.title !== '' ? hit.title : translate('sessions.row.noTitle'), style: { ...chipButton, border: 0, padding: 0, textAlign: 'left', display: 'inline', maxWidth: '100%' }, onClick: (event) => openDetail(hit.sessionId, 'search', hit.items, event) },
+                React.createElement('span', { style: { fontWeight: 600, color: 'var(--dsw-alias-label-primary)', display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' } }, hit.title !== '' ? hit.title : translate('sessions.row.noTitle')),
                 React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)', marginLeft: '6px', fontSize: '11.5px' } }, translate('sessions.hit.title', { count: hit.items.length }))),
               // v0.37：命中位置直接可见可点——点 seq 芯片直达该命中（不绕一次「打开→翻跳」）。
               hit.items.length > 1 ? React.createElement('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' } },
@@ -4927,7 +5518,7 @@
                 onClick: () => toggleProjectExpanded(group.project),
                 style: { display: 'flex', alignItems: 'center', gap: '8px', margin: '0 2px 4px', padding: '4px 6px', borderRadius: '6px', cursor: 'pointer', userSelect: 'none', background: collapsed ? 'transparent' : 'var(--dsw-alias-bg-layer-2)' },
               },
-                React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flex: 'none', width: '12px', textAlign: 'center' } }, translate(collapsed ? 'sessions.glyph.expand' : 'sessions.glyph.collapse')),
+                React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', flex: 'none', display: 'inline-flex' } }, controlGlyph('expand', !collapsed)),
                 React.createElement('span', { style: { fontSize: '12px', fontWeight: 650, color: 'var(--dsw-alias-label-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1 1 auto' } }, group.project === '' ? translate('sessions.projectGroup.noCwd') : group.project),
                 React.createElement('span', { 'data-testid': 'sessions-project-count-' + index, style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', flexShrink: 0 } }, group.items.length === 1 ? translate('sessions.projectGroup.countOne') : translate('sessions.projectGroup.countMany', { count: group.items.length }))),
               collapsed ? null : group.shownItems.map(listRow))
@@ -4989,7 +5580,7 @@
                 const open = chosen === undefined ? containsHit : chosen === true
                 return React.createElement('div', { key: item._block + '-' + item.firstSeq, 'data-testid': meta.testId + item.firstSeq, style: { padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'transparent', marginBottom: '5px' } },
                   React.createElement('button', { type: 'button', 'data-testid': meta.testId + 'toggle-' + item.firstSeq, style: { ...chipButton, border: 0, padding: 0, color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px' }, onClick: () => toggleEventBlock(item.firstSeq, open) },
-                    translate(open ? 'sessions.glyph.collapse' : 'sessions.glyph.expand') + ' ' + translate(open ? meta.collapseKey : meta.countKey, { count: item.count })),
+                    controlGlyph('expand', open), ' ', translate(open ? meta.collapseKey : meta.countKey, { count: item.count })),
                   open && blockEvents.length > 0 ? React.createElement('div', { style: { marginTop: '6px' } }, blockEvents.map((event) => eventNode(event, index))) : null)
               }
               return eventNode(item, index)
@@ -5232,7 +5823,7 @@
               title: translate(overviewOpen ? 'sessions.overview.hide' : 'sessions.overview.show'),
               onClick: () => setOverviewOpen(!overviewOpen),
               style: { marginLeft: 'auto', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', cursor: 'pointer', padding: '2px 6px', borderRadius: '4px' },
-            }, overviewOpen ? '▾' : '▸'))
+            }, controlGlyph('expand', overviewOpen)))
           const metricsNode = React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
             metricNode('sessions-overview-metric-total', translate('sessions.overview.total'), String(overviewData.total), translate('sessions.overview.actionTotal'), clearOverviewFilters),
             metricNode('sessions-overview-metric-active', translate('sessions.overview.active'), String(overviewData.live)),
@@ -5270,7 +5861,7 @@
                     const filterKey = overviewFilterKey(segment)
                     const active = segment.actionable && projectFilter === filterKey
                     const legendChildren = [
-                      React.createElement('span', { key: 'dot', style: { width: '9px', height: '9px', borderRadius: '50%', background: segment.color, flexShrink: 0 } }),
+                      React.createElement('span', { key: 'dot', style: { width: '9px', height: '9px', ...fullRound('50%'), background: segment.color, flexShrink: 0 } }),
                       React.createElement('span', { key: 'label', style: { flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' } }, segment.label),
                       React.createElement('span', { key: 'count', style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, String(segment.count)),
                     ]
@@ -5295,7 +5886,7 @@
             overviewChips.length > 0 ? React.createElement('div', { 'data-testid': 'sessions-overview-chips', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: overviewOpen ? '8px' : '0' } },
               overviewChips.map((chip) => React.createElement('button', { key: chip.kind, type: 'button', 'data-testid': 'sessions-overview-chip-' + chip.kind, onClick: chip.clear, title: chip.label, style: { ...chipButton, display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', padding: '2px 8px', borderRadius: '999px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } },
                 chip.label,
-                React.createElement('span', { 'aria-hidden': true, style: { fontSize: '12px', lineHeight: 1 } }, '×'))),
+                React.createElement('span', { 'aria-hidden': true, style: { fontSize: '12px', lineHeight: 1 } }, controlGlyph('close')))),
               React.createElement('button', { type: 'button', 'data-testid': 'sessions-overview-chip-clear', onClick: clearOverviewFilters, style: { ...chipButton, fontSize: '11.5px', padding: '2px 8px', borderRadius: '999px', color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.overview.chipClear'))) : null)
         }
 
@@ -5371,7 +5962,7 @@
                 'aria-label': translate('sessions.search.clear'),
                 onClick: () => { if (search === '') return; invalidateSearch(); setSearch('') },
                 style: { position: 'absolute', right: '7px', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, border: 0, ...fullRound('50%'), background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px', lineHeight: 1, cursor: 'pointer' },
-              }, '×') : null),
+              }, controlGlyph('close')) : null),
             filter === 'all' ? React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap', userSelect: 'none', cursor: 'pointer' } },
               React.createElement('input', { type: 'checkbox', 'data-testid': 'sessions-search-archived', checked: searchScopeArchived, onChange: (event) => { const next = event.target.checked; if (next === searchScopeArchived) return; invalidateSearch(search.trim() !== ''); setSearchScopeArchived(next) } }),
               translate('sessions.search.archivedOnly')) : null,
@@ -5382,6 +5973,7 @@
               translate('sessions.filter.subagent'))) : null,
           React.createElement('span', { role: 'status', 'aria-live': 'polite', 'data-testid': 'sessions-archive-announcement', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, archiveAnnouncement),
           archiveError !== '' ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, archiveError + (list?.canUnarchive !== false ? '' : (' · ' + translate('sessions.oneWayHint')))) : null,
+          refreshError !== '' ? React.createElement('p', { 'data-testid': 'sessions-refresh-stale', role: 'status', style: { ...hint, color: 'var(--dsw-alias-state-warn-primary)' } }, `${translate('sessions.refreshStale', { time: formatLocalDateTime(listUpdatedAt) || '—' })} · ${refreshError}`) : null,
           exportError !== '' ? React.createElement('p', { style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, exportError) : null,
           archiveProgress !== null ? React.createElement('p', { 'data-testid': 'sessions-archive-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.archive.progress', { done: archiveProgress.done, total: archiveProgress.total })) : null,
           deleteProgress !== null && deletePlan === null ? React.createElement('p', { 'data-testid': 'sessions-delete-progress', role: 'status', 'aria-live': 'polite', style: { ...hint, color: 'var(--dsw-alias-label-secondary)' } }, translate(deleteProgress.stage === 'prepare' ? 'sessions.delete.progress.prepare' : 'sessions.delete.progress.execute', { done: deleteProgress.done, total: deleteProgress.total })) : null,
@@ -5418,6 +6010,8 @@
         const [quotaNav, setQuotaNav] = quotaNavToggle.useEnabled()
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' }
+        // 刷新反馈状态在卡片容器里按 provider 记账（每个按钮独立，共享同一份手动刷新语义）。
+        const { run: runRefreshFeedback, phaseOf: refreshPhaseOf, messageOf: refreshMessageOf } = useRefreshFeedback()
         const [quota, setQuota] = useState(quotaStore.getSnapshot())
         useEffect(() => quotaStore.subscribe(() => setQuota(quotaStore.getSnapshot())), [])
         useEffect(() => {
@@ -5595,15 +6189,20 @@
               const code = String(res?.error ?? '')
               // 冷却不是失败，是「刚刚已连接」：给本地化文案 + 剩余等待时间，绝不显示原始码。
               if (code === 'refresh-cooldown' && typeof res?.nextAllowedAt === 'number') {
-                setConfigError(translate('quota.refresh.cooldown', { time: formatClockTime(res.nextAllowedAt) }))
-                return
+                const message = translate('quota.refresh.cooldown', { time: formatClockTime(res.nextAllowedAt) })
+                setConfigError(message)
+                return { ok: false, message }
               }
-               setConfigError(code === 'unknown-provider' ? translate('quota.unknownProvider') : code === 'not-adapted' ? translate('quota.unadapted') : code === 'quota-paused' ? translate('quota.card.paused') : translate('quota.saveFailed', { error: code }))
-              return
+              const message = code === 'unknown-provider' ? translate('quota.unknownProvider') : code === 'not-adapted' ? translate('quota.unadapted') : code === 'quota-paused' ? translate('quota.card.paused') : translate('quota.saveFailed', { error: code })
+              setConfigError(message)
+              return { ok: false, message }
             }
             await fetchQuotaSnapshot({ scope: 'all' })
+            return { ok: true }
           } catch (_) {
-            setConfigError(translate('quota.saveFailed', { error: 'network' }))
+            const message = translate('quota.saveFailed', { error: 'network' })
+            setConfigError(message)
+            return { ok: false, message }
           }
         }
         const requestQuotaConfig = async (payload) => {
@@ -6174,22 +6773,39 @@
                     : null
                    const enabled = row.enabled !== false
                    const actionsOpen = quotaActionsOpen === row.provider
+                   const fetchedAt = typeof row.fetchedAt === 'number' && Number.isFinite(row.fetchedAt) ? row.fetchedAt : null
+                   const updatedText = fetchedAt !== null ? formatLocalDateTime(fetchedAt) : ''
+                   const refreshAction = row.manualOnly === true ? translate('quota.refresh.manual') : translate('quota.refresh')
+                   const refreshTitleText = updatedText !== '' ? `${refreshAction} · ${translate('quota.updated', { time: updatedText })}` : refreshAction
+                   const refreshId = `quota-refresh-${row.provider}`
+                   const refreshDisabled = !enabled || quotaCardPending === row.provider
+                   const staleWindows = windows.some((window) => window && window.stale === true)
+                   const persistentTime = row.errorCode !== undefined || staleWindows
                    return React.createElement('div', { key: row.provider, 'data-quota-card': '', 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)' } },
                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' } },
                       nameNode,
                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 } },
                         // 排序与显隐统一收进上方管理面板（形状照搬设置栏标签页），
                         // 卡片头部不再常驻 ↑↓，避免「平时就挂着小钮」。
-                        // 手动刷新：SVG 图标按钮，点击强制该 provider 重拉上游；在途时置灰防重入。
-                        React.createElement('button', {
-                          type: 'button',
-                          'data-testid': `quota-refresh-${row.provider}`,
-                          'aria-label': row.manualOnly === true ? translate('quota.refresh.manual') : translate('quota.refresh'),
-                          title: row.manualOnly === true ? translate('quota.refresh.manual') : translate('quota.refresh'),
-                           disabled: !enabled || row.refreshing === true || quotaCardPending === row.provider,
-                          onClick: () => refreshProvider(row.provider),
-                          style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px', border: 'none', background: 'transparent', color: row.refreshing === true ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)', cursor: row.refreshing === true ? 'default' : 'pointer', opacity: row.refreshing === true ? 0.45 : 1 },
-                        }, React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true }, React.createElement('path', { d: 'M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.77L13 11h7V4l-2.35 2.35z' }))),
+                        // 手动刷新：与概览共用 15px 单色图标与 28/36px 热区；在途旋转，
+                        // 成功对勾约 1 秒，失败保留警示与原因；完整更新时间在提示里。
+                        refreshButtonNode({
+                          testId: refreshId,
+                          title: refreshTitleText,
+                          ariaLabel: refreshAction,
+                          busy: row.refreshing === true,
+                          disabled: refreshDisabled,
+                          phase: refreshPhaseOf(refreshId),
+                          failureMessage: refreshMessageOf(refreshId) || translate('quota.refresh.failed'),
+                          translate,
+                          onClick: () => {
+                            void runRefreshFeedback(refreshId, () => refreshProvider(row.provider), {
+                              busy: row.refreshing === true,
+                              disabled: refreshDisabled,
+                              failureMessage: translate('quota.refresh.failed'),
+                            })
+                          },
+                        }),
                          React.createElement(SvcSwitch, {
                            testId: `quota-enabled-${row.provider}`, checked: enabled, disabled: quotaCardPending !== null,
                            ariaLabel: `${translate('quota.card.queryEnabled')} · ${row.displayName || row.provider}`,
@@ -6240,11 +6856,22 @@
                              setQuotaActionsOpen(null); setQuotaCardError(null); setQuotaDeleteTarget(row)
                            },
                          }, translate('quota.card.delete'))) : null))),
-                     enabled && typeof row.fetchedAt === 'number'
-                       ? React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.updated', { time: formatClockTime(row.fetchedAt) })) : null,
+                     enabled && fetchedAt !== null
+                       ? React.createElement('span', {
+                           'data-testid': `quota-updated-${row.provider}`,
+                           className: 'dshsvc-quota-updated',
+                           'data-persistent': String(persistentTime),
+                           title: formatLocalDateTimeWithWeekday(fetchedAt),
+                           style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' },
+                         }, translate('quota.updated', { time: updatedText })) : null,
                      enabled ? body : React.createElement(React.Fragment, null,
                        React.createElement('span', { 'data-testid': `quota-paused-${row.provider}`, style: hint }, translate('quota.card.paused')),
                        accountOnlyBody()),
+                     enabled && row.errorCode !== undefined && windows.length > 0
+                       ? React.createElement('p', {
+                           'data-testid': `quota-card-error-inline-${row.provider}`,
+                           style: { ...hint, margin: 0, color: 'var(--dsw-alias-state-error-primary)' },
+                         }, quotaErrorLine(row, translate)) : null,
                      ...(enabled && peakTimeline !== null ? [peakTimeline] : []),
                      quotaDeleteTarget?.provider !== row.provider && quotaCardError?.provider === row.provider
                        ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, quotaCardError.text) : null,
@@ -6602,6 +7229,9 @@
         const { value: features } = useFeatures()
         const [health, setHealth] = useState(null)
         const [healthError, setHealthError] = useState(null)
+        // 最近一次 health 响应的落地时刻：运行时长与启动时刻都以它为基准，重渲染不再读
+        // Date.now()，否则每次切页/展开都会把启动时间往后推（采样时点才是可信基准）。
+        const [healthSampleAt, setHealthSampleAt] = useState(null)
         // 概览「持久化会话」按需值：null = 尚未取到/不可用，渲染为「—」。
         const [persistedSessions, setPersistedSessions] = useState(null)
         const [diagnostics, setDiagnostics] = useState(null)
@@ -6657,7 +7287,8 @@
         const [backupProfileChoice, setBackupProfileChoice] = useState({})
         const [backupManualRestart, setBackupManualRestart] = useState(false)
         const [restoreCleanupPending, setRestoreCleanupPending] = useState(false)
-        const [backupExportBusy, setBackupExportBusy] = useState(false)
+        const [backupExportId, setBackupExportId] = useState(null)
+        const exportLock = useRef(false)
         const [backupImportBusy, setBackupImportBusy] = useState(false)
         const [backupDetails, setBackupDetails] = useState(false)
         const [version, setVersion] = useState(null)
@@ -6684,11 +7315,15 @@
         const [gitYear, setGitYear] = useState(() => new Date().getFullYear())
         const [gitSelectedRepo, setGitSelectedRepo] = useState(null)
         const [gitReposExpanded, setGitReposExpanded] = useState(false)
-        const [hoveredGitDay, setHoveredGitDay] = useState(null)
         const overviewGitRequestRef = useRef(0)
+        const overviewStorageRequestRef = useRef(0)
         const [, setUsageIconTick] = useState(0)
         const [usageBusy, setUsageBusy] = useState(false)
         const [usageError, setUsageError] = useState(null)
+        // 最近一次刷新失败、但页面上仍保留同范围旧数据：单独标记为过期，不把旧值当新值。
+        const [usageStale, setUsageStale] = useState(false)
+        // 概览手动刷新反馈（今日用量/走势共享同一数据源，因此共用同一个反馈键）。
+        const { run: runRefreshFeedback, phaseOf: refreshPhaseOf, messageOf: refreshMessageOf } = useRefreshFeedback()
         const [usageFailureDetails, setUsageFailureDetails] = useState(false)
         // 已关闭的跳过会话告警：存失败集合指纹（而非布尔），空串/null 表示未关闭。
         // 与「维护子页记忆」同法：先默认值，mount 后从 localStorage 读回，避免渲染期副作用。
@@ -6698,9 +7333,6 @@
         // 疑似手动启动环境的升级两段式：确认后果 → 仍要升级；成功后不自动退出，改示指引。
         const [upgradeManualConfirm, setUpgradeManualConfirm] = useState(false)
         const [upgradeManualPending, setUpgradeManualPending] = useState(false)
-        const [hoveredUsageSegment, setHoveredUsageSegment] = useState(null)
-        // 热力日历格悬浮提示：与主图提示同形（fixed 跟随指针，pointerEvents:none）。
-        const [hoveredHeatDay, setHoveredHeatDay] = useState(null)
         // 热力块维度切换：'day' = 每日日历（默认），'hour' = 打卡图（星期 × 小时）。
         const [heatScope, setHeatScope] = useState('day')
         const [usageProject, setUsageProject] = useState('all')
@@ -6737,8 +7369,28 @@
           if (n >= 1e3) return `${Math.round(n / 10) / 100}千`
           return String(n)
         }
+        const tokenValue = (value, id, context = '') => {
+          const title = rawTokens ? context.trim() || undefined : context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
+          return React.createElement('span', { className: title ? 'dshsvc-number-hint' : undefined, title, 'data-testid': id }, formatTokenValue(value))
+        }
+        function shareNumber(value, total) {
+          if (!(total > 0) || !Number.isFinite(total) || !Number.isFinite(value) || value < 0) return null
+          const pct = value / total * 100
+          return pct > 0 && pct < 0.1 ? '<0.1' : String(Math.round(pct * 10) / 10)
+        }
         const [usageRange, setUsageRange] = useState('7')
         const [activeTab, setActiveTab] = useState('overview')
+        // 共用浮层：三处图表提示共享定位/清理/触屏状态机；筛选、年份或页签变化即收起。
+        const chartTip = useChartTooltip(`${activeTab}|${usageProject}|${heatScope}|${gitYear}|${gitSelectedRepo || ''}`)
+        // 仓库日历横向滚动定位/渐隐。pending 仅在首次打开、切年或切回概览时置真，
+        // 数据刷新不抢用户手动滚动的位置。
+        const gitScrollRef = useRef(null)
+        const gitScrollPendingRef = useRef(true)
+        const [gitScrollFade, setGitScrollFade] = useState({ left: false, right: false })
+        // 共享图表浮层：内存迷你图与空间卡（磁盘明细/趋势点）各用一份状态，
+        // 切页/刷新时按 resetKey 自动收起，不再各写 fixed 定位与 document 清理。
+        const rssChartTip = useChartTooltip(`overview-rss|${activeTab}`)
+        const storageChartTip = useChartTooltip(`overview-storage|${activeTab}|${overviewStorage?.latest?.scannedAt || ''}`)
         useEffect(() => {
           if (!overviewCustomizeOpen || activeTab !== 'overview') {
             widgetDrag.current = null
@@ -7019,7 +7671,9 @@
           // 的冷折叠，没有缓存首屏的话面板会空白等到折叠结束。`withCache` 只给首次进统计页用，
           // 后续边沿已有画面，不再多传一份 payload。
           const sync = async (interactive, withCache = false) => {
-            if (usageInflightRef.current) return
+            // 同一次数据刷新只允许一条链在飞：另一张用量卡此时点到的是同一份数据，
+            // 返回 skipped 由反馈层保持静默，既不重复取数也不误报失败。
+            if (usageInflightRef.current) return { ok: false, skipped: true }
             const own = ++generation
             usageInflightRef.current = true
             setUsageBusy(true)
@@ -7028,7 +7682,7 @@
             try {
               if (withCache) {
                 const cached = await rpcCall('usage', usageRequestPayload).catch(() => null)
-                if (!current() || !usagePageActiveRef.current) return
+                if (!current() || !usagePageActiveRef.current) return { ok: false, skipped: true }
                 if (cached && cached.ok !== false) {
                   cachedShown = true
                   usageLoadedRef.current = true
@@ -7037,14 +7691,14 @@
                   setUsage(cached.value)
                 }
               }
-              if (!current() || !usagePageActiveRef.current) return
+              if (!current() || !usagePageActiveRef.current) return { ok: false, skipped: true }
               const refreshed = await rpcCall('usage-refresh', usageRequestPayload).catch(() => null)
-              if (!current()) return
+              if (!current()) return { ok: false, skipped: true }
               if (!refreshed || refreshed.ok === false) {
                 // 折叠失败保留已画出的缓存；没有缓存首屏时回落到只读缓存，保住画面。
                 if (!cachedShown && usagePageActiveRef.current) {
                   const cached = await rpcCall('usage', usageRequestPayload).catch(() => null)
-                  if (!current() || !usagePageActiveRef.current) return
+                  if (!current() || !usagePageActiveRef.current) return { ok: false, skipped: true }
                   if (cached && cached.ok !== false) {
                     cachedShown = true
                     usageLoadedRef.current = true
@@ -7053,15 +7707,21 @@
                     setUsage(cached.value)
                   }
                 }
+                // 有旧数据就保留并明确标过期；没有旧数据才落到错误态。
+                if (cachedShown || usageLoadedRef.current) setUsageStale(true)
                 if (!cachedShown && interactive) setUsageError(translate('usage.error'))
-                return
+                return { ok: false, message: translate('usage.error') }
               }
               usageLoadedRef.current = true
+              setUsageStale(false)
               setUsageError(null)
               setUsageFailureDetails(false)
               setUsage(refreshed.value)
+              return { ok: true }
             } catch (_) {
+              if (current() && (cachedShown || usageLoadedRef.current)) setUsageStale(true)
               if (current() && interactive && !cachedShown) setUsageError(translate('usage.error'))
+              return { ok: false, message: translate('usage.error') }
             } finally {
               if (current()) {
                 usageInflightRef.current = false
@@ -7202,11 +7862,13 @@
               const res = await rpcCall('health', {})
               if (!active) return
               if (!res || res.ok === false) throw new Error(res && res.error ? res.error : 'health failed')
+              const sampledAt = Date.now()
               const rssSample = Number(res.value?.rssBytes)
               if (Number.isFinite(rssSample) && rssSample >= 0) {
-                overviewRssHistory.push({ at: Date.now(), bytes: rssSample })
+                overviewRssHistory.push({ at: sampledAt, bytes: rssSample })
                 if (overviewRssHistory.length > OVERVIEW_RSS_HISTORY_MAX) overviewRssHistory.splice(0, overviewRssHistory.length - OVERVIEW_RSS_HISTORY_MAX)
               }
+              setHealthSampleAt(sampledAt)
               setHealth(res.value)
               setHealthError(null)
             } catch (_) {
@@ -7264,23 +7926,29 @@
         }, [activeTab, features.modelProviderIcons])
         // 概览自选「空间占用概览」卡：默认关闭；仅读已保存的扫描历史（cleanup-history），绝不触发磁盘扫描。
         const reloadOverviewStorage = async () => {
-          if (!featureEnabled('spaceCleanup')) return
+          if (!featureEnabled('spaceCleanup')) return { ok: false }
+          const requestId = ++overviewStorageRequestRef.current
           setOverviewStorageBusy(true)
           setOverviewStorageError(null)
           try {
             const res = await rpcCall('cleanup-history', {})
+            if (overviewStorageRequestRef.current !== requestId) return { ok: false, skipped: true }
             if (res && res.ok !== false && res.value) {
               setOverviewStorage(res.value)
               setOverviewStorageReady(true)
+              return { ok: true }
             } else {
               setOverviewStorageReady(true)
               setOverviewStorageError(translate('overview.widgetLoadFailed'))
+              return { ok: false, message: translate('overview.widgetLoadFailed') }
             }
           } catch (_) {
+            if (overviewStorageRequestRef.current !== requestId) return { ok: false, skipped: true }
             setOverviewStorageReady(true)
             setOverviewStorageError(translate('overview.widgetLoadFailed'))
+            return { ok: false, message: translate('overview.widgetLoadFailed') }
           } finally {
-            setOverviewStorageBusy(false)
+            if (overviewStorageRequestRef.current === requestId) setOverviewStorageBusy(false)
           }
         }
         useEffect(() => {
@@ -7310,18 +7978,21 @@
               year: targetYear,
               timezoneOffsetMinutes: new Date().getTimezoneOffset(),
             })
-            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return
+            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return { ok: false, skipped: true }
             if (res && res.ok !== false && res.value && res.value.year === targetYear) {
               setOverviewGit(res.value)
               setOverviewGitReady(true)
+              return { ok: true }
             } else {
               setOverviewGitReady(true)
               setOverviewGitError(translate('overview.widgetLoadFailed'))
+              return { ok: false, message: translate('overview.widgetLoadFailed') }
             }
           } catch (_) {
-            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return
+            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return { ok: false, skipped: true }
             setOverviewGitReady(true)
             setOverviewGitError(translate('overview.widgetLoadFailed'))
+            return { ok: false, message: translate('overview.widgetLoadFailed') }
           } finally {
             if (overviewGitRequestRef.current === requestId && isCurrent()) setOverviewGitBusy(false)
           }
@@ -7350,8 +8021,86 @@
           }
         }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) setHoveredGitDay(null)
+          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) chartTip.hide()
         }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
+
+        const updateGitScrollFade = (node) => {
+          if (!node) return
+          let left = false
+          let right = false
+          try {
+            const scrollLeft = Number(node.scrollLeft) || 0
+            const scrollWidth = Number(node.scrollWidth) || 0
+            const clientWidth = Number(node.clientWidth) || 0
+            const max = Math.max(0, scrollWidth - clientWidth)
+            // 优先按真实可交互日期格判断方向：未来/年外占位格不可见，不能因此显示右侧渐隐。
+            const cells = typeof node.querySelectorAll === 'function' ? node.querySelectorAll('[data-testid^="overview-git-cell-"]') : null
+            const firstCell = cells && cells.length > 0 ? cells[0] : null
+            const lastCell = cells && cells.length > 0 ? cells[cells.length - 1] : null
+            const nodeRect = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect() : null
+            if (firstCell && lastCell && nodeRect
+              && typeof firstCell.getBoundingClientRect === 'function' && typeof lastCell.getBoundingClientRect === 'function'
+              && typeof nodeRect.left === 'number' && typeof nodeRect.right === 'number') {
+              const firstRect = firstCell.getBoundingClientRect()
+              const lastRect = lastCell.getBoundingClientRect()
+              left = typeof firstRect.left === 'number' && firstRect.left < nodeRect.left - 1
+              right = typeof lastRect.right === 'number' && lastRect.right > nodeRect.right + 1
+            } else {
+              left = max > 1 && scrollLeft > 1
+              right = max > 1 && scrollLeft < max - 1
+            }
+          } catch (_) {}
+          setGitScrollFade((current) => (current.left === left && current.right === right ? current : { left, right }))
+        }
+        const positionGitScroll = (node, year) => {
+          if (!node) return
+          try {
+            const now = new Date()
+            const currentYear = now.getFullYear()
+            if (year === currentYear) {
+              const pad = (value) => String(value).padStart(2, '0')
+              const todayKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+              let cell = null
+              if (typeof node.querySelector === 'function') {
+                try { cell = node.querySelector(`[data-testid="overview-git-cell-${todayKey}"]`) } catch (_) {}
+              }
+              if (cell && typeof cell.getBoundingClientRect === 'function' && typeof node.getBoundingClientRect === 'function') {
+                const scrollRect = node.getBoundingClientRect()
+                const cellRect = cell.getBoundingClientRect()
+                const delta = cellRect.right - (scrollRect.right - 4)
+                if (Number.isFinite(delta)) node.scrollLeft = Math.max(0, (Number(node.scrollLeft) || 0) + delta)
+              } else if (Number.isFinite(Number(node.scrollWidth)) && Number.isFinite(Number(node.clientWidth))) {
+                node.scrollLeft = Math.max(0, Number(node.scrollWidth) - Number(node.clientWidth))
+              }
+            } else {
+              node.scrollLeft = 0
+            }
+          } catch (_) {}
+          updateGitScrollFade(node)
+        }
+        const handleGitScroll = (event) => {
+          updateGitScrollFade(event && event.currentTarget ? event.currentTarget : gitScrollRef.current)
+        }
+        useEffect(() => {
+          const active = overviewLayoutReady && activeTab === 'overview' && overviewWidgets.enabled.gitActivity === true && features.gitActivity !== false
+          if (active) gitScrollPendingRef.current = true
+        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
+        useEffect(() => {
+          const node = gitScrollRef.current
+          if (!node) return undefined
+          if (gitScrollPendingRef.current) {
+            gitScrollPendingRef.current = false
+            positionGitScroll(node, gitYear)
+          } else {
+            updateGitScrollFade(node)
+          }
+          const onResize = () => updateGitScrollFade(gitScrollRef.current)
+          if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', onResize)
+            return () => window.removeEventListener('resize', onResize)
+          }
+          return undefined
+        }, [overviewGit, overviewGitReady, gitYear, activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity])
 
         const runDiagnostics = async (force = false) => {
           if (!featureEnabled('healthDiagnostics')) return
@@ -7416,8 +8165,10 @@
             const res = await rpcCall('usage-refresh', usageRequestPayload)
             if (!res || res.ok === false) throw new Error('usage refresh failed')
             usageLoadedRef.current = true
+            setUsageStale(false)
             setUsage(res.value)
           } catch (_) {
+            if (usageLoadedRef.current) setUsageStale(true)
             setUsageError(translate('usage.error'))
           } finally {
             usageInflightRef.current = false
@@ -7540,8 +8291,18 @@
           }
         }
 
+        const backupVersionHint = created => {
+          const running = version || updateInfo?.dsh?.current
+          const order = compareSemver(created, running)
+          return [translate('backup.row.version', { version: created }),
+            running && translate('backup.row.running', { version: running }),
+            order !== null && translate(order < 0 ? 'backup.row.older' : order > 0 ? 'backup.row.newer' : 'backup.row.same')
+          ].filter(Boolean).join(' · ')
+        }
         const exportBackup = async (id) => {
-          setBackupExportBusy(true)
+          if (backupBusy || exportLock.current) return
+          exportLock.current = true
+          setBackupExportId(id)
           setBackupError(null)
           try {
             const res = await rpcCall('backup-export', { id })
@@ -7555,7 +8316,8 @@
           } catch (_) {
             setBackupError(translate('backup.exportError'))
           } finally {
-            setBackupExportBusy(false)
+            exportLock.current = false
+            setBackupExportId(null)
           }
         }
 
@@ -7773,16 +8535,58 @@
           if (value < 1024 * 1024 * 1024) return (Math.round(value / (1024 * 1024) * 10) / 10) + ' MB'
           return (Math.round(value / (1024 * 1024 * 1024) * 10) / 10) + ' GB'
         }
-        const formatUptime = (seconds) => {
-          const totalMinutes = Math.floor(Number(seconds) / 60)
-          return translate('health.uptimeValue', {
-            hours: Math.floor(totalMinutes / 60),
-            minutes: totalMinutes % 60,
-          })
+        // 运行时长分段：≥24h 用天/小时/分钟，<24h 省天，<1h 用分钟/秒。
+        // 返回 [unit, value] 列表，渲染时数字与单位分开（数字强调、单位较小）。
+        const formatUptimeParts = (seconds) => {
+          const total = Math.max(0, Math.floor(Number(seconds) || 0))
+          if (total >= 86400) {
+            return [
+              ['day', Math.floor(total / 86400)],
+              ['hour', Math.floor((total % 86400) / 3600)],
+              ['minute', Math.floor((total % 3600) / 60)],
+            ]
+          }
+          if (total >= 3600) {
+            return [
+              ['hour', Math.floor(total / 3600)],
+              ['minute', Math.floor((total % 3600) / 60)],
+            ]
+          }
+          return [
+            ['minute', Math.floor(total / 60)],
+            ['second', total % 60],
+          ]
+        }
+        // 秒级本地时钟：供悬停信息（启动时刻、采样起止）用，不参与主视觉。
+        const formatClockSeconds = (timestamp) => {
+          const date = new Date(timestamp)
+          if (!Number.isFinite(date.getTime())) return ''
+          const pad = (value) => String(value).padStart(2, '0')
+          return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
         }
         const formatBytes = (bytes) => {
           const mb = Number(bytes) / (1024 * 1024)
           return (Math.round(mb * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MB'
+        }
+        // 概览内存卡专用：≥1024 MB 改用 GB，避免 1,536 MB 这类长数字；其余体积口径不动。
+        const formatMemorySize = (bytes) => {
+          const value = Number(bytes)
+          if (!Number.isFinite(value) || value < 0) return '—'
+          if (value >= 1024 * 1024 * 1024) {
+            const gb = value / (1024 * 1024 * 1024)
+            return (Math.round(gb * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' GB'
+          }
+          return formatBytes(value)
+        }
+        const formatMemoryChange = (delta) => {
+          const value = Number(delta)
+          if (!Number.isFinite(value) || value === 0) return formatMemorySize(0)
+          return `${value > 0 ? '+' : '-'}${formatMemorySize(Math.abs(value))}`
+        }
+        // 只在分子分母都可信、分母为正时才算占比；至多一位小数、去尾零。
+        const formatSharePct = (numerator, denominator) => {
+          const value = shareNumber(numerator, denominator)
+          return value === null ? null : `${value}%`
         }
         const metric = (labelKey, value) => React.createElement('div', {
           key: labelKey,
@@ -7996,18 +8800,27 @@
               existing.cacheWriteTokens += model.totals.cacheWriteTokens || 0
               buckets.set(model.id, existing)
             }
+            const yesterdayKey = dateKey(recentUsageDay(1))
+            const yesterdayModels = new Map()
+            let firstDay = null
+            let hasYesterday = false
             const modelTodayTotals = new Map()
             const modelWeekTotals = new Map()
             const modelAllTotals = new Map()
             const weekDayKeys = new Set(Array.from({ length: 7 }, (_, offset) => dateKey(recentUsageDay(offset))))
             // 累计口径遍历宿主下发的全部日期键（可早于 7 天窗口）；周/今日按窗口命中累积。
             for (const [dayKey, source] of Object.entries(usage?.days || {})) {
+              if (dayKey > todayDayKey || !parseLocalDayKey(dayKey)) continue
+              if (usageProject === 'all' && source.totals && (!firstDay || dayKey < firstDay)) firstDay = dayKey
               const targets = [modelAllTotals]
+              if (dayKey === yesterdayKey) targets.push(yesterdayModels)
               if (weekDayKeys.has(dayKey)) targets.push(modelWeekTotals)
               if (dayKey === todayDayKey) targets.push(modelTodayTotals)
-              for (const project of source.projects) {
+              for (const project of source.projects || []) {
                 if (!selectedProjects.has(project.id)) continue
-                for (const model of project.models) {
+                if (!firstDay || dayKey < firstDay) firstDay = dayKey
+                if (dayKey === yesterdayKey && project.models?.length) hasYesterday = true
+                for (const model of project.models || []) {
                   for (const buckets of targets) accumulateModelTotals(buckets, model)
                 }
               }
@@ -8015,7 +8828,7 @@
             usageDataCacheRef.current = {
               usage, project: usageProject, locale: heatLocale, day: todayDayKey,
               heatLabels: new Map(),
-              rankings: new Map(),
+              rankings: new Map(), firstDay, yesterdayModels, hasYesterday,
               heatTotalsByDay,
               heatDays,
               heatMax,
@@ -8036,12 +8849,8 @@
           if (data.chart?.range !== usageRange) {
             const usageDays = []
             if (usageRange === 'all') {
-              // 累计：从宿主索引内最早日期键起逐日铺到今天（中间无用量的日子照常占位，与固定窗口同一视觉语言）。
-              // 索引无任何合法日期键时只画今天；脏数据里的未来日期按今天钳制，绝不画未来。
-              const earliest = Object.keys(usage?.days || {}).reduce((min, key) => {
-                const date = parseLocalDayKey(key)
-                return date && date < min ? date : min
-              }, usageToday)
+              // 只用所选项目最早的真实日期。空图保留今天占位，不宣称有记录。
+              const earliest = data.firstDay ? parseLocalDayKey(data.firstDay) : usageToday
               for (const cursor = new Date(earliest); dateKey(cursor) <= todayDayKey; cursor.setDate(cursor.getDate() + 1)) {
                 usageDays.push({ key: dateKey(cursor), label: `${cursor.getMonth() + 1}/${cursor.getDate()}` })
               }
@@ -8092,23 +8901,37 @@
             modelAllTotals,
           } = data
           const scopedModelTotals = modelScope === 'today' ? modelTodayTotals : modelScope === 'all' ? modelAllTotals : modelWeekTotals
+          const rangeHint = id => {
+            if (id === 'all' && !data.firstDay) return translate('usage.noDates')
+            const start = id === 'all' ? data.firstDay : dateKey(recentUsageDay(Number(id) - 1))
+            const ordinal = key => Date.parse(key + 'T00:00:00Z') / 86400000
+            return translate('usage.dates', { start, end: todayDayKey, count: ordinal(todayDayKey) - ordinal(start) + 1 })
+          }
           const summaryItems = (totals) => [
-            ['usage.total', formatTokenValue(usageValue(totals, 'inputTokens') + usageValue(totals, 'outputTokens') + usageValue(totals, 'cacheTokens'))],
-            ...usageSegments.map(([metricName, label]) => [label, formatTokenValue(usageValue(totals, metricName))]),
+            ['usage.total', tokenValue(usageValue(totals, 'inputTokens') + usageValue(totals, 'outputTokens') + usageValue(totals, 'cacheTokens'))],
+            ...usageSegments.map(([metricName, label]) => [label, tokenValue(usageValue(totals, metricName))]),
             ['usage.steps', formatUsageValue(totals.steps, 'steps')],
             ['usage.hitRate', formatUsageValue(totals.cacheHitRate, 'cacheHitRate')],
           ]
           const usageCardStyle = { padding: '10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-primary)' }
-          const summaryBlock = (id, title, totals) => React.createElement('div', { 'data-testid': `usage-period-${id}`, style: usageCardStyle },
+          const summaryBlock = (id, title, totals) => React.createElement('div', { 'data-testid': `usage-period-${id}`, title: id === 'range' ? rangeHint(usageRange) : todayDayKey, style: usageCardStyle },
             React.createElement('div', { style: { fontSize: '12px', fontWeight: 700, marginBottom: '5px' } }, translate(title)),
             summaryItems(totals).map(([label, value], index) => React.createElement('div', { key: label, 'data-testid': `usage-summary-${id}-${index}`, style: { display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '4px 0', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsw-alias-border-l1)' } },
               React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate(label)),
-              React.createElement('span', { style: { fontWeight: 650 } }, value)))
+              React.createElement('span', { style: { fontWeight: 650, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'end' } }, value)))
           )
-          if (!data.rankings.has(modelScope)) {
-            data.rankings.set(modelScope, [...scopedModelTotals.values()].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a) || b.steps - a.steps || a.id.localeCompare(b.id)))
-          }
+          const rankModels = buckets => [...buckets.values()].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a) || b.steps - a.steps || a.id.localeCompare(b.id))
+          if (!data.rankings.has(modelScope)) data.rankings.set(modelScope, rankModels(scopedModelTotals))
           const sortedModels = data.rankings.get(modelScope)
+          const rankDetail = (id, rank) => {
+            if (modelScope !== 'today') return undefined
+            if (!data.yesterdayRanks) data.yesterdayRanks = new Map(rankModels(data.yesterdayModels).map((m, i) => [m.id, i + 1]))
+            const before = data.yesterdayRanks.get(id)
+            const today = translate('usage.rank.today', { rank })
+            if (!before) return today + ' · ' + translate(data.hasYesterday ? 'usage.rank.new' : 'usage.rank.missing')
+            const delta = before - rank
+            return [today, translate('usage.rank.yesterday', { rank: before }), translate(delta > 0 ? 'usage.rank.up' : delta < 0 ? 'usage.rank.down' : 'usage.rank.same', { count: Math.abs(delta) })].join(' · ')
+          }
           const visibleModels = modelsOpen ? sortedModels : sortedModels.slice(0, 3)
           const hiddenModelCount = Math.max(0, sortedModels.length - 3)
           const maxModelTokens = visibleModels.length ? Math.max(1, modelTotalTokens(visibleModels[0])) : 1
@@ -8143,8 +8966,8 @@
                       setUsageFailureDismissed(usageFailureFingerprint)
                       try { localStorage.setItem(USAGE_FAILURE_DISMISS_KEY, usageFailureFingerprint) } catch (_) {}
                     },
-                  }, '×')),
-                React.createElement('button', { type: 'button', 'data-testid': 'usage-failure-details-toggle', 'aria-expanded': String(usageFailureDetails), style: Object.assign({}, toggle, { marginTop: '5px', padding: 0 }), onClick: () => setUsageFailureDetails((value) => !value) }, `${usageFailureDetails ? '▾' : '▸'} ${translate(usageFailureDetails ? 'usage.failures.hide' : 'usage.failures.show')}`),
+                  }, controlGlyph('close'))),
+                React.createElement('button', { type: 'button', 'data-testid': 'usage-failure-details-toggle', 'aria-expanded': String(usageFailureDetails), style: Object.assign({}, toggle, { marginTop: '5px', padding: 0 }), onClick: () => setUsageFailureDetails((value) => !value) }, controlGlyph('expand', usageFailureDetails), `${translate(usageFailureDetails ? 'usage.failures.hide' : 'usage.failures.show')}`),
                  usageFailureDetails
                   ? React.createElement('div', { 'data-testid': 'usage-failure-details', style: { display: 'grid', gap: '6px', marginTop: '8px' } },
                        usageFailures.map((failure, index) => {
@@ -8156,10 +8979,29 @@
                           React.createElement('div', { style: { marginTop: '2px', color: 'var(--dsh-svc-warning)' } }, translate(item.stale === true ? 'usage.failures.stale' : 'usage.failures.notStale')))
                        }))
                    : null)
+          const usageRefreshStale = usageStale && usage !== null
+            ? React.createElement('p', {
+                'data-testid': 'usage-stale',
+                role: 'status',
+                style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }),
+              }, translate('usage.refreshStale', { time: formatLocalDateTime(usage.updatedAt) || '—' }))
+            : null
           // ── 日用量热力日历（卡片最下方）──
           // 承载「索引内全部日期」的长期视图：主图只画近 7 天，这里回答「哪天在烧、有没有断档」。
           // 随项目筛选联动（usageTotalsFor 已按 usageProject 取值），与上方各块口径一致。
           // 单独成块（而非塞进 usageBlock 的数组）是为了把嵌套压平——塞进去时括号层级过深，极易错配。
+          // 热力格颜色：强度用背景色混入比例表达而不是父级/自身 opacity，描边不会被一起淡化。
+          const heatCellFill = (total, level) => {
+            if (!(total > 0)) return 'var(--dsw-alias-border-l1)'
+            const opacity = heatLevelOpacity(level)
+            return opacity >= 1 ? 'var(--dsh-svc-success)' : `color-mix(in srgb, var(--dsh-svc-success) ${Math.round(opacity * 100)}%, transparent)`
+          }
+          const heatCellOutline = (hovered) => {
+            if (hovered) return { outline: '1px solid var(--dsw-alias-label-primary)', outlineOffset: '1px' }
+            // 今天格不常驻描边：主题色在浅色主题下读作一圈黑框，只在悬停时给临时反馈。
+            return {}
+          }
+          const activeHeatId = chartTip.tip && chartTip.tip.testId === 'usage-heatmap-tooltip' ? chartTip.tip.id : null
           const heatCellStyle = (date) => {
             const key = dateKey(date)
             const entry = heatTotalsByDay.get(key) || { total: 0, steps: 0 }
@@ -8170,23 +9012,28 @@
               data.heatLabels.set(labelKey, translate('usage.heatmap.cell', { date: day, total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() }))
             }
             const label = data.heatLabels.get(labelKey)
+            const id = `heat-${key}`
+            const tip = chartTip.bind({
+              id,
+              testId: 'usage-heatmap-tooltip',
+              data: { kind: 'day', key, total: entry.total, steps: Number(entry.steps || 0) },
+              estimate: { width: 190, height: 86 },
+            })
             return {
               key,
               'data-testid': `usage-heatmap-cell-${key}`,
               'data-value': entry.total,
               'data-level': level,
               'aria-label': label,
-              onMouseEnter: (event) => setHoveredHeatDay({ id: key, label, x: event.clientX, y: event.clientY }),
-              onMouseMove: (event) => setHoveredHeatDay((current) => current && current.id === key ? (current.x === event.clientX && current.y === event.clientY ? current : Object.assign({}, current, { x: event.clientX, y: event.clientY })) : current),
-              onMouseLeave: () => setHoveredHeatDay(null),
+              ...tip,
               style: {
                 width: `${HEAT_CELL}px`,
                 height: `${HEAT_CELL}px`,
                 borderRadius: '4px',
                 flex: 'none',
                 cursor: entry.total > 0 ? 'pointer' : 'default',
-                background: entry.total > 0 ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-border-l1)',
-                opacity: heatLevelOpacity(level),
+                background: heatCellFill(entry.total, level),
+                ...heatCellOutline(activeHeatId === id),
               },
             }
           }
@@ -8195,23 +9042,28 @@
             const entry = punchBySlot.get(`${weekday}-${hour}`) || { total: 0, steps: 0 }
             const level = punchLevel(entry.total)
             const label = translate('usage.heatmap.hourCell', { weekday: heatWeekdays[weekday], hour: String(hour).padStart(2, '0'), total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() })
+            const id = `punch-${weekday}-${hour}`
+            const tip = chartTip.bind({
+              id,
+              testId: 'usage-heatmap-tooltip',
+              data: { kind: 'hour', weekday, hour, total: entry.total, steps: Number(entry.steps || 0) },
+              estimate: { width: 190, height: 86 },
+            })
             return {
               key: `${weekday}-${hour}`,
               'data-testid': `usage-punch-cell-${weekday}-${hour}`,
               'data-value': entry.total,
               'data-level': level,
               'aria-label': label,
-              onMouseEnter: (event) => setHoveredHeatDay({ id: `punch-${weekday}-${hour}`, label, x: event.clientX, y: event.clientY }),
-              onMouseMove: (event) => setHoveredHeatDay((current) => current && current.id === `punch-${weekday}-${hour}` ? (current.x === event.clientX && current.y === event.clientY ? current : Object.assign({}, current, { x: event.clientX, y: event.clientY })) : current),
-              onMouseLeave: () => setHoveredHeatDay(null),
+              ...tip,
               style: {
                 width: `${PUNCH_CELL}px`,
                 height: `${PUNCH_CELL}px`,
                 borderRadius: '3px',
                 flex: 'none',
                 cursor: entry.total > 0 ? 'pointer' : 'default',
-                background: entry.total > 0 ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-border-l1)',
-                opacity: heatLevelOpacity(level),
+                background: heatCellFill(entry.total, level),
+                ...heatCellOutline(activeHeatId === id),
               },
             }
           }
@@ -8258,7 +9110,23 @@
             React.createElement('span', null, translate('usage.heatmap.less')),
             [0, 1, 2, 3, 4].map((level) => React.createElement('span', { key: level, 'data-testid': `usage-heatmap-legend-${level}`, style: { width: '12px', height: '12px', borderRadius: '3px', background: level === 0 ? 'var(--dsw-alias-border-l1)' : 'var(--dsh-svc-success)', opacity: heatLevelOpacity(level) } })),
             React.createElement('span', null, translate('usage.heatmap.more'))),
-          hoveredHeatDay ? React.createElement('div', { 'data-testid': 'usage-heatmap-tooltip', style: { position: 'fixed', left: `${hoveredHeatDay.x + 12}px`, top: `${hoveredHeatDay.y + 12}px`, zIndex: 1000, pointerEvents: 'none', padding: '7px 9px', borderRadius: '6px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)', fontSize: '12px', fontWeight: 600, whiteSpace: 'pre-line', textAlign: 'left' } }, hoveredHeatDay.label) : null)
+          chartTip.tip && chartTip.tip.testId === 'usage-heatmap-tooltip'
+            ? React.createElement(ChartTooltip, { tip: chartTip.tip, testId: 'usage-heatmap-tooltip' }, (() => {
+                const tipData = chartTip.tip.data || {}
+                const tokenUnit = translate('usage.tooltip.unit.token')
+                const stepUnit = translate('usage.tooltip.unit.steps')
+                const header = tipData.kind === 'hour'
+                  ? translate('usage.heatmap.hourHeader', { weekday: heatWeekdays[tipData.weekday], hour: String(tipData.hour).padStart(2, '0') })
+                  : String(tipData.key || '')
+                const total = Number(tipData.total || 0)
+                const steps = Number(tipData.steps || 0)
+                return [
+                  chartTooltipHeader(header),
+                  chartTooltipRow(translate('usage.heatmap.tokens'), `${formatTokenValue(total)} ${tokenUnit}`, { color: 'var(--dsh-svc-success)', bold: true }),
+                  chartTooltipRow(translate('usage.heatmap.steps'), `${steps.toLocaleString()} ${stepUnit}`),
+                ]
+              })())
+            : null)
 
           const USAGE_PROJECT_COLLAPSED_LIMIT = 5
           const rawVisibleProjects = usage && Array.isArray(usage.projects)
@@ -8307,7 +9175,7 @@
             'data-compact': String(!rawTokens), title: formatHint, 'aria-label': `${formatTokenValue(10000)} · ${formatHint}`,
             onClick: () => {
               setRawTokens(!rawTokens)
-              setHoveredHeatDay(null)
+              chartTip.hide()
               try { localStorage.setItem(USAGE_FORMAT_KEY, rawTokens ? 'compact' : 'raw') } catch (_) {}
             },
           }, formatTokenValue(10000), React.createElement('span', { 'aria-hidden': true, style: { fontSize: '13px' } }, '⇄'))
@@ -8342,6 +9210,7 @@
                         }, usageProjectsExpanded ? translate('usage.projects.collapse') : `+${hiddenUsageProjectCount}`)
                       : null))
               : null,
+            usageRefreshStale,
             usageFailureWarning,
             usage && usage.indexedSessions > 0
               ? React.createElement('div', { 'data-testid': 'usage-statistics-region', style: { marginTop: '4px', background: 'transparent', padding: 0 } },
@@ -8355,11 +9224,11 @@
                         ['7', '14', '30', 'all'].map((rangeId) => React.createElement('button', {
                           key: rangeId,
                           type: 'button',
-                          'data-testid': `usage-range-${rangeId}`,
+                          'data-testid': `usage-range-${rangeId}`, title: rangeHint(rangeId),
                           style: Object.assign({}, compactTab, usageRange === rangeId ? inlineTabActive : { color: 'var(--dsw-alias-label-secondary)', borderBottom: '2px solid transparent' }),
                           'aria-pressed': usageRange === rangeId,
                           onClick: () => {
-                            setHoveredUsageSegment(null)
+                            chartTip.hide()
                             setUsageRange(rangeId)
                           },
                         }, translate(`usage.range.tab.${rangeId}`)))),
@@ -8380,15 +9249,19 @@
                               const value = usageValue(chartTotals[index], metricName)
                               const segmentHeight = chartValues[index] === 0 ? 0 : value / chartValues[index] * 100
                               const segmentId = `${day.key}-${metricName}`
-                              const active = hoveredUsageSegment && hoveredUsageSegment.id === segmentId
+                              const active = chartTip.tip && chartTip.tip.testId === 'usage-tooltip' && chartTip.tip.id === segmentId
+                              const segmentTip = chartTip.bind({
+                                id: segmentId,
+                                testId: 'usage-tooltip',
+                                data: { date: day.key, totals: chartTotals[index] },
+                                estimate: { width: 230, height: 230 },
+                              })
                               return React.createElement('div', {
                                 key: metricName,
                                 'data-testid': `usage-segment-${segmentId}`,
                                 'data-value': value,
-                                onMouseEnter: (event) => setHoveredUsageSegment({ id: segmentId, date: day.key, totals: chartTotals[index], x: event.clientX, y: event.clientY }),
-                                onMouseMove: (event) => setHoveredUsageSegment((current) => current && current.id === segmentId ? (current.x === event.clientX && current.y === event.clientY ? current : Object.assign({}, current, { x: event.clientX, y: event.clientY })) : current),
-                                onMouseLeave: () => setHoveredUsageSegment(null),
-                                style: { height: `${segmentHeight}%`, minHeight: value > 0 ? '2px' : 0, background: color, opacity: hoveredUsageSegment && !active ? 0.42 : 1, cursor: value > 0 ? 'pointer' : 'default', transition: 'opacity 120ms ease' },
+                                ...segmentTip,
+                                style: { height: `${segmentHeight}%`, minHeight: value > 0 ? '2px' : 0, background: color, opacity: chartTip.tip && chartTip.tip.testId === 'usage-tooltip' && !active ? 0.42 : 1, cursor: value > 0 ? 'pointer' : 'default', transition: 'opacity 120ms ease' },
                               })
                             }))))),
                       React.createElement('div', { 'data-testid': 'usage-x-axis', style: { position: 'absolute', left: 0, right: 0, bottom: '0', height: '20px', display: 'flex', gap: plotGap, alignItems: 'end' } },
@@ -8402,16 +9275,42 @@
                   // 提示框追加三行汇总：token 总量 / 成功模型步骤 / 缓存命中率。
                   // 命中率取宿主已按当日桶加权的 cacheHitRate（比率不可跨桶相加，见知识库同名条目）；
                   // 旧宿主缺该字段时按同一加权式 ΣcacheRead ÷ Σ(input+cacheRead+cacheWrite) 回算。
-                  hoveredUsageSegment ? React.createElement('div', { 'data-testid': 'usage-tooltip', style: { position: 'fixed', left: `${hoveredUsageSegment.x + 12}px`, top: `${hoveredUsageSegment.y + 12}px`, zIndex: 1000, pointerEvents: 'none', padding: '7px 9px', borderRadius: '6px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)', fontSize: '12px', fontWeight: 600, whiteSpace: 'pre-line', textAlign: 'left' } }, (() => {
-                    const totals = hoveredUsageSegment.totals || {}
-                    const totalValue = usageValue(totals, 'inputTokens') + usageValue(totals, 'outputTokens') + usageValue(totals, 'cacheTokens')
-                    const denominator = Number(totals.inputTokens || 0) + Number(totals.cacheReadTokens || 0) + Number(totals.cacheWriteTokens || 0)
-                    const hitRate = Number.isFinite(Number(totals.cacheHitRate))
-                      ? Number(totals.cacheHitRate)
-                      : (denominator === 0 ? 0 : Number(totals.cacheReadTokens || 0) / denominator)
-                    return `${translate('usage.tooltip.date', { date: hoveredUsageSegment.date })}\n${translate('usage.tooltip.input', { value: Number(totals.inputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.output', { value: Number(totals.outputTokens || 0).toLocaleString() })}\n${translate('usage.tooltip.cache', { value: Number((totals.cacheReadTokens || 0) + (totals.cacheWriteTokens || 0)).toLocaleString() })}\n${translate('usage.tooltip.total', { value: totalValue.toLocaleString('en-US') })}\n${translate('usage.tooltip.steps', { value: Number(totals.steps || 0).toLocaleString() })}\n${translate('usage.tooltip.hitRate', { value: (hitRate * 100).toFixed(1) + '%' })}`
-                  })()) : null,
-                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle, formatTokens: formatTokenValue }),
+                  chartTip.tip && chartTip.tip.testId === 'usage-tooltip'
+                    ? React.createElement(ChartTooltip, { tip: chartTip.tip, testId: 'usage-tooltip' }, (() => {
+                        const tipData = chartTip.tip.data || {}
+                        const totals = tipData.totals || {}
+                        const tokenUnit = translate('usage.tooltip.unit.token')
+                        const stepUnit = translate('usage.tooltip.unit.steps')
+                        const input = Number(totals.inputTokens || 0)
+                        const output = Number(totals.outputTokens || 0)
+                        const cacheRead = Number(totals.cacheReadTokens || 0)
+                        const cacheWrite = Number(totals.cacheWriteTokens || 0)
+                        const cacheTotal = cacheRead + cacheWrite
+                        const totalValue = usageValue(totals, 'inputTokens') + usageValue(totals, 'outputTokens') + usageValue(totals, 'cacheTokens')
+                        const denominator = input + cacheRead + cacheWrite
+                        const hitRate = Number.isFinite(Number(totals.cacheHitRate))
+                          ? Number(totals.cacheHitRate)
+                          : (denominator === 0 ? 0 : cacheRead / denominator)
+                        const steps = Number(totals.steps || 0)
+                        const rows = [
+                          chartTooltipHeader(translate('usage.tooltip.date', { date: tipData.date })),
+                          chartTooltipRow(translate('usage.tooltip.label.input'), `${input.toLocaleString()} ${tokenUnit}`, { color: '#79aaf7', ariaLabel: translate('usage.tooltip.input', { value: input.toLocaleString() }) }),
+                          chartTooltipRow(translate('usage.tooltip.label.output'), `${output.toLocaleString()} ${tokenUnit}`, { color: '#f1b35b', ariaLabel: translate('usage.tooltip.output', { value: output.toLocaleString() }) }),
+                          chartTooltipRow(translate('usage.tooltip.label.cache'), `${cacheTotal.toLocaleString()} ${tokenUnit}`, { color: '#48c7b0', ariaLabel: translate('usage.tooltip.cache', { value: cacheTotal.toLocaleString() }) }),
+                        ]
+                        if (cacheWrite > 0) {
+                          rows.push(
+                            chartTooltipRow(translate('usage.tooltip.label.cacheRead'), `${cacheRead.toLocaleString()} ${tokenUnit}`, { color: '#48c7b0', indent: true, ariaLabel: translate('usage.tooltip.cacheRead', { value: cacheRead.toLocaleString() }) }),
+                            chartTooltipRow(translate('usage.tooltip.label.cacheWrite'), `${cacheWrite.toLocaleString()} ${tokenUnit}`, { color: '#48c7b0', indent: true, ariaLabel: translate('usage.tooltip.cacheWrite', { value: cacheWrite.toLocaleString() }) }))
+                        }
+                        rows.push(
+                          chartTooltipRow(translate('usage.tooltip.label.total'), `${totalValue.toLocaleString('en-US')} ${tokenUnit}`, { bold: true, ariaLabel: translate('usage.tooltip.total', { value: totalValue.toLocaleString('en-US') }) }),
+                          chartTooltipRow(translate('usage.tooltip.label.steps'), `${steps.toLocaleString()} ${stepUnit}`, { ariaLabel: translate('usage.tooltip.steps', { value: steps.toLocaleString() }) }),
+                          chartTooltipRow(translate('usage.tooltip.label.hitRate'), `${(hitRate * 100).toFixed(1)}%`, { ariaLabel: translate('usage.tooltip.hitRate', { value: (hitRate * 100).toFixed(1) + '%' }) }))
+                        return rows
+                      })())
+                    : null,
+                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle, formatTokens: formatTokenValue, rawTokens }),
                   React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginTop: '10px' } },
                     summaryBlock('today', 'usage.today', todayTotals),
                     summaryBlock('range', `usage.range.${usageRange}`, rangeTotals)),
@@ -8426,6 +9325,7 @@
                           onClick: () => setModelScope(scopeId),
                         }, translate(`usage.modelScope.${scopeId}`))))),
                     visibleModels.map((model, index) => {
+                      const rankHint = rankDetail(model.id, index + 1)
                       const total = modelTotalTokens(model)
                       const fillWidth = `${Math.round(total / maxModelTokens * 10000) / 100}%`
                       const slash = model.id.indexOf('/')
@@ -8434,8 +9334,9 @@
                         React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', fontSize: '12px' } },
                           React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', minWidth: 0, overflowWrap: 'anywhere' } },
                             features.modelProviderIcons === false ? null : modelIconNode(providerKey, 13, { flexShrink: 0 }, `usage-model-icon-${model.id}`),
-                            model.id),
-                          React.createElement('span', { style: { fontWeight: 650, whiteSpace: 'nowrap', flexShrink: 0 } }, formatTokenValue(total))),
+                            React.createElement('span', { title: rankHint, className: rankHint ? 'dshsvc-number-hint' : undefined }, model.id)),
+                          React.createElement('span', { style: { fontWeight: 650, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'right' } }, tokenValue(total))),
+                        rankHint ? React.createElement('div', { className: 'dshsvc-rank-touch', style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } }, rankHint) : null,
                         React.createElement('div', { 'data-testid': `usage-model-bar-${model.id}`, 'data-value': total, 'aria-label': translate(`usage.modelBar.${modelScope}`, { model: model.id, total: formatTokenValue(total) }), style: { height: '8px', borderRadius: '4px', marginTop: '6px', overflow: 'hidden', background: 'var(--dsw-alias-border-l1)' } },
                           React.createElement('div', { style: { display: 'flex', height: '100%', width: fillWidth } },
                             usageSegments.map(([metricName, , color]) => {
@@ -8449,11 +9350,13 @@
                           output: formatTokenValue(model.outputTokens),
                         })))
                     }),
-                    hiddenModelCount > 0 ? React.createElement('button', { style: Object.assign({}, toggle, { borderTop: '1px solid var(--dsw-alias-border-l1)', marginTop: '2px' }), onClick: () => setModelsOpen((value) => !value) }, `${modelsOpen ? '▾' : '▸'} ${translate(modelsOpen ? 'usage.models.less' : 'usage.models.more', { count: hiddenModelCount })}`) : null),
+                    hiddenModelCount > 0 ? React.createElement('button', { style: Object.assign({}, toggle, { borderTop: '1px solid var(--dsw-alias-border-l1)', marginTop: '2px' }), 'aria-expanded': String(modelsOpen), onClick: () => setModelsOpen((value) => !value) }, controlGlyph('expand', modelsOpen), `${translate(modelsOpen ? 'usage.models.less' : 'usage.models.more', { count: hiddenModelCount })}`) : null),
                     // 热力日历是统计区（usage-statistics-region）的**同级子块**，与图表/汇总卡/模型列表同一容器、
                     // 同一内缩；此前误挂在 usage-card 上（跳过 region），导致它比上方各块宽 13px/侧而显得脱节。
                     heatmapBlock)
-              : React.createElement('p', { style: hint }, usageError || translate('usage.empty')),
+              : usage === null && usageError === null
+                ? React.createElement('p', { style: hint }, translate('version.loading'))
+                : React.createElement('p', { style: hint }, usageError || translate('usage.empty')),
             ...(usage && usage.indexedSessions > 0 ? [] : [React.createElement('div', { key: 'usage-refresh-fallback', style: row }, React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh')))]))
         }
 
@@ -8550,7 +9453,7 @@
                     onClick: () => setPermissionOpen((value) => !value),
                     className: svcButtonClass('ghost', 'sm'),
                     ...(permissionAbnormal > 0 ? { style: { color: 'var(--dsw-alias-state-warn-primary)' } } : {}),
-                  }, `${permissionOpen ? '▾' : '▸'} ${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
+                  }, controlGlyph('expand', permissionOpen), `${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
                 permissionOpen
                   ? React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
                 React.createElement('p', { style: hint }, translate('permissions.description')),
@@ -8632,19 +9535,12 @@
           const latestBackupId = latestBackupEntry ? latestBackupEntry.item.id : (backupItems[0]?.id || null)
           const latestBackupTs = latestBackupEntry ? latestBackupEntry.ts : 0
           const backupAgeMs = latestBackupTs > 0 ? Math.max(0, Date.now() - latestBackupTs) : null
-          const backupAgeDays = backupAgeMs !== null ? Math.floor(backupAgeMs / 86400000) : null
           const weekMs = 7 * 86400000
-          const backupFreshness = backupCount === 0
-            ? { label: translate('overview.backup.freshEmpty'), color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
-            : backupAgeMs === null
-              ? { label: '—', color: 'var(--dsh-svc-text-muted)', pct: 0, tone: 'neutral' }
-              : backupAgeMs >= weekMs
-                ? { label: translate('overview.backup.freshStale'), color: 'var(--dsh-svc-warning)', pct: 100, tone: 'warning' }
-                : backupAgeMs >= 5 * 86400000
-                  ? { label: translate('overview.backup.freshSoon'), color: '#f3a83b', pct: Math.max(12, Math.round((1 - backupAgeMs / weekMs) * 100)), tone: 'warning' }
-                  : { label: translate('overview.backup.freshOk'), color: 'var(--dsh-svc-success)', pct: Math.max(15, Math.min(100, Math.round((1 - backupAgeMs / weekMs) * 100))), tone: 'success' }
-          const backupLatestAgeLabel = backupAgeDays === null ? '—' : backupAgeDays === 0 ? translate('overview.backup.today') : translate('overview.backup.daysAgo', { days: backupAgeDays })
-          const backupLatestTimeLabel = latestBackupTs > 0 ? `${formatShortDate(latestBackupTs)} ${formatClockTime(latestBackupTs)}` : translate('backup.visual.emptyHint')
+          // 摘要只保留「距 7 天」的状态文字；临近与超期才提色，正常态不抢视线。
+          const backupWarning = backupAgeMs !== null && backupAgeMs >= 5 * 86400000
+          const freshnessLabel = backupAgeMs === null ? null : translate(backupAgeMs >= weekMs
+            ? 'overview.backup.freshStale' : backupWarning ? 'overview.backup.freshSoon' : 'overview.backup.freshOk')
+          const backupLatestTimeLabel = latestBackupTs > 0 ? formatSessionTime(latestBackupTs, translate) : '—'
           const avgBackupBytes = backupCount > 0 ? Math.round(backupTotalBytes / backupCount) : 0
 
           // 版本分布统计（只统计带 dshVersion 的快照，不伪造未知版本）
@@ -8656,14 +9552,11 @@
           }
           const versionGroups = Array.from(versionCountMap.entries()).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))
 
-          // 行内体积微条最大值基准
-          const sizedItems = backupItems.filter((item) => item && Number.isFinite(Number(item.sizeBytes)) && Number(item.sizeBytes) > 0)
-          const maxRowBytes = sizedItems.reduce((max, item) => Math.max(max, Number(item.sizeBytes) || 0), 1)
-
-          const backupKpiCard = { padding: '10px 12px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px' }
-          const backupKpiLabel = { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 }
-          const backupKpiValue = { fontSize: '17px', fontWeight: 700, lineHeight: 1.25, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }
-          const backupKpiSub = { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
+          // 三张摘要共用一块无边框底板，不再每张各套一层卡片。
+          const backupKpiCard = { minWidth: 0, display: 'grid', alignContent: 'start', gap: '4px', overflowWrap: 'anywhere' }
+          const backupKpiLabel = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 500 }
+          const backupKpiValue = { fontSize: '18px', fontWeight: 650, lineHeight: 1.3, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }
+          const backupKpiSub = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.45, fontVariantNumeric: 'tabular-nums' }
 
           const previewStyle = { ...hint, padding: '12px 14px', margin: '8px 0 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', overflowWrap: 'anywhere' }
           const ESTIMATE_COLORS = { sessions: '#4f8cff', config: '#2fbf71', profiles: '#f3a83b', meta: '#9b7bff' }
@@ -8698,7 +9591,7 @@
                 : null,
               React.createElement('div', { style: { display: 'grid', gap: '5px' } },
                 sectionEntries.map(({ key, section, bytes, color }) => {
-                  const sharePct = breakdownTotal > 0 ? Math.round((bytes / breakdownTotal) * 100) : 0
+                  const sharePct = shareNumber(bytes, breakdownTotal)
                   return React.createElement('div', { key, style: { display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: '12px' } },
                     React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--dsw-alias-label-primary)' } },
                       React.createElement('span', { 'aria-hidden': 'true', style: { width: '8px', height: '8px', ...fullRound('50%'), background: color, flexShrink: 0 } }),
@@ -8771,61 +9664,8 @@
                 : row('preserved', 'backup.diff.preserved', diff.profiles?.preservedProfilesCount, diff.profiles?.preservedProfiles))
           }
           const backupBlock = React.createElement('div', { key: 'backup-section', className: 'dshsvc-backup-page' },
-            React.createElement('div', { style: sectionTitle }, translate('backup.title')),
-            React.createElement('div', { style: { marginTop: '6px' } },
-              // ── 图形化备份概览区：3 KPI 卡片（宽屏 3 列，窄屏前两卡并排 + 版本卡通栏，无空位）──
-              React.createElement('div', { 'data-testid': 'backup-overview-panel', style: { display: 'grid', gap: '10px', marginBottom: '12px' } },
-                React.createElement('div', { 'data-testid': 'backup-kpi-grid', className: 'dshsvc-backup-kpis' },
-                  // 卡 1：备份存储总量
-                  React.createElement('div', { 'data-testid': 'backup-kpi-storage', style: backupKpiCard },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
-                      React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.storageTitle')),
-                      backupCount > 0
-                        ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate(backupCount === 1 ? 'backup.countOne' : 'backup.countMany', { count: backupCount }))
-                        : React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, '0')),
-                    React.createElement('div', { style: backupKpiValue }, formatSize(backupTotalBytes)),
-                    React.createElement('div', { style: backupKpiSub },
-                      React.createElement('span', null, translate('backup.total', { size: formatSize(backupTotalBytes) })),
-                      backupCount > 0 ? React.createElement('span', null, ` · ${translate('backup.visual.avgSize', { size: formatSize(avgBackupBytes) })}`) : null)),
-                  // 卡 2：最近备份与 7 天新鲜度
-                  React.createElement('div', { 'data-testid': 'backup-kpi-freshness', style: backupKpiCard },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
-                      React.createElement('span', { style: backupKpiLabel }, translate('overview.backup.latest')),
-                      React.createElement('span', { style: Object.assign({}, svcBadgeStyle(backupFreshness.tone), { fontSize: '10.5px', padding: '1px 6px' }) }, backupFreshness.label)),
-                    React.createElement('div', { style: backupKpiValue }, backupLatestAgeLabel),
-                    React.createElement('div', { style: { display: 'grid', gap: '4px' } },
-                      React.createElement('div', { 'aria-hidden': 'true', style: { height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                        React.createElement('div', { style: { height: '100%', width: backupFreshness.pct + '%', background: backupFreshness.color, ...fullRound('999px'), transition: 'width 200ms ease' } })),
-                      React.createElement('div', { style: backupKpiSub }, backupLatestTimeLabel))),
-                  // 卡 3：DSH 版本覆盖分布
-                  React.createElement('div', { 'data-testid': 'backup-kpi-versions', style: backupKpiCard },
-                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' } },
-                      React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.versionsTitle')),
-                      versionGroups.length > 0
-                        ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '10.5px', padding: '1px 6px' }) }, translate('backup.visual.versionKinds', { count: versionGroups.length }))
-                        : null),
-                    versionGroups.length > 0
-                      ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' } },
-                          versionGroups.slice(0, 3).map(([ver, cnt]) => React.createElement('span', {
-                            key: ver,
-                            style: { display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 6px', borderRadius: '5px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', fontFamily: 'monospace', fontSize: '10.5px', color: 'var(--dsw-alias-label-primary)' },
-                          }, ver, React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, `×${cnt}`))),
-                          versionGroups.length > 3
-                            ? React.createElement('span', { style: backupKpiSub }, translate('backup.visual.versionMore', { count: versionGroups.length - 3 }))
-                            : null)
-                      : React.createElement('div', { style: backupKpiSub }, translate(backupCount > 0 ? 'backup.visual.versionUnrecorded' : 'backup.visual.emptyHint'))))),
-              // 现代化操作工具条：说明、空间预估入口与创建/导入主按钮整合
-              React.createElement('div', { className: 'dshsvc-backup-toolbar' },
-                React.createElement('div', { className: 'dshsvc-backup-toolbar-info' },
-                  React.createElement('p', { style: Object.assign({}, hint, { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }) }, translate('backup.description')),
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-                    React.createElement('button', {
-                      type: 'button',
-                      'data-testid': 'backup-estimate',
-                      className: svcButtonClass('neutral', 'sm'),
-                      disabled: backupBusy || backupImportBusy || estimate === 'loading',
-                      onClick: estimateBackup,
-                    }, translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action')))),
+            React.createElement('div', { className: 'dshsvc-backup-toolbar' },
+              React.createElement('div', { style: { ...sectionTitle, margin: 0 } }, translate('backup.title')),
                 React.createElement('div', { 'data-testid': 'backup-toolbar-actions', className: 'dshsvc-backup-toolbar-actions' },
                   React.createElement('button', {
                     type: 'button',
@@ -8850,6 +9690,38 @@
                       React.createElement('line', { x1: '12', y1: '3', x2: '12', y2: '15' })),
                     translate(backupImportBusy ? 'backup.importing' : 'backup.import'),
                     React.createElement('input', { type: 'file', accept: '.tar.gz,application/gzip', disabled: backupImportBusy, onChange: importBackup, style: { display: 'none' } })))),
+            React.createElement('div', null,
+              // 摘要：三列文字，不套卡片、不放徽标和进度条；信息只说一次。
+              React.createElement('div', { 'data-testid': 'backup-overview-panel', style: { marginBottom: '12px' } },
+                React.createElement('div', { 'data-testid': 'backup-kpi-grid', className: 'dshsvc-backup-kpis' },
+                  React.createElement('div', { 'data-testid': 'backup-kpi-storage', style: backupKpiCard },
+                    React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.storageTitle')),
+                    React.createElement('div', { style: backupKpiValue }, formatSize(backupTotalBytes)),
+                    React.createElement('div', { style: backupKpiSub },
+                      translate(backupCount === 1 ? 'backup.countOne' : 'backup.countMany', { count: backupCount }),
+                      backupCount > 1 ? ` · ${translate('backup.visual.avgSize', { size: formatSize(avgBackupBytes) })}` : null)),
+                  React.createElement('div', { 'data-testid': 'backup-kpi-freshness', style: backupKpiCard },
+                    React.createElement('span', { style: backupKpiLabel }, translate('overview.backup.latest')),
+                    React.createElement('div', { style: backupKpiValue }, backupLatestTimeLabel),
+                    React.createElement('div', { style: backupWarning ? { ...backupKpiSub, color: 'var(--dsh-svc-warning)', fontWeight: 600 } : backupKpiSub },
+                      freshnessLabel || (backupCount > 0 ? '—' : translate('backup.visual.emptyHint')))),
+                  React.createElement('div', { 'data-testid': 'backup-kpi-versions', style: backupKpiCard },
+                    React.createElement('span', { style: backupKpiLabel }, translate('backup.visual.versionsTitle')),
+                    React.createElement('div', { style: backupKpiValue }, versionGroups.length > 0 ? translate('backup.visual.versionKinds', { count: versionGroups.length }) : '—'),
+                    React.createElement('div', { style: backupKpiSub },
+                      versionGroups.length > 0
+                        ? versionGroups.slice(0, 3).map(([ver, cnt]) => (cnt > 1 ? `${ver}×${cnt}` : ver)).join(' · ') + (versionGroups.length > 3 ? ` · ${translate('backup.visual.versionMore', { count: versionGroups.length - 3 })}` : '')
+                        : (backupCount > 0 ? translate('backup.visual.versionUnrecorded') : null))))),
+              // 范围说明与「清单与空间预估」降为次级文字行；主操作已在标题行。
+              React.createElement('div', { className: 'dshsvc-backup-toolbar-info' },
+                React.createElement('p', { style: Object.assign({}, hint, { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }) }, translate('backup.description')),
+                React.createElement('button', {
+                  type: 'button',
+                  'data-testid': 'backup-estimate',
+                  className: svcButtonClass('ghost', 'sm'),
+                  disabled: backupBusy || backupImportBusy || estimate === 'loading',
+                  onClick: estimateBackup,
+                }, translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action'))),
               renderEstimate(),
               backupBusy && backupProgress?.active === true
                 ? React.createElement('div', { 'data-testid': 'backup-progress', style: { marginBottom: '12px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', display: 'grid', gap: '8px' } },
@@ -8881,47 +9753,40 @@
                   ? React.createElement('button', { className: svcButtonClass('ghost', 'sm'), style: { marginTop: '8px' }, onClick: () => setBackupDetails((value) => !value) }, translate(backupDetails ? 'backup.hideRecords' : 'backup.showRecords'))
                   : null,
               backups.items.length > 0 && (backups.items.length <= 10 || backupDetails)
-                ? React.createElement('div', { 'data-testid': 'backup-list', style: { marginTop: '8px', display: 'grid', gap: '8px' } },
-                    backups.items.map((item) => {
+                ? React.createElement('div', { 'data-testid': 'backup-list', style: { marginTop: '4px', display: 'grid', borderRadius: '10px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                    backups.items.map((item, index) => {
                       const isLatestRow = item.id === latestBackupId
                       const itemBytes = Math.max(0, Number(item.sizeBytes) || 0)
-                      const rowBarPct = maxRowBytes > 0 && itemBytes > 0 ? Math.max(4, Math.min(100, Math.round((itemBytes / maxRowBytes) * 100))) : 0
-                      const sharePct = backupTotalBytes > 0 && itemBytes > 0 ? Math.round((itemBytes / backupTotalBytes) * 100) : null
+                      const sharePct = shareNumber(itemBytes, backupTotalBytes)
                       return React.createElement('div', {
                         key: item.id,
                         'data-testid': `backup-row-${item.id}`,
+                        // 记录是同一张表里的行：用分隔线而不是每条各套一张卡片。
                         style: {
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: 'var(--dsh-svc-raised-bg)',
-                          border: '1px solid var(--dsw-alias-border-l1)',
-                          borderLeft: isLatestRow ? '3px solid #4f8cff' : '1px solid var(--dsw-alias-border-l1)',
+                          padding: '12px 14px',
+                          borderTop: index > 0 ? '1px solid var(--dsw-alias-border-l1)' : 0,
                           color: 'var(--dsw-alias-label-primary)',
                         },
                       },
                       React.createElement('div', { className: 'dshsvc-backup-row-main' },
                         React.createElement('div', { className: 'dshsvc-backup-row-info' },
-                          React.createElement('div', { style: { width: '32px', height: '32px', borderRadius: '7px', background: isLatestRow ? 'rgba(79, 140, 255, 0.12)' : 'var(--dsw-alias-bg-layer-2)', border: isLatestRow ? '1px solid rgba(79, 140, 255, 0.28)' : '1px solid var(--dsw-alias-border-l1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: isLatestRow ? '#4f8cff' : 'var(--dsw-alias-label-secondary)' } },
+                          React.createElement('div', { 'aria-hidden': true, style: { display: 'flex', alignItems: 'center', flexShrink: 0, color: 'var(--dsw-alias-label-tertiary)' } },
                             React.createElement('svg', { width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' },
                               React.createElement('polyline', { points: '21 8 21 21 3 21 3 8' }),
                               React.createElement('rect', { x: '1', y: '3', width: '22', height: '5' }),
                               React.createElement('line', { x1: '10', y1: '12', x2: '14', y2: '12' }))),
                           React.createElement('div', { style: { minWidth: 0, flex: '1 1 auto' } },
                             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-                              React.createElement('span', { style: { fontFamily: 'monospace', fontSize: '12.5px', fontWeight: 600, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
-                              isLatestRow ? React.createElement('span', { 'data-testid': `backup-row-latest-${item.id}`, style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '10px', padding: '0 5px' }) }, translate('backup.visual.latestBadge')) : null),
-                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '3px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } },
-                              React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `${formatSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleString()}`),
+                              React.createElement('span', { style: { fontFamily: 'ui-monospace, monospace', fontSize: '12.5px', fontWeight: 500, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
+                              isLatestRow ? React.createElement('span', { 'data-testid': `backup-row-latest-${item.id}`, style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } }, translate('backup.visual.latestBadge')) : null),
+                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '3px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
+                              React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, formatSize(item.sizeBytes), ' · ', formatSessionTime(item.createdAt, translate)),
                               sharePct !== null && backupCount > 1 ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `· ${translate('backup.visual.shareOfTotal', { pct: sharePct })}`) : null,
-                              item.dshVersion ? React.createElement('span', { 'data-testid': `backup-row-version-${item.id}`, style: { display: 'inline-flex', alignItems: 'center', padding: '0 6px', borderRadius: '4px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l1)', color: 'var(--dsw-alias-label-secondary)', fontSize: '10.5px' } }, translate('backup.row.version', { version: item.dshVersion })) : null),
-                            rowBarPct > 0
-                              ? React.createElement('div', { 'data-testid': `backup-row-size-bar-${item.id}`, 'aria-hidden': 'true', style: { marginTop: '5px', maxWidth: '180px', height: '3px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                                  React.createElement('div', { style: { height: '100%', width: rowBarPct + '%', background: isLatestRow ? '#4f8cff' : 'rgba(79, 140, 255, 0.5)', ...fullRound('999px') } }))
-                              : null)),
+                              item.dshVersion ? React.createElement('span', { 'data-testid': `backup-row-version-${item.id}`, title: backupVersionHint(item.dshVersion), className: 'dshsvc-number-hint', style: { maxWidth: '100%', overflowWrap: 'anywhere', display: 'inline-flex', alignItems: 'center', color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' } }, 'DSH ', item.dshVersion) : null))),
                         React.createElement('div', { className: 'dshsvc-backup-row-actions' },
                           backupDeleteId === item.id || backupRestoreId === item.id
                             ? null
-                            : React.createElement('button', { className: svcButtonClass('row'), disabled: backupExportBusy || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportBusy ? 'backup.exporting' : 'backup.export')),
+                            : React.createElement('button', { className: svcButtonClass('row'), 'data-testid': `backup-export-${item.id}`, disabled: backupExportId !== null || backupBusy, onClick: () => exportBackup(item.id) }, translate(backupExportId === item.id ? 'backup.exporting' : 'backup.export')),
                           backupDeleteId === item.id || backupRestoreId === item.id
                             ? null
                             : React.createElement('button', { className: svcButtonClass('row'), disabled: backupBusy, onClick: () => prepareBackupRestore(item.id) }, translate(backupBusy && backupRestoreId === item.id ? 'backup.inspecting' : 'backup.restore')),
@@ -9082,7 +9947,7 @@
 
           // ── 进程与运行环境（图形指标仪表盘）──
           // 静态环境信息（平台、Node 版本）收成顶部紧凑标签行；动态运行数据以 2×2 图形卡呈现：
-          // 内存 RSS（30s 轮询趋势折线） / 会话态势（活跃占持久化比例条） / 实时负载（代理+任务分段条） / 运行时间（24h 稳定刻度条）。
+          // 内存 RSS（30s 轮询趋势折线 + 采样定位） / 会话态势 / 实时负载 / 运行时间（分段文本）。
           const renderRuntimeCards = () => {
             const chartColor = '#329e88'
             const jobColor = '#f3a83b'
@@ -9090,49 +9955,119 @@
             const rssValid = Number.isFinite(rssNum) && rssNum >= 0
             const rssPoints = overviewRssHistory.slice()
             const rssHasTrend = rssPoints.length >= 2
+            const rssFirst = rssPoints[0] || null
+            const rssLast = rssPoints[rssPoints.length - 1] || null
             let rssDeltaBadge = null
             if (rssHasTrend) {
-              const delta = rssPoints[rssPoints.length - 1].bytes - rssPoints[0].bytes
-              if (Math.abs(delta) < 512 * 1024) {
-                rssDeltaBadge = React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('overview.rss.stable'))
-              } else {
-                const sign = delta > 0 ? '+' : '-'
-                rssDeltaBadge = React.createElement('span', { style: svcBadgeStyle(delta > 0 ? 'warning' : 'success') }, `${sign}${formatBytes(Math.abs(delta))}`)
-              }
+              const delta = rssLast.bytes - rssFirst.bytes
+              const flat = Math.abs(delta) < 512 * 1024
+              const changeText = flat ? translate('overview.rss.stable') : formatMemoryChange(delta)
+              const windowTitle = translate('overview.rss.windowHint', {
+                first: `${formatShortDate(rssFirst.at)} ${formatClockSeconds(rssFirst.at)}`,
+                last: `${formatShortDate(rssLast.at)} ${formatClockSeconds(rssLast.at)}`,
+                change: changeText,
+              })
+              rssDeltaBadge = React.createElement('span', {
+                'data-testid': 'overview-rss-badge', className: 'dshsvc-number-hint', title: windowTitle,
+                style: Object.assign({}, svcBadgeStyle(flat ? 'neutral' : delta > 0 ? 'warning' : 'success'), { cursor: 'help' }),
+              }, changeText)
             }
+            const rssTip = rssChartTip.tip && rssChartTip.tip.testId === 'overview-rss-tooltip' ? rssChartTip.tip : null
+            const hoveredRssIndex = rssTip && rssTip.data ? rssPoints.findIndex((point) => point.at === rssTip.data.at) : -1
+            const hoveredRssPoint = hoveredRssIndex >= 0 ? rssPoints[hoveredRssIndex] : null
             const rssSparkline = (() => {
               const W = 180, H = 34, padX = 4, padY = 5
-              if (!rssHasTrend) {
-                return React.createElement('div', null,
-                  React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
-                    React.createElement('line', { x1: padX, y1: H / 2, x2: W - padX, y2: H / 2, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 1.2, strokeDasharray: '3 3' }),
-                    rssValid ? React.createElement('circle', { cx: W - padX - 2, cy: H / 2, r: 3.2, fill: chartColor }) : null),
-                  React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling')))
+              if (rssPoints.length === 0) {
+                return React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling'))
               }
               const values = rssPoints.map((entry) => entry.bytes)
-              const minBytes = Math.min(...values)
-              const maxBytes = Math.max(...values)
+              const minBytes = values.length > 0 ? Math.min(...values) : 0
+              const maxBytes = values.length > 0 ? Math.max(...values) : 0
               const spread = maxBytes - minBytes
-              const xAt = (index) => padX + (index / (rssPoints.length - 1)) * (W - padX * 2)
+              const xAt = (index) => rssPoints.length <= 1
+                ? W - padX - 2
+                : padX + (index / (rssPoints.length - 1)) * (W - padX * 2)
               const yAt = (bytes) => spread > 0 ? padY + ((maxBytes - bytes) / spread) * (H - padY * 2) : H / 2
-              const linePath = rssPoints.map((entry, index) => `${index === 0 ? 'M' : 'L'} ${xAt(index).toFixed(1)} ${yAt(entry.bytes).toFixed(1)}`).join(' ')
-              const areaPath = `${linePath} L ${xAt(rssPoints.length - 1).toFixed(1)} ${H - 2} L ${xAt(0).toFixed(1)} ${H - 2} Z`
-              const lastX = xAt(rssPoints.length - 1)
-              const lastY = yAt(values[values.length - 1])
-              return React.createElement('div', null,
-                React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px' } },
-                  React.createElement('path', { d: areaPath, fill: chartColor, fillOpacity: 0.11 }),
-                  React.createElement('path', { d: linePath, fill: 'none', stroke: chartColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-                  React.createElement('circle', { cx: lastX, cy: lastY, r: 3, fill: chartColor })),
-                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', ...statSubStyle } },
-                  React.createElement('span', null, `${formatBytes(minBytes)} – ${formatBytes(maxBytes)}`),
-                  React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length }))))
+              const xPct = (index) => (xAt(index) / W) * 100
+              const yPct = (bytes) => (yAt(bytes) / H) * 100
+              const linePath = rssHasTrend
+                ? rssPoints.map((entry, index) => `${index === 0 ? 'M' : 'L'} ${xAt(index).toFixed(1)} ${yAt(entry.bytes).toFixed(1)}`).join(' ')
+                : ''
+              const areaPath = rssHasTrend
+                ? `${linePath} L ${xAt(rssPoints.length - 1).toFixed(1)} ${H - 2} L ${xAt(0).toFixed(1)} ${H - 2} Z`
+                : ''
+              const markers = []
+              if (rssLast !== null && hoveredRssIndex !== rssPoints.length - 1) {
+                markers.push(React.createElement('span', {
+                  key: 'rss-last', 'aria-hidden': 'true',
+                  style: { position: 'absolute', left: xPct(rssPoints.length - 1) + '%', top: yPct(rssLast.bytes) + '%', width: '6px', height: '6px', transform: 'translate(-50%, -50%)', ...fullRound('50%'), background: chartColor, boxShadow: '0 0 0 2px var(--dsh-svc-raised-bg)' },
+                }))
+              }
+              if (hoveredRssPoint !== null) {
+                markers.push(
+                  React.createElement('span', {
+                    key: 'rss-hover-line', 'aria-hidden': 'true',
+                    style: { position: 'absolute', left: xPct(hoveredRssIndex) + '%', top: 0, bottom: 0, width: '1px', transform: 'translateX(-50%)', background: chartColor, opacity: 0.55, pointerEvents: 'none' },
+                  }),
+                  React.createElement('span', {
+                    key: 'rss-hover-dot', 'aria-hidden': 'true',
+                    style: { position: 'absolute', left: xPct(hoveredRssIndex) + '%', top: yPct(hoveredRssPoint.bytes) + '%', width: '8px', height: '8px', transform: 'translate(-50%, -50%)', ...fullRound('50%'), background: chartColor, boxShadow: '0 0 0 2px var(--dsh-svc-raised-bg)', pointerEvents: 'none' },
+                  }))
+              }
+              // 每个采样点一块透明命中带（边界取相邻点中点）：按最近采样点显示，鼠标/触屏
+              // 都走共享的 chartTip.bind（含拖动阈值、外点/Esc/滚动关闭）。
+              const hitBands = rssPoints.map((point, index) => {
+                const x = xPct(index)
+                const prevX = index === 0 ? null : xPct(index - 1)
+                const nextX = index === rssPoints.length - 1 ? null : xPct(index + 1)
+                const left = prevX === null ? 0 : (prevX + x) / 2
+                const right = nextX === null ? 100 : (x + nextX) / 2
+                return React.createElement('div', {
+                  key: `rss-hit-${index}`,
+                  'data-testid': `overview-rss-hit-${index}`,
+                  ...rssChartTip.bind({
+                    id: `rss-${index}`,
+                    testId: 'overview-rss-tooltip',
+                    data: { at: point.at, bytes: point.bytes, prevBytes: index > 0 ? rssPoints[index - 1].bytes : null },
+                    estimate: { width: 210, height: 96 },
+                  }),
+                  style: { position: 'absolute', top: 0, bottom: 0, left: `${left}%`, width: `${Math.max(0, right - left)}%`, background: 'transparent', zIndex: 3 },
+                })
+              })
+              const chart = React.createElement('div', {
+                'data-testid': 'overview-rss-chart',
+                style: { position: 'relative', height: '34px', touchAction: 'pan-y' },
+              },
+                React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px', overflow: 'visible' } },
+                  rssHasTrend
+                    ? React.createElement(React.Fragment, null,
+                        React.createElement('path', { d: areaPath, fill: chartColor, fillOpacity: 0.11 }),
+                        React.createElement('path', { d: linePath, fill: 'none', stroke: chartColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }))
+                    : React.createElement('line', { x1: padX, y1: H / 2, x2: W - padX, y2: H / 2, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 1.2, strokeDasharray: '3 3', vectorEffect: 'non-scaling-stroke' })),
+                ...markers,
+                ...hitBands)
+              const footer = rssHasTrend
+                ? React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', ...statSubStyle } },
+                    React.createElement('span', null, `${formatMemorySize(minBytes)} – ${formatMemorySize(maxBytes)}`),
+                    React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length })))
+                : React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling'))
+              const tipContent = rssTip && rssTip.data
+                ? React.createElement(React.Fragment, null,
+                    chartTooltipHeader(`${formatShortDate(rssTip.data.at)} ${formatClockSeconds(rssTip.data.at)}`),
+                    chartTooltipRow(translate('overview.rss.tipRssLabel'), formatMemorySize(rssTip.data.bytes), { bold: true }),
+                    rssTip.data.prevBytes === null
+                      ? chartTooltipRow(translate('overview.rss.tooltipFirst'), '')
+                      : chartTooltipRow(translate('overview.rss.tipDeltaLabel'), formatMemoryChange(rssTip.data.bytes - rssTip.data.prevBytes)))
+                : null
+              const tip = React.createElement(ChartTooltip, { tip: rssTip, testId: 'overview-rss-tooltip' }, tipContent)
+              return React.createElement(React.Fragment, null, chart, footer, tip)
             })()
 
             const liveCount = Number.isFinite(Number(health.liveSessions)) ? Math.max(0, Number(health.liveSessions)) : 0
             const persistedText = persistedSessions === null ? '—' : String(persistedSessions)
             const persistedValid = persistedSessions !== null && persistedSessions > 0
             const sessionSharePct = persistedValid ? Math.min(100, Math.round((liveCount / Math.max(liveCount, persistedSessions)) * 100)) : 0
+            const sessionShareText = persistedValid ? (liveCount > 0 && sessionSharePct === 0 ? '<0.1' : String(sessionSharePct)) : '0'
             const sessionFillPct = persistedValid ? (liveCount > 0 ? Math.max(4, sessionSharePct) : 0) : (liveCount > 0 ? 100 : 0)
 
             const activeAgents = Number.isFinite(Number(health.activeAgents)) ? Math.max(0, Number(health.activeAgents)) : 0
@@ -9143,10 +10078,18 @@
 
             const uptimeSec = Number(health.uptimeSeconds)
             const uptimeValid = Number.isFinite(uptimeSec) && uptimeSec >= 0
-            const uptimeDays = uptimeValid ? Math.floor(uptimeSec / 86400) : 0
-            const uptimeFillPct = !uptimeValid ? 0 : uptimeDays >= 1 ? 100 : Math.min(100, uptimeSec > 0 ? Math.max(3, Math.round((uptimeSec / 86400) * 100)) : 0)
-            const startedAt = uptimeValid ? Date.now() - uptimeSec * 1000 : null
+            // 启动时刻以最近一次 health 响应的落地时刻为基准：重渲染不再读 Date.now()，
+            // 否则每次状态变化都会把启动时间往后推。
+            const startedAt = uptimeValid && healthSampleAt !== null ? healthSampleAt - uptimeSec * 1000 : null
             const startedText = startedAt !== null ? `${formatShortDate(startedAt)} ${formatClockTime(startedAt)}` : '—'
+            const startedFull = startedAt !== null ? `${formatShortDate(startedAt)} ${formatClockSeconds(startedAt)}` : ''
+            const uptimeHint = uptimeValid
+              ? translate('overview.uptime.hint', {
+                  hours: Math.floor(uptimeSec / 3600),
+                  minutes: Math.floor((uptimeSec % 3600) / 60),
+                  start: startedFull,
+                })
+              : undefined
 
             return React.createElement('div', { 'data-testid': 'health-display', style: Object.assign({}, displaySurface) },
               React.createElement('div', { 'data-testid': 'overview-env-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid var(--dsh-svc-border)' } },
@@ -9161,7 +10104,7 @@
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
                     React.createElement('span', { style: statLabelStyle }, translate('health.rss')),
                     rssDeltaBadge),
-                  React.createElement('div', { style: statValueStyle }, rssValid ? formatBytes(rssNum) : '—'),
+                  React.createElement('div', { style: statValueStyle }, rssValid ? formatMemorySize(rssNum) : '—'),
                   rssSparkline),
                 React.createElement('div', { 'data-testid': 'overview-card-sessions', style: overviewStatCard },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
@@ -9171,7 +10114,7 @@
                     React.createElement('span', { style: statSubStyle }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
                   React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                     React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: chartColor, ...fullRound('999px'), transition: 'width 200ms ease' } })),
-                  React.createElement('div', { style: statSubStyle }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionSharePct }) : translate('overview.sessions.liveOnly'))),
+                  React.createElement('div', { style: statSubStyle }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionShareText }) : translate('overview.sessions.liveOnly'))),
                 React.createElement('div', { 'data-testid': 'overview-card-load', style: overviewStatCard },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
                     React.createElement('span', { style: statLabelStyle }, translate('overview.load.title')),
@@ -9189,12 +10132,16 @@
                       `${translate('health.activeJobs')} ${activeJobs}`))),
                 React.createElement('div', { 'data-testid': 'overview-card-uptime', style: overviewStatCard },
                   React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
-                    React.createElement('span', { style: statLabelStyle }, translate('health.uptime')),
-                    uptimeDays >= 1 ? React.createElement('span', { style: svcBadgeStyle('success') }, translate('overview.uptime.days', { days: uptimeDays })) : null),
-                  React.createElement('div', { style: statValueStyle }, uptimeValid ? formatUptime(uptimeSec) : '—'),
-                  React.createElement('div', { 'data-testid': 'overview-uptime-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                    React.createElement('div', { style: { height: '100%', width: uptimeFillPct + '%', background: chartColor, ...fullRound('999px') } })),
-                  React.createElement('div', { style: statSubStyle }, translate('overview.uptime.since', { time: startedText })))))
+                    React.createElement('span', { style: statLabelStyle }, translate('health.uptime'))),
+                  React.createElement('div', {
+                    'data-testid': 'overview-uptime-value', className: 'dshsvc-number-hint', title: uptimeHint,
+                    style: Object.assign({}, statValueStyle, { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '2px 6px' }),
+                  }, uptimeValid
+                    ? formatUptimeParts(uptimeSec).map(([unit, value]) => React.createElement('span', { key: unit, style: { display: 'inline-flex', alignItems: 'baseline', gap: '2px' } },
+                        React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(value)),
+                        React.createElement('span', { style: { fontSize: '11px', fontWeight: 500, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1 } }, translate(`overview.uptime.unit.${unit}`))))
+                    : '—'),
+                  React.createElement('div', { 'data-testid': 'overview-uptime-since', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined, style: statSubStyle }, translate('overview.uptime.since', { time: startedText })))))
           }
 
           const containerInfoBlock = React.createElement('div', { key: 'container-info', 'data-testid': 'overview-widget-runtime', style: card },
@@ -9226,13 +10173,13 @@
                 : null,
               React.createElement('div', { style: { display: 'grid', gap: '7px' } },
                 React.createElement('div', null,
-                  React.createElement('button', { style: toggle, onClick: () => setModelErrorsOpen((value) => !value) }, `${modelErrorsOpen ? '▾' : '▸'} ${translate('usage.errors.toggle', { count: modelErrors.length })}`),
+                  React.createElement('button', { style: toggle, 'aria-expanded': String(modelErrorsOpen), onClick: () => setModelErrorsOpen((value) => !value) }, controlGlyph('expand', modelErrorsOpen), `${translate('usage.errors.toggle', { count: modelErrors.length })}`),
                   modelErrorsOpen ? React.createElement('div', { style: { padding: '0 2px 8px' } }, errorList('model', modelErrors)) : null),
                 React.createElement('div', null,
-                  React.createElement('button', { style: toggle, onClick: () => setToolErrorsOpen((value) => !value) }, `${toolErrorsOpen ? '▾' : '▸'} ${translate('usage.toolErrors.toggle', { count: toolErrors.length })}`),
+                  React.createElement('button', { style: toggle, 'aria-expanded': String(toolErrorsOpen), onClick: () => setToolErrorsOpen((value) => !value) }, controlGlyph('expand', toolErrorsOpen), `${translate('usage.toolErrors.toggle', { count: toolErrors.length })}`),
                   toolErrorsOpen ? React.createElement('div', { style: { padding: '0 2px 8px' } }, errorList('tool', toolErrors)) : null))))
           // 有更新时状态文本本身可点击：小三角 + 「有新版本：…」整体切换新版 release 内容的展开/收起。
-          const chevronIcon = (open) => React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block', transition: 'transform 150ms ease', transform: open ? 'rotate(90deg)' : 'none' } },
+          const chevronIcon = (open) => React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { flexShrink: 0, display: 'block', transition: 'transform 150ms ease', transform: open ? 'rotate(90deg)' : 'none' } },
             React.createElement('path', { d: 'M9 6l6 6-6 6' }))
           // 更新日志默认选中当前版；
           // 「有新版本」那条路不在这里，它是状态文本本身可点（见 versionRow）。
@@ -9246,7 +10193,7 @@
               title: translate(open ? 'update.notes.hide' : 'update.notes.button'),
               onClick: () => { toggleNotes(id, 'current') },
               className: 'dshsvc-version-changelog-btn',
-            }, chevronIcon(open), React.createElement('span', null, translate('update.notes.button')))
+            }, React.createElement('span', null, translate('update.notes.button')), chevronIcon(open))
           }
           // DSH Web 官方 favicon 的鲸鱼轮廓，随主题前景色显示。
           const versionIcon = (id) => {
@@ -9269,51 +10216,25 @@
                     : state.upToDate ? translate('update.current')
                       : translate('update.available', { version: state.latest })
             const isUpToDate = Boolean(state && !state.restartPending && state.status !== 'unpublished' && state.status !== 'unavailable' && state.upToDate)
-            const isWarn = Boolean(state && (state.restartPending || (state.status !== 'unpublished' && state.status !== 'unavailable' && !state.upToDate)))
-            const statusDotColor = isWarn ? 'var(--dsw-alias-state-warn-primary)' : isUpToDate ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-label-secondary)'
-            const statusTextColor = !state ? 'var(--dsw-alias-label-secondary)' : isWarn ? 'var(--dsw-alias-state-warn-primary)' : isUpToDate ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)'
-            // 状态文本在「有新版本」时可点击（小三角 + 文案整体）：读的是**新版**的 release 信息，
-            // 原「查看详情」弹层已由它取代——旧弹层放的当前/最新版本对比与 npmjs / npmmirror
-            // 链接整条移除，读者要的是新版改了什么，不是再来一串版本号。
+            const available = Boolean(state && !state.restartPending && state.status !== 'unpublished' && state.status !== 'unavailable' && !state.upToDate)
             const notesOpen = latestNotes !== undefined && notesState.kind === latestNotes && notesState.variant === 'latest' && notesState.phase !== 'idle'
-            const clickable = latestNotes !== undefined && latestNotesHostUnsupportedRef.current !== true && state && state.status !== 'unpublished' && state.status !== 'unavailable' && !state.upToDate
-            // 无边框轻量状态样式：非交互态用柔光圆点 + 纯文本，可点击态用无边框琥珀柔底按钮。
-            const statusIndicatorStyle = clickable
-              ? {
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '3px 9px',
-                  borderRadius: '6px',
-                  border: 0,
-                  font: 'inherit',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  lineHeight: '18px',
-                  color: 'var(--dsw-alias-state-warn-primary)',
-                  background: 'rgba(198,128,0,0.13)',
-                  cursor: 'pointer',
-                }
-              : {
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '2px 2px',
-                  border: 0,
-                  background: 'transparent',
-                  fontSize: '12px',
-                  fontWeight: 550,
-                  lineHeight: '18px',
-                  color: statusTextColor,
-                }
-            const statusDotHalo = isWarn ? '0 0 0 3px rgba(198,128,0,0.18)' : '0 0 0 3px rgba(16,185,129,0.18)'
+            const clickable = available && latestNotes !== undefined && latestNotesHostUnsupportedRef.current !== true
+            // 普通更新不是警告。仅待重启使用警示色，旧宿主无新版日志时不显示操作箭头。
+            const statusIndicatorStyle = {
+              display: 'inline-flex', alignItems: 'center', gap: '5px', maxWidth: '100%',
+              padding: '0 5px', minHeight: '28px', borderRadius: '6px', border: 0, background: 'transparent',
+              font: 'inherit', fontSize: '12px', fontWeight: clickable ? 550 : 450, lineHeight: '18px',
+              fontVariantNumeric: 'tabular-nums', textAlign: 'start',
+              color: state?.restartPending ? 'var(--dsw-alias-state-warn-primary)' : clickable ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-secondary)',
+              cursor: clickable ? 'pointer' : 'default',
+            }
+            const statusLabel = React.createElement('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, statusText)
             const rightSide = clickable
-              ? React.createElement('button', { type: 'button', className: 'dshsvc-version-status-pill', title: translate(notesOpen ? 'update.notes.hide' : 'update.notes.button'), style: statusIndicatorStyle, onClick: () => { toggleNotes(latestNotes, 'latest') } },
-                  chevronIcon(notesOpen),
-                  React.createElement('span', null, statusText))
+              ? React.createElement('button', { type: 'button', className: 'dshsvc-version-status-pill', 'aria-expanded': notesOpen, 'aria-label': translate(notesOpen ? 'update.notes.hide' : 'update.notes.viewLatest', { version: state.latest }), title: translate(notesOpen ? 'update.notes.hide' : 'update.notes.button'), style: statusIndicatorStyle, onClick: () => { toggleNotes(latestNotes, 'latest') } },
+                  statusLabel, chevronIcon(notesOpen))
               : React.createElement('div', { className: 'dshsvc-version-status-pill', style: statusIndicatorStyle },
-                  isUpToDate || isWarn ? React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: statusDotColor, boxShadow: statusDotHalo, flexShrink: 0 } }) : null,
-                  React.createElement('span', null, statusText))
+                  isUpToDate ? React.createElement('span', { 'aria-hidden': true, style: { display: 'inline-flex', color: 'var(--dsh-svc-success)' } }, refreshCheckGlyph()) : null,
+                  statusLabel)
             const versionBadgeStyle = {
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               fontSize: '12px',
@@ -9377,27 +10298,68 @@
             const testId = (suffix) => `version-${kind}-notes-${variant}${suffix}`
             const info = kind === 'plugin' ? pluginState : dshUpdate
             const initial = notesState.value?.version || (variant === 'latest' ? info?.latest : info?.current || (kind === 'plugin' ? pluginVersion : version))
+            // 身份基准：插件取磁盘实际安装版本（升级落地未重启时即新版本），DSH 取运行版本；
+            // 不能用可升级版本 latest 冒充当前版本。
+            const currentVersion = kind === 'plugin'
+              ? (installedVersion !== null && installedVersion !== undefined ? installedVersion : (runningPluginVersion || pluginVersion || null))
+              : (version || dshUpdate?.current || null)
             const list = releaseHistory[kind]
             const history = Array.isArray(list) ? list : []
-            const versions = history.map(entry => entry.version)
-            if (initial && !versions.includes(initial)) {
-              if (versions.length >= 8) versions.pop()
-              versions.push(initial)
-              versions.sort((a, b) => compareSemver(b, a) || 0)
-            }
+            // 已安装/运行版本与当前查看的版本都必须留在标签里，即使它不在最近 8 个 release 中；
+            // 其余位置按新到旧取，总数仍封顶 8。
+            const mustKeep = []
+            if (typeof initial === 'string' && initial !== '' && !mustKeep.includes(initial)) mustKeep.push(initial)
+            if (typeof currentVersion === 'string' && currentVersion !== '' && !mustKeep.includes(currentVersion)) mustKeep.push(currentVersion)
+            const restVersions = Array.from(new Set(history.map(entry => entry?.version).filter(v => typeof v === 'string' && v !== ''))).filter(v => !mustKeep.includes(v))
+            const versions = [...mustKeep, ...restVersions.slice(0, Math.max(0, 8 - mustKeep.length))]
+              .sort((a, b) => compareSemver(b, a) || 0)
             const selected = history.find(entry => entry.version === selectedRelease && entry.version !== initial)
             const meta = selected || notesState.value || history.find(entry => entry.version === initial) || null
             const phase = meta ? 'ready' : notesState.phase
+            const viewedVersion = selected?.version || initial
+            // 发布日期只认可解析的字段；缺失/坏值宁可不说，也不猜。
+            const publishedDate = (value) => {
+              if (typeof value !== 'string' || value.trim() === '') return null
+              const at = Date.parse(value)
+              if (!Number.isFinite(at)) return null
+              return new Date(at).toISOString().slice(0, 10)
+            }
+            const chipIdentity = (v) => {
+              if (currentVersion !== null && v === currentVersion) {
+                return translate(kind === 'plugin' ? 'update.notes.chip.currentPlugin' : 'update.notes.chip.currentDsh')
+              }
+              if (info?.latest && v === info.latest && info?.upToDate === false) return translate('update.notes.chip.available')
+              return translate('update.notes.chip.other')
+            }
+            const chipPublished = (v) => {
+              const entry = history.find(item => item.version === v)
+              const loaded = notesState.value && notesState.value.version === v ? notesState.value : null
+              return publishedDate(entry?.publishedAt) || publishedDate(loaded?.publishedAt)
+            }
+            const selectReleaseChip = (v) => {
+              if (history.some(entry => entry.version === v)) {
+                setSelectedRelease(v === initial ? null : v)
+                return
+              }
+              if (v === initial) { setSelectedRelease(null); return }
+              // 当前版本不在 release-history 中：它由当前版入口（variant=current）承载，
+              // 切到对应版本面读取，不用历史里不存在的条目冒充正文。
+              if (v === currentVersion) { void toggleNotes(kind, 'current'); return }
+            }
             const chips = versions.length > 0 ? React.createElement('div', {
               role: 'group', 'aria-label': translate('update.notes.versions'),
               style: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
             }, ...versions.slice(0, 8).map(v => React.createElement('button', {
-              key: v, type: 'button', className: 'dshsvc-release-chip',
+              key: v, type: 'button', className: 'dshsvc-release-chip', title: [chipIdentity(v), chipPublished(v) ? translate('update.notes.publishedAt', { date: chipPublished(v) }) : null].filter(Boolean).join('\n'),
               'data-testid': `version-${kind}-release-${v}`,
+              'data-current': v === currentVersion ? 'true' : undefined,
               'aria-label': translate('update.notes.version', { version: v }),
-              'aria-pressed': v === (selected?.version || initial),
-              onClick: () => setSelectedRelease(v === initial ? null : v),
-            }, v))) : null
+              'aria-pressed': v === viewedVersion,
+              onClick: () => selectReleaseChip(v),
+              style: { display: 'inline-flex', alignItems: 'center', gap: '5px' },
+            },
+              v === currentVersion ? React.createElement('span', { key: 'dot', 'aria-hidden': 'true', 'data-testid': `version-${kind}-release-${v}-current`, style: { width: '6px', height: '6px', flexShrink: 0, ...fullRound('50%'), background: 'currentColor' } }) : null,
+              React.createElement('span', { key: 'version' }, v)))) : null
             const historyStatus = typeof list === 'string'
               ? React.createElement('div', { role: 'status', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', minHeight: '28px' } },
                   translate(list === 'unsupported' ? 'update.notes.historyUnsupported' : list === 'loading' ? 'update.notes.historyLoading' : 'update.notes.historyFailed'),
@@ -9431,19 +10393,25 @@
               (variant === 'latest' || selected) && typeof meta.version === 'string' && meta.version !== ''
                 ? React.createElement('span', { key: 'version', style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, translate('update.notes.version', { version: meta.version }))
                 : null,
-              meta.publishedAt
-                ? React.createElement('span', { key: 'published' }, translate('update.notes.publishedAt', { date: String(meta.publishedAt).slice(0, 10) }))
-                : null,
+              (() => {
+                const date = meta === null ? null : publishedDate(meta.publishedAt)
+                return date ? React.createElement('span', { key: 'published' }, translate('update.notes.publishedAt', { date })) : null
+              })(),
               meta.prerelease === true ? React.createElement('span', { key: 'prerelease', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, translate('update.notes.prerelease')) : null,
-              meta.truncated === true ? React.createElement('span', { key: 'truncated' }, translate('update.notes.truncated', { chars: Number(meta.notesLimit) > 0 ? meta.notesLimit : 20000 })) : null,
             ].filter((node) => node !== null)
+            const metaTruncated = meta !== null && meta.truncated === true
+              ? React.createElement('div', { 'data-testid': testId('-truncated'), style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } },
+                  React.createElement('span', null, translate('update.notes.truncated', { chars: Number(meta.notesLimit) > 0 ? meta.notesLimit : 20000 })))
+              : null
             return React.createElement('div', { 'data-testid': `version-${kind}-notes`, 'data-dshsvc-notes-panel': '', ref: notesPanelRef, style: { marginTop: '4px', marginBottom: '6px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)', display: 'flex', flexDirection: 'column', gap: '8px' } },
               chips,
               historyStatus,
-              body,
+              // 标签下、正文前：版本/发布日期/预发布状态先交代清楚。
               metaLine.length > 0
-                ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, ...metaLine)
-                : null)
+                ? React.createElement('div', { 'data-testid': testId('-meta'), style: { display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, ...metaLine)
+                : null,
+              body,
+              metaTruncated)
           }
           // 版本卡只放版本与升级：运行环境信息在健康诊断检查项与重启确认提示中呈现（用户复核口径）。
           const versionBlock = React.createElement('div', { key: 'version-card', 'data-testid': 'version-card', style: card },
@@ -9525,30 +10493,31 @@
                   React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
                   reviewItem(item.page))))
           const fmtOverviewDayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-          const tokenValue = (value, id, context = '') => {
-            const title = context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
-            return React.createElement('span', { className: 'dshsvc-number-hint', title, 'data-testid': id }, formatTokenValue(value))
-          }
-          const refreshIcon = React.createElement('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-            React.createElement('path', { d: 'M20 5v6h-6 M20 11a8 8 0 1 0-1.6 6' }))
           const refreshTitle = (timestamp, scanned = false) => {
             const date = new Date(timestamp)
             if (!timestamp || !Number.isFinite(date.getTime())) return translate('overview.refresh')
-            const time = date.toLocaleString(chineseUnits ? 'zh-CN' : 'en-US')
+            const time = formatLocalDateTime(timestamp)
             return `${translate('overview.refresh')} · ${translate(scanned ? 'overview.storage.scannedAt' : 'overview.updatedAt', { time })}`
           }
-          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto, title) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
+          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto, title, feedbackId = refreshTestId) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
             onRefresh
-              ? React.createElement('button', {
-                  type: 'button',
-                  'data-testid': refreshTestId,
+              ? refreshButtonNode({
+                  testId: refreshTestId,
                   title,
-                  'aria-label': busy ? translate('overview.refreshing') : title,
-                  disabled: busy === true,
-                  className: 'dshsvc-overview-link',
-                  style: { color: 'var(--dsw-alias-label-secondary)', opacity: busy === true ? 0.55 : 1, cursor: busy === true ? 'default' : 'pointer' },
-                  onClick: onRefresh,
-                }, busy ? translate('overview.refreshing') : refreshIcon)
+                  ariaLabel: title,
+                  busy,
+                  disabled: false,
+                  phase: refreshPhaseOf(feedbackId),
+                  failureMessage: refreshMessageOf(feedbackId) || translate('overview.widgetLoadFailed'),
+                  translate,
+                  onClick: () => {
+                    void runRefreshFeedback(feedbackId, onRefresh, {
+                      busy: busy === true,
+                      disabled: false,
+                      failureMessage: translate('overview.widgetLoadFailed'),
+                    })
+                  },
+                })
               : null,
             React.createElement('button', { type: 'button', 'data-testid': gotoTestId, className: 'dshsvc-overview-link', onClick: onGoto }, translate('overview.viewLink')))
           // ── 可选概览组件：今日模型用量（默认关，开启后进概览自动同步最新用量，聚焦今日构成与模型排行）──
@@ -9589,19 +10558,21 @@
             }
             const sortedModels = [...modelMap.values()].filter((m) => m.total > 0 || m.steps > 0).sort((a, b) => b.total - a.total || b.steps - a.steps || a.id.localeCompare(b.id))
             const topModels = sortedModels.slice(0, 4)
-            const topModelMax = Math.max(1, ...topModels.map((m) => m.total))
             const extraModelsCount = Math.max(0, sortedModels.length - topModels.length)
             const compSegments = [
               { key: 'input', label: translate('usage.input'), value: inputTokens, color: '#79aaf7' },
               { key: 'output', label: translate('usage.output'), value: outputTokens, color: '#f1b35b' },
               { key: 'cache', label: translate('usage.cache'), value: cacheTokens, color: '#48c7b0' },
             ]
-            const ready = snap !== null || !usageBusy
+            const ready = snap !== null || usageLoadedRef.current
             return React.createElement('div', { key: 'overview-usage-card', 'data-testid': 'overview-usage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usage')),
-                overviewCardActions('overview-refresh-usage', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt))),
+                overviewCardActions('overview-refresh-usage', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview-usage')),
               React.createElement('div', { style: displaySurface },
+                usageStale && snap !== null
+                  ? React.createElement('p', { 'data-testid': 'overview-usage-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(snap?.updatedAt) || '—' }))
+                  : null,
                 usageError && snap === null
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
                   : !ready
@@ -9609,7 +10580,7 @@
                     : totalTokens === 0 && steps === 0
                       ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.usage.emptyToday'))
                       : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-                          React.createElement('div', { className: 'dshsvc-overview-kpis' },
+                React.createElement('div', { className: 'dshsvc-overview-kpis' },
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.todayTokens')),
                               React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(totalTokens, 'overview-token-today'))),
@@ -9625,12 +10596,12 @@
                                   compSegments.filter((seg) => seg.value > 0).map((seg) => React.createElement('div', {
                                     key: seg.key,
                                     title: `${seg.label}: ${seg.value.toLocaleString('en-US')}`,
-                                    style: { height: '100%', width: Math.max(2, (seg.value / totalTokens) * 100) + '%', background: seg.color },
+                                    style: { height: '100%', width: (seg.value / totalTokens) * 100 + '%', background: seg.color },
                                   }))),
                                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums' } },
                                   compSegments.map((seg) => React.createElement('span', { key: seg.key, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                                     React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: seg.color, flexShrink: 0 } }),
-                                    `${seg.label} `, tokenValue(seg.value), ` (${Math.round((seg.value / totalTokens) * 100)}%)`))))
+                                    `${seg.label} `, tokenValue(seg.value), ` (${shareNumber(seg.value, totalTokens)}%)`))))
                             : null,
                           topModels.length > 0
                             ? React.createElement('div', { 'data-testid': 'overview-usage-models', style: { display: 'grid', gap: '7px', paddingTop: '8px', borderTop: '1px solid var(--dsh-svc-border)' } },
@@ -9640,17 +10611,17 @@
                                 topModels.map((item) => {
                                   const slash = item.id.indexOf('/')
                                   const providerKey = slash > 0 ? item.id.slice(0, slash) : item.id
-                                  const sharePct = totalTokens > 0 ? Math.round((item.total / totalTokens) * 100) : 0
-                                  const barW = Math.max(4, Math.round((item.total / topModelMax) * 100))
+                                  const sharePct = shareNumber(item.total, totalTokens)
+                                  const barW = totalTokens > 0 ? item.total / totalTokens * 100 : 0
                                   return React.createElement('div', { key: item.id, 'data-testid': `overview-usage-model-${item.id}`, style: { display: 'grid', gap: '4px' } },
                                     React.createElement('div', { className: 'dshsvc-overview-model-head' },
                                       React.createElement('span', { className: 'dshsvc-overview-model-name', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 550, color: 'var(--dsw-alias-label-primary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: item.id },
                                         features.modelProviderIcons === false ? null : modelIconNode(providerKey, 13, { flexShrink: 0 }),
                                         item.id),
                                       React.createElement('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 } },
-                                        tokenValue(item.total), ` · ${sharePct}% · ${translate('overview.usage.modelCalls', { count: item.steps })}`)),
+                                        tokenValue(item.total), ` · ${sharePct === null ? '—' : sharePct + '%'} · ${translate('overview.usage.modelCalls', { count: item.steps })}`)),
                                     React.createElement('div', { 'aria-hidden': 'true', style: { height: '5px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                                      React.createElement('div', { style: { height: '100%', width: barW + '%', display: 'flex', overflow: 'hidden', ...fullRound('999px') } },
+                                      React.createElement('div', { 'data-testid': `overview-usage-share-${item.id}`, style: { height: '100%', width: barW + '%', display: 'flex', overflow: 'hidden', ...fullRound('999px') } },
                                         item.input > 0 ? React.createElement('div', { style: { height: '100%', width: `${(item.input / Math.max(1, item.total)) * 100}%`, background: '#79aaf7' } }) : null,
                                         item.output > 0 ? React.createElement('div', { style: { height: '100%', width: `${(item.output / Math.max(1, item.total)) * 100}%`, background: '#f1b35b' } }) : null,
                                         item.cache > 0 ? React.createElement('div', { style: { height: '100%', width: `${(item.cache / Math.max(1, item.total)) * 100}%`, background: '#48c7b0' } }) : null)))
@@ -9689,12 +10660,15 @@
             }).join(' ')
             const avgGutter = avgTokens > 0 ? Math.max(42, formatTokenValue(avgTokens).length * 7 + 14) : 0
             const avgPct = hasData ? Math.min(100, (avgTokens / maxTokens) * 100) : 0
-            const ready = snap !== null || !usageBusy
+            const ready = snap !== null || usageLoadedRef.current
             return React.createElement('div', { key: 'overview-usage-trend-card', 'data-testid': 'overview-usage-trend-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usageTrend')),
-                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => { void usageSyncRef.current?.(true, false) }, 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt))),
+                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview-usage')),
               React.createElement('div', { style: displaySurface },
+                usageStale && snap !== null
+                  ? React.createElement('p', { 'data-testid': 'overview-usage-trend-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(snap?.updatedAt) || '—' }))
+                  : null,
                 usageError && snap === null
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
                   : !ready
@@ -9777,20 +10751,45 @@
                             : null))))
           })()
 
-          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──
+          // ── 可选概览组件：空间占用概览（默认关，仅读 cleanup-history，绝不触发扫描）──
           const storageSummaryBlock = (features.spaceCleanup === false || overviewWidgets.enabled.storage !== true) ? null : (() => {
             const latest = overviewStorage?.latest || null
             const system = latest?.system || null
             const disk = system?.disk || null
             const totalBytes = Math.max(0, Number(system?.bytes) || 0)
-            const eligibleBytes = Number.isSafeInteger(latest?.eligibleBytes) && latest.eligibleBytes >= 0 ? latest.eligibleBytes : 0
-            const diskTotal = Math.max(0, Number(disk?.total) || 0)
-            const diskFree = Math.max(0, Number(disk?.free) || 0)
-            const diskAvail = disk?.available !== undefined && disk?.available !== null ? Math.max(0, Number(disk.available) || 0) : null
-            const diskUsed = diskTotal > 0 ? Math.max(0, diskTotal - diskFree) : 0
-            const diskReserved = diskTotal > 0 && diskAvail !== null ? Math.max(0, diskFree - diskAvail) : 0
-            const diskUsedPct = diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 100) : null
-            const scannedLabel = latest?.scannedAt ? `${formatShortDate(latest.scannedAt)} ${formatClockTime(latest.scannedAt)}` : null
+            const totalKnown = Number.isFinite(system?.bytes) && system.bytes >= 0
+            const eligibleKnown = Number.isSafeInteger(latest?.eligibleBytes) && latest.eligibleBytes >= 0
+            const eligibleBytes = eligibleKnown ? latest.eligibleBytes : 0
+            const diskTotalKnown = Number.isFinite(Number(disk?.total)) && Number(disk?.total) > 0
+            const diskTotal = diskTotalKnown ? Number(disk.total) : 0
+            const diskFreeKnown = Number.isFinite(disk?.free) && disk.free >= 0 && disk.free <= diskTotal
+            const diskFree = diskFreeKnown ? Number(disk.free) : null
+            const diskAvailKnown = Number.isFinite(disk?.available) && disk.available >= 0 && (!diskFreeKnown || disk.available <= diskFree) && (!diskTotalKnown || disk.available <= diskTotal)
+            const diskAvail = diskAvailKnown ? Number(disk.available) : null
+            const diskUsed = diskTotalKnown && diskFreeKnown ? Math.max(0, diskTotal - diskFree) : null
+            const diskReserved = diskTotalKnown && diskFreeKnown && diskAvailKnown ? Math.max(0, diskFree - diskAvail) : null
+            const diskUsedPct = formatSharePct(diskUsed, diskTotal)
+            // 三个 KPI 的精确值提示：占比只在数据齐、范围可比（0 ≤ 分子 ≤ 分母）时计算。
+            const exactBytesText = (bytes) => translate('overview.storage.exactBytes', { bytes: Math.round(Number(bytes) || 0).toLocaleString('en-US') })
+            const totalHint = totalKnown
+              ? translate('overview.storage.totalHint', { exact: exactBytesText(totalBytes) })
+              : undefined
+            const eligibleShare = eligibleKnown && totalKnown && totalBytes > 0 && eligibleBytes <= totalBytes
+              ? formatSharePct(eligibleBytes, totalBytes)
+              : null
+            const eligibleHint = eligibleKnown
+              ? translate(eligibleShare === null ? 'overview.storage.eligibleHintNoShare' : 'overview.storage.eligibleHint', {
+                  exact: exactBytesText(eligibleBytes), pct: eligibleShare === null ? '' : eligibleShare,
+                })
+              : undefined
+            const diskShare = diskAvailKnown && diskTotalKnown && diskAvail <= diskTotal ? formatSharePct(diskAvail, diskTotal) : null
+            const diskFreeHint = diskAvailKnown
+              ? translate(diskShare === null ? 'overview.storage.diskFreeHintNoShare' : 'overview.storage.diskFreeHint', {
+                  exact: exactBytesText(diskAvail), pct: diskShare === null ? '' : diskShare,
+                })
+              : undefined
+            const scanTime = latest?.scannedAt ? browseTime(latest.scannedAt, translate) : null
+            const scannedLabel = scanTime?.label
             // 近 7 天占用变化趋势：合并 history 与 latest 并按 scannedAt 去重，仅取近 7 天快照、按时间升序排列。
             const chartColor = '#22c55e'
             const trendCutoff = Date.now() - 7 * 86400000
@@ -9809,6 +10808,15 @@
             pushTrendPoint(latest?.scannedAt, system?.bytes)
             const trendPoints = Array.from(trendByTime.values()).sort((a, b) => a.ts - b.ts).slice(-28)
             const hasTrend = trendPoints.length >= 2
+            // 趋势点提示统一走共享 ChartTooltip：宽高实测前先用估算尺寸选方向。
+            const storageTrendTip = storageChartTip.tip && storageChartTip.tip.testId === 'overview-storage-trend-tooltip' ? storageChartTip.tip : null
+            const storageTrendTooltip = storageTrendTip && storageTrendTip.data
+              ? React.createElement(ChartTooltip, { tip: storageTrendTip, testId: 'overview-storage-trend-tooltip' },
+                  React.createElement(React.Fragment, null,
+                    chartTooltipHeader(storageTrendTip.data.time),
+                    chartTooltipRow(translate('overview.storage.tipSize'), storageTrendTip.data.size, { bold: true }),
+                    chartTooltipRow(storageTrendTip.data.first ? translate('overview.storage.pointFirst') : translate('overview.storage.tipDelta'), storageTrendTip.data.first ? '' : storageTrendTip.data.delta)))
+              : null
             const trendBlock = (() => {
               let deltaBadge = null
               if (hasTrend) {
@@ -9833,20 +10841,29 @@
                 deltaBadge)
               if (!hasTrend) {
                 const only = trendPoints[0] || null
+                const onlyTime = only ? `${formatShortDate(only.ts)} ${formatClockTime(only.ts)}` : ''
                 return React.createElement('div', { 'data-testid': 'overview-storage-trend', style: { display: 'grid', gap: '6px', paddingTop: '9px', borderTop: '1px solid var(--dsh-svc-border)' } },
                   header,
-                  React.createElement('div', { style: { position: 'relative', height: '26px', display: 'flex', alignItems: 'center', padding: '0 4px' } },
-                    React.createElement('div', { 'aria-hidden': 'true', style: { width: '100%', borderTop: '1px dashed var(--dsw-alias-border-l2)' } }),
-                    only
-                      ? React.createElement('span', {
-                          'aria-hidden': 'true',
-                          title: `${formatShortDate(only.ts)} ${formatClockTime(only.ts)}: ${formatSize(only.bytes)}`,
-                          style: { position: 'absolute', right: '6px', width: '8px', height: '8px', ...fullRound('50%'), background: chartColor, boxShadow: `0 0 0 3px ${chartColor}33, 0 0 0 1.5px var(--dsh-svc-raised-bg)` },
-                        })
-                      : null),
+                  only
+                    ? React.createElement('div', { style: { position: 'relative', height: '26px', display: 'flex', alignItems: 'center', padding: '0 4px', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
+                        React.createElement('div', {
+                          'data-testid': 'overview-storage-trend-point-0',
+                          ...storageChartTip.bind({
+                            id: 'storage-trend-0', testId: 'overview-storage-trend-tooltip',
+                            data: { time: onlyTime, size: formatSize(only.bytes), delta: translate('overview.storage.pointFirst'), first: true },
+                            estimate: { width: 210, height: 110 },
+                          }),
+                          style: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+                        },
+                          React.createElement('span', {
+                            'aria-hidden': 'true',
+                            style: { width: '8px', height: '8px', ...fullRound('50%'), background: 'var(--dsh-svc-raised-bg)', border: `2px solid ${chartColor}`, boxSizing: 'border-box' },
+                          })))
+                    : null,
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', ...statSubStyle } },
                     React.createElement('span', null, translate('overview.storage.trendFew')),
-                    only ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `${formatShortDate(only.ts)} · ${formatSize(only.bytes)}`) : null))
+                    only ? React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, `${onlyTime} · ${formatSize(only.bytes)}`) : null),
+                  storageTrendTooltip)
               }
               const values = trendPoints.map((pt) => pt.bytes)
               const minBytes = Math.min(...values)
@@ -9869,14 +10886,21 @@
               const linePath = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join(' ')
               const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(2)} 100 L ${coords[0].x.toFixed(2)} 100 Z`
               const gradId = 'dshsvc-storage-trend-grad'
-              const startLabel = formatShortDate(firstTs)
-              const endLabel = formatShortDate(lastTs)
+              // 同行日期：同年一般 MM-DD，跨年补年份；同一天保留时分。
+              const pad2 = (value) => String(value).padStart(2, '0')
+              const monthDay = (ts) => {
+                const date = new Date(ts)
+                return `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+              }
+              const crossYear = new Date(firstTs).getFullYear() !== new Date(lastTs).getFullYear()
+              const dayText = (ts) => crossYear ? formatShortDate(ts) : monthDay(ts)
+              const sameDay = formatShortDate(firstTs) === formatShortDate(lastTs)
+              const startLabel = sameDay ? formatClockTime(firstTs) : dayText(firstTs)
               const midTs = tsSpan >= 2 * 86400000 ? firstTs + tsSpan / 2 : null
-              const midLabel = midTs !== null ? formatShortDate(midTs) : null
-              const showMid = midLabel !== null && midLabel !== startLabel && midLabel !== endLabel
-              const sameDay = startLabel === endLabel
-              const startAxis = sameDay ? formatClockTime(firstTs) : startLabel
-              const endAxis = sameDay ? formatClockTime(lastTs) : endLabel
+              const midLabel = midTs !== null ? dayText(midTs) : null
+              const startAxis = startLabel
+              const endAxis = sameDay ? formatClockTime(lastTs) : dayText(lastTs)
+              const showMid = midLabel !== null && midLabel !== startAxis && midLabel !== endAxis
               const axisTickStyle = { fontSize: '10px', lineHeight: 1.1, color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
               return React.createElement('div', { 'data-testid': 'overview-storage-trend', style: { display: 'grid', gap: '6px', paddingTop: '9px', borderTop: '1px solid var(--dsh-svc-border)' } },
                 header,
@@ -9887,8 +10911,6 @@
                     spread > 0 ? React.createElement('span', { style: axisTickStyle }, formatSize(minBytes)) : null),
                   React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 } },
                     React.createElement('div', { style: { position: 'relative', height: '76px', borderBottom: '1px solid var(--dsw-alias-border-l2)', borderRadius: '2px 2px 0 0' } },
-                      React.createElement('div', { 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, top: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', pointerEvents: 'none' } }),
-                      React.createElement('div', { 'aria-hidden': 'true', style: { position: 'absolute', left: 0, right: 0, top: '50%', borderTop: '1px dashed var(--dsw-alias-border-l1)', pointerEvents: 'none' } }),
                       React.createElement('div', { style: { position: 'absolute', inset: '0 6px' } },
                         React.createElement('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true', style: { position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' } },
                           React.createElement('defs', null,
@@ -9900,11 +10922,20 @@
                         coords.map((c, idx) => {
                           const isLast = idx === coords.length - 1
                           const size = isLast ? 8 : 6
-                          const deltaText = c.stepDelta === null || Math.abs(c.stepDelta) < 1024 ? '' : ` (${c.stepDelta > 0 ? '+' : '-'}${formatSize(Math.abs(c.stepDelta))})`
-                          const tip = `${formatShortDate(c.pt.ts)} ${formatClockTime(c.pt.ts)}: ${formatSize(c.pt.bytes)}${deltaText}`
+                          const timeText = `${formatShortDate(c.pt.ts)} ${formatClockTime(c.pt.ts)}`
+                          const changeText = c.stepDelta === null
+                            ? translate('overview.storage.pointFirst')
+                            : c.stepDelta === 0
+                              ? translate('overview.storage.trendFlat')
+                              : `${c.stepDelta > 0 ? '+' : '-'}${formatSize(Math.abs(c.stepDelta))}`
                           return React.createElement('div', {
                             key: c.pt.scannedAt,
-                            title: tip,
+                            'data-testid': `overview-storage-trend-point-${idx}`,
+                            ...storageChartTip.bind({
+                              id: `storage-trend-${idx}`, testId: 'overview-storage-trend-tooltip',
+                              data: { time: timeText, size: formatSize(c.pt.bytes), delta: changeText, first: c.stepDelta === null },
+                              estimate: { width: 210, height: 110 },
+                            }),
                             style: { position: 'absolute', left: `${c.x.toFixed(2)}%`, top: 0, bottom: 0, width: '18px', transform: 'translateX(-50%)', zIndex: 2 },
                           },
                             React.createElement('span', {
@@ -9917,26 +10948,44 @@
                                 height: `${size}px`,
                                 transform: 'translate(-50%, -50%)',
                                 ...fullRound('50%'),
-                                background: chartColor,
-                                boxShadow: isLast
-                                  ? `0 0 0 3px ${chartColor}33, 0 0 0 1.5px var(--dsh-svc-raised-bg)`
-                                  : '0 0 0 2px var(--dsh-svc-raised-bg)',
+                                // 最新点空心（描边），其余采样点实心；两者都带自身圆环以免被面积吞没。
+                                background: isLast ? 'var(--dsh-svc-raised-bg)' : chartColor,
+                                border: isLast ? `2px solid ${chartColor}` : 0,
+                                boxSizing: 'border-box',
+                                boxShadow: isLast ? 'none' : '0 0 0 2px var(--dsh-svc-raised-bg)',
                               },
                             }))
                         }))),
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '0 2px' } },
-                      React.createElement('span', { style: axisTickStyle }, startAxis),
-                      showMid ? React.createElement('span', { style: axisTickStyle }, midLabel) : null,
-                      React.createElement('span', { style: Object.assign({}, axisTickStyle, { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 }) }, endAxis)))))
+                      React.createElement('span', { 'data-testid': 'overview-storage-trend-start', style: axisTickStyle }, startAxis),
+                      showMid ? React.createElement('span', { 'data-testid': 'overview-storage-trend-mid', style: axisTickStyle }, midLabel) : null,
+                      React.createElement('span', { 'data-testid': 'overview-storage-trend-end', style: Object.assign({}, axisTickStyle, { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 }) }, endAxis)))), storageTrendTooltip)
             })()
             const diskUsedSegments = diskUsageSegments(diskUsed, diskTotal).map(({ upToPct, widthPct, color }) =>
               React.createElement('div', { key: upToPct, style: { height: '100%', width: `${widthPct}%`, background: color } }))
+            const storageDiskTip = storageChartTip.tip && storageChartTip.tip.testId === 'overview-storage-disk-tooltip' ? storageChartTip.tip : null
+            const storageDiskTooltip = storageDiskTip && storageDiskTip.data
+              ? React.createElement(ChartTooltip, { tip: storageDiskTip, testId: 'overview-storage-disk-tooltip' },
+                  React.createElement(React.Fragment, null,
+                    chartTooltipHeader(translate('overview.storage.diskBarTitle')),
+                    chartTooltipRow(translate('overview.storage.diskTotalLabel'), storageDiskTip.data.total),
+                    chartTooltipRow(translate('overview.storage.diskUsedLabel'), storageDiskTip.data.used),
+                    storageDiskTip.data.reserved !== null
+                      ? chartTooltipRow(translate('overview.storage.diskReservedLabel'), storageDiskTip.data.reserved, { color: '#9b7bf5' })
+                      : null,
+                    chartTooltipRow(translate('overview.storage.diskAvailLabel'), storageDiskTip.data.avail),
+                    React.createElement('div', { style: { marginTop: '4px', fontSize: '11px', fontWeight: 500, color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'normal' } },
+                      translate('overview.storage.diskReservedNote'))))
+              : null
             return React.createElement('div', { key: 'overview-storage-card', 'data-testid': 'overview-storage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.storage')),
-                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => { void reloadOverviewStorage() }, 'overview-goto-storage', () => jumpToMaintenance('cleanup'), refreshTitle(latest?.scannedAt, true))),
+                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => reloadOverviewStorage(), 'overview-goto-storage', () => jumpToMaintenance('cleanup'), refreshTitle(latest?.scannedAt, true))),
               React.createElement('div', { style: displaySurface },
-                overviewStorageError
+                overviewStorageError && system
+                  ? React.createElement('p', { 'data-testid': 'overview-storage-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(latest?.scannedAt) || '—' }))
+                  : null,
+                overviewStorageError && !system
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewStorageError)
                   : !overviewStorageReady
                     ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
@@ -9946,38 +10995,54 @@
                           React.createElement('div', { className: 'dshsvc-overview-kpis' },
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.total')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, formatSize(totalBytes))),
+                              React.createElement('div', { 'data-testid': 'overview-storage-total', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: totalHint }, totalKnown ? formatSize(totalBytes) : '—')),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.eligible')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val', style: { color: eligibleBytes > 0 ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-primary)' } }, formatSize(eligibleBytes))),
+                              React.createElement('div', { 'data-testid': 'overview-storage-eligible', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: eligibleHint, style: { color: eligibleBytes > 0 ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-primary)' } }, eligibleKnown ? formatSize(eligibleBytes) : '—')),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.diskFree')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, diskAvail !== null ? formatSize(diskAvail) : '—'))),
-                          diskTotal > 0
-                            ? React.createElement('div', { 'data-testid': 'overview-storage-disk-bar', style: { display: 'grid', gap: '4px' } },
+                              React.createElement('div', { 'data-testid': 'overview-storage-disk-free', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: diskFreeHint }, diskAvail !== null ? formatSize(diskAvail) : '—'))),
+                          diskTotalKnown && diskUsed !== null
+                            ? React.createElement('div', {
+                                'data-testid': 'overview-storage-disk-bar',
+                                ...storageChartTip.bind({
+                                  id: 'storage-disk-bar', testId: 'overview-storage-disk-tooltip',
+                                  data: {
+                                    total: formatSize(diskTotal),
+                                    used: `${formatSize(diskUsed)} (${formatSharePct(diskUsed, diskTotal) || '—'})`,
+                                    reserved: diskReserved !== null ? formatSize(diskReserved) : null,
+                                    avail: diskAvailKnown ? `${formatSize(diskAvail)} (${diskShare || '—'})` : '—',
+                                  },
+                                  estimate: { width: 240, height: 160 },
+                                }),
+                                style: { display: 'grid', gap: '4px' },
+                              },
                                 React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px 8px', flexWrap: 'wrap', fontSize: '11px' } },
-                                  React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.storage.diskUsage', { total: formatSize(diskTotal), pct: diskUsedPct })),
-                                  scannedLabel ? React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
+                                  React.createElement('span', { style: { color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.storage.diskUsage', { total: formatSize(diskTotal), pct: diskUsedPct === null ? '—' : diskUsedPct })),
+                                  scannedLabel ? React.createElement('span', { title: scanTime.title, style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
                                 React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex' } },
                                   ...diskUsedSegments,
-                                  diskReserved > 0 ? React.createElement('div', { style: { height: '100%', width: `${Math.min(100, (diskReserved / diskTotal) * 100)}%`, background: '#9b7bf5' } }) : null))
-                            : (scannedLabel ? React.createElement('div', { style: statSubStyle }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
-                          trendBlock)))
+                                  diskReserved !== null && diskReserved > 0 ? React.createElement('div', { style: { height: '100%', width: `${Math.min(100, (diskReserved / diskTotal) * 100)}%`, background: '#9b7bf5' } }) : null))
+                            : (scannedLabel ? React.createElement('div', { title: scanTime.title, style: statSubStyle }, translate('overview.storage.scannedAt', { time: scannedLabel })) : null),
+                          trendBlock,
+                          storageDiskTooltip)))
           })()
 
           // ── 可选概览组件：仓库提交活跃度（默认关，按自然年切换 GitHub 式热力图 + 仓库分布）──
           const gitActivitySummaryBlock = (overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) ? null : (() => {
-            const data = overviewGit
-            const repoList = Array.isArray(data?.repos) ? data.repos : []
-            const repoNameById = new Map(repoList.map((r) => [r.id, r.name]))
-            const dayMap = data && data.days && typeof data.days === 'object' ? data.days : {}
-            const activeRepo = gitSelectedRepo && repoNameById.has(gitSelectedRepo) ? gitSelectedRepo : null
+            const rawData = overviewGit
             const nowDate = new Date()
             nowDate.setHours(0, 0, 0, 0)
             const currentYear = nowDate.getFullYear()
             const displayYear = Number.isInteger(gitYear) ? gitYear : currentYear
-            const availableYears = (Array.isArray(data?.years) && data.years.length > 0
-              ? Array.from(new Set(data.years))
+            // 只把与当前所选年份一致的数据当作本范围数字；切换年份的旧响应/旧快照不得冒充新值。
+            const data = rawData && rawData.year === displayYear ? rawData : null
+            const repoList = Array.isArray(data?.repos) ? data.repos : []
+            const repoNameById = new Map(repoList.map((r) => [r.id, r.name]))
+            const dayMap = data && data.days && typeof data.days === 'object' ? data.days : {}
+            const activeRepo = gitSelectedRepo && repoNameById.has(gitSelectedRepo) ? gitSelectedRepo : null
+            const availableYears = (Array.isArray(rawData?.years) && rawData.years.length > 0
+              ? Array.from(new Set(rawData.years))
               : [currentYear]).sort((a, b) => a - b)
             const rangeStart = new Date(displayYear, 0, 1)
             const yearEnd = new Date(displayYear, 11, 31)
@@ -10006,6 +11071,15 @@
               if (dayTotal > maxDayCommits) maxDayCommits = dayTotal
               rangeDates.push({ date: new Date(d), key, count: dayTotal, repos: bucket?.repos || null })
             }
+            const streakIsCurrent = displayYear === currentYear
+            const streakInfo = computeGitStreak(rangeDates, { currentYear: streakIsCurrent })
+            const streakLabel = translate(streakIsCurrent ? 'overview.git.streak' : 'overview.git.streakYearEnd', { days: streakInfo.streak })
+            const streakTitle = translate(streakIsCurrent ? 'overview.git.streakTitle' : 'overview.git.streakYearEndTitle', {
+              days: streakInfo.streak,
+              longest: streakInfo.longest,
+              active: streakInfo.activeDays,
+              max: streakInfo.maxDay,
+            })
 
             const rankedRepos = Array.from(repoTotals.entries())
               .filter(([, count]) => count > 0)
@@ -10068,17 +11142,37 @@
               if (rows.length > 8) shown.push(translate('overview.git.moreRepos', { count: rows.length - 8 }))
               return shown.length > 0 ? `${head}\n${shown.join('\n')}` : head
             }
+            const activeGitTip = chartTip.tip && chartTip.tip.testId === 'overview-git-tooltip' ? chartTip.tip : null
 
-            const refreshBtn = React.createElement('button', {
-              type: 'button',
-              'data-testid': 'overview-refresh-git',
+            const yearSelectorNode = availableYears.length > 1
+              ? React.createElement('div', { 'data-testid': 'overview-git-years', className: 'dshsvc-git-years', role: 'group', 'aria-label': translate('overview.git.yearLabel') },
+                  availableYears.map((y) => React.createElement('button', {
+                    key: y,
+                    type: 'button',
+                    className: 'dshsvc-git-year-btn',
+                    'data-testid': `overview-git-year-${y}`,
+                    'aria-pressed': y === displayYear,
+                    onClick: () => { if (y !== displayYear) { chartTip.hide(); gitScrollPendingRef.current = true; setGitYear(y) } },
+                  }, String(y))))
+              : null
+            const gitRefreshId = 'overview-refresh-git'
+            const refreshBtn = refreshButtonNode({
+              testId: gitRefreshId,
               title: refreshTitle(data?.generatedAt),
-              'aria-label': overviewGitBusy ? translate('overview.refreshing') : refreshTitle(data?.generatedAt),
-              className: 'dshsvc-overview-link',
-              style: { color: overviewGitBusy ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-secondary)', fontWeight: 500, cursor: overviewGitBusy ? 'default' : 'pointer' },
-              disabled: overviewGitBusy,
-              onClick: () => { void reloadOverviewGit(true) },
-            }, overviewGitBusy ? translate('overview.refreshing') : refreshIcon)
+              ariaLabel: refreshTitle(data?.generatedAt),
+              busy: overviewGitBusy,
+              disabled: false,
+              phase: refreshPhaseOf(gitRefreshId),
+              failureMessage: refreshMessageOf(gitRefreshId) || translate('overview.widgetLoadFailed'),
+              translate,
+              onClick: () => {
+                void runRefreshFeedback(gitRefreshId, () => reloadOverviewGit(true), {
+                  busy: overviewGitBusy,
+                  disabled: false,
+                  failureMessage: translate('overview.widgetLoadFailed'),
+                })
+              },
+            })
             const colTrack = { gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }
 
             return React.createElement('div', { key: 'overview-git-card', 'data-testid': 'overview-git-card', style: card },
@@ -10086,14 +11180,25 @@
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.gitActivity')),
                 refreshBtn),
               React.createElement('div', { style: displaySurface },
-                overviewGitError && !data
-                  ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewGitError)
-                  : !overviewGitReady && !data
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
-                    : data && data.available === false
-                      ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.git.unavailable'))
+                data && overviewGitError
+                  ? React.createElement('p', { 'data-testid': 'overview-git-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(data?.generatedAt) || '—' }))
+                  : null,
+                !data && overviewGitError
+                  ? React.createElement(React.Fragment, null,
+                      yearSelectorNode,
+                      React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewGitError))
+                  : !data
+                    ? React.createElement(React.Fragment, null,
+                        yearSelectorNode,
+                        React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading')))
+                    : data.available === false
+                      ? React.createElement(React.Fragment, null,
+                          yearSelectorNode,
+                          React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.git.unavailable')))
                       : repoList.length === 0
-                        ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.git.emptyRepos'))
+                        ? React.createElement(React.Fragment, null,
+                            yearSelectorNode,
+                            React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.git.emptyRepos')))
                         : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                             React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
                               React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
@@ -10101,6 +11206,7 @@
                                   activeRepo !== null
                                     ? translate('overview.git.summaryFiltered', { year: displayYear, repo: repoNameById.get(activeRepo) || activeRepo, count: totalCommits.toLocaleString() })
                                     : translate('overview.git.summary', { year: displayYear, count: totalCommits.toLocaleString(), repos: activeRepoCount.toLocaleString() })),
+                                React.createElement('span', { 'data-testid': 'overview-git-streak', title: streakTitle, style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' } }, streakLabel),
                                 activeRepo !== null
                                   ? React.createElement('button', {
                                       type: 'button',
@@ -10109,19 +11215,10 @@
                                       onClick: () => setGitSelectedRepo(null),
                                     }, translate('overview.git.clearFilter'))
                                   : null),
-                              availableYears.length > 1
-                                ? React.createElement('div', { 'data-testid': 'overview-git-years', className: 'dshsvc-git-years', role: 'group', 'aria-label': translate('overview.git.yearLabel') },
-                                    availableYears.map((y) => React.createElement('button', {
-                                      key: y,
-                                      type: 'button',
-                                      className: 'dshsvc-git-year-btn',
-                                      'data-testid': `overview-git-year-${y}`,
-                                      'aria-pressed': y === displayYear,
-                                      onClick: () => { if (y !== displayYear) { setHoveredGitDay(null); setGitYear(y) } },
-                                    }, String(y))))
-                                : null),
+                              yearSelectorNode),
                             React.createElement('div', { className: 'dshsvc-git-frame' },
-                              React.createElement('div', { className: 'dshsvc-git-scroll' },
+                              React.createElement('div', { className: 'dshsvc-git-scroll-wrap' },
+                              React.createElement('div', { className: 'dshsvc-git-scroll', ref: gitScrollRef, onScroll: handleGitScroll },
                                 React.createElement('div', { className: 'dshsvc-git-matrix' },
                                   React.createElement('div', { 'aria-hidden': 'true' }),
                                   React.createElement('div', { 'aria-hidden': 'true', className: 'dshsvc-git-months', style: colTrack },
@@ -10140,6 +11237,18 @@
                                         }
                                         const level = levelOf(cell.count)
                                         const tip = formatDayTip(cell)
+                                        const cellId = `git-${cell.key}`
+                                        const cellTip = chartTip.bind({
+                                          id: cellId,
+                                          testId: 'overview-git-tooltip',
+                                          data: { key: cell.key, count: cell.count, repos: cell.repos },
+                                          estimate: { width: 260, height: 190 },
+                                        })
+                                        const cellHovered = activeGitTip !== null && activeGitTip.id === cellId
+                                        const cellOpacity = levelOpacity(level)
+                                        const cellBackground = cell.count > 0
+                                          ? (cellOpacity >= 1 ? 'var(--dsh-svc-success)' : `color-mix(in srgb, var(--dsh-svc-success) ${Math.round(cellOpacity * 100)}%, transparent)`)
+                                          : 'var(--dsw-alias-border-l1)'
                                         return React.createElement('div', {
                                           key: cell.key,
                                           className: 'dshsvc-git-cell',
@@ -10147,15 +11256,15 @@
                                           'data-value': cell.count,
                                           'data-level': level,
                                           'aria-label': tip.replace(/\n/g, ' '),
-                                          onMouseEnter: (e) => setHoveredGitDay({ key: cell.key, label: tip, x: e.clientX, y: e.clientY }),
-                                          onMouseMove: (e) => setHoveredGitDay((cur) => (cur && cur.key === cell.key ? { key: cell.key, label: tip, x: e.clientX, y: e.clientY } : cur)),
-                                          onMouseLeave: () => setHoveredGitDay(null),
+                                          ...cellTip,
                                           style: {
-                                            background: cell.count > 0 ? 'var(--dsh-svc-success)' : 'var(--dsw-alias-border-l1)',
-                                            opacity: levelOpacity(level),
+                                            background: cellBackground,
+                                            ...(cellHovered ? { outline: '1px solid var(--dsw-alias-label-primary)', outlineOffset: '1px' } : {}),
                                           },
                                         })
                                       })))))),
+                              gitScrollFade.left ? React.createElement('span', { 'data-testid': 'overview-git-fade-left', 'aria-hidden': 'true', className: 'dshsvc-git-fade dshsvc-git-fade-left' }) : null,
+                              gitScrollFade.right ? React.createElement('span', { 'data-testid': 'overview-git-fade-right', 'aria-hidden': 'true', className: 'dshsvc-git-fade dshsvc-git-fade-right' }) : null),
                               // 口径描述随图例一起靠右，图例仍锚最右缘。
                               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '10.5px', color: 'var(--dsw-alias-label-tertiary)' } },
                                 React.createElement('span', null, translate('overview.git.scopeHint')),
@@ -10190,29 +11299,31 @@
                                     type: 'button',
                                     style: Object.assign({}, toggle, { padding: '4px 2px 0' }),
                                     onClick: () => setGitReposExpanded((v) => !v),
-                                  }, `${gitReposExpanded ? '▾' : '▸'} ${translate(gitReposExpanded ? 'overview.git.collapseRepos' : 'overview.git.expandRepos', { count: hiddenRepoCount })}`)
+                                  }, controlGlyph('expand', gitReposExpanded), `${translate(gitReposExpanded ? 'overview.git.collapseRepos' : 'overview.git.expandRepos', { count: hiddenRepoCount })}`)
                                 : null))),
-              hoveredGitDay ? React.createElement('div', {
-                'data-testid': 'overview-git-tooltip',
-                style: {
-                  position: 'fixed',
-                  left: `${hoveredGitDay.x + 12}px`,
-                  top: `${hoveredGitDay.y + 12}px`,
-                  zIndex: 1000,
-                  pointerEvents: 'none',
-                  padding: '7px 9px',
-                  borderRadius: '6px',
-                  background: 'var(--dsw-alias-bg-overlay)',
-                  color: 'var(--dsw-alias-label-primary)',
-                  border: '1px solid var(--dsw-alias-border-l2)',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-                  fontSize: '11.5px',
-                  fontWeight: 550,
-                  lineHeight: 1.45,
-                  whiteSpace: 'pre-line',
-                  textAlign: 'left',
-                },
-              }, hoveredGitDay.label) : null)
+              chartTip.tip && chartTip.tip.testId === 'overview-git-tooltip'
+                ? React.createElement(ChartTooltip, { tip: chartTip.tip, testId: 'overview-git-tooltip' }, (() => {
+                    const tipData = chartTip.tip.data || {}
+                    const tipCount = Math.max(0, Number(tipData.count) || 0)
+                    const tipCell = { key: tipData.key, count: tipCount, repos: tipData.repos || null }
+                    const tipAria = formatDayTip(tipCell).replace(/\n/g, ' ')
+                    const repoRows = tipCount > 0 && tipData.repos && typeof tipData.repos === 'object'
+                      ? Object.entries(tipData.repos)
+                          .filter(([id, n]) => Number(n) > 0 && (activeRepo === null || activeRepo === id))
+                          .map(([id, n]) => [repoNameById.get(id) || id, Number(n)])
+                          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+                      : []
+                    const rows = [
+                      chartTooltipHeader(String(tipData.key || '')),
+                      chartTooltipRow(translate('overview.git.commitsLabel'), tipCount.toLocaleString(), { bold: true, ariaLabel: tipAria }),
+                      ...repoRows.slice(0, 8).map(([name, count], index) => chartTooltipRow(name, count.toLocaleString(), { key: `repo-${index}` })),
+                    ]
+                    if (repoRows.length > 8) {
+                      rows.push(React.createElement('div', { key: 'more-repos', style: { marginTop: '3px', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('overview.git.moreRepos', { count: repoRows.length - 8 })))
+                    }
+                    return rows
+                  })())
+                : null)
           })()
 
           // ── 概览组件自定义面板（显隐切换 + 拖拽/↑↓ 排序 + 恢复默认）──
@@ -11805,6 +12916,8 @@
     exports.subagentLine = { aggregateSubagentRoutes, subagentRouteListText }
     // 特性设置门面的具名工厂：供单测在隔离 ctx 上直接覆盖三条能力探测分支。
     exports.featureSettings = { create: createFeatureSettings }
+    // 图表浮层/热力日历/Git 活跃摘要的纯逻辑面：共享定位、行布局与连续天数计算，供测试直接取用。
+    exports.chartTools = { chartTooltipPosition, chartTooltipViewport, chartTooltipHeader, chartTooltipRow, ChartTooltip, useChartTooltip, computeGitStreak }
     // 右栏文件编辑（v1.6/v1.6.1）：档位 id、可编辑后缀表与入口引擎的纯函数面，供测试与排障复用。
     exports.fileEditor = { id: FILE_EDITOR_ID, extensions: FILE_EDITOR_EXTENSION_TABLE, selectViewerItem, editorExtensionMatches, attr: EDITOR_ENTRY_ATTR, menuItemAttr: EDITOR_MENU_ITEM_ATTR }
     // v1.8 模型厂家/渠道图标：纯解析面 + 图标数据规模，供自动化测试与排障直视。

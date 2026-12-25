@@ -33,12 +33,12 @@ test('model names show IDs on hover and capability controls use stable horizonta
 test('custom provider creation filters long candidate lists instead of making users scroll', () => {
   // 模板/在线发现一次可带回上百个候选（amazon-bedrock 模板实测 193 个）：候选区必须带搜索，
   // 且“选择所有”只看过滤后的可见项；空结果要落到可见提示上，不能留空白滚动区。
-  assert.match(source, /'data-testid': 'model-create-search'/)
+  assert.match(source, /modelFilter\(tr, 'model-create-search'/)
   assert.match(source, /const visibleModels = modelSearchTerm/)
   assert.match(source, /visibleModels\.length \? visibleModels\.map/)
   assert.match(source, /'data-testid': 'model-create-no-match'/)
   assert.match(source, /setPicked\(\[\.\.\.new Set\(\[\.\.\.picked, \.\.\.visibleModels\.map\(\(m\) => m\.id\)\]\)\]\)/)
-  assert.match(source, /availableModels\.length > 5 \? el\('input', \{ type: 'search'/)
+  assert.match(source, /availableModels\.length > 5 \|\| modelSearch \? modelFilter/)
 })
 test('advanced editing stays out of the ordinary interface', () => {
   // 渠道与模型都不再提供高级参数入口；compat 编辑器整块移除。

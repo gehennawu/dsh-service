@@ -206,7 +206,7 @@ html[data-dshsvc-mobile] [data-testid^="backup-row-"] > div:first-child > div:la
   min-height: 32px !important;
   justify-content: center !important;
 }
-html[data-dshsvc-mobile] [data-testid^="backup-row-version-"] { white-space: nowrap !important; }
+html[data-dshsvc-mobile] [data-testid^="backup-row-version-"] { white-space: normal !important; overflow-wrap: anywhere; }
 /* 会话管理（维护 → 会话管理）条目行：一行放「标题 + 标签 + 操作钮」，meta 独占
    下一行整行。此前左右两栏并排会把信息列压到 126px（已归档行 4 个钮），长 cwd 溢出
    到按钮底下；改成通栏等宽大按钮又太重。做法：行改 2×2 栅格（title|actions /
@@ -323,11 +323,12 @@ html[data-dshsvc-mobile] [data-testid="sessions-search-row"] > label { flex: 0 0
 html[data-dshsvc-mobile] [data-testid="usage-statistics-region"] { padding: 8px !important; }
 html[data-dshsvc-mobile] [data-testid="usage-chart"] { padding: 18px 8px 2px !important; }
 html[data-dshsvc-mobile] [data-testid^="usage-summary-"] { column-gap: 8px !important; }
-html[data-dshsvc-mobile] [data-testid^="usage-summary-"] > span { white-space: nowrap !important; }
+html[data-dshsvc-mobile] [data-testid^="usage-summary-"] { flex-wrap: wrap; }
 html[data-dshsvc-mobile] [data-testid^="usage-summary-"] > span:last-child {
   min-width: 0 !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 /* 设置/任意模态打开时藏抽屉钮：抽屉列自带 z-index:32 层叠上下文会把模态的
    z1000 封顶在 32，body 级 z33 的钮反而浮在设置页上（真机实测）。:has 不支持时

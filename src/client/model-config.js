@@ -151,6 +151,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       const beforeUnload = (event) => { if (current.current.dirty) { event.preventDefault(); event.returnValue = '' } }
       const escape = (event) => {
         if (event.key !== 'Escape' || !current.current.dirty) return
+        if (event.target?.dataset?.modelFilter && (event.target.value || event.isComposing || event.keyCode === 229)) return
         const dialog = event.target?.closest?.('[role="dialog"][aria-modal="true"]')
         if (dialog && !dialog.matches('[data-shortcut-modal="settings"]')) return
         if (!check()) { event.preventDefault(); event.stopImmediatePropagation?.() }
@@ -170,6 +171,39 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       if (typeof document !== 'undefined') { document.addEventListener?.('keydown', escape, true); document.addEventListener?.('click', shellLeave, true) }
       return () => { dirtyGuards.delete(check); if (typeof window !== 'undefined') window.removeEventListener?.('beforeunload', beforeUnload); if (typeof document !== 'undefined') { document.removeEventListener?.('keydown', escape, true); document.removeEventListener?.('click', shellLeave, true) } }
     }, [])
+  }
+
+  function modelFilter(tr, id, query, update, count, total) {
+    return el('div', { style: { ...actions, marginBottom: '8px' } },
+      el('input', { type: 'text', role: 'searchbox', 'data-model-filter': id, 'data-testid': id,
+        style: { ...inputStyle, flex: '1 1 140px', minWidth: 0 }, 'aria-label': tr('models.smart.search'),
+        value: query, placeholder: tr('models.smart.search'), onChange: e => update(e.target.value),
+        onKeyDown: e => {
+          if (e.key !== 'Escape') return
+          if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) { e.stopPropagation(); return }
+          if (!query) return
+          e.preventDefault(); e.stopPropagation(); update('')
+        },
+      }),
+      el('span', { role: 'status', style: muted }, tr('models.smart.matches').replace('{count}', String(count)).replace('{total}', String(total))),
+      query ? el(Button, { compact: true, id: id + '-clear', onClick: () => update('') }, tr('models.smart.clearSearch')) : null)
+  }
+  function modelCapabilities(item, tr) {
+    const fields = item.reasoningEfforts
+    const levels = Array.isArray(fields) ? fields.filter(v => typeof v === 'string' && v) : fields && typeof fields === 'object' ? Object.keys(fields).filter(k => fields[k] != null && fields[k] !== false) : []
+    const exact = n => Number.isSafeInteger(n) && n > 0 ? n.toLocaleString('en-US') : null
+    const context = exact(item.contextWindow), output = exact(item.maxTokens)
+    const capacity = [context && tr('models.smart.contextHelp') + ': ' + context, output && tr('models.smart.outputHelp') + ': ' + output].filter(Boolean).join(' · ')
+    const image = Array.isArray(item.input) && item.input.includes('image') ? tr('models.smart.imageHelp') : ''
+    const reasoning = levels.length ? tr('models.smart.effortsHelp') + ': ' + levels.join(', ') : ''
+    if (!image && !reasoning && !capacity) return null
+    const badge = (label, title) => el('span', { title, style: { ...svcBadgeStyle('neutral'), marginInlineEnd: '5px' } }, label)
+    return el('details', { className: 'dsh-model-row-capabilities', 'data-testid': 'model-capabilities-' + item.id, style: { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' } },
+      el('summary', { style: { cursor: 'pointer', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
+        image ? badge(tr('models.smart.imageBadge'), image) : null,
+        reasoning ? badge(tr('models.smart.reasoningBadge'), reasoning) : null,
+        capacity ? el('span', { title: capacity }, context ? formatCapacity(item.contextWindow) : tr('models.smart.outputHelp')) : null),
+      el('div', { style: { ...muted, marginTop: '4px', fontVariantNumeric: 'tabular-nums' } }, [image, reasoning, capacity].filter(Boolean).join(' · ')))
   }
 
   function Button({ id, onClick, children, variant, danger = false, compact = false, disabled = false, style, className, ...rest }) {
@@ -843,6 +877,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
     }
     const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
+    const matching = models.filter(x => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
 
     return el('article', { style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
       el(WriteScopeNotice, { value: opened }),
@@ -944,7 +979,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
               } }, tr('models.smart.add'))
             ),
           }, el('div', { 'data-testid': 'model-discovery' },
-            el('input', { type: 'search', style: { ...inputStyle, marginBottom: '8px' }, 'aria-label': tr('models.smart.search'), value: discoverySearch, placeholder: tr('models.smart.search'), onChange: (e) => setDiscoverySearch(e.target.value) }),
+            modelFilter(tr, 'model-discovery-search', discoverySearch, setDiscoverySearch, visible.length, discovered.length),
             el('div', { style: { ...actions, marginBottom: '8px' } },
               // 全选只并集当前可见且未添加的候选，不会丢弃搜索前已勾选的项。
               el(Button, { compact: true, disabled: busy || !writable, onClick: () => setPicked([...new Set([...picked, ...pickable])]) }, tr('models.smart.selectAll')),
@@ -967,18 +1002,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         })() : null,
 
         // Models list search
-        models.length > 5 ? el('input', { style: { ...inputStyle, marginBottom: '8px' }, 'aria-label': tr('models.smart.search'), value: search, placeholder: tr('models.smart.search'), onChange: (e) => setSearch(e.target.value) }) : null,
-
-        // Models rows (clean and structured)
-        ...models.filter((x) => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.toLowerCase())).map((item, index) =>
+        models.length > 5 || search ? modelFilter(tr, 'model-added-search', search, setSearch, matching.length, models.length) : null,
+        search && !matching.length ? el('p', { role: 'status', style: muted, 'data-testid': 'model-added-no-match' }, tr('models.smart.noSearchMatch')) : null,
+        ...matching.map((item, index) =>
           el('div', { key: item.id + ':' + (item.api ?? index), style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '10px', alignItems: 'center', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-3)', marginBottom: '6px' } },
             el('div', { className: 'dsh-model-row-copy', style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
               el('span', { className: 'dsh-model-row-name', title: item.id, style: { fontWeight: 700, maxWidth: '100%', '--model-name-length': String(Math.max((item.name?.trim() || item.id).length, 1)) } }, item.name?.trim() || item.id),
-              el('div', { className: 'dsh-model-row-capabilities' },
-              Array.isArray(item.input) && item.input.includes('image') ? el('span', { style: svcBadgeStyle('neutral') }, tr('models.smart.imageBadge')) : null,
-              item.reasoningEfforts !== undefined ? el('span', { style: svcBadgeStyle('neutral') }, tr('models.smart.reasoningBadge')) : null,
-              item.contextWindow ? el('span', { style: { fontSize: '11px', color: 'var(--dsh-svc-text-muted)' } }, formatCapacity(item.contextWindow)) : null
-              )
+              modelCapabilities(item, tr)
             ),
             el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
               el(Button, { id: 'model-test-' + item.id, compact: true, title: tr('models.smart.test'), 'aria-label': tr('models.smart.test') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, disabled: busy, onClick: () => {
@@ -1251,7 +1281,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       // Models Selection (Explicit checkboxes, UNCHECKED by default!)
       availableModels.length > 0 ? el('div', { style: { ...subCard, marginTop: '8px' } },
         el('p', { style: { ...labelStyle, margin: '0 0 6px 0' } }, tr('models.smart.selectModelsHint')),
-        availableModels.length > 5 ? el('input', { type: 'search', 'data-testid': 'model-create-search', style: { ...inputStyle, marginBottom: '8px' }, 'aria-label': tr('models.smart.search'), value: modelSearch, placeholder: tr('models.smart.search'), onChange: changed(setModelSearch) }) : null,
+        availableModels.length > 5 || modelSearch ? modelFilter(tr, 'model-create-search', modelSearch, value => { setModelSearch(value); setError('') }, visibleModels.length, availableModels.length) : null,
         el('div', { style: { maxHeight: '160px', overflowY: 'auto', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '6px', padding: '6px', background: 'var(--dsw-alias-bg-layer-2)' } },
           visibleModels.length ? visibleModels.map((m) => el('label', { key: m.id, style: { display: 'block', padding: '3px 0', fontSize: '13px' } },
             el('input', { type: 'checkbox', checked: picked.includes(m.id), onChange: (e) => setPicked(e.target.checked ? [...picked, m.id] : picked.filter((x) => x !== m.id)) }),
@@ -1379,7 +1409,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         .dsh-model-provider:hover { background:var(--dsw-alias-interactive-bg-hover)!important; }
         .dsh-model-provider:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:2px; }
         .dsh-model-row-name { font-size:13px; overflow-wrap:anywhere; }
-        .dsh-model-row-capabilities { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+        .dsh-model-row-capabilities { display:block; }
         @media(max-width:640px) {
           .dsh-model-content { padding:16px 12px; }
           .dsh-model-row-copy { container-type:inline-size; }

@@ -92,7 +92,7 @@ function buildUsageForecast({ usage, project = 'all', now = Date.now(), metric =
 }
 
 function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
-  function UsageForecast({ usage, project = 'all', now, cardStyle, formatTokens = defaultFormat }) {
+  function UsageForecast({ usage, project = 'all', now, cardStyle, rawTokens = false, formatTokens = defaultFormat }) {
     const t = useTranslation()
     const [metric, setMetric] = React.useState(() => {
       try {
@@ -112,14 +112,17 @@ function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
     const el = React.createElement
     const date = (key) => key.slice(5).replace('-', '.')
     const percent = (n) => `${Math.round(n * 10) / 10}%`
+    // 份额文本：非零不足 0.1% 显示 <0.1%，不四舍五入成 0%。
+    const shareText = (n) => n > 0 && n < 0.1 ? '<0.1%' : percent(n)
     const change = (n) => Math.round(n * 10) === 0 ? t('trend.same') : `${n > 0 ? '↑' : '↓'} ${percent(Math.abs(n))}`
     const text = (key, value) => t('trend.' + key, { value })
     const sub = { fontSize: '12px', lineHeight: '17px', color: 'var(--dsw-alias-label-secondary)' }
-    const card = (id, label, value, detail) => el('div', { 'data-testid': 'usage-trend-' + id, style: {
+    const hint = (value) => !rawTokens && Number.isFinite(value) ? { title: value.toLocaleString('en-US'), className: 'dshsvc-number-hint' } : {}
+    const card = (id, label, value, detail, amount, subAmount) => el('div', { 'data-testid': 'usage-trend-' + id, style: {
       ...cardStyle, boxSizing: 'border-box', flex: '1 1 145px', minWidth: 0, fontVariantNumeric: 'tabular-nums',
     } }, el('div', { style: { ...sub, minHeight: '20px' } }, label),
-    el('div', { title: String(value), style: { fontSize: '17px', lineHeight: '24px', fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, value),
-    el('div', { style: sub }, detail))
+    el('div', { ...hint(amount), style: { fontSize: '17px', lineHeight: '24px', fontWeight: 650, overflowWrap: 'anywhere' } }, value),
+    el('div', { ...hint(subAmount), style: sub }, detail))
     const selector = el('select', { 'data-testid': 'usage-trend-selector', 'aria-label': t('trend.choose'), value: metric,
       style: { maxWidth: '100%', font: 'inherit', color: 'inherit', cursor: 'pointer', background: 'var(--dsh-svc-raised-bg)', border: 0, padding: 0 },
       onChange: (event) => {
@@ -135,7 +138,7 @@ function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
       detail = extra.change === null ? t('trend.monthDays', { count: extra.activeDays }) : text('monthChange', change(extra.change))
     } else if (metric === 'today') {
       value = formatTokens(extra.total)
-      detail = extra.share === null ? '—' : text('progress', percent(extra.share))
+      detail = extra.share === null ? '—' : text('progress', shareText(extra.share))
     } else if (metric === 'cache' && extra.rate !== null) {
       value = percent(extra.rate)
       detail = extra.points === null ? '—' : text('points', `${extra.points > 0 ? '+' : ''}${Math.round(extra.points * 10) / 10}`)
@@ -144,15 +147,15 @@ function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
       detail = date(extra.date)
     } else if (metric === 'model' && extra.name) {
       value = extra.name
-      detail = text('share', percent(extra.share))
+      detail = text('share', shareText(extra.share))
     }
     return el('div', { 'data-testid': 'usage-forecast', 'data-status': status, style: {
       minWidth: 0, marginTop: '10px', overflowWrap: 'anywhere',
       display: 'flex', flexWrap: 'wrap', gap: '8px',
     } },
-      card('average', t('trend.average'), formatTokens(baseline.average), text('total', formatTokens(baseline.total))),
-      card('comparison', text('week', date(baseline.startKey) + ' – ' + date(baseline.endKey)), previous.comparison.available ? change(previous.comparison.changePercent) : '—', text('previous', formatTokens(previous.average))),
-      card('extra', selector, value, detail))
+      card('average', t('trend.average'), formatTokens(baseline.average), text('total', formatTokens(baseline.total)), baseline.average, baseline.total),
+      card('comparison', text('week', date(baseline.startKey) + ' – ' + date(baseline.endKey)), previous.comparison.available ? change(previous.comparison.changePercent) : '—', text('previous', formatTokens(previous.average)), undefined, previous.average),
+      card('extra', selector, value, detail, ['month', 'today', 'peak'].includes(metric) ? extra.total : undefined))
   }
   return { UsageForecast, buildUsageForecast }
 }

@@ -17,6 +17,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client.js',
   'src/client/model-config-i18n.js',
   'src/client/visual-primitives.js',
+  'src/client/chart-overlay.js',
   'src/client/notification-service.js',
   'src/client/version-restart.js',
   'src/client/quota-core.js',

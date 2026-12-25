@@ -95,3 +95,22 @@ test('all five choices have translated labels and details, persisted or invalid 
     }
   }
 })
+
+test('today share below 0.1% keeps the <0.1% floor instead of rounding to 0%', () => {
+  const { zh } = context.dict
+  context.React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useRef: () => ({ current: null }),
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+  }
+  context.localStorage = { getItem: () => 'today' }
+  const days = {}
+  for (let day = 12; day <= 18; day++) days[`2026-12-${day}`] = { totals: { inputTokens: 1_000_000 }, projects: [] }
+  days['2026-12-19'] = { totals: { inputTokens: 1 }, projects: [] }
+  const translate = (key, params = {}) => (zh[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? '')
+  const { UsageForecast } = context.createUsageForecast({ useTranslation: () => translate, formatTokens: String })
+  const result = UsageForecast({ usage: { days }, now })
+  const extra = result.children[2]
+  assert.equal(extra.props['data-testid'], 'usage-trend-extra')
+  assert.equal(extra.children[2].children[0], '日均的 <0.1%')
+})
