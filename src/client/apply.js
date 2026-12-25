@@ -253,7 +253,7 @@
           '[data-dshsvc-root] .dshsvc-git-years{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}',
           '[data-dshsvc-root] .dshsvc-git-year-btn{border:0;border-radius:6px;padding:3px 9px;font:inherit;font-size:11.5px;font-weight:550;font-variant-numeric:tabular-nums;cursor:pointer;background:transparent;color:var(--dsw-alias-label-secondary);transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-git-year-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
-          '[data-dshsvc-root] .dshsvc-git-year-btn[aria-pressed="true"]{background:var(--dsh-svc-brand,#2563eb);color:#fff}',
+          '[data-dshsvc-root] .dshsvc-git-year-btn[aria-pressed="true"]{background:var(--dsh-svc-brand,#2563eb);color:var(--dsh-svc-brand-text,#fff)}',
           '[data-dshsvc-root] .dshsvc-overview-model-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;min-width:0}',
           '[data-dshsvc-root] .dshsvc-overview-widget-move{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:6px;border:0;background:var(--dsh-svc-card-bg);font-size:12px;line-height:24px}',
           '@container dshsvc-overview (max-width:440px){',
@@ -9777,9 +9777,9 @@
             nowDate.setHours(0, 0, 0, 0)
             const currentYear = nowDate.getFullYear()
             const displayYear = Number.isInteger(gitYear) ? gitYear : currentYear
-            const availableYears = Array.isArray(data?.years) && data.years.length > 0
-              ? data.years
-              : [currentYear]
+            const availableYears = (Array.isArray(data?.years) && data.years.length > 0
+              ? Array.from(new Set(data.years))
+              : [currentYear]).sort((a, b) => a - b)
             const rangeStart = new Date(displayYear, 0, 1)
             const yearEnd = new Date(displayYear, 11, 31)
             const activeEnd = displayYear === currentYear ? nowDate : yearEnd

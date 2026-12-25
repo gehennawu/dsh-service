@@ -22545,6 +22545,17 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-git-ranges'), false)
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear} 年共 17 次提交 · 2 个仓库`))
+  assert.deepEqual(
+    renderer.findByTestId('overview-git-years').children.flat(Infinity).map((btn) => btn.props?.['data-testid']),
+    [`overview-git-year-${curYear - 1}`, `overview-git-year-${curYear}`],
+    'year switcher renders chronologically left-to-right even when host returns years descending',
+  )
+  const builtClientText = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  assert.match(
+    builtClientText,
+    /\.dshsvc-git-year-btn\[aria-pressed="true"\]\{background:var\(--dsh-svc-brand,#2563eb\);color:var\(--dsh-svc-brand-text,#fff\)\}/,
+    'active year button uses theme-aware --dsh-svc-brand-text instead of hardcoded white',
+  )
   await renderer.findByTestId(`overview-git-year-${curYear - 1}`).props.onClick()
   await renderer.flush()
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 8 次提交 · 1 个仓库`))
