@@ -22719,12 +22719,14 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
           year,
           years: [currentYear, currentYear - 1],
           repos: [
-            { id: 'r1', name: 'dsh-service', commits: year === currentYear ? 12 : 8 },
+            { id: 'r1', name: 'dsh-service', commits: year === currentYear ? 12 : 57 },
             ...(year === currentYear ? [{ id: 'r2', name: 'workstation', commits: 5 }] : []),
           ],
           days: year === currentYear
             ? { [todayKey]: { total: 17, repos: { r1: 12, r2: 5 } } }
-            : { [todayKey]: { total: 8, repos: { r1: 8 } } },
+            : Object.fromEntries([2, 3, 5, 6, 10, 11, 20].map((total, i) => [
+                `${year}-06-${10 + i}`, { total, repos: { r1: total } },
+              ])),
         },
       }
     }
@@ -22916,7 +22918,17 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   )
   await renderer.findByTestId(`overview-git-year-${curYear - 1}`).props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 8 次提交 · 1 个仓库`))
+  assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 57 次提交 · 1 个仓库`))
+  const gitLevel = (day) => renderer.findByTestId(`overview-git-cell-${curYear - 1}-06-${day}`).props['data-level']
+  assert.deepEqual([10, 11, 12, 13, 14, 15, 16, 17].map(gitLevel), [1, 2, 2, 3, 3, 4, 4, 0])
+  const colors = ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329']
+  for (const [level, day] of [17, 10, 11, 13, 15].entries()) {
+    const cell = renderer.findByTestId(`overview-git-cell-${curYear - 1}-06-${day}`).props.style
+    const legend = renderer.findByTestId(`overview-git-legend-${level}`).props.style
+    assert.equal(cell.background, `var(--dsh-svc-git-${level}, ${colors[level]})`)
+    assert.equal(legend.background, cell.background)
+    assert.equal(legend.opacity, undefined)
+  }
 
   // 卡片内「查看 ▸」可直接跳至对应主/子页。
   await renderer.findByTestId('overview-goto-usage-trend').props.onClick()
@@ -23136,6 +23148,7 @@ test('overview git activity keeps the newest year response and ignores stale or 
   await renderer.load()
   await renderer.flush()
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${currentYear} 年共 1 次提交`))
+  assert.equal(renderer.findByTestId(`overview-git-cell-${currentDay}`).props['data-level'], 1)
 
   await renderer.findByTestId(`overview-git-year-${previousYear}`).props.onClick()
   await renderer.flush()

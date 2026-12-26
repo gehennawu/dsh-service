@@ -347,6 +347,7 @@
           '[data-dshsvc-root] .dshsvc-git-grid{display:grid;column-gap:var(--git-gap);width:100%}',
           '[data-dshsvc-root] .dshsvc-git-col{display:flex;flex-direction:column;gap:var(--git-gap);min-width:0}',
           '[data-dshsvc-root] .dshsvc-git-cell{width:100%;aspect-ratio:1/1;border-radius:2px;box-sizing:border-box}',
+          'body[data-ds-dark-theme] [data-dshsvc-root]{--dsh-svc-git-0:#393d45;--dsh-svc-git-1:#0e5535;--dsh-svc-git-2:#087f42;--dsh-svc-git-3:#26a641;--dsh-svc-git-4:#39d353}',
           '[data-dshsvc-root] .dshsvc-git-repo-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(84px,40%);align-items:center;gap:12px;width:100%;padding:6px 8px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-git-repo-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '[data-dshsvc-root] .dshsvc-git-repo-row[aria-pressed="true"]{border-color:var(--dsh-svc-success);background:rgba(47,191,113,0.10)}',
@@ -11124,11 +11125,13 @@
             }
             const levelOf = (count) => {
               if (count <= 0 || maxDayCommits <= 0) return 0
-              if (maxDayCommits <= 4) return Math.min(4, count)
+              // 降低峰值日对日常提交的压色；低提交量时每次最多升一档。
               const r = count / maxDayCommits
-              return r <= 0.25 ? 1 : r <= 0.5 ? 2 : r <= 0.75 ? 3 : 4
+              return Math.min(count, r <= 0.1 ? 1 : r <= 0.25 ? 2 : r <= 0.5 ? 3 : 4)
             }
-            const levelOpacity = (level) => (level <= 0 ? 1 : [1, 0.28, 0.5, 0.75, 1][level])
+            const gitColors = ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329'].map(
+              (color, level) => `var(--dsh-svc-git-${level}, ${color})`)
+            const gitCellBorder = 'inset 0 0 0 1px rgba(27,31,36,0.06)'
             const formatDayTip = (cell) => {
               const head = cell.count > 0
                 ? translate('overview.git.dayTip', { date: cell.key, count: cell.count.toLocaleString() })
@@ -11245,10 +11248,6 @@
                                           estimate: { width: 260, height: 190 },
                                         })
                                         const cellHovered = activeGitTip !== null && activeGitTip.id === cellId
-                                        const cellOpacity = levelOpacity(level)
-                                        const cellBackground = cell.count > 0
-                                          ? (cellOpacity >= 1 ? 'var(--dsh-svc-success)' : `color-mix(in srgb, var(--dsh-svc-success) ${Math.round(cellOpacity * 100)}%, transparent)`)
-                                          : 'var(--dsw-alias-border-l1)'
                                         return React.createElement('div', {
                                           key: cell.key,
                                           className: 'dshsvc-git-cell',
@@ -11258,7 +11257,8 @@
                                           'aria-label': tip.replace(/\n/g, ' '),
                                           ...cellTip,
                                           style: {
-                                            background: cellBackground,
+                                            background: gitColors[level],
+                                            boxShadow: gitCellBorder,
                                             ...(cellHovered ? { outline: '1px solid var(--dsw-alias-label-primary)', outlineOffset: '1px' } : {}),
                                           },
                                         })
@@ -11270,7 +11270,7 @@
                                 React.createElement('span', null, translate('overview.git.scopeHint')),
                                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                                   React.createElement('span', null, translate('usage.heatmap.less')),
-                                  [0, 1, 2, 3, 4].map((lvl) => React.createElement('span', { key: lvl, style: { width: '10px', height: '10px', borderRadius: '2px', background: lvl === 0 ? 'var(--dsw-alias-border-l1)' : 'var(--dsh-svc-success)', opacity: levelOpacity(lvl) } })),
+                                  gitColors.map((background, lvl) => React.createElement('span', { key: lvl, 'data-testid': `overview-git-legend-${lvl}`, style: { width: '10px', height: '10px', borderRadius: '2px', background, boxShadow: gitCellBorder } })),
                                   React.createElement('span', null, translate('usage.heatmap.more'))))),
                             React.createElement('div', { 'data-testid': 'overview-git-repos', style: { display: 'grid', gap: '2px', paddingTop: '2px' } },
                               React.createElement('div', { style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', marginBottom: '2px' } },
@@ -11280,7 +11280,7 @@
                                 : visibleRepos.map((repo, idx) => {
                                     const selected = activeRepo === repo.id
                                     const barPct = Math.max(3, Math.round((repo.commits / topRepoCommits) * 100))
-                                    const barOpacity = Math.max(0.42, 1 - idx * 0.08)
+                                    const barOpacity = Math.max(0.6, 1 - idx * 0.055)
                                     return React.createElement('button', {
                                       key: repo.id,
                                       type: 'button',
@@ -11292,7 +11292,7 @@
                                       React.createElement('span', { style: { fontSize: '12px', fontWeight: selected ? 650 : 550, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, title: repo.name }, repo.name),
                                       React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, translate('overview.git.commits', { count: repo.commits.toLocaleString() })),
                                       React.createElement('div', { className: 'dshsvc-git-repo-bar', 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                                        React.createElement('div', { style: { height: '100%', width: `${barPct}%`, ...fullRound('999px'), background: 'var(--dsh-svc-success)', opacity: barOpacity } })))
+                                        React.createElement('div', { style: { height: '100%', width: `${barPct}%`, ...fullRound('999px'), background: gitColors[3], opacity: barOpacity } })))
                                   }),
                               hiddenRepoCount > 0
                                 ? React.createElement('button', {
