@@ -101,7 +101,7 @@ function createHarness({ rpcCall, props = {}, translate, componentName = 'Projec
   const dictionary = shard.PROJECT_SPACE_I18N.zh
   const timerCalls = []
   const ctx = createStrictContext({
-    properties: { timer: {
+    services: { 'std:timer': {
       timeout(callback, delay) {
         timerCalls.push(delay)
         const id = setTimeout(callback, delay)
@@ -109,7 +109,7 @@ function createHarness({ rpcCall, props = {}, translate, componentName = 'Projec
       },
     } },
   })
-  const { ProjectSpace, StorageReport } = shard.createProjectSpace({ rpcCall, ctx, useTranslation: () => translate || ((key, params = {}) => String(dictionary[key] || key).replace(/\{(\w+)\}/g, (m, k) => params[k] ?? m)) })
+  const { ProjectSpace, StorageReport } = shard.createProjectSpace({ serviceTimer: ctx.get('std:timer'), rpcCall, ctx, useTranslation: () => translate || ((key, params = {}) => String(dictionary[key] || key).replace(/\{(\w+)\}/g, (m, k) => params[k] ?? m)) })
   component = componentName === 'StorageReport' ? StorageReport : ProjectSpace
   renderNow()
   const walk = (node, visit) => {

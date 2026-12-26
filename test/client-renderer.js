@@ -613,6 +613,7 @@ export function createRenderer(rpcCall, options = {}) {
           return () => { if (typeof disposer === 'function') disposer() }
         },
         get(service) {
+          if (service === (options.legacyRuntime ? 'timer' : 'std:timer')) return options.timerUnavailable ? undefined : ctx.timer
           if (service === 'sessions') return this.sessions
           if (service === 'modelDirectories') return activeModelDirectories
           // 设置服务：门面按能力探测读取，故这里也走 get。默认老版路径（settingsScope），
@@ -665,7 +666,7 @@ export function createRenderer(rpcCall, options = {}) {
       // 设置服务**不在**其中：它们是可选服务，只能经 ctx.get / ctx.inject 动态探测
       // （0.1.7 移除了 settingsScope，静态声明会阻断整个客户端激活）。
       const declaredInjectedServices = new Set([
-        'slots', 'connection', 'timer', 'locale', 'sessions',
+        'slots', 'connection', 'locale', 'sessions',
         'effect', 'on', 'inject', 'get', 'baseUrl', 'logger',
       ])
       const guardedCtx = new Proxy(ctx, {

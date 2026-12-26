@@ -3,7 +3,7 @@
 // 开关原为 apply 作用域 let，跨段活读改用 { current } 箱体（消费方 notifyState.current.*）。
 // 零参数：React 取自工厂作用域，其余皆浏览器 API。分片不是模块——拼接见 scripts/client-source.mjs。
 
-function observeFallbackSwapNotifications({ ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
+function observeFallbackSwapNotifications({ serviceTimer, ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
   subscribeNotify, notifyPermissionGranted, fireNotification }) {
   let generation = 0
   let controller
@@ -52,7 +52,7 @@ function observeFallbackSwapNotifications({ ctx, rpcCall, t, featureEnabled, fea
       } catch (_) { /* Retry from the last committed cursor after transport loss. */ }
       if (own !== generation || !enabled()) return
       retryMs = Math.min(delay * 2, 30000)
-      cancel = ctx.timer.timeout(() => { void poll() }, delay)
+      cancel = serviceTimer.timeout(() => { void poll() }, delay)
     }
     void poll()
   }

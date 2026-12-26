@@ -462,9 +462,9 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 Requirements: Node.js `>=22` (DSH `0.2.2` and later require Node.js `>=24.9` on the host side; `0.2.3-alpha.2` raises that to `^24.22.3 || >=26.13.1`), and a DSH Web installation capable of loading both Host and Client plugin halves. Update checks require access to `registry.npmjs.org`; network failures do not affect other features.
 
-**v2.3.x support**: DSH `0.1.1-rc.2` through `0.3.0-rc.5`, inclusive. **DSH v0.4.0 and later are not supported.** Work on support for those versions will begin with plugin v2.4.0.
+**Published v2.3.x support**: DSH `0.1.1-rc.2` through `0.3.0-rc.5`, inclusive. Published v2.3.x builds do not support DSH 0.4. The checks below apply only to unpublished v2.4.0 development code.
 
-**Installation constraint and test record**: `engines.dsh` is `>=0.1.1-rc.2` (**no upper bound**), verified through `0.3.0-rc.4`. On a live Linux Docker host we verified activation of plugin 2.2.3, nine read-only RPCs and the Service Control panel at widths of 1440, 390 and 360 pixels. We did not upgrade, restart or restore the production instance or invoke a model.
+**Installation constraint and test record**: `engines.dsh` is `>=0.1.1-rc.2` (**no upper bound**); the development build was verified through `0.4.0-alpha.2`. Isolated Linux Docker checks covered direct upgrade from 0.3.0-rc.5, activation, ten RPCs and all six tabs at 1440, 390 and 360 pixels. Live model calls were not tested. Before upgrading, stop writes and snapshot all of DSH_HOME, external storage and linked plugins. Normal plugin backups exclude storages; rollback requires restoring data from the same point in time, not just the previous executable.
 
 Starting with DSH `0.3.0-rc.3`, Computer Use is on by default on macOS and Windows. Restore preflight flags this change when the plan writes a profile patch or plugin manifest. Removing the old dependency does not turn the feature off. To keep it off, check before confirming that the restored configuration will explicitly set `ui-cua.enabled` to `false`.
 

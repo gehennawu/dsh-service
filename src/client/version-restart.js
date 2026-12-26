@@ -3,7 +3,7 @@
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；正文与拆分前
 // 逐字节一致。upgradeInFlight/runtimeEnvState 两个 let 的区域外读写经访问器暴露
 // （isUpgradeInFlight/setUpgradeInFlight/getRuntimeEnvState），let 本体留在厂内保持单事实源。
-function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle }) {
+function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle }) {
   const { useState, useEffect } = React
       const recoveryListeners = new Set()
       let recoveryState = { status: 'idle', elapsedMs: 0 }
@@ -208,7 +208,7 @@ function createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavT
         while (elapsedMs < 60000 && generation === recoveryGeneration) {
           const waitMs = Math.min(delayMs, 60000 - elapsedMs)
           try {
-            await ctx.timer.timeout(waitMs)
+            await serviceTimer.timeout(waitMs)
           } catch (_) {
             return
           }

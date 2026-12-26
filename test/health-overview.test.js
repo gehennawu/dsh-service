@@ -33,7 +33,7 @@ function createHealthHost({ services = {}, dshHome } = {}) {
     'agentDefaultModel', 'agentPresets', 'agents', 'commands', 'connection', 'credentials', 'fs',
     'jobs', 'llm', 'loader', 'pluginManager', 'profileContext', 'sandboxPolicy', 'schedule',
     'sessionPersistence', 'sessionQuery', 'sessions', 'settings', 'subagents', 'subprocess',
-    'terminals', 'workspaceRegistry',
+    'terminals', 'workspaceRegistry', 'std:timer',
   ]) {
     if (!serviceMap.has(name)) serviceMap.set(name, undefined)
   }

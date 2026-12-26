@@ -88,7 +88,7 @@ function createUpdateHost(t, home) {
     'agentDefaultModel', 'agentPresets', 'agents', 'commands', 'credentials', 'fs', 'jobs', 'llm',
     'loader', 'pluginManager', 'profileContext', 'sandboxPolicy', 'schedule', 'sessionPersistence',
     'sessionQuery', 'sessions', 'settings', 'subagents', 'subprocess', 'terminals', 'timer',
-    'workspaceRegistry',
+    'workspaceRegistry', 'std:timer',
   ]) {
     if (!services.has(name)) services.set(name, undefined)
   }

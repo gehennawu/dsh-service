@@ -23,7 +23,7 @@
 //    换模型即走这条（旧 effort 清除）。
 //  · 只有用户显式选择非默认思考档才提交 reasoningEffort 字符串。
 
-function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTranslation, useFeatures }) {
+function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectories, t, useTranslation, useFeatures }) {
   const { useState, useEffect, useRef } = React
   const DEFAULTS = Symbol('fallback-defaults')
   const PANE_KEY = 'main-model-fallback'
@@ -321,7 +321,7 @@ function createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTran
           finish({ status: 'error', error: 'session-not-ready' })
           return
         }
-        timer = ctx.timer.timeout(() => {
+        timer = serviceTimer.timeout(() => {
           timer = null
           attemptResolve(round + 1)
         }, MODEL_RETRY_DELAYS_MS[round])

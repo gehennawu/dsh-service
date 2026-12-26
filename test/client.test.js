@@ -72,7 +72,7 @@ test('feature settings facade binds the static inject list to no settings servic
   await renderer.load()
   // 0.1.7-alpha.1 移除 settingsScope；静态声明它会在该版本阻断客户端激活。
   // 0.1.5~0.1.6 没有 configForms，静态声明它在老宿主上同样阻断。
-  assert.deepEqual(renderer.moduleExports().inject, ['slots', 'connection', 'timer', 'locale', 'sessions'])
+  assert.deepEqual(renderer.moduleExports().inject, ['slots', 'connection', 'locale', 'sessions'])
   // 真实 apply 路径确实做了能力探测（老宿主命中 settingsScope，configForms 缺席）。
   assert.ok(renderer.settingsProbes().settingsScope > 0, 'the facade must probe settingsScope')
   renderer.disposeFactory()
@@ -167,6 +167,17 @@ test('feature settings facade upgrades to a late settings service and prefers co
 
   for (const listener of listeners.filter((entry) => entry.name === 'settingsScope')) listener.callback({ settingsScope: services.get('settingsScope') })
   assert.equal(facade.featureScope.kind(), 'configForms', 'configForms must not be displaced by a later settingsScope')
+})
+
+test('service overview stays mounted without a Cordis timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const renderer = createRenderer(async () => ({ ok: false, error: 'offline' }), { timerUnavailable: true })
+  try {
+    await renderer.load()
+    await renderer.flush()
+    assert.ok(renderer.hasTest('service-tab-overview'))
+    assert.ok(renderer.hasTest('overview-widgets-container'))
+  } finally { renderer.disposeFactory() }
 })
 
 test('plugin configuration card saves feature switches and disabled features disappear from Client public slots', async () => {
@@ -19841,6 +19852,22 @@ test('models page smart fill states an alias lookup without changing the adoptio
   exactRenderer.findByTestId('model-smart-toggle').props.onClick()
   await settle(exactRenderer)
   assert.equal(exactRenderer.hasTest('model-smart-alias'), false)
+})
+
+test('alpha.2 compaction budget is independent of maxTokens and drops legacy suggestions', async () => {
+  const { rpc } = models3Fixture({ version: { ok: true, value: { current: '0.4.0-alpha.2' } } })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  await openModelsModel(renderer, 'm1')
+  openMaxTokensHelp(renderer)
+  await settle(renderer)
+  assert.match(nodeText(renderer.findByTestId('model-maxTokens-budget')), /98304/)
+  renderer.findByTestId('model-field-maxTokens').props.onChange({ target: { value: '80000' } })
+  await settle(renderer)
+  assert.match(nodeText(renderer.findByTestId('model-maxTokens-budget')), /98304/)
+  assert.equal(renderer.hasTest('model-maxTokens-recommend'), false)
+  renderer.disposeFactory()
 })
 
 test('models page explains maxTokens as a request reservation and flags values that disable compaction', async () => {

@@ -193,7 +193,7 @@ test('定时扫描默认关闭，严格校验、重启恢复、间隔调度、�
   let scans = 0, dispose, busy = true, installing = true
   const start = () => createCleanupRoutes({
     ctx: createStrictContext({
-      services: { timer: { timeout(callback, delay) {
+      services: { 'std:timer': { timeout(callback, delay) {
         const task = { callback, delay }
         timers.add(task)
         return () => timers.delete(task)

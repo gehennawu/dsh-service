@@ -4,7 +4,39 @@
     // 全部保留不动，所以恢复时只需翻这一个开关（无数据迁移、无宿主改动）。
     const QUOTA_REALM_CAP_EDITOR_VISIBLE = false
 
+    // 组合脚本加载失败时插件可能先于计时器服务激活。每次调度重新探测，
+    // 缺席时保留 timeout 的回调、等待两种签名，并随插件卸载回收。
+    function createServiceTimer(ctx) {
+      const pending = new Set()
+      let disposed = false
+      ctx.effect(() => () => {
+        disposed = true
+        for (const cancel of pending) cancel()
+      }, 'dsh-service browser timers')
+      return { timeout(callback, delay) {
+        const waiting = typeof callback === 'number'
+        if (disposed) return waiting ? Promise.reject(new Error('timer disposed')) : () => {}
+        const timer = ctx.get('std:timer') ?? ctx.get('timer')
+        if (typeof timer?.timeout === 'function') return waiting ? timer.timeout(callback) : timer.timeout(callback, delay)
+        const schedule = (run, ms, reject) => {
+          const handle = setTimeout(() => {
+            pending.delete(cancel)
+            run()
+          }, ms)
+          const cancel = () => {
+            if (!pending.delete(cancel)) return
+            clearTimeout(handle)
+            reject?.(new Error('timer disposed'))
+          }
+          pending.add(cancel)
+          return cancel
+        }
+        return waiting ? new Promise((resolve, reject) => schedule(resolve, callback, reject)) : schedule(callback, delay)
+      } }
+    }
+
     function apply(ctx) {
+      const serviceTimer = createServiceTimer(ctx)
       const { useState, useEffect, useRef } = React
       // v1.4.x（白屏修复）：宿主对 ok:false 一律回 rpcErrorSchema 枚举对象
       // （{code,message,details}），真实外壳的严格校验放行对象后，消费方若把
@@ -483,7 +515,7 @@
       // （工厂作用域分片，清单见 scripts/client-source.mjs）。工厂调用在 useTranslation 定义
       // 之后（见「Svc 视觉基元」段前），避免按值传参的 TDZ；每次 apply 调用产出一份新缓存状态，
       // 与原 apply 作用域声明等命。
-      const { SubagentModelsDock } = createSubagentDispatchRing({ ctx, rpcCall, useTranslation,
+      const { SubagentModelsDock } = createSubagentDispatchRing({ serviceTimer, ctx, rpcCall, useTranslation,
         quotaEnabled: () => featureEnabled('quotaLookup'),
         acquireQuota: () => acquireQuotaLoop({ defer: true }), releaseQuota: () => releaseQuotaLoop(),
         fetchQuota: (providers) => fetchQuotaSnapshot({ providers }), renderAgentQuota })
@@ -662,21 +694,21 @@
       // 会话活跃态（sessions.list 快照派生，订阅推送更新）：任务通知与额度圆环的活跃供应商集合共享这一事实源。
       // 两项都关闭时彻底摘除订阅；任一重新开启时重新建立当前快照基线，不补发关闭期间的旧边沿。
       const sessionActivity = { runningSessionIds: new Set() }
-      const mainModelFallback = createMainModelFallback({ ctx, rpcCall, getModelDirectories, t, useTranslation, useFeatures })
+      const mainModelFallback = createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectories, t, useTranslation, useFeatures })
       ctx.effect(() => mainModelFallback.start(), 'dsh-service main model quota fallback menu')
-      ctx.effect(() => observeFallbackSwapNotifications({ ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
+      ctx.effect(() => observeFallbackSwapNotifications({ serviceTimer, ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
         subscribeNotify, notifyPermissionGranted, fireNotification }), 'dsh-service quota fallback notifications')
       // 会话活跃观察已抽至 src/client/session-activity.js。
 
       // ── 版本/重启流子系统：已整段抽至 src/client/version-restart.js（工厂作用域分片，
       // 清单见 scripts/client-source.mjs）。返回值解构回原名供 ServicePanel/导航入口/覆盖层消费；
       // upgradeInFlight/runtimeEnvState 两个 let 经访问器跨界（见下方调用点的 is/set/get 改写）。
-      const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle })
-      const { CleanupSection } = createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx })
+      const { RestartOverlay, RestartSection, compareSemver, fetchVersionSnapshot, refreshVersionSnapshot, startRecovery, useInstalledVersion, useRestartFlow, useRuntimeEnv, isUpgradeInFlight, setUpgradeInFlight, getRuntimeEnvState } = createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle })
+      const { CleanupSection } = createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx })
 
       // ── 额度核心：已整段抽至 src/client/quota-core.js（工厂作用域分片，清单见
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。
-      const { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot } = createQuotaCore({ ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount })
+      const { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot } = createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount })
       createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled, featureScope, notifyState, fireNotification, NOTIFY_KIND_KEYS })
 
       // 完整本地日期时间（含秒）：额度更新时间与倒计时悬停提示共用。只把已经成功的时间戳
@@ -807,7 +839,7 @@
           }
           if (outcome === true || outcome?.ok === true) {
             setPhase(id, 'success', '')
-            timersRef.current.set(id, ctx.timer.timeout(() => {
+            timersRef.current.set(id, serviceTimer.timeout(() => {
               timersRef.current.delete(id)
               if (mountedRef.current && tokensRef.current.get(id) === token && phasesRef.current.get(id) === 'success') setPhase(id, 'idle', '')
             }, 1000))
@@ -941,7 +973,7 @@
        * 当前状态徽标 + 数字钟换挡倒计时、两段式峰谷色带（橙=高峰、绿=空闲；当前时段剩余 +
        * 下一个相反时段，可跨天）、左缘细标线即当前时刻，规则说明行可选。额度卡与圆环面板共用，
        * 圆环面板窄所以不渲染说明行（showCaption:false）。schedule 必传（由 quotaPeakScheduleFor 判定）。
-       * 时刻推进用 ctx.timer 自续链而非 setInterval：测试桩里不会留真实定时器挂住进程，卸载即断链。
+       * 时刻推进用 serviceTimer 自续链而非 setInterval：测试桩里不会留真实定时器挂住进程，卸载即断链。
        * 说明行在节假日数据未覆盖当前年份时追加一条降级提示——「按工作日估算」必须让用户看见，
        * 否则等于把一次可能算错的忙/闲伪装成确定结论。 */
       function QuotaPeakTimeline({ showCaption, schedule }) {
@@ -953,7 +985,7 @@
           let disposer = null
           const tick = () => {
             if (disposed) return
-            disposer = ctx.timer.timeout(() => {
+            disposer = serviceTimer.timeout(() => {
               setNow(Date.now())
               tick()
             }, QUOTA_PEAK_TICK_MS)
@@ -1516,7 +1548,7 @@
         const [panelResetOpen, setPanelResetOpen] = useState(false)
         // 自愈（v1.1.2）：真实渲染器把 inject 产物按 (entry,binding) 缓存——刷新/首进
         // 旧会话时 directoryFor 可能因会话作用域尚未热身抛错，空 props 被缓存后圆环静默。
-        // 注入失败也携带 sessionId；store 缺席时组件内按 ctx.timer 退避重试解析目录，
+        // 注入失败也携带 sessionId；store 缺席时组件内按 serviceTimer 退避重试解析目录，
         // 成功即接管后续 effect（成功路径零变化，失败路径最多 7 次 ≈30s 后放弃）。
         const propsStore = props && props.directoryStore
         const sessionId = props && typeof props.sessionId === 'string' && props.sessionId !== '' ? props.sessionId : undefined
@@ -1553,7 +1585,7 @@
               return
             }
             if (round >= RETRY_DELAYS_MS.length) return
-            dispose = ctx.timer.timeout(() => { dispose = null; attempt(round + 1) }, RETRY_DELAYS_MS[round])
+            dispose = serviceTimer.timeout(() => { dispose = null; attempt(round + 1) }, RETRY_DELAYS_MS[round])
           }
           attempt(0)
           return () => { stopped = true; if (dispose !== null) dispose() }
@@ -2103,7 +2135,7 @@
         const showSavedTip = () => {
           setSavedTip(true)
           if (savedTipTimerRef.current !== null) savedTipTimerRef.current()
-          savedTipTimerRef.current = ctx.timer.timeout(() => {
+          savedTipTimerRef.current = serviceTimer.timeout(() => {
             savedTipTimerRef.current = null
             setSavedTip(false)
           }, 2000)
@@ -2749,7 +2781,7 @@
 
       // 技能批量共享态工厂：正文见 src/client/skills-batch-shared.js；模型目录三件套已在前文定义，
       // 此处按值传入（调用点晚于其声明，无 TDZ）；返回值解构回原名供技能段消费。
-      const { adoptSkillsBatchStatus, cancelSkillsBatchShared, changeSkillsBatchModel, fetchSkillsBatchModels, planSkillsBatchShared, publishSkillsBatch, skillsBatchListDirtyRef, startSkillsBatchShared, useSkillsBatch } = createSkillsBatchShared({ ctx, rpcCall, featureEnabled, featureScope, currentUiLocale, SKILLS_MODEL_STORAGE_KEY, skillModelKey, resolveSkillModelChoice })
+      const { adoptSkillsBatchStatus, cancelSkillsBatchShared, changeSkillsBatchModel, fetchSkillsBatchModels, planSkillsBatchShared, publishSkillsBatch, skillsBatchListDirtyRef, startSkillsBatchShared, useSkillsBatch } = createSkillsBatchShared({ serviceTimer, ctx, rpcCall, featureEnabled, featureScope, currentUiLocale, SKILLS_MODEL_STORAGE_KEY, skillModelKey, resolveSkillModelChoice })
 
       // 宿主下发的日志条目是结构化 {at, name?, code, params}：时间戳按本机时区格式化（用户点名：
       // 原先 toISOString 出 UTC 时刻，看日志对不上本地钟）、文案词典渲染，词典没有的 code 原样透出。
@@ -2898,7 +2930,7 @@
               pending = false
               if (active && generating && visible()) {
                 delay = success ? 1600 : Math.min(delay * 2, 12800)
-                cancel = ctx.timer.timeout(() => void fetchLog(), delay)
+                cancel = serviceTimer.timeout(() => void fetchLog(), delay)
               }
             }
           }
@@ -3641,6 +3673,7 @@
         if (code === 'feature-disabled') return translate('sessions.error.feature-disabled')
         if (code === 'session-not-found') return translate('sessions.error.session-not-found')
         if (code === 'live-session-rejected') return translate('sessions.error.live-session-rejected')
+        if (code === 'delete-linked') return translate('sessions.error.delete-linked')
         if (code === 'session-not-archived') return translate('sessions.error.session-not-archived')
         if (code === 'unknown-delete-plan') return translate('sessions.error.unknown-delete-plan')
         if (code === 'delete-plan-expired') return translate('sessions.delete.error.expired')
@@ -3724,7 +3757,7 @@
           }
           if (element.classList && typeof element.classList.add === 'function') {
             element.classList.add('dshsv-locate-flash')
-            const disposeTimer = ctx.timer.timeout(() => {
+            const disposeTimer = serviceTimer.timeout(() => {
               try {
                 if (element.classList && typeof element.classList.remove === 'function') element.classList.remove('dshsv-locate-flash')
               } catch (_) {}
@@ -3834,6 +3867,7 @@
         ['delete-failed', 'sessions.delete.error.failed', false],
         ['delete-result-unknown', 'sessions.delete.error.unknown', false],
         ['live-session-rejected', 'sessions.error.live-session-rejected', true],
+        ['delete-linked', 'sessions.error.delete-linked', true],
         ['session-not-archived', 'sessions.error.session-not-archived', true],
         ['session-not-found', 'sessions.error.session-not-found', true],
         ['feature-disabled', 'sessions.error.feature-disabled', true],
@@ -3995,13 +4029,13 @@
                 }
               } catch (_) {}
               if (state.closed || generation !== generationRef.current) return
-              state.cancel = ctx.timer.timeout(poll, 800)
+              state.cancel = serviceTimer.timeout(poll, 800)
             })()
           }
           closers.current.add(close)
           setProgress(stage === undefined ? { done: 0, total } : { stage, done: 0, total })
           if (immediate) poll()
-          else state.cancel = ctx.timer.timeout(poll, 800)
+          else state.cancel = serviceTimer.timeout(poll, 800)
           return close
         }
         useEffect(() => {
@@ -4273,7 +4307,7 @@
             return () => { searchGeneration.current += 1 }
           }
           setSearchRunning(true)
-          const dispose = ctx.timer.timeout(() => { void runSearch(search, generation, searchScopeArchived) }, 300)
+          const dispose = serviceTimer.timeout(() => { void runSearch(search, generation, searchScopeArchived) }, 300)
           return () => {
             searchGeneration.current += 1
             if (typeof dispose === 'function') dispose()
@@ -6333,7 +6367,7 @@
         const showCardsSavedTip = () => {
           setCardsSavedTip(true)
           if (cardsSavedTipTimer.current !== null) cardsSavedTipTimer.current()
-          cardsSavedTipTimer.current = ctx.timer.timeout(() => {
+          cardsSavedTipTimer.current = serviceTimer.timeout(() => {
             cardsSavedTipTimer.current = null
             setCardsSavedTip(false)
           }, 2000)
@@ -7215,6 +7249,7 @@
       // SubagentSection 是 apply 内的函数声明，晚于本处定义但早于 ServicePanel 调用，
       // 而组件只在渲染期被引用（不是立即求值），故这里传引用是安全的。
       const { ModelsSection, canLeave: canLeaveModelConfig } = createModelConfig({
+        fetchVersionSnapshot, compareSemver,
         useTranslation,
         rpcCall,
         SvcTabs,
@@ -7250,7 +7285,7 @@
         useEffect(() => {
           const deadlines = Object.values(muted).map(item => item.until).filter(Number.isFinite)
           if (!deadlines.length) return undefined
-          return ctx.timer.timeout(() => savePolicy(policyRef.current), Math.max(1, Math.min(...deadlines) - Date.now()))
+          return serviceTimer.timeout(() => savePolicy(policyRef.current), Math.max(1, Math.min(...deadlines) - Date.now()))
         }, [muted])
         const [syncFailures, setSyncFailures] = useState(configSyncFailures.getSnapshot())
         useEffect(() => {
@@ -7333,7 +7368,7 @@
         useEffect(() => {
           const delay = updateNetwork?.retryAfterMs
           setRetryCooling(delay > 0)
-          if (delay > 0) return ctx.timer.timeout(() => setRetryCooling(false), delay)
+          if (delay > 0) return serviceTimer.timeout(() => setRetryCooling(false), delay)
         }, [updateNetwork])
         const [usage, setUsage] = useState(null)
         // 概览独立摘要：不借用统计页的 usage 缓存，只在概览读 usage-errors（旧宿主回退只读缓存）。
@@ -7790,9 +7825,9 @@
             usageSyncRef.current = null
           }
         }, [features.modelUsage])
-        // 三处触发边沿——在**统计页**或**概览页已启用用量/走势卡片**时生效，全部走 ctx.timer / 事件监听并返回
+        // 三处触发边沿——在**统计页**或**概览页已启用用量/走势卡片**时生效，全部走 serviceTimer / 事件监听并返回
         // disposer（卸载/切页即断链，测试桩里不会留真实定时器）：
-        //   ① 跨本地零点：`ctx.timer.timeout` 精确排到「本地次日 0 点 + 1s」。
+        //   ① 跨本地零点：`serviceTimer.timeout` 精确排到「本地次日 0 点 + 1s」。
         //   ② 页面从后台切回前台：`visibilitychange` → 可见时补一次。
         //   ③ 进入统计页或概览启用用量卡片：首次先读持久缓存立即出画，随后增量折叠到最新；后续切回直接补折叠。
         // 概览未开启用量/走势卡片时完全不触发，保持默认概览零折叠开销。
@@ -7822,7 +7857,7 @@
             const now = new Date(Date.now())
             const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, USAGE_MIDNIGHT_GRACE_MS / 1000, 0)
             const delay = Math.max(1000, nextDay.getTime() - now.getTime())
-            cancelMidnight = ctx.timer.timeout(() => {
+            cancelMidnight = serviceTimer.timeout(() => {
               if (!active) return
               // 隐藏期间跨日只重排下一天，不发起新读取；恢复可见时由可见性边沿补一次。
               if (!isHidden()) run()
@@ -7903,7 +7938,7 @@
           const schedule = () => {
             clearTimer()
             if (!active || !pageVisible()) return
-            cancelNext = ctx.timer.timeout(() => {
+            cancelNext = serviceTimer.timeout(() => {
               cancelNext = null
               void poll()
             }, 30000)
@@ -8284,7 +8319,7 @@
           const schedule = () => {
             clear()
             if (stopped || !visible()) return
-            cancelNext = ctx.timer.timeout(() => {
+            cancelNext = serviceTimer.timeout(() => {
               cancelNext = null
               void poll()
             }, 1000)
@@ -12023,7 +12058,7 @@
       // （老版本 DSH 没有）。槽位条目无条件注册，服务在条目渲染时（inject(sessionId)）
       // 经 ctx.get 惰性解析——此时会话已渲染、model-selection 必然已挂载，不受注入时序影响。
       // 真实渲染器按 (entry,binding) 缓存注入产物（v1.1.2 教训）：目录未热身时 inject
-      // 只带 sessionId，QuotaRing 组件内按 ctx.timer 退避重试自愈，不能指望重渲染重算 inject；
+      // 只带 sessionId，QuotaRing 组件内按 serviceTimer 退避重试自愈，不能指望重渲染重算 inject；
       // 老版本 DSH 无该服务时 props 同样只带 sessionId，重试永远落空即静默，其他功能零影响。
       ctx.slots.inject('conversation.input.right', () => {
         let dispose = null
@@ -12925,7 +12960,7 @@
                 if (older.disabled !== true) {
                   try { older.click() } catch (_) { /* 官方 loading 态下点击无害 */ }
                 }
-                state.retryTimer = ctx.timer.timeout(jumpOnce, 220)
+                state.retryTimer = serviceTimer.timeout(jumpOnce, 220)
               }
               cancelRetryTimer()
               state.retryLeft = 20 // 最多约 4.4s 的加载重试窗（多批分页），防无限加载

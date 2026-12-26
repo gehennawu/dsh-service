@@ -2,7 +2,7 @@
 // （acquire/release/settle/cycle）、窗口文案与时间格式化工具。
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域。
 // 卡片配置经订阅/提交/重置接口访问，监听器与写入协议留在核心内部。
-function createQuotaCore({ ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount }) {
+function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount }) {
   const { useState, useEffect } = React
       // 适配类型下拉选项：与宿主 QUOTA_KINDS 白名单保持一致（词典键 quota.kind.<kind>）。
       const QUOTA_KIND_OPTIONS = ['opencode-go', 'zai-coding-cn', 'openrouter', 'kimi', 'siliconflow', 'deepseek', 'stepfun', 'stepfun-step-plan', 'xiaomi-token-plan-cn', 'cliproxy', 'command-goat', 'poe', 'clinepass', 'vercel-ai-gateway']
@@ -148,7 +148,7 @@ function createQuotaCore({ ctx, rpcCall, featureEnabled, getModelDirectories, se
           return
         }
         if (quotaSettle.dispose !== null || quotaSettle.pulls >= QUOTA_SETTLE_DELAYS_MS.length) return
-        quotaSettle.dispose = ctx.timer.timeout(() => {
+        quotaSettle.dispose = serviceTimer.timeout(() => {
           quotaSettle.dispose = null
           fetchQuotaSnapshot(payload)
         }, QUOTA_SETTLE_DELAYS_MS[quotaSettle.pulls])

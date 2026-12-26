@@ -667,6 +667,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.error.network': '网络错误：无法连接宿主',
       'sessions.error.session-not-found': '会话不存在或已被删除',
       'sessions.error.live-session-rejected': '会话正在运行，无法删除',
+      'sessions.error.delete-linked': '会话有关联的子代理或侧会话，无法按单个会话安全删除。',
       'sessions.error.session-not-archived': '仅已归档会话可以删除',
       'sessions.error.unknown-delete-plan': '删除请求已失效，请重新发起',
       'sessions.error.invalid-session-ids': '无效的会话标识',
@@ -2407,6 +2408,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.error.network': 'Network error: cannot reach the host',
       'sessions.error.session-not-found': 'Session not found or already deleted',
       'sessions.error.live-session-rejected': 'Session is running and cannot be deleted',
+      'sessions.error.delete-linked': 'This session has subagent or side-session links and cannot safely be deleted individually.',
       'sessions.error.session-not-archived': 'Only archived sessions can be deleted',
       'sessions.error.unknown-delete-plan': 'Delete request expired, please retry',
       'sessions.error.invalid-session-ids': 'Invalid session IDs',
@@ -4236,7 +4238,8 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
     // 设置服务不在这里：0.1.7-alpha.1 移除了 settingsScope、0.1.6 及更早没有 configForms，
     // 静态声明任一方都会在另一版本上阻断整个客户端激活。改为运行时能力探测
     // （createFeatureSettings -> configForms / settingsScope / 内存兜底）。
-    const inject = ['slots', 'connection', 'timer', 'locale', 'sessions']
+    // 0.4.0-alpha.2 将 timer 改名为 std:timer，静态依赖任一键都会挡住另一代宿主。
+    const inject = ['slots', 'connection', 'locale', 'sessions']
 
     // ── 子代理行纯逻辑（模块级便于单测）──────────────────────────────────
     /** 按 provider/model/effort 聚合记录为展示条目（保持首个出现的顺序，同名路由计数）。 */

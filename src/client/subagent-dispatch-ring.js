@@ -8,7 +8,7 @@
 // 历史：v1.2 曾另有回合尾行组件（conversation.chat.turnTail 槽位），后按口径收敛
 // 移除，对话页仅保留本累计行一个显示面。
 
-function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled, acquireQuota, releaseQuota, fetchQuota, renderAgentQuota }) {
+function createSubagentDispatchRing({ serviceTimer, ctx, rpcCall, useTranslation, quotaEnabled, acquireQuota, releaseQuota, fetchQuota, renderAgentQuota }) {
   const { useState, useEffect } = React
       // ── v1.2 子代理派发记录缓存：按父会话聚合；TTL 10s 按会话单飞去重 ──
       // 宿主记录在宿主内存（进程重启即清、页面刷新不丢）；拉取失败进冷却并保留旧缓存（fail-open，
@@ -250,13 +250,13 @@ function createSubagentDispatchRing({ ctx, rpcCall, useTranslation, quotaEnabled
             if (cancelled || !pageVisible()) return
             // 详情展开且仍有活动派发：保留 2 秒指标刷新（状态未知同样继续）。
             if (open && hasActiveDispatch()) {
-              pollChain = ctx.timer?.timeout?.(tick, 2000)
+              pollChain = serviceTimer.timeout(tick, 2000)
               return
             }
             if (!open && running === false) return
             // 详情已全部终态也等待新派发；收起空闲停表，运行中等待派发。
             if (waitForDispatchChange(failed)) return
-            pollChain = ctx.timer?.timeout?.(tick, SUBAGENT_DOCK_POLL_MS)
+            pollChain = serviceTimer.timeout(tick, SUBAGENT_DOCK_POLL_MS)
           }
           // running 边沿（任意方向都实拉一次）：回合开始立刻看到新派发，回合结束补拉收尾
           // （最后一个派发可能落在上次刷新之后），随后空闲即停表。

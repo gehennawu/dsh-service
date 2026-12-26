@@ -77,9 +77,7 @@ async function collectGitActivity(ctx, options = {}) {
   const startKey = `${targetYear}-01-01`
   const endKey = targetYear === currentYear ? todayKey : `${targetYear}-12-31`
   const workspaceRegistry = ctx.get('workspaceRegistry')
-  const workspaces = workspaceRegistry !== undefined && Array.isArray(workspaceRegistry.list?.())
-    ? workspaceRegistry.list()
-    : []
+  const workspaces = workspaceRegistry?.list?.() ?? []
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
   const execOpts = { timeout: GIT_ACTIVITY_TIMEOUT_MS, maxBuffer: GIT_ACTIVITY_MAX_BUFFER, windowsHide: true, env }
   const seenCommonDirs = new Set()
@@ -90,8 +88,8 @@ async function collectGitActivity(ctx, options = {}) {
   let gitAvailable = true
 
   for (const ws of workspaces) {
-    const wsPath = typeof ws?.path === 'string' ? ws.path.trim() : ''
-    if (wsPath === '' || !isAbsolute(wsPath) || seenPaths.has(wsPath)) continue
+    const wsPath = workspaceDirectory(workspaceRegistry, ws)
+    if (wsPath === undefined || seenPaths.has(wsPath)) continue
     seenPaths.add(wsPath)
     if (!existsSync(wsPath)) continue
     let commonDirRaw = ''
@@ -154,10 +152,12 @@ import { createSessionsRoutes, sessionOperationState } from './session-routes.js
 import { createQuotaRoutes } from './quota-routes.js'
 import { createSubagentRoutes } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
+import { listenRequestFailure } from './request-failure.js'
 import { createBackupRoutes } from './backup-routes.js'
 import { createCleanupRoutes } from './cleanup-routes.js'
 import { createScanCoordinator } from './scan-coordinator.js'
 import { createProjectRoutes } from './project-space.js'
+import { workspaceDirectory } from './workspace-directory.js'
 import { createSpaceCleanup } from './space-cleanup.js'
 import { createModelConfigRoutes } from './model-config-routes.js'
 import { createProviderAvailability, installProviderAvailability } from './provider-availability.js'
@@ -1203,6 +1203,8 @@ function decodeFileAddressSegment(segment) {
 function parseSessionFileAddress(address) {
   if (typeof address !== 'string' || !address.startsWith(FILE_RESOURCE_PREFIX)) return undefined
   const end = address.search(/[?#]/)
+  // 显式执行主机不是本机文件授权；不能去掉 host 后复用相同路径。
+  if (address[end] === '?' && new URLSearchParams(address.slice(end + 1).split('#')[0]).has('host')) return undefined
   const segments = address.slice(FILE_RESOURCE_PREFIX.length, end === -1 ? undefined : end).split('/')
   const rawId = segments.shift()
   if (rawId === undefined || rawId === '') return undefined
@@ -1260,6 +1262,12 @@ async function resolveFileEditorTarget(ctx, address) {
   const session = typeof sessions?.get === 'function' ? sessions.get(parsed.sessionId) : undefined
   const cwd = typeof session?.header?.cwd === 'string' && session.header.cwd !== '' ? session.header.cwd : undefined
   if (session === undefined || cwd === undefined) return { ok: false, failure: fileEditorFailure('session-not-live') }
+  const workingDirectory = ctx.get('workingDirectory')
+  if (typeof workingDirectory?.host === 'function') {
+    if (workingDirectory.host(session) != null) return { ok: false, failure: fileEditorFailure('file-forbidden') }
+  } else if (typeof ctx.get('workspaceRegistry')?.deleteSession === 'function' && session.seq !== 0) {
+    return { ok: false, failure: fileEditorFailure('file-forbidden') }
+  }
   const fs = ctx.get('fs')
   if (fs == null || typeof fs.resolve !== 'function' || typeof fs.stat !== 'function' || typeof fs.readText !== 'function' || typeof fs.writeText !== 'function') {
     return { ok: false, failure: fileEditorFailure('unavailable') }
@@ -2030,9 +2038,20 @@ function cacheHitRate(totals) {
   return denominator === 0 ? 0 : totals.cacheReadTokens / denominator
 }
 
-function projectForCwd(ctx, cwd) {
+function projectForSession(registry, { id, cwd }, previous) {
+  // 新宿主允许同目录多工作区、跨目录归属。未归属会话只按 cwd 自成一组。
+  if (registry?.environments != null) {
+    try {
+      const owner = registry.resolveBySession(id)
+      if (owner != null) {
+        return { id: String(owner.id), title: String(owner.title || owner.id), path: workspaceDirectory(registry, owner) ?? null }
+      }
+    } catch {
+      if (previous) return previous
+    }
+    return cwdProject(cwd)
+  }
   if (typeof cwd !== 'string' || cwd.length === 0) return { id: 'ungrouped', title: 'Ungrouped', path: null }
-  const registry = ctx.get('workspaceRegistry')
   let workspaces = []
   if (registry !== undefined) {
     try {
@@ -2043,14 +2062,21 @@ function projectForCwd(ctx, cwd) {
   const absoluteCwd = resolve(cwd)
   let selected
   for (const workspace of workspaces) {
-    const workspacePath = resolve(String(workspace.path))
+    const workspacePath = workspaceDirectory(registry, workspace)
+    if (workspacePath === undefined) continue
     const child = relative(workspacePath, absoluteCwd)
     if (child === '..' || child.startsWith(`..${sep}`) || resolve(workspacePath, child) !== absoluteCwd) continue
     if (selected === undefined || workspacePath.length > selected.path.length) {
       selected = { id: String(workspace.id), title: String(workspace.title || workspace.id), path: workspacePath }
     }
   }
-  return selected || { id: `cwd:${absoluteCwd}`, title: basename(absoluteCwd) || absoluteCwd, path: absoluteCwd }
+  return selected || cwdProject(cwd)
+}
+
+function cwdProject(cwd) {
+  if (typeof cwd !== 'string' || cwd.length === 0) return { id: 'ungrouped', title: 'Ungrouped', path: null }
+  const path = resolve(cwd)
+  return { id: `cwd:${path}`, title: basename(path) || path, path }
 }
 
 function revisionKey(revision) {
@@ -3426,8 +3452,7 @@ function usageReadEvents(read) {
   return read.events
 }
 
-function foldUsageEvents(ctx, record, previous, events, inheritedEventCount = 0) {
-  const project = projectForCwd(ctx, record.header.cwd)
+function foldUsageEvents(project, previous, events, inheritedEventCount = 0) {
   const cut = validSessionOffset(inheritedEventCount) ?? 0
   const session = previous || { revision: '', lastSeq: cut - 1, project, currentModel: null, hours: {} }
   session.project = project
@@ -3668,6 +3693,7 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex, attempt) {
   // same-revision replay/rebuild repairs. Unchanged sessions never open persistence reads.
   const revisedTargets = []
   const repairTargets = []
+  const registry = ctx.get('workspaceRegistry')
   for (let position = 0; position < usableSnapshots.length; position += 1) {
     const record = usableSnapshots[position]
     const id = String(record.header.id)
@@ -3675,7 +3701,18 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex, attempt) {
     const previous = index.sessions[id]
     const isRebuild = previous?.rebuildPending === true
     const replayTools = !isRebuild && needsToolReplay(previous, recentCutoff)
-    if (previous?.revision === revision && !isRebuild && !replayTools) continue
+    if (previous?.revision === revision && !isRebuild && !replayTools) {
+      // 工作区改名、移交或切换环境不会改变会话 revision。只更新元数据，不重读日志。
+      if (previous && registry?.environments != null) {
+        const old = previous.project
+        const project = projectForSession(registry, record.header, old)
+        if (old?.id !== project.id || old.title !== project.title || old.path !== project.path) {
+          index.sessions[id] = { ...previous, project }
+          changed = true
+        }
+      }
+      continue
+    }
     const target = { position, record, id, revision, previous, isRebuild, replayTools }
     if (previous?.revision !== revision) revisedTargets.push(target)
     else repairTargets.push(target)
@@ -3714,7 +3751,8 @@ async function refreshUsageIndex(ctx, dshHome, currentIndex, attempt) {
         }
         fresh = events.filter(event => event.seq >= start)
       }
-      const next = foldUsageEvents(ctx, record, foldBase, fresh, inheritedEventCount)
+      const project = projectForSession(registry, record.header, previous?.project)
+      const next = foldUsageEvents(project, foldBase, fresh, inheritedEventCount)
       next.toolErrorVersion = TOOL_ERROR_VERSION
       next.revision = revision
       delete next.rebuildPending
@@ -3963,8 +4001,9 @@ async function permissionSnapshot(ctx, dshHome, plans) {
   const entries = [{ label: 'DSH_HOME', path: dshHome }]
   if (workspaceRegistry !== undefined) {
     for (const workspace of workspaceRegistry.list()) {
-      if (entries.some((entry) => entry.path === workspace.path)) continue
-      entries.push({ label: String(workspace.title || workspace.id), path: String(workspace.path) })
+      const path = workspaceDirectory(workspaceRegistry, workspace)
+      if (path === undefined || entries.some((entry) => entry.path === path)) continue
+      entries.push({ label: String(workspace.title || workspace.id), path })
     }
   }
   const items = []
@@ -4434,7 +4473,7 @@ function scheduleRestart(ctx, runtimeEnv) {
       console.error('dsh-service: exit failed', error?.message || error)
     }
   }
-  const timer = ctx.get('timer')
+  const timer = ctx.get('std:timer') ?? ctx.get('timer')
   if (timer !== undefined) timer.timeout(doExit, 500)
   else doExit()
   return { scheduled: true, desktopManaged: false }
@@ -4622,10 +4661,10 @@ function buildSkillRoots(ctx, dshHome) {
   const roots = []
   const seenProjects = new Set()
   const workspaceRegistry = ctx.get('workspaceRegistry')
-  if (workspaceRegistry !== undefined && Array.isArray(workspaceRegistry.list())) {
+  if (typeof workspaceRegistry?.list === 'function') {
     for (const workspace of workspaceRegistry.list()) {
-      const projectRoot = String(workspace?.path ?? '')
-      if (projectRoot === '' || seenProjects.has(projectRoot)) continue
+      const projectRoot = workspaceDirectory(workspaceRegistry, workspace)
+      if (projectRoot === undefined || seenProjects.has(projectRoot)) continue
       seenProjects.add(projectRoot)
       roots.push({ source: 'project-dsh', dir: join(projectRoot, '.dsh', 'skills'), writable: true })
       roots.push({ source: 'project-agents', dir: join(projectRoot, '.agents', 'skills'), writable: true })
@@ -6494,7 +6533,7 @@ function apply(ctx, featureConfig) {
   })
   // 空间清理：只读扫描 → 两段式计划/提交；pnpm store prune 经 runCommandResult 白名单通道。
   // 目标全部由宿主按固定规则重新解析，浏览器只回传条目 id（规格：docs/planning/space-cleanup.md）。
-  const scanCoordinator = createScanCoordinator({ timer: ctx.get('timer') })
+  const scanCoordinator = createScanCoordinator({ timer: ctx.get('std:timer') ?? ctx.get('timer') })
   const spaceCleanup = createSpaceCleanup({
     ctx,
     dshHome,
@@ -6975,9 +7014,9 @@ function apply(ctx, featureConfig) {
       }
       return { ...proposal, reasoningEffort: effort }
     }) : null
-    const disposeRequestError = typeof ctx.on === 'function' ? ctx.on('agent/request-error', ({ agent, failure, provider, signal }, next) => {
+    const disposeRequestError = typeof ctx.on === 'function' ? listenRequestFailure(ctx, ({ agent, failure, provider, signal }, next, config) => {
       if (!featureEnabled('subagentRoute')) return next()
-      const modernHost = agent !== null && typeof agent === 'object' && typeof agent.model?.select === 'function'
+      const modernHost = config != null || typeof agent?.model?.select === 'function'
       const retryable = signal?.aborted !== true && isRetryableSubagentRouteFailure(failure, signal)
       // 新宿主同一 step 的重试恒用 preStep 固定的 selection（"重试保留同一选择"），没有任何
       // 受支持的换路由扩展点；继续按旧路径轮换只会在下一次 agent/request 触发硬校验。这里降级为
@@ -6995,7 +7034,7 @@ function apply(ctx, featureConfig) {
           }
           const failedRouteState = managedRoutes.get(agent)
           const failedProvider = typeof provider === 'string' && provider !== '' ? provider : selection?.provider
-          const failedModel = selection?.model ?? failedRouteState?.candidates?.[failedRouteState.index]?.model
+          const failedModel = config?.model ?? selection?.model ?? failedRouteState?.candidates?.[failedRouteState.index]?.model
           noteSubagentRouteFailure(subagentRouteFailures, failedProvider, failedModel, failure)
         }
         if (managedRoutes.has(agent) && !fallbackUnavailableWarned) {
@@ -7016,7 +7055,7 @@ function apply(ctx, featureConfig) {
       const selected = routeState.candidates[routeState.index]
       ctx.logger?.info?.(`dsh-service: subagent route fallback (${failure?.code ?? failure?.status ?? 'model error'}) ${failed.provider}/${failed.model} -> ${selected.provider}/${selected.model}`)
       return { kind: 'retry' }
-    }, { prepend: true }) : null
+    }) : null
     subagentSeamRef.current = true
     scope.effect(() => () => {
       if (hasActivation) subagents.startActivation = originalStartActivation

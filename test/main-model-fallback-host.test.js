@@ -38,13 +38,19 @@ async function fixture(t) {
     agents.set(id, agent)
     return agent
   }
-  async function fail(agent, { code = 'ACCOUNT_QUOTA', tool, beforeEnd, message, endMessage = message, provider = agent.model.current().provider, turn = 1 } = {}) {
+  async function fail(agent, { code = 'ACCOUNT_QUOTA', tool, beforeEnd, message, endMessage = message, provider = agent.model.current().provider, turn = 1, finish } = {}) {
     const { events, session } = agent
     events.push({ type: 'turn/start', data: { turn } }, { type: 'user/message', data: { source: { kind: 'user' } } })
     if (tool) events.push({ type: 'tool/call', data: { turn, callId: 'tool' } })
     if (tool === 'done') events.push({ type: 'tool/result', data: { turn, message: { toolCallId: 'tool' } } })
     let forwarded = false
-    await listeners.get('agent/request-error')({ agent, turn, step: 2, provider, failure: { code, message }, signal: new AbortController().signal }, () => { forwarded = true })
+    const next = () => { forwarded = true }
+    const payload = { agent, turn, step: 2, signal: new AbortController().signal }
+    if (finish) {
+      await listeners.get('agent/request-finish')({ ...payload, config: agent.model.current(), reason: { kind: 'error', failure: { code, message } }, ...finish }, next)
+    } else {
+      await listeners.get('agent/request-error')({ ...payload, provider, failure: { code, message } }, next)
+    }
     beforeEnd?.()
     const event = { seq: events.length, type: 'turn/end', data: { turn, reason: { kind: 'error', error: { code, message: endMessage } } } }
     events.push(event)
@@ -73,8 +79,29 @@ async function fixture(t) {
     const result = fallback.routes['main-model-fallback-notices'].handle(payload)
     return payload?.wait ? Promise.resolve(result).then((res) => res.value) : result.value
   }
-  return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices }
+  return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices, listeners }
 }
+
+test('0.4 request-finish only continues a confirmed terminal quota failure once', async (t) => {
+  const h = await fixture(t)
+  for (const [id, finish] of Object.entries({
+    quota: {}, success: { reason: { kind: 'stop' } }, cancelled: { reason: { kind: 'aborted', failure: { code: 'ACCOUNT_QUOTA' } } },
+    interrupted: { signal: AbortSignal.abort() }, switched: { config: { ...primary, model: 'other' } }, malformed: { config: null },
+  })) {
+    const agent = h.add(id)
+    await h.save(id)
+    assert.equal(await h.fail(agent, { finish }), true)
+    assert.equal(agent.messages.length, id === 'quota' ? 1 : 0, id)
+    assert.deepEqual(agent.model.current(), id === 'quota' ? backup : primary)
+  }
+  const agent = h.add('retry-success')
+  await h.save('retry-success')
+  await h.fail(agent, { finish: {}, beforeEnd() {
+    const result = h.listeners.get('agent/request-finish')({ agent, reason: { kind: 'stop' } }, () => 'forwarded')
+    assert.equal(result, 'forwarded')
+  } })
+  assert.equal(agent.messages.length, 0, 'a subsequent success invalidates the stale failure')
+})
 
 test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the turn ends', async (t) => {
   const h = await fixture(t)

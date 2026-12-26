@@ -94,7 +94,7 @@ const PROJECT_SPACE_I18N = {
   },
 }
 
-function createProjectSpace({ rpcCall, useTranslation, ctx }) {
+function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
   const h = React.createElement
   const { useState, useEffect, useRef } = React
   const CATEGORY_COLORS = {
@@ -466,7 +466,7 @@ function createProjectSpace({ rpcCall, useTranslation, ctx }) {
               : rawState === 'timeout' ? 'timeout' : 'failed'
           if (state !== 'running') setCancelling(false)
           setJob({ ...value, state, jobId: job.jobId, name: job.name, error: state === 'failed' ? failureCode : null })
-          if (state === 'running') cancel = ctx.timer.timeout(tick, 450)
+          if (state === 'running') cancel = serviceTimer.timeout(tick, 450)
           if (state === 'done' && value?.report) {
             previousReport.current = null
             setReport(value.report)

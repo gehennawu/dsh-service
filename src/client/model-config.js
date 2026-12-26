@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal(props) {
@@ -396,6 +396,15 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       if (typeof text === 'number') return text
       try { return capacity(text) } catch (_) { return fallback }
     }
+    const [modernPressure, setModernPressure] = useState(false)
+    useEffect(() => {
+      let active = true
+      fetchVersionSnapshot?.().then(res => {
+        const running = res?.value?.current
+        if (active && typeof running === 'string') setModernPressure([0, 1].includes(compareSemver(running, '0.4.0-alpha.2')))
+      })
+      return () => { active = false }
+    }, [])
     const hintContextWindow = capacityOr(draft.contextWindow, resolvedModel.contextWindow)
     // 预算按「保存这份草稿之后」的状态估算：草稿非空用草稿值；草稿空表示恢复继承/未声明，
     // 此时只有继承层条目会重新生效（渠道/目录默认值不物化进请求头，不能算作预留）。
@@ -406,9 +415,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     let hintThreshold
     let hintUnsafe = false
     if (Number.isInteger(hintContextWindow) && hintContextWindow > 0) {
-      hintThreshold = Math.floor(Math.min(hintContextWindow * 0.8, hintContextWindow - hintReserved - 65536))
+      hintThreshold = modernPressure
+        ? Math.floor(Math.min(hintContextWindow * 0.9, hintContextWindow - 32768))
+        : Math.floor(Math.min(hintContextWindow * 0.8, hintContextWindow - hintReserved - 65536))
       const hintRetain = Math.floor((hintContextWindow - hintReserved) * 0.16)
-      hintUnsafe = hintThreshold <= 0 || hintRetain >= hintThreshold
+      hintUnsafe = hintThreshold <= 0 || (!modernPressure && hintRetain >= hintThreshold)
     }
     const capabilityCeiling = Array.isArray(result?.readonly)
       ? result.readonly.find((entry) => entry?.field === 'maxTokens' && entry?.kind === 'capability-ceiling' && typeof entry.value === 'number')
@@ -432,7 +443,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       if (value % 1024 !== 0) value = Math.floor(value / 1024) * 1024
       return { kind: 'value', value }
     }
-    const maxTokensRecommendation = recommendMaxTokens(hintContextWindow, capabilityCeiling?.value)
+    // 新版阈值与输出上限解耦，不再用旧公式向智能填充提供推测值。
+    const maxTokensRecommendation = modernPressure ? { kind: 'unknown' } : recommendMaxTokens(hintContextWindow, capabilityCeiling?.value)
     // 建议值填入后的阈值（与 DSH 同公式），用于直接展示「影响」。
     const recommendationThreshold = maxTokensRecommendation.kind === 'value'
       ? Math.floor(Math.min(hintContextWindow * 0.8, hintContextWindow - maxTokensRecommendation.value - 65536))
@@ -643,13 +655,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
             'data-testid': 'model-maxTokens-help-popup',
             style: { position: 'fixed', zIndex: 1000, width: '320px', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box', left: Math.max(12, Math.min(maxTokensHelp.x, window.innerWidth - 332)), top: Math.max(12, Math.min(maxTokensHelp.y + 8, window.innerHeight - 160)), padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere', pointerEvents: 'none' },
           },
-            el('p', { 'data-testid': 'model-maxTokens-hint', style: { margin: '0 0 6px' } }, tr('models.smart.maxTokensHint')),
+            el('p', { 'data-testid': 'model-maxTokens-hint', style: { margin: '0 0 6px' } }, tr(modernPressure ? 'models.smart.pressureHint' : 'models.smart.maxTokensHint')),
             hintThreshold !== undefined ? el('p', {
               role: 'status',
               'data-testid': 'model-maxTokens-budget',
               style: { margin: '0 0 6px', color: hintUnsafe ? 'var(--dsw-alias-state-error-primary)' : 'inherit' },
             }, hintUnsafe
-              ? tr('models.smart.maxTokensUnsafe')
+              ? tr(modernPressure ? 'models.smart.pressureUnsafe' : 'models.smart.maxTokensUnsafe')
               : tr('models.smart.maxTokensThreshold').replace('{tokens}', String(hintThreshold))) : null,
             maxTokensRecommendation.kind === 'value' ? el('p', { 'data-testid': 'model-maxTokens-recommend', style: { margin: '0 0 6px', color: 'var(--dsw-alias-label-secondary)' } },
               tr('models.smart.maxTokensRecommend').replace('{value}', tokenLabel(maxTokensRecommendation.value)).replace('{window}', String(hintContextWindow)).replace('{threshold}', String(recommendationThreshold))) : null,

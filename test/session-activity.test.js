@@ -147,7 +147,7 @@ function createObserverHarness({ summariesById = {} } = {}) {
   const disposeEffects = () => {
     for (const dispose of effectDisposers.splice(0).reverse()) dispose()
   }
-  return { ctx, notifications, provideUiSession, withdrawUiSession, provideLegacyUiSession, withdrawLegacyUiSession, disposeEffects }
+  return { ctx, notifications, provideUiSession, withdrawUiSession, provideLegacyUiSession, withdrawLegacyUiSession, disposeEffects, setService, removeService }
 }
 
 /** 求值分片并按依赖面创建观察者。 */
@@ -167,6 +167,24 @@ async function loadObserver(harness, { notifyState } = {}) {
   })
   return sessionActivity
 }
+
+test('0.4 冒号服务独立可用，两键别名只通知一次，撤销后清理', async () => {
+  const h = createObserverHarness()
+  await loadObserver(h)
+  const store = createStatusStore([['x', {}]])
+  h.setService('uiSession:sessionStatus', store)
+  assert.equal(store.listeners.size, 1)
+  h.setService('uiSession.sessionStatus', store)
+  assert.equal(store.listeners.size, 1)
+  store.map.set('x', { pendingInteraction: { kind: 'approval' } })
+  store.publish()
+  assert.equal(h.notifications.length, 1)
+  h.removeService('uiSession:sessionStatus')
+  assert.equal(store.listeners.size, 1)
+  h.removeService('uiSession.sessionStatus')
+  assert.equal(store.listeners.size, 0)
+  h.disposeEffects()
+})
 
 test('新版独立服务：撤销后旧订阅拆除、重新提供后接管新源并重建基线', async () => {
   const summariesById = { 'session-1': { displayTitle: '示例会话' } }

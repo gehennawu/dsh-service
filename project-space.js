@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { lstat, opendir, readdir, realpath, statfs } from 'node:fs/promises'
 import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { createScanCoordinator } from './scan-coordinator.js'
+import { workspaceDirectory } from './workspace-directory.js'
 
 const TOKEN_KEY = randomBytes(32)
 const MAX_FOLDERS = 200
@@ -599,11 +600,11 @@ export function createProjectRoutes({ ctx, rpcFailure, onReport, scanEntryBudget
     for (const workspace of listed) {
       try {
         const rootId = typeof workspace?.id === 'string' || typeof workspace?.id === 'number' ? String(workspace.id) : ''
-        if (rootId === '' || typeof workspace?.path !== 'string' || workspace.path === '') {
+        const resolved = workspaceDirectory(registry, workspace)
+        if (rootId === '' || resolved === undefined) {
           partial = true
           continue
         }
-        const resolved = resolve(workspace.path)
         if (await realpath(resolved) !== resolved) {
           partial = true
           continue

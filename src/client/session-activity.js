@@ -8,7 +8,7 @@
 // 两路各自维护基线与边沿，连接重置时各自重建（首快照只建基线，均不响铃）。
 //
 // 状态表的服务拓扑跨宿主世代：
-//   - 0.2.3-alpha.1 起拆成独立服务 `uiSession.sessionStatus`（Cordis 以扁平点号名注册），
+//   - 0.4 起规范键为 `uiSession:sessionStatus`；0.2.3-alpha.1 起为独立服务 `uiSession.sessionStatus`，
 //     只有按该服务名 inject/get 才能读到；
 //   - 更早的宿主把它作为 `uiSession` 上的普通属性提供，点号服务名从未单独注册，
 //     按名注入回调整体不会触发（待审通知因此静默失效）。
@@ -25,7 +25,8 @@ function createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled
         // 状态路的两条注入各留下服务引用；subscription 只认当前解析出的那一份。
         // Cordis 每次解析服务都会新建 traceable Proxy，代理引用不能做「同源」判据，
         // 因此订阅完全由注入变动驱动：每次同步都先拆后建、以当前快照重建基线。
-        let standaloneStatus = undefined
+        const statusKeys = ['uiSession:sessionStatus', 'uiSession.sessionStatus']
+        const standaloneStatus = new Map()
         let injectedUiSession = undefined
         let statusRef = null
         let statusDispose = null
@@ -45,16 +46,16 @@ function createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled
 
         // 按服务名取（0.2.3-alpha.1+ 的独立服务）：scope 优先，ctx.get 兜底。旧宿主没有
         // 这个服务名，两次都返回 undefined，由下面的普通属性路径接手。
-        const getNamedStatus = (scope) => {
+        const getNamedStatus = (key, scope) => {
           try {
             if (scope != null && typeof scope.get === 'function') {
-              const status = scope.get('uiSession.sessionStatus')
+              const status = scope.get(key)
               if (status !== undefined) return status
             }
           } catch (_) {}
           try {
             if (typeof ctx.get === 'function') {
-              const status = ctx.get('uiSession.sessionStatus')
+              const status = ctx.get(key)
               if (status !== undefined) return status
             }
           } catch (_) {}
@@ -92,7 +93,13 @@ function createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled
         }
 
         // 优先级：按服务名注入到的独立服务 > 按名 get（注入回调尚未触发的窗口）> 旧版普通属性。
-        const resolveStatus = () => standaloneStatus ?? getNamedStatus() ?? getLegacyStatus()
+        const resolveStatus = () => {
+          for (const key of statusKeys) {
+            const status = standaloneStatus.get(key) ?? getNamedStatus(key)
+            if (status != null) return status
+          }
+          return getLegacyStatus()
+        }
 
         const observeSessions = () => {
           const snapshot = ctx.sessions.list.getSnapshot()
@@ -179,18 +186,18 @@ function createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled
           syncStatusObservation()
         }
 
-        let uninjectStandalone = null
+        const standaloneDisposers = []
         let uninjectLegacyUiSession = null
         if (typeof ctx.inject === 'function') {
-          // 新版宿主：状态是独立服务。真机核实（0.2.3-alpha.1/alpha.2）按该名注入可命中。
-          uninjectStandalone = ctx.inject(['uiSession.sessionStatus'], (scope) => {
-            standaloneStatus = getNamedStatus(scope)
+          // 两个键可能互为别名，使用同一条订阅，按键独立撤销。
+          for (const key of statusKeys) standaloneDisposers.push(ctx.inject([key], (scope) => {
+            standaloneStatus.set(key, getNamedStatus(key, scope))
             syncStatusObservation()
             return () => {
-              standaloneStatus = undefined
+              standaloneStatus.delete(key)
               syncStatusObservation()
             }
-          })
+          }))
           // 旧宿主：状态是 uiSession 的普通属性，点号服务名不注册、按名注入回调永不触发。
           // 订阅归属这条注入：uiSession 撤销/更换时先跑 disposer 拆旧订阅，再以新属性源
           // 重建订阅与基线（只靠外层 fiber 收尾会让旧 statusDispose 挡住新源接管）。
@@ -208,7 +215,7 @@ function createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled
         const unsubscribeFeatures = featureScope.subscribe(syncSessionObservation)
         ctx.effect(() => () => {
           unsubscribeFeatures()
-          if (typeof uninjectStandalone === 'function') { try { uninjectStandalone() } catch (_) {} }
+          for (const stop of standaloneDisposers) { if (typeof stop === 'function') { try { stop() } catch (_) {} } }
           if (typeof uninjectLegacyUiSession === 'function') { try { uninjectLegacyUiSession() } catch (_) {} }
           stopSessionObservation()
         }, 'dsh-service: shared session observation')

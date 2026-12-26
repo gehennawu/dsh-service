@@ -280,7 +280,7 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
       // 分段等待，避免 Node 定时器超过 32 位上限时立即触发。
       cancelTimer?.()
       const delay = Math.min(24 * HOUR, Math.max(1, due - Date.now()))
-      const timer = ctx?.get('timer')
+      const timer = ctx?.get('std:timer') ?? ctx?.get('timer')
       if (timer?.timeout) cancelTimer = timer.timeout(tick, delay)
       else {
         const handle = setTimeout(tick, delay)

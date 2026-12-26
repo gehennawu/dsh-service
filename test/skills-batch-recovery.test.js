@@ -79,6 +79,7 @@ function createHarness(options = {}) {
     return await handler(endpoint, payload)
   }
   const api = context.createSkillsBatchShared({
+    serviceTimer: timerService,
     ctx,
     rpcCall,
     featureEnabled: () => featureOn,

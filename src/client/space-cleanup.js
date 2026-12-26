@@ -439,8 +439,8 @@ const SPACE_CLEANUP_I18N = {
   },
 }
 
-function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx }) {
-  const { StorageReport, useProjectSpace } = createProjectSpace({ rpcCall, useTranslation, ctx })
+function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHeader, SvcSectionHeader, ctx }) {
+  const { StorageReport, useProjectSpace } = createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx })
   const { useState, useEffect } = React
   const baseId = (id) => String(id).replace(/:\d+$/, '')
   const formatSize = (bytes) => {
@@ -1043,7 +1043,7 @@ function createSpaceCleanup({ rpcCall, useTranslation, SvcPageHeader, SvcSection
       const arm = milliseconds => {
         if (stopped || unsupported) return
         timer?.()
-        timer = ctx.timer.timeout(check, milliseconds)
+        timer = serviceTimer.timeout(check, milliseconds)
       }
       const check = async () => {
         timer = undefined

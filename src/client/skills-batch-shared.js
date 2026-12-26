@@ -1,8 +1,7 @@
 // 跨标签与设置面板共享；关闭 UI 不取消宿主任务。分片由构建脚本拼入 client factory。
-function createSkillsBatchShared({ ctx, rpcCall, featureEnabled, featureScope, currentUiLocale, SKILLS_MODEL_STORAGE_KEY, skillModelKey, resolveSkillModelChoice }) {
+function createSkillsBatchShared({ serviceTimer, ctx, rpcCall, featureEnabled, featureScope, currentUiLocale, SKILLS_MODEL_STORAGE_KEY, skillModelKey, resolveSkillModelChoice }) {
   const { useState, useEffect } = React
   const pendingKey = 'dsh-service-skills-batch-pending'
-  const timer = ctx.get?.('timer') ?? ctx.timer
   const listeners = new Set()
   const skillsBatchListDirtyRef = { current: false }
   let batch = null
@@ -79,7 +78,7 @@ function createSkillsBatchShared({ ctx, rpcCall, featureEnabled, featureScope, c
         delay = Math.min(delay * 2, 30000)
       }
       if (valid() && (batch?.phase === 'running' || (!success && hasPending()))) {
-        cancelTimer = timer.timeout(() => { cancelTimer = null; void poll() }, delay)
+        cancelTimer = serviceTimer.timeout(() => { cancelTimer = null; void poll() }, delay)
       }
       return batch
     })().finally(() => { if (inFlight?.promise === promise) inFlight = null })

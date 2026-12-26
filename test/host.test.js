@@ -6897,6 +6897,63 @@ async function createSkillFixture(t) {
   return { dshHome, workspace, agentsHome }
 }
 
+test('0.4 workspace main directories drive Git, skills, permission plans and folder browsing', async (t) => {
+  const { dshHome, workspace, agentsHome } = await createSkillFixture(t)
+  const repo = await initGitActivityRepo(workspace)
+  await commitGitActivityFixture(repo, 'workspace commit', new Date().toISOString())
+  const roots = new Map([['one', workspace], ['two', workspace], ['git', repo], ['invalid', 'relative']])
+  const registry = {
+    list: () => ['gone', 'invalid', 'one', 'two', 'git'].map(id => ({ id, defaultEnvironmentId: id, path: agentsHome })),
+    environments: { mainDirectory(id) {
+      if (!roots.has(id)) throw new Error('missing environment')
+      return roots.get(id)
+    } },
+  }
+  const { handler } = createHost({ services: { workspaceRegistry: registry }, env: { DSH_HOME: dshHome } })
+  const plan = await handler('permissions-plan', {})
+  assert.deepEqual(plan.value.items.map(item => item.path), [dshHome, workspace, repo])
+  const folders = await handler('project-folders', {})
+  assert.equal(folders.value.partial, true)
+  assert.equal(folders.value.folders.length, 2)
+  const git = await handler('git-activity', {})
+  assert.equal(git.value.repos.length, 1)
+  await withAgentsHome(agentsHome, async () => {
+    const listed = await handler('skills-list', {})
+    assert.deepEqual(listed.value.entries.filter(e => e.source === 'project-dsh').map(e => e.name), ['alpha'])
+  })
+})
+
+test('0.4 usage follows session ownership even with unchanged revisions and shared directories', async (t) => {
+  const { dshHome, workspace } = await createSkillFixture(t)
+  let reads = 0
+  const snapshots = ['a', 'b', 'free'].map(id => ({ header: { id, cwd: id === 'a' ? '/elsewhere' : workspace }, revision: '1' }))
+  const owners = new Map([['a', 'one'], ['b', 'two']])
+  const registry = {
+    environments: { mainDirectory: () => workspace },
+    list: () => ['one', 'two'].map(id => ({ id, title: 'Shared', defaultEnvironmentId: id })),
+    resolveBySession(id) { return this.list().find(ws => ws.id === owners.get(id)) },
+  }
+  const sessionPersistence = {
+    listSnapshots: async () => snapshots,
+    readFrom: async () => {
+      reads++
+      return { events: [{ seq: 0, type: 'assistant/message', time: Date.now(), data: { usage: { inputTokens: 7 } } }] }
+    },
+  }
+  const { handler } = createHost({ services: { sessionPersistence, workspaceRegistry: registry }, env: { DSH_HOME: dshHome } })
+  const refresh = async () => {
+    const { value } = await handler('usage-refresh', {})
+    assert.equal(value.totals.inputTokens, 21)
+    assert.equal(reads, 3)
+    return value.projects.map(p => p.id).sort()
+  }
+  assert.deepEqual(await refresh(), [`cwd:${workspace}`, 'one', 'two'])
+  owners.set('a', 'two')
+  assert.deepEqual(await refresh(), [`cwd:${workspace}`, 'two'])
+  owners.clear()
+  assert.deepEqual(await refresh(), ['cwd:/elsewhere', `cwd:${workspace}`].sort())
+})
+
 test('skills-list scans roots, marks shadows and legacy entries; toggle round-trips the frontmatter key', async (t) => {
   const { dshHome, workspace, agentsHome } = await createSkillFixture(t)
   const { handler } = createHost({
@@ -9502,7 +9559,7 @@ test('subagent-route：新宿主上 request-error 不轮换路由（同 step 选
   host.dispose()
 })
 
-test('subagent-route：新宿主记录可重试失败，下一次派发自动跳过该路由并下发给客户端', async (t) => {
+for (const event of ['agent/request-error', 'agent/request-finish']) test(`subagent-route：${event} 记录可重试失败，下一次派发自动跳过该路由并下发给客户端`, async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-subagent-ledger-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
   const llm = fakeLlm([['primary', 'Primary', ['m1']], ['fallback', 'Fallback', ['m2']]])
@@ -9517,11 +9574,19 @@ test('subagent-route：新宿主记录可重试失败，下一次派发自动跳
   const agent = createdAgents[0]
   // 新宿主判据 + 选择来源：fail 记录按 current() 的 provider/model 归因。
   agent.model = { select: () => {}, current: () => ({ provider: 'primary', model: 'm1' }) }
-  const action = await host.fire('agent/request-error', {
-    agent, turn: 1, step: 1, provider: 'primary',
-    failure: { code: 'RATE_LIMIT', status: 429, message: 'rate limited' },
-    signal: new AbortController().signal,
-  }, async () => undefined)
+  const failure = { code: 'RATE_LIMIT', status: 429, message: 'rate limited' }
+  const payload = { agent, turn: 1, step: 1, signal: new AbortController().signal }
+  const config = agent.model.current()
+  if (event === 'agent/request-finish') {
+    for (const kind of ['stop', 'aborted']) {
+      assert.equal(await host.fire(event, { ...payload, config, reason: { kind, failure } }, async () => 'passed'), 'passed')
+    }
+    assert.equal((await host.handler('subagent-route', {})).value.recentFailures.length, 0)
+    agent.model.current = () => ({ provider: 'fallback', model: 'm2' })
+  }
+  const action = await host.fire(event, event === 'agent/request-finish'
+    ? { ...payload, config, reason: { kind: 'error', failure } }
+    : { ...payload, provider: 'primary', failure }, async () => undefined)
   assert.equal(action, undefined, '新宿主不在同一步重试换路由')
   const snapshot = await host.handler('subagent-route', {})
   assert.equal(snapshot.ok, true)
@@ -11355,6 +11420,80 @@ test('session management unarchive calls workspace registry unarchiveSession and
   assert.deepEqual(unsupported, { ok: false, error: 'unarchive-unsupported' })
 })
 
+test('alpha.2 editor refuses remote session even when host query is omitted', async () => {
+  const ctx = { get(key) {
+    if (key === 'sessions') return { get: () => ({ header: { cwd: '/local' } }) }
+    if (key === 'workingDirectory') return { host: () => ({ id: 'remote' }) }
+    throw new Error('unexpected local IO')
+  } }
+  assert.equal((await resolveFileEditorTarget(ctx, 'dsh-resource://file/session/s1/note.md')).ok, false)
+})
+
+test('alpha.2 registry delete refuses linked sessions before confirmation and immediately before execution', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-registry-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const records = [{ header: { id: 'root' } }]
+  const removed = []
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: {
+    workspaceRegistry: { archivedSessionIds: ['root'], async deleteSession(id) { removed.push(id); return [id] } },
+    sessionPersistence: { capabilities: () => ({ delete: true }), locate: () => ({ path: join(home, 'root', 'session.jsonl') }) },
+    sessionQuery: { listSessions: async () => records }, sessions: { get: () => undefined },
+  } })
+  const preview = () => handler('sessions-delete-plan', { id: 'root' })
+  const plan = await preview()
+  records.push({ header: { id: 'child', origin: 'side', parentSession: 'root' } })
+  assert.equal((await preview()).error, 'delete-linked')
+  assert.equal((await handler('sessions-delete', { planId: plan.value.planId })).error, 'delete-linked')
+  assert.deepEqual(removed, [])
+  records.pop()
+  assert.equal((await handler('sessions-delete', { planId: (await preview()).value.planId })).ok, true)
+  assert.deepEqual(removed, ['root'])
+})
+
+test('session management 0.4 delete requires backend support and releases reservations on rejection or rollback', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-service-delete-lease-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const id = 'leased'
+  const dir = join(home, id)
+  await mkdir(dir)
+  const registry = { archivedSessionIds: [id], environments: {} }
+  const persistence = { locate: () => ({ path: join(dir, 'session.jsonl') }), stat: async () => ({ header: { id } }) }
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: {
+    workspaceRegistry: registry, sessions: { get: () => undefined }, sessionPersistence: persistence,
+    sessionQuery: { listSessions: async () => [{ header: { id } }] },
+  } })
+  const plan = () => handler('sessions-delete-plan', { id })
+  const execute = async () => handler('sessions-delete', { planId: (await plan()).value.planId })
+  assert.equal((await plan()).ok, false)
+  let mode = 'busy', releases = 0, deletes = 0
+  persistence.reserveDeletion = async key => {
+    assert.equal(key, id)
+    if (mode === 'busy') throw new Error('writer holds lease')
+    if (mode === 'unarchive') registry.archivedSessionIds = []
+    return {
+      async delete() { deletes++; if (mode === 'fail') throw new Error('storage failure') },
+      async release() { releases++ },
+    }
+  }
+  persistence.capabilities = () => ({ delete: false })
+  assert.equal((await plan()).ok, false)
+  persistence.capabilities = () => ({ delete: true })
+  assert.equal((await execute()).ok, false)
+  mode = 'unarchive'
+  assert.equal((await execute()).error, 'session-not-archived')
+  registry.archivedSessionIds = [id]
+  mode = 'fail'
+  assert.equal((await execute()).ok, false)
+  const history = async () => JSON.parse(await readFile(join(home, 'dsh-service-sessions-deleted.json'), 'utf8')).items
+  assert.deepEqual(await history(), [])
+  mode = 'success'
+  assert.equal((await execute()).ok, true)
+  assert.equal(releases, 3)
+  assert.equal(deletes, 2)
+  assert.deepEqual((await history()).map(item => item.id), [id])
+  assert.ok((await stat(dir)).isDirectory(), 'the plugin must never rm the backend directory')
+})
+
 test('session management delete keeps the archive when recording the deletion fails', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-service-sessions-delete-record-fail-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -11777,6 +11916,9 @@ const fileAddress = (name) => `dsh-resource://file/session/session-1/${name}`
 test('session file addresses parse with the official grammar and reject everything else', () => {
   assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/session-1/src/a%20b/c.ts'), { sessionId: 'session-1', path: 'src/a b/c.ts' })
   assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/s1/note.md?line=3#L3'), { sessionId: 's1', path: 'note.md' })
+  for (const query of ['host=remote', 'line=2&%68ost=other', 'host=', 'host=a&host=b']) {
+    assert.equal(parseSessionFileAddress(`dsh-resource://file/session/s1/note.md?${query}`), undefined)
+  }
   assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/s%2D1/a.md'), { sessionId: 's-1', path: 'a.md' })
   // 绝对路径 scope（官方 absoluteFileAddress）不属于会话文件，编辑端点不认。
   assert.equal(parseSessionFileAddress('dsh-resource://file/absolute/tmp/a.md'), undefined)

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { open, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { listenRequestFailure } from './request-failure.js'
 
 const QUOTA_CODES = new Set(['ACCOUNT_QUOTA', 'QUOTA'])
 const CONTEXT_FAILURES = new Set(['MODEL_SWITCH_COMPACTION_FAILED', 'CONTEXT_WINDOW_EXCEEDED'])
@@ -188,7 +189,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
     })
   }
 
-  function onRequestError({ agent, turn, step, provider, failure, signal }, next) {
+  function onRequestError({ agent, turn, step, provider, failure, signal }, next, attemptedConfig) {
     if (!available(agent)) return next()
     candidates.delete(agent)
     if (continuations.get(agent)?.turn === turn) return next()
@@ -198,6 +199,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
       const attempted = agent.session.requestHeader()?.config
       if (selected && enabled && isQuotaFailure(provider, failure) && signal?.aborted === false
         && isRoute(selection) && provider === selection.provider && sameRoute(selection, attempted) && !sameRoute(selected, selection)
+        && (!attemptedConfig || sameRoute(selection, attemptedConfig))
         && !agent.inbox.hasPending && !isBlockedByGoal(agent)) {
         candidates.set(agent, { turn, step, code: failure.code, signal, global: config.global, generation: featureGeneration(), selection: { ...selection }, selected })
         // End the failed turn instead of letting the retry plugin consume this
@@ -273,7 +275,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
   function install(scope) {
     void read().catch(() => ctx.logger?.warn?.('dsh-service: session quota fallback settings could not be loaded'))
     return scope.effect(() => {
-      const stopRequest = scope.on('agent/request-error', onRequestError, { prepend: true })
+      const stopRequest = listenRequestFailure(scope, onRequestError, agent => candidates.delete(agent))
       const stopEvents = scope.on('session/event', onEvent)
       return () => { stopEvents(); stopRequest() }
     }, 'dsh-service main model quota fallback')
