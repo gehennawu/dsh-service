@@ -700,7 +700,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   await renderer.flush()
   assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4\.3千/)
   assert.equal(refreshes, beforeManualRefresh)
-  await renderer.findButton('刷新统计').props.onClick()
+  await renderer.findByTestId('usage-refresh').props.onClick()
   await renderer.flush()
   assert.equal(refreshes, beforeManualRefresh + 1, 'the manual click issues exactly one extra fold')
 })
@@ -865,6 +865,9 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   assert.deepEqual(actions.children[1].children, [renderer.findByTestId('usage-token-format'), refreshButton])
   assert.equal(rangeTabs.props.className, 'dshsvc-usage-ranges')
   assert.match(refreshButton.props.className, /\bdshsvc-usage-refresh\b/)
+  assert.equal(refreshButton.children[0].type, 'svg')
+  assert.equal(refreshButton.props.title, '刷新统计')
+  assert.match(refreshButton.props.className, /dshsvc-refresh-btn/)
   assertActiveRange('7')
   assert.equal(bars().length, 7)
   assert.deepEqual(xLabels(), [dayLabel(6), dayLabel(5), dayLabel(4), dayLabel(3), dayLabel(2), dayLabel(1), dayLabel(0)])
@@ -1349,7 +1352,7 @@ test('usage hover reuses daily buckets and a replacement snapshot invalidates ev
   assert.equal(reads, baseline, 'hover must not traverse the source again')
   cell().onMouseLeave()
   current = snapshot(202)
-  await renderer.findButton('刷新统计').props.onClick()
+  await renderer.findByTestId('usage-refresh').props.onClick()
   await renderer.flush()
   assert.equal(cell()['data-value'], 202)
   const zh = cell()['aria-label']
@@ -1389,6 +1392,9 @@ test('usage heatmap calendar covers every indexed day, aligns columns to Monday,
     errors: { models: [], tools: [] },
     days: {
       [dayKey(40)]: { totals: totals(100, 1), projects: projectModels([]) },
+      [dayKey(35)]: { totals: totals(40, 1), projects: projectModels([]) },
+      [dayKey(30)]: { totals: totals(200, 1), projects: projectModels([]) },
+      [dayKey(25)]: { totals: totals(201, 1), projects: projectModels([]) },
       [dayKey(20)]: { totals: totals(50, 2), projects: projectModels([]) },
       [dayKey(0)]: { totals: totals(400, 8), projects: projectModels([]) },
     },
@@ -1429,11 +1435,14 @@ test('usage heatmap calendar covers every indexed day, aligns columns to Monday,
   // 7 的整数倍减最后一周的截断：格数应为 7×列数，且除最后一列外每列 7 格。
   assert.equal(cells.length >= 7, true)
   assert.equal(Math.ceil(cells.length / 7) * 7 - cells.length < 7, true)
-  // 四档强度：今天=峰值 → 4；20 天前 50/400=12.5% → 1；40 天前 100/400=25% → 1；无记录 → 0。
+  // 峰值 400，10%、25%、50% 边界归入较浅一档。
   const cellByKey = new Map(cells.map((cell) => [cell.props['data-testid'].replace('usage-heatmap-cell-', ''), cell]))
-  assert.equal(cellByKey.get(dayKey(0)).props['data-level'], 4)
-  assert.equal(cellByKey.get(dayKey(20)).props['data-level'], 1)
-  assert.equal(cellByKey.get(dayKey(40)).props['data-level'], 1)
+  for (const [daysAgo, level] of [[1, 0], [35, 1], [20, 2], [40, 2], [30, 3], [25, 4], [0, 4]]) {
+    const cell = cellByKey.get(dayKey(daysAgo)).props
+    assert.equal(cell['data-level'], level)
+    assert.ok(cell.style.background.startsWith(`var(--dsh-svc-git-${level},`))
+    assert.equal(cell.style.background, renderer.findByTestId(`usage-heatmap-legend-${level}`).props.style.background)
+  }
   assert.equal(Number(cellByKey.get(dayKey(0)).props['data-value']), 400)
   // 无记录日：level 0，且 aria 仍给出可读日期（屏幕阅读器不应遇到空白格）。
   const emptyCell = cells.find((cell) => cell.props['data-level'] === 0)
@@ -18169,14 +18178,14 @@ test('usage paints the cached snapshot first on entering the usage page and fold
     assert.equal(typeof releaseRefresh, 'function')
     // 折叠还在飞：首屏已经用缓存画出来，并明确显示「刷新中…」而不是空白等待。
     assert.match(renderer.text('settings.section'), /输入 token\s*1千/, 'the cached value paints before the fold settles')
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新中…')
-    assert.equal(renderer.findByTestId('usage-refresh').props.disabled, true)
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-label'], '刷新中…')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-disabled'], 'true')
 
     releaseRefresh()
     await renderer.flush()
     assert.match(renderer.text('settings.section'), /输入 token\s*3千/, 'the fold replaces the cached value when it lands')
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新统计')
-    assert.equal(renderer.findByTestId('usage-refresh').props.disabled, false)
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-label'], '刷新统计')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-disabled'], 'false')
     assert.equal(usageCalls, 1, 'the cached snapshot is not re-read on later folds')
   } finally {
     Date.now = realNow
@@ -18369,15 +18378,16 @@ test('a manual usage refresh shares the busy flag and never overlaps an automati
     refreshButton.props.onClick()
     await renderer.flush()
     assert.equal(refreshCalls, autoFolds + 1, 'the manual refresh is issued once')
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新中…', 'the busy label is shown while the fold is in flight')
-    assert.equal(renderer.findByTestId('usage-refresh').props.disabled, true, 'the button is disabled while in flight')
+    assert.equal(renderer.findByTestId('usage-refresh').props['data-refresh-busy'], 'true')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-label'], '刷新中…', 'the busy label is shown while the fold is in flight')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-disabled'], 'true', 'the button is disabled while in flight')
     renderer.findByTestId('usage-refresh').props.onClick()
     await renderer.flush()
     assert.equal(refreshCalls, autoFolds + 1, 'a second click while in flight must not start another fold')
 
     while (pending.length > 0) pending.shift()()
     await renderer.flush()
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新统计', 'the busy label clears once the fold settles')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-label'], '刷新统计', 'the busy label clears once the fold settles')
 
     // 自动（边沿）同步同样必须点亮「刷新中…」：折叠可长达数十秒，静默等待看起来就像没刷新。
     assert.ok(visListeners.size >= 1, 'visibilitychange is subscribed')
@@ -18385,11 +18395,11 @@ test('a manual usage refresh shares the busy flag and never overlaps an automati
     fireVisibility('visible')
     await renderer.flush()
     assert.equal(refreshCalls, beforeEdge + 1, 'the visibility edge issued a fold')
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新中…', 'the automatic fold also shows the busy label')
-    assert.equal(renderer.findByTestId('usage-refresh').props.disabled, true)
+    assert.equal(renderer.findByTestId('usage-refresh').props['data-refresh-busy'], 'true', 'automatic refresh spins the icon')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-disabled'], 'true')
     while (pending.length > 0) pending.shift()()
     await renderer.flush()
-    assert.equal(renderer.findByTestId('usage-refresh').children[0], '刷新统计', 'the label clears after the automatic fold settles')
+    assert.equal(renderer.findByTestId('usage-refresh').props['aria-label'], '刷新统计', 'the label clears after the automatic fold settles')
   } finally {
     Date.now = realNow
     delete globalThis.document

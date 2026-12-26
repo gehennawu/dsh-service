@@ -321,7 +321,10 @@ test('usage heatmap keeps today unringed and outlines cells only on hover', asyn
   try {
     const cell = () => renderer.findByTestId(`usage-heatmap-cell-${todayKey}`)
     assert.equal(cell().props['data-value'], 0)
-    assert.equal(cell().props.style.background, 'var(--dsw-alias-border-l1)')
+    const emptyStyle = renderer.findByTestId('usage-heatmap-legend-0').props.style
+    assert.equal(emptyStyle.background, 'var(--dsh-svc-git-0, #eff2f5)')
+    assert.equal(cell().props.style.background, emptyStyle.background)
+    assert.equal(cell().props.style.boxShadow, emptyStyle.boxShadow, 'today uses the ordinary cell border')
     assert.equal(cell().props.style.opacity, undefined, 'cell opacity must not be altered for a today ring')
     assert.equal(cell().props.style.outline, undefined, 'today has no persistent outline')
     assert.equal(cell().props.style.outlineOffset, undefined)
@@ -352,6 +355,8 @@ test('usage heatmap keeps today unringed and outlines cells only on hover', asyn
     renderer.findByTestId('usage-heatmap-scope-hour').props.onClick()
     await renderer.flush()
     const punch = renderer.findByTestId('usage-punch-cell-0-0')
+    assert.equal(punch.props.style.background, emptyStyle.background)
+    assert.equal(punch.props.style.boxShadow, emptyStyle.boxShadow)
     assert.equal(punch.props.style.outline, undefined)
     punch.props.onMouseEnter({ clientX: 210, clientY: 210 })
     await renderer.flush()

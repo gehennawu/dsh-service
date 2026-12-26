@@ -4,6 +4,15 @@
     // 全部保留不动，所以恢复时只需翻这一个开关（无数据迁移、无宿主改动）。
     const QUOTA_REALM_CAP_EDITOR_VISIBLE = false
 
+    const heatColors = ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329'].map(
+      (color, level) => `var(--dsh-svc-git-${level}, ${color})`)
+    const heatBorder = 'inset 0 0 0 1px rgba(27,31,36,0.06)'
+    const activityLevel = (value, peak) => {
+      if (value <= 0 || peak <= 0) return 0
+      const r = value / peak
+      return r <= 0.1 ? 1 : r <= 0.25 ? 2 : r <= 0.5 ? 3 : 4
+    }
+
     // 组合脚本加载失败时插件可能先于计时器服务激活。每次调度重新探测，
     // 缺席时保留 timeout 的回调、等待两种签名，并随插件卸载回收。
     function createServiceTimer(ctx) {
@@ -228,7 +237,8 @@
           '@container dshsvc-usage (max-width:560px){',
           '[data-dshsvc-root] .dshsvc-usage-actions{flex-basis:100%}',
           '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{min-block-size:var(--dsh-svc-control-h,36px)}',
-          '[data-dshsvc-root] .dshsvc-usage-refresh{margin-inline-start:auto;min-inline-size:min(100%,104px)}',
+          // 提高选择器优先级，避免后面的通用刷新按钮规则将窄屏点击区域缩回 28px。
+          '[data-dshsvc-root] .dshsvc-refresh-btn.dshsvc-usage-refresh{min-width:var(--dsh-svc-control-h,36px);min-height:var(--dsh-svc-control-h,36px)}',
           '}',
           '@media (pointer:coarse){',
           '[data-dshsvc-root] .dshsvc-usage-ranges>button,[data-dshsvc-root] .dshsvc-usage-refresh{min-block-size:var(--dsh-svc-control-h,36px)}',
@@ -8869,20 +8879,6 @@
             }
             const punchValues = [...punchBySlot.values()]
             const punchMax = punchValues.reduce((max, entry) => Math.max(max, entry.total), 0)
-            const heatLevel = (total) => {
-              if (total <= 0 || heatMax <= 0) return 0
-              if (total <= heatMax * 0.25) return 1
-              if (total <= heatMax * 0.5) return 2
-              if (total <= heatMax * 0.75) return 3
-              return 4
-            }
-            const punchLevel = (total) => {
-              if (total <= 0 || punchMax <= 0) return 0
-              if (total <= punchMax * 0.25) return 1
-              if (total <= punchMax * 0.5) return 2
-              if (total <= punchMax * 0.75) return 3
-              return 4
-            }
             const emptyModelTotals = (id) => ({ id, steps: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
             const accumulateModelTotals = (buckets, model) => {
               const existing = buckets.get(model.id) || emptyModelTotals(model.id)
@@ -8927,11 +8923,9 @@
               heatMax,
               heatColumns,
               heatWeekdays,
-              heatLevel,
               punchBuckets,
               punchBySlot,
               punchMax,
-              punchLevel,
               modelTodayTotals,
               modelWeekTotals,
               modelAllTotals,
@@ -8976,7 +8970,6 @@
             data.chart = { range: usageRange, usageDays, chartTotals, chartValues, chartTotal, chartMax, chartTicks, plotGap, rangeLabelStride, todayTotals, rangeTotals }
           }
           const { usageDays, chartTotals, chartValues, chartTotal, chartMax, chartTicks, plotGap, rangeLabelStride, todayTotals, rangeTotals } = data.chart
-          const heatLevelOpacity = (level) => (level <= 0 ? 1 : [1, 0.25, 0.45, 0.7, 1][level])
           const punchHourLabels = (hour) => (hour % 3 === 0 ? String(hour).padStart(2, '0') : '')
           const {
             heatTotalsByDay,
@@ -8984,11 +8977,9 @@
             heatMax,
             heatColumns,
             heatWeekdays,
-            heatLevel,
             punchBuckets,
             punchBySlot,
             punchMax,
-            punchLevel,
             modelTodayTotals,
             modelWeekTotals,
             modelAllTotals,
@@ -9083,12 +9074,6 @@
           // 承载「索引内全部日期」的长期视图：主图只画近 7 天，这里回答「哪天在烧、有没有断档」。
           // 随项目筛选联动（usageTotalsFor 已按 usageProject 取值），与上方各块口径一致。
           // 单独成块（而非塞进 usageBlock 的数组）是为了把嵌套压平——塞进去时括号层级过深，极易错配。
-          // 热力格颜色：强度用背景色混入比例表达而不是父级/自身 opacity，描边不会被一起淡化。
-          const heatCellFill = (total, level) => {
-            if (!(total > 0)) return 'var(--dsw-alias-border-l1)'
-            const opacity = heatLevelOpacity(level)
-            return opacity >= 1 ? 'var(--dsh-svc-success)' : `color-mix(in srgb, var(--dsh-svc-success) ${Math.round(opacity * 100)}%, transparent)`
-          }
           const heatCellOutline = (hovered) => {
             if (hovered) return { outline: '1px solid var(--dsw-alias-label-primary)', outlineOffset: '1px' }
             // 今天格不常驻描边：主题色在浅色主题下读作一圈黑框，只在悬停时给临时反馈。
@@ -9098,7 +9083,7 @@
           const heatCellStyle = (date) => {
             const key = dateKey(date)
             const entry = heatTotalsByDay.get(key) || { total: 0, steps: 0 }
-            const level = heatLevel(entry.total)
+            const level = activityLevel(entry.total, heatMax)
             const labelKey = `${rawTokens}:${key}`
             if (!data.heatLabels.has(labelKey)) {
               const day = date.toLocaleDateString(heatLocale, { month: 'short', day: 'numeric' })
@@ -9125,7 +9110,8 @@
                 borderRadius: '4px',
                 flex: 'none',
                 cursor: entry.total > 0 ? 'pointer' : 'default',
-                background: heatCellFill(entry.total, level),
+                background: heatColors[level],
+                boxShadow: heatBorder,
                 ...heatCellOutline(activeHeatId === id),
               },
             }
@@ -9133,7 +9119,7 @@
           // 打卡图格：行=星期、列=小时。小时维度用 16px 格（24 列在 484px 预算下的唯一解）。
           const punchCellStyle = (weekday, hour) => {
             const entry = punchBySlot.get(`${weekday}-${hour}`) || { total: 0, steps: 0 }
-            const level = punchLevel(entry.total)
+            const level = activityLevel(entry.total, punchMax)
             const label = translate('usage.heatmap.hourCell', { weekday: heatWeekdays[weekday], hour: String(hour).padStart(2, '0'), total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() })
             const id = `punch-${weekday}-${hour}`
             const tip = chartTip.bind({
@@ -9155,7 +9141,8 @@
                 borderRadius: '3px',
                 flex: 'none',
                 cursor: entry.total > 0 ? 'pointer' : 'default',
-                background: heatCellFill(entry.total, level),
+                background: heatColors[level],
+                boxShadow: heatBorder,
                 ...heatCellOutline(activeHeatId === id),
               },
             }
@@ -9201,7 +9188,7 @@
                   column.days.map((date) => React.createElement('div', heatCellStyle(date)))))))),
           React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '5px', marginTop: '8px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
             React.createElement('span', null, translate('usage.heatmap.less')),
-            [0, 1, 2, 3, 4].map((level) => React.createElement('span', { key: level, 'data-testid': `usage-heatmap-legend-${level}`, style: { width: '12px', height: '12px', borderRadius: '3px', background: level === 0 ? 'var(--dsw-alias-border-l1)' : 'var(--dsh-svc-success)', opacity: heatLevelOpacity(level) } })),
+            heatColors.map((background, level) => React.createElement('span', { key: level, 'data-testid': `usage-heatmap-legend-${level}`, style: { width: '12px', height: '12px', borderRadius: '3px', background, boxShadow: heatBorder } })),
             React.createElement('span', null, translate('usage.heatmap.more'))),
           chartTip.tip && chartTip.tip.testId === 'usage-heatmap-tooltip'
             ? React.createElement(ChartTooltip, { tip: chartTip.tip, testId: 'usage-heatmap-tooltip' }, (() => {
@@ -9327,7 +9314,11 @@
                         }, translate(`usage.range.tab.${rangeId}`)))),
                       React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', marginInlineStart: 'auto' } },
                         formatToggle,
-                        React.createElement('button', { type: 'button', 'data-testid': 'usage-refresh', 'data-variant': 'neutral', className: `${svcButtonClass('neutral', 'sm')} dshsvc-usage-refresh`, onClick: refreshUsage, disabled: usageBusy }, translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'))))),
+                        refreshButtonNode({
+                          testId: 'usage-refresh', className: 'dshsvc-usage-refresh',
+                          title: translate(usageBusy ? 'usage.refreshing' : 'usage.refresh'),
+                          phase: usageBusy ? 'spinning' : 'idle', onClick: refreshUsage, translate,
+                        })))),
                   React.createElement('div', { 'data-testid': 'usage-chart', style: { position: 'relative', display: 'grid', gridTemplateColumns: `${Math.max(42, ...chartTicks.map(tick => formatTokenValue(tick).length * 7 + 13))}px minmax(0, 1fr)`, gridTemplateRows: '164px', alignContent: 'center', boxSizing: 'content-box', height: '180px', padding: '24px 10px 4px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l1)', borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
                     React.createElement('div', { 'data-testid': 'usage-y-axis', 'aria-label': translate('usage.axis'), style: { position: 'relative', height: '144px', fontSize: '10px', color: 'var(--dsw-alias-label-secondary)' } },
                       chartTicks.map((tick, index) => React.createElement('span', { key: index, style: { position: 'absolute', right: '7px', top: `${index * 25}%`, transform: index === 4 ? 'translateY(-100%)' : 'translateY(-50%)' } }, formatTokenValue(tick)))),
@@ -11307,15 +11298,8 @@
               }
               columns.push({ key: colDays[0].key, monthLabel, days: colDays })
             }
-            const levelOf = (count) => {
-              if (count <= 0 || maxDayCommits <= 0) return 0
-              // 降低峰值日对日常提交的压色；低提交量时每次最多升一档。
-              const r = count / maxDayCommits
-              return Math.min(count, r <= 0.1 ? 1 : r <= 0.25 ? 2 : r <= 0.5 ? 3 : 4)
-            }
-            const gitColors = ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329'].map(
-              (color, level) => `var(--dsh-svc-git-${level}, ${color})`)
-            const gitCellBorder = 'inset 0 0 0 1px rgba(27,31,36,0.06)'
+            // 低提交量时每次最多升一档。
+            const levelOf = (count) => Math.min(count, activityLevel(count, maxDayCommits))
             const formatDayTip = (cell) => {
               const head = cell.count > 0
                 ? translate('overview.git.dayTip', { date: cell.key, count: cell.count.toLocaleString() })
@@ -11441,8 +11425,8 @@
                                           'aria-label': tip.replace(/\n/g, ' '),
                                           ...cellTip,
                                           style: {
-                                            background: gitColors[level],
-                                            boxShadow: gitCellBorder,
+                                            background: heatColors[level],
+                                            boxShadow: heatBorder,
                                             ...(cellHovered ? { outline: '1px solid var(--dsw-alias-label-primary)', outlineOffset: '1px' } : {}),
                                           },
                                         })
@@ -11454,7 +11438,7 @@
                                 React.createElement('span', null, translate('overview.git.scopeHint')),
                                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                                   React.createElement('span', null, translate('usage.heatmap.less')),
-                                  gitColors.map((background, lvl) => React.createElement('span', { key: lvl, 'data-testid': `overview-git-legend-${lvl}`, style: { width: '10px', height: '10px', borderRadius: '2px', background, boxShadow: gitCellBorder } })),
+                                  heatColors.map((background, lvl) => React.createElement('span', { key: lvl, 'data-testid': `overview-git-legend-${lvl}`, style: { width: '10px', height: '10px', borderRadius: '2px', background, boxShadow: heatBorder } })),
                                   React.createElement('span', null, translate('usage.heatmap.more'))))),
                             React.createElement('div', { 'data-testid': 'overview-git-repos', style: { display: 'grid', gap: '2px', paddingTop: '2px' } },
                               React.createElement('div', { style: { fontSize: '11.5px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', marginBottom: '2px' } },
@@ -11476,7 +11460,7 @@
                                       React.createElement('span', { style: { fontSize: '12px', fontWeight: selected ? 650 : 550, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }, title: repo.name }, repo.name),
                                       React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } }, translate('overview.git.commits', { count: repo.commits.toLocaleString() })),
                                       React.createElement('div', { className: 'dshsvc-git-repo-bar', 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                                        React.createElement('div', { style: { height: '100%', width: `${barPct}%`, ...fullRound('999px'), background: gitColors[3], opacity: barOpacity } })))
+                                        React.createElement('div', { style: { height: '100%', width: `${barPct}%`, ...fullRound('999px'), background: heatColors[3], opacity: barOpacity } })))
                                   }),
                               hiddenRepoCount > 0
                                 ? React.createElement('button', {
