@@ -6,6 +6,7 @@ import {
   createScheduleFailureMonitor,
   scheduleTurnOutcome,
 } from '../overview-schedule.js'
+import { createStrictContext } from './strict-context.js'
 
 function receipt(id, messageId, sessionId = 'session-1', minutes = 0) {
   return {
@@ -36,22 +37,21 @@ function fixture(options = {}) {
       return { id, records: (histories[id] ?? []).slice(0, limit) }
     },
   }
-  const ctx = {
+  const services = {
+    schedule: options.noSchedule ? undefined : schedule,
+    get sessionQuery() {
+      calls.sessionQuery += 1
+      throw new Error('must not read Session logs')
+    },
+  }
+  const properties = options.noOn === true ? { on: undefined } : {
     on(name, listener) {
       if (!listeners.has(name)) listeners.set(name, new Set())
       listeners.get(name).add(listener)
       return () => listeners.get(name).delete(listener)
     },
-    get(name) {
-      if (name === 'schedule') return options.noSchedule ? undefined : schedule
-      if (name === 'sessionQuery') {
-        calls.sessionQuery += 1
-        throw new Error('must not read Session logs')
-      }
-      return undefined
-    },
   }
-  if (options.noOn === true) delete ctx.on
+  const ctx = createStrictContext({ services, properties })
   const monitor = createScheduleFailureMonitor({ ctx, historyLimit: options.historyLimit })
   const emit = (name, ...args) => {
     for (const listener of [...(listeners.get(name) ?? [])]) listener(...args)

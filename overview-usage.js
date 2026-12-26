@@ -2,9 +2,11 @@
 // unindexed. It consumes the session snapshots already listed by a real
 // usage-refresh attempt; it never reads history, persistence, or timers itself.
 
-export const USAGE_SYNC_FAILURE_THRESHOLD_DEFAULT = 3
+import { ALERT_RULES } from './overview-policy.js'
+const [, defaultLimit, maxLimit] = ALERT_RULES.usage.limits[0]
+export const USAGE_SYNC_FAILURE_THRESHOLD_DEFAULT = defaultLimit
 export const USAGE_SYNC_FAILURE_THRESHOLD_MIN = 1
-export const USAGE_SYNC_FAILURE_THRESHOLD_MAX = 10
+export const USAGE_SYNC_FAILURE_THRESHOLD_MAX = maxLimit
 
 const MAX_COUNT = 1_000_000
 

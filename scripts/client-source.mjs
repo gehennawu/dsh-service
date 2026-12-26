@@ -43,6 +43,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client/space-cleanup.js',
   // 「编辑」正文的行定位纯函数：apply 的编辑正文直接引用，同处 factory 作用域。
   'src/client/editor-lines.js',
+  'overview-policy.js',
   'src/client/alert-settings.js',
   'src/client/apply.js',
 ]
@@ -66,7 +67,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export async function readClientSource() {
   const parts = []
   for (const file of CLIENT_SOURCE_FILES) {
-    const text = await readFile(resolve(ROOT, file), 'utf8')
+    const raw = await readFile(resolve(ROOT, file), 'utf8')
+    // Shared pure declarations are ESM on the host and local to the browser factory.
+    // Preserve offsets used by clientSourceBounds for diagnostics.
+    const text = file === 'overview-policy.js' ? raw.replace(/^export (?=const |function )/gm, '       ') : raw
     if (text === '') throw new Error(`client source part is empty: ${file}`)
     parts.push(text.endsWith('\n') ? text : text + '\n')
   }

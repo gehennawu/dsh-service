@@ -38,6 +38,31 @@ test('without a model snapshot, route check proves a missing provider but never 
   assert.equal(inspector.check({ llm: providers('live'), config: custom('gone', 'x', [['live', 'y']]) }), null)
 })
 
+test('inspect distinguishes unknown evidence from non-custom and confirmed healthy states', () => {
+  const inspector = createSubagentRouteInspector()
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'x') }), undefined,
+    'a live provider without model evidence is unknown')
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('gone', 'x', [['live', 'y']]) }), undefined,
+    'a missing provider with a live fallback needs complete model evidence')
+  for (const llm of [
+    null,
+    {},
+    { listProviders: () => { throw new Error('unavailable') } },
+    { listProviders: () => null },
+    { listProviders: () => [{ id: 'live' }, null] },
+  ]) {
+    assert.equal(inspector.inspect({ llm, config: custom('live', 'x') }), undefined)
+  }
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'x'), enabled: false }), null)
+  assert.equal(inspector.inspect({ llm: providers('live'), config: { mode: 'inherit', provider: 'live', model: 'x' } }), null)
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live') }), undefined)
+  assert.equal(inspector.check({ llm: providers('live'), config: custom('live', 'x') }), null,
+    'check preserves its unknown -> null compatibility')
+  assert.deepEqual(inspector.inspect({
+    llm: providers('other'), config: custom('gone', 'x', [['also-gone', 'y'], ['gone', 'x']]),
+  }), issue('gone', 'x', 1), 'all providers missing is still conclusive')
+})
+
 test('a complete successful local model-list snapshot detects deleted models and reuses it only in memory', () => {
   const inspector = createSubagentRouteInspector()
   const response = {
@@ -96,11 +121,18 @@ test('model snapshots expire without another RPC and are invalidatable on host c
   inspector.observe([{ provider: 'live', id: 'present' }], { complete: true })
   now += 59_999
   assert.deepEqual(inspector.check({ llm: providers('live'), config: custom('live', 'removed') }), issue('live', 'removed'))
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'present') }), null)
   now += 1
   assert.equal(inspector.check({ llm: providers('live'), config: custom('live', 'removed') }), null)
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'present') }), undefined,
+    'an expired snapshot is unknown rather than healthy')
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'removed') }), undefined)
+  assert.deepEqual(inspector.inspect({ llm: providers('other'), config: custom('live', 'removed') }), issue('live', 'removed'),
+    'provider disappearance remains conclusive without a fresh snapshot')
   inspector.observe([{ provider: 'live', id: 'present' }], { complete: true })
   inspector.invalidate()
   assert.equal(inspector.check({ llm: providers('live'), config: custom('live', 'removed') }), null)
+  assert.equal(inspector.inspect({ llm: providers('live'), config: custom('live', 'removed') }), undefined)
 })
 
 test('provider enumeration failure or malformed provider catalog stays unknown even with a model snapshot', () => {

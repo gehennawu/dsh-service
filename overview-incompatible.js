@@ -6,6 +6,8 @@
 // distinguished from an intentionally disabled plugin; only the explicit bundle error is used.
 // This module never enumerates registries, installs plugins, edits exemptions, or scans files.
 
+import { createSingleFlightCache } from './overview-cache.js'
+
 export const INCOMPATIBLE_PLUGIN_REFRESH_MS = 60 * 1000
 const MAX_NAMES = 3
 const MAX_NAME_LENGTH = 214
@@ -81,11 +83,6 @@ export function createIncompatiblePluginMonitor({
   const interval = Number.isFinite(refreshMs) && refreshMs >= 0
     ? refreshMs
     : INCOMPATIBLE_PLUGIN_REFRESH_MS
-  let lastAttemptAt = null
-  let cached = null
-  let inFlight = null
-  let disposed = false
-  let revision = 0
 
   const currentTime = () => {
     const value = now()
@@ -105,49 +102,13 @@ export function createIncompatiblePluginMonitor({
     return manager.listBundles()
   }
 
-  const inspect = () => {
-    if (disposed) return Promise.resolve(null)
-    if (inFlight !== null) return inFlight
-    const at = currentTime()
-    if (lastAttemptAt !== null && at >= lastAttemptAt && at - lastAttemptAt < interval) {
-      return Promise.resolve(cached)
-    }
-    lastAttemptAt = at
-    const myRevision = revision
-    const task = Promise.resolve()
-      .then(readBundles)
-      .then((bundles) => {
-        if (disposed || myRevision !== revision) return null
-        cached = summarizeIncompatiblePlugins(bundles)
-        return cached
-      }, () => {
-        if (disposed || myRevision !== revision) return null
-        cached = null
-        return null
-      })
-      .finally(() => {
-        if (inFlight === task) inFlight = null
-      })
-    inFlight = task
-    return task
-  }
+  const cache = createSingleFlightCache({
+    read: readBundles,
+    summarize: summarizeIncompatiblePlugins,
+    refreshMs: interval,
+    now: currentTime,
+  })
 
-  // Force the next inspect() to read again (for example after enabling, updating, or exempting a plugin).
-  // An older in-flight read can no longer publish its result.
-  const invalidate = () => {
-    if (disposed) return
-    revision += 1
-    lastAttemptAt = null
-    cached = null
-    inFlight = null
-  }
-
-  const dispose = () => {
-    disposed = true
-    revision += 1
-    cached = null
-    inFlight = null
-  }
-
-  return { inspect, invalidate, dispose }
+  // Force the next read again (for example after enabling, updating, or exempting a plugin).
+  return { inspect: cache.read, invalidate: cache.invalidate, dispose: cache.dispose }
 }

@@ -6,11 +6,13 @@ import {
   createIncompatiblePluginMonitor,
   summarizeIncompatiblePlugins,
 } from '../overview-incompatible.js'
+import { createStrictContext } from './strict-context.js'
 
 const incompatible = (...names) => ({
   code: 'incompatible-version',
   incompatible: names.map((name) => ({ name, version: '1.0.0', runtimeVersion: '0.3.0-rc.5', requirements: { 'engines.dsh': '>=9.0.0' } })),
 })
+const pluginManagerContext = pluginManager => createStrictContext({ services: { pluginManager } })
 
 function deferred() {
   const gate = Promise.withResolvers()
@@ -78,7 +80,7 @@ test('monitor caches listBundles reads, calls it without arguments, and refreshe
       get() { throw new Error(`forbidden manager read: ${forbidden}`) },
     })
   }
-  const ctx = { get: (name) => { assert.equal(name, 'pluginManager'); return manager } }
+  const ctx = pluginManagerContext(manager)
   const monitor = createIncompatiblePluginMonitor({ ctx, refreshMs: 1000, now: () => clock })
 
   const first = await monitor.inspect()
@@ -113,7 +115,7 @@ test('monitor coalesces concurrent reads and invalidate prevents a stale read fr
     },
   }
   const monitor = createIncompatiblePluginMonitor({
-    ctx: { get: () => manager }, refreshMs: 60_000, now: () => clock,
+    ctx: pluginManagerContext(manager), refreshMs: 60_000, now: () => clock,
   })
   const first = monitor.inspect()
   assert.strictEqual(monitor.inspect(), first, 'concurrent inspect shares the same in-flight promise')
@@ -146,18 +148,18 @@ test('monitor coalesces concurrent reads and invalidate prevents a stale read fr
 
 test('monitor degrades to null when service, method, or read is unavailable and caches the failure', async () => {
   const noService = createIncompatiblePluginMonitor({
-    ctx: { get: () => undefined }, refreshMs: 1000, now: () => 1000,
+    ctx: pluginManagerContext(undefined), refreshMs: 1000, now: () => 1000,
   })
   assert.equal(await noService.inspect(), null)
 
   const throwingGet = createIncompatiblePluginMonitor({
-    ctx: { get: () => { throw new Error('unavailable') } }, refreshMs: 1000, now: () => 1000,
+    ctx: createStrictContext({ services: { get pluginManager() { throw new Error('unavailable') } } }), refreshMs: 1000, now: () => 1000,
   })
   assert.equal(await throwingGet.inspect(), null)
   assert.equal(await createIncompatiblePluginMonitor({}).inspect(), null)
 
   const noMethod = createIncompatiblePluginMonitor({
-    ctx: { get: () => ({}) }, refreshMs: 1000, now: () => 1000,
+    ctx: pluginManagerContext({}), refreshMs: 1000, now: () => 1000,
   })
   assert.equal(await noMethod.inspect(), null)
 
@@ -173,7 +175,7 @@ test('monitor degrades to null when service, method, or read is unavailable and 
     },
   }
   const monitor = createIncompatiblePluginMonitor({
-    ctx: { get: () => manager }, refreshMs: 1000, now: () => clock,
+    ctx: pluginManagerContext(manager), refreshMs: 1000, now: () => clock,
   })
 
   assert.equal(await monitor.inspect(), null)
@@ -197,7 +199,7 @@ test('monitor degrades to null when service, method, or read is unavailable and 
 
   // A synchronous throw from listBundles is also contained.
   const syncThrow = createIncompatiblePluginMonitor({
-    ctx: { get: () => ({ listBundles: () => { throw new Error('sync') } }) },
+    ctx: pluginManagerContext({ listBundles: () => { throw new Error('sync') } }),
     refreshMs: 1000, now: () => 1000,
   })
   assert.equal(await syncThrow.inspect(), null)
@@ -213,7 +215,7 @@ test('dispose ignores late reads, stops further listing, and invalidate after di
     },
   }
   const monitor = createIncompatiblePluginMonitor({
-    ctx: { get: () => manager }, refreshMs: 60_000, now: () => 1000,
+    ctx: pluginManagerContext(manager), refreshMs: 60_000, now: () => 1000,
   })
   const pending = monitor.inspect()
   await Promise.resolve()
@@ -228,7 +230,7 @@ test('dispose ignores late reads, stops further listing, and invalidate after di
   // A supplied refresh interval invalid or negative falls back to the default.
   assert.ok(INCOMPATIBLE_PLUGIN_REFRESH_MS > 0)
   const fallback = createIncompatiblePluginMonitor({
-    ctx: { get: () => ({ listBundles: async () => [] }) }, refreshMs: -1, now: () => 0,
+    ctx: pluginManagerContext({ listBundles: async () => [] }), refreshMs: -1, now: () => 0,
   })
   assert.deepEqual(await fallback.inspect(), { failed: 0, names: [] })
   fallback.dispose()

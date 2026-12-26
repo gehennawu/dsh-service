@@ -2429,6 +2429,43 @@ test('overview snooze survives reopening, expires locally and never reports a hi
   assert.match(renderer.text(), /weekly-audit/)
 })
 
+test('overview ignores survive unknown route and auth samples, not confirmed recovery', async () => {
+  const routeIssue = { provider: 'route-provider', model: 'missing', fallbackCount: 1 }
+  const modelAuthFailures = [{ provider: 'alpha-secret' }]
+  const health = { routeIssue, modelAuthFailures, scheduleFailures: { failed: 1, names: ['first-task'] } }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'health') return { ok: true, value: { ...health } }
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 1 } }
+    return { ok: true, value: { errors: { models: [], tools: [] } } }
+  })
+  const refresh = async () => { await renderer.advanceTimer(30000); await renderer.flush() }
+  const stored = () => localStorage.getItem('dsh-service-alert-policy-v1')
+  await renderer.load()
+  for (let i = 0; i < 3; i++) {
+    renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value: 'ignore' } })
+    await renderer.flush()
+  }
+  assert.doesNotMatch(stored(), /alpha-secret|route-provider|first-task/)
+  delete health.routeIssue
+  health.modelAuthFailures = []
+  health.scheduleFailures = { failed: 3, names: ['second-task', 'first-task'] }
+  await refresh()
+  assert.equal(Object.keys(JSON.parse(stored()).muted).length, 3)
+  health.routeIssue = { ...routeIssue, fallbackCount: 2 }
+  health.modelAuthFailures = [...modelAuthFailures, { provider: 'beta-new' }]
+  await refresh()
+  assert.match(renderer.text(), /beta-new/)
+  assert.doesNotMatch(renderer.text(), /alpha-secret|子代理自定义路由|second-task/)
+  Object.assign(health, { routeIssue: null, modelAuthFailures: [], modelAuthRecovered: ['alpha-secret'], scheduleFailures: { failed: 0 } })
+  await refresh()
+  assert.equal(Object.keys(JSON.parse(stored()).muted).length, 0)
+  Object.assign(health, { routeIssue, modelAuthFailures, modelAuthRecovered: [], scheduleFailures: { failed: 1, names: ['first-task'] } })
+  await refresh()
+  assert.match(renderer.text(), /alpha-secret.*子代理自定义路由.*first-task/)
+})
+
 test('overview alert settings support individual restore, thresholds, ignoring one occurrence and disabling a type', async () => {
   const health = { disk: { totalBytes: 40 * 1024 ** 3, availableBytes: 20 * 1024 ** 3 },
     quotaQueryFailures: [{ provider: 'quota-demo', failed: 3 }], incompatiblePlugins: { failed: 1, names: ['blocked-plugin'] },

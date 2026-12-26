@@ -23,6 +23,7 @@ import { createScheduleFailureMonitor } from './overview-schedule.js'
 import { createIncompatiblePluginMonitor } from './overview-incompatible.js'
 import { createQuotaQueryFailureTracker, observeQuotaThrottle } from './overview-quota.js'
 import { createUsageSyncFailureMonitor } from './overview-usage.js'
+import { normalizeAlertLimits } from './overview-policy.js'
 
 const GIT_ACTIVITY_CACHE_MS = 60 * 1000
 const GIT_ACTIVITY_CACHE_MAX = 16
@@ -3007,6 +3008,12 @@ function createQuotaThrottle(options = {}) {
   const backoffBaseMs = options.backoffBaseMs ?? QUOTA_BACKOFF_BASE_MS
   const backoffMaxMs = options.backoffMaxMs ?? QUOTA_BACKOFF_MAX_MS
   const entries = new Map()
+  const observers = new Set()
+  const notify = (event) => {
+    for (const observer of [...observers]) {
+      try { observer(event) } catch (_) {}
+    }
+  }
   const entryOf = (provider) => {
     let entry = entries.get(provider)
     if (entry === undefined) {
@@ -3084,6 +3091,7 @@ function createQuotaThrottle(options = {}) {
         entry.lastErrorDetail = undefined
         entry.lastErrorEndpoint = undefined
         entry.lastErrorAccount = undefined
+        notify({ type: 'settle', provider, outcome })
         return
       }
       entry.failures += 1
@@ -3097,6 +3105,7 @@ function createQuotaThrottle(options = {}) {
       // 渠道特有事实（多候选链的失败端点 / CPA 的失败账号）：只作附注，与错误码、上游原话分开存。
       entry.lastErrorEndpoint = sanitizeQuotaErrorDetail(outcome.endpoint)
       entry.lastErrorAccount = sanitizeQuotaErrorDetail(outcome.account)
+      notify({ type: 'settle', provider, outcome })
     },
     /** 手动重试的准入判定：只受单飞与不可绕过的硬冷却约束——手动模式与失败退避都由调用方的
      * attempt({ manual: true }) 跳过（用户明确要求「仅可手动连接报错的渠道」，手动不该比自动更受限）。 */
@@ -3115,13 +3124,17 @@ function createQuotaThrottle(options = {}) {
     // 且凭据类错误的「手动连接」正是保存后立刻重试。与 force() 的区别：连硬冷却一并清掉。
     resetGates(provider) {
       const entry = entryOf(provider)
-      if (entry.inflight) return { ok: false, reason: 'inflight', nextAllowedAt: null }
+      if (entry.inflight) {
+        notify({ type: 'resetGates', provider })
+        return { ok: false, reason: 'inflight', nextAllowedAt: null }
+      }
       entry.failures = 0
       entry.backoffUntil = 0
       entry.lastManualAt = 0
       entry.lastUpstreamAt = 0
       entry.lastSuccessAt = 0
       entry.manualOnly = false
+      notify({ type: 'resetGates', provider })
       return { ok: true }
     },
     // 缓存作废：暂停/恢复查询或适配删除后，旧窗口与旧错误不得再下发——旧客户端与圆环只看这些
@@ -3129,7 +3142,10 @@ function createQuotaThrottle(options = {}) {
     // （不放开并发重入），只清数据与闸门；其落定后由调用方按暂停态再清一次。
     forget(provider) {
       const entry = entries.get(provider)
-      if (entry === undefined) return
+      if (entry === undefined) {
+        notify({ type: 'forget', provider })
+        return
+      }
       if (entry.inflight === true) {
         entry.windows = undefined
         entry.fetchedAt = 0
@@ -3143,15 +3159,25 @@ function createQuotaThrottle(options = {}) {
         entry.lastUpstreamAt = 0
         entry.lastSuccessAt = 0
         entry.manualOnly = false
+        notify({ type: 'forget', provider })
         return
       }
       entries.delete(provider)
+      notify({ type: 'forget', provider })
     },
     prune(activeProviders) {
       const active = activeProviders instanceof Set ? activeProviders : new Set(activeProviders ?? [])
       for (const [provider, entry] of entries) {
         if (!active.has(provider) && entry.inflight !== true) entries.delete(provider)
       }
+      notify({ type: 'prune', activeProviders: active })
+    },
+    /** 注册节流动作观察者并返回幂等解除函数；观察者失败不影响节流状态。 */
+    observe(observer) {
+      if (typeof observer !== 'function') throw new TypeError('quota throttle observer must be a function')
+      const subscription = (event) => observer(event)
+      observers.add(subscription)
+      return () => { observers.delete(subscription) }
     },
   }
 }
@@ -7352,7 +7378,7 @@ function apply(ctx, featureConfig) {
     } },
     'check-update': { handle: async (payload, rpcEndpoint) => {
       const now = Date.now()
-      const minimum = Number.isSafeInteger(payload?.networkThreshold) && payload.networkThreshold >= 1 && payload.networkThreshold <= 10 ? payload.networkThreshold : 2
+      const minimum = normalizeAlertLimits({ network: payload?.networkThreshold }).network
       const cachedFresh = updateCache !== undefined && now - updateCache.checkedAt < updateCache.ttl
       const cachedResponse = () => updateCache.ok
         ? { ok: true, value: Object.assign({}, updateCache.value, { cached: true }) }
@@ -7487,22 +7513,23 @@ function apply(ctx, featureConfig) {
       const offset = quotaClientOffset
       const zone = quotaClientTimeZone
       const value = await collectHealth(ctx, dshHome)
-      const limits = payload?.alertLimits
-      const limit = (key, fallback, max = 10) => Number.isSafeInteger(limits?.[key]) && limits[key] >= 1 && limits[key] <= max ? limits[key] : fallback
-      value.modelAuthFailures = overviewAuth.snapshot(limit('auth', 3))
-      value.scheduleFailures = await scheduleMonitor.inspect(limit('schedule', 3))
+      const limits = normalizeAlertLimits(payload?.alertLimits)
+      value.modelAuthFailures = overviewAuth.snapshot(limits.auth)
+      value.modelAuthRecovered = overviewAuth.recoveredProviders()
+      value.scheduleFailures = await scheduleMonitor.inspect(limits.schedule)
       value.incompatiblePlugins = await incompatiblePlugins.inspect()
-      if (featureEnabled('modelUsage')) value.usageSyncFailure = usageSync.inspect(limit('usage', 3))
+      if (featureEnabled('modelUsage')) value.usageSyncFailure = usageSync.inspect(limits.usage)
       if (featureEnabled('backupMaintenance')) value.backupDirectoryIssue = await backupDirectoryIssue(dshHome)
       if (featureEnabled('skillManager')) value.skillFailures = await skillFailureMonitor.refresh()
       if (featureEnabled('subagentRoute')) {
         await subagentRouteLoadPromise
-        value.routeIssue = routeInspector.check({ llm: ctx.get('llm'), config: subagentRouteRef.current })
+        const issue = routeInspector.inspect({ llm: ctx.get('llm'), config: subagentRouteRef.current })
+        if (issue !== undefined) value.routeIssue = issue
       }
       // 复用过期清理的配置快照，只返回临期数量和最近一张的渠道、时刻，不传账号和备注。
       if (featureEnabled('quotaLookup')) {
         value.quotaQueryFailures = quotaQueryFailures.snapshot()
-        const expiryWindow = limit('expiry', 7, 90) * 86400000
+        const expiryWindow = limits.expiry * 86400000
         const { resetCards } = await refreshQuotaConfigCache()
         const now = Date.now()
         let count = 0, nearest = Infinity, provider

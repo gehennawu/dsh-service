@@ -1,34 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { createQuotaThrottle } from '../index.js'
 import { createQuotaRoutes } from '../quota-routes.js'
 import {
   createQuotaQueryFailureTracker,
-  normalizeQuotaQueryFailureThreshold,
   observeQuotaThrottle,
-  QUOTA_QUERY_FAILURE_MAX_THRESHOLD,
-  QUOTA_QUERY_FAILURE_MIN_THRESHOLD,
 } from '../overview-quota.js'
-
-function fakeThrottle() {
-  const calls = []
-  return {
-    calls,
-    settle(provider, outcome) { calls.push(['settle', provider, outcome]) },
-    forget(provider) { calls.push(['forget', provider]) },
-    resetGates(provider) { calls.push(['resetGates', provider]); return { ok: true } },
-    prune(providers) { calls.push(['prune', [...providers]]) },
-  }
-}
+import { normalizeAlertLimits } from '../overview-policy.js'
+import { createStrictContext } from './strict-context.js'
 
 test('quota failure threshold accepts only integers from 1 through 10 and falls back safely', () => {
-  assert.equal(QUOTA_QUERY_FAILURE_MIN_THRESHOLD, 1)
-  assert.equal(QUOTA_QUERY_FAILURE_MAX_THRESHOLD, 10)
-  for (let value = 1; value <= 10; value += 1) assert.equal(normalizeQuotaQueryFailureThreshold(value), value)
+  for (let quota = 1; quota <= 10; quota += 1) assert.equal(normalizeAlertLimits({ quota }).quota, quota)
   for (const value of [0, 11, -1, 1.5, '3', null, undefined, NaN, Infinity]) {
-    assert.equal(normalizeQuotaQueryFailureThreshold(value), 3)
+    assert.equal(normalizeAlertLimits({ quota: value }).quota, 3)
   }
-  assert.equal(normalizeQuotaQueryFailureThreshold('bad', 7), 7)
 })
 
 test('tracker counts consecutive manual failures per provider and resets on success', () => {
@@ -75,8 +61,15 @@ test('tracker isolates providers, cancels pending work, clears config changes, d
 
 test('observing the real throttle counts only manual outcomes and clears on forget/reset/prune', () => {
   const tracker = createQuotaQueryFailureTracker()
-  const throttle = fakeThrottle()
+  const throttle = createQuotaThrottle()
+  const methods = {
+    settle: throttle.settle,
+    forget: throttle.forget,
+    resetGates: throttle.resetGates,
+    prune: throttle.prune,
+  }
   const detach = observeQuotaThrottle(throttle, tracker)
+  for (const [name, method] of Object.entries(methods)) assert.equal(throttle[name], method)
 
   tracker.begin('alpha')
   throttle.settle('alpha', { ok: false, code: 'cancelled' })
@@ -101,14 +94,45 @@ test('observing the real throttle counts only manual outcomes and clears on forg
   throttle.settle('alpha', { ok: false })
   throttle.prune(new Set())
   assert.deepEqual(tracker.snapshot(), [], 'removed channels cannot keep stale alerts')
-  assert.deepEqual(throttle.calls.map(([name]) => name), ['settle', 'settle', 'settle', 'settle', 'forget', 'settle', 'settle', 'resetGates', 'settle', 'prune'])
 
-  tracker.begin('alpha')
-  throttle.settle('alpha', { ok: false })
+  tracker.begin('beta')
+  throttle.settle('beta', { ok: false })
   detach()
-  throttle.settle('alpha', { ok: true })
-  assert.deepEqual(tracker.snapshot(), [{ provider: 'alpha', failed: 1 }], 'detaching stops all observer notifications')
-  assert.equal(throttle.settle.name, 'settle')
+  detach()
+  for (const [name, method] of Object.entries(methods)) assert.equal(throttle[name], method)
+  throttle.settle('beta', { ok: true })
+  assert.deepEqual(tracker.snapshot(), [{ provider: 'beta', failed: 1 }], 'detaching stops all observer notifications')
+})
+
+test('throttle observers can be removed independently and cannot disrupt throttle state', () => {
+  const throttle = createQuotaThrottle()
+  const events = []
+  const detachFirst = throttle.observe((event) => events.push(['first', event.type, event.provider]))
+  const detachFailing = throttle.observe(() => { throw new Error('observer failed') })
+  const detachSecond = throttle.observe((event) => events.push(['second', event.type, event.provider]))
+
+  assert.doesNotThrow(() => throttle.settle('alpha', { ok: true }))
+  assert.equal(throttle.view('alpha').lastError, undefined)
+  detachFirst()
+  detachFirst()
+  detachSecond()
+  throttle.settle('alpha', { ok: false, code: 'cancelled' })
+  detachFailing()
+  assert.deepEqual(events, [['first', 'settle', 'alpha'], ['second', 'settle', 'alpha']])
+  assert.equal(throttle.view('alpha').lastError, 'cancelled')
+  assert.throws(() => throttle.observe(null), TypeError)
+})
+
+test('quota failure observer clears pending counts when resetGates is rejected for inflight work', () => {
+  const tracker = createQuotaQueryFailureTracker()
+  const throttle = createQuotaThrottle()
+  const detach = observeQuotaThrottle(throttle, tracker)
+  assert.equal(throttle.attempt('alpha', 100_000).ok, true)
+  tracker.begin('alpha')
+  assert.equal(throttle.resetGates('alpha').reason, 'inflight')
+  assert.equal(throttle.settle('alpha', { ok: false }), undefined)
+  assert.deepEqual(tracker.snapshot(), [], 'observed reset preserves the previous clear-on-command contract')
+  detach()
 })
 
 test('quota-refresh begins counting only after an accepted forced manual refresh', async () => {
@@ -120,7 +144,7 @@ test('quota-refresh begins counting only after an accepted forced manual refresh
   let refreshResult = { ok: true }
   const throttle = { force: () => forceResult }
   const routes = createQuotaRoutes({
-    ctx: { get: () => undefined },
+    ctx: createStrictContext({ services: { settings: undefined, llm: undefined, credentials: undefined } }),
     kickQuotaRefresh: () => { kicked += 1 },
     quotaThrottle: throttle,
     refreshQuotaConfigCache: async () => ({}),

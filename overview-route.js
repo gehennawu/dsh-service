@@ -56,7 +56,18 @@ function issueFor(candidates) {
 /**
  * State for the overview route check. `observe` accepts a successful model-list
  * result only with `complete: true` (all provider listings succeeded). Without
- * that proof, `check` can report only when every candidate's provider is gone.
+ * that proof, `inspect` can report only when every candidate's provider is gone.
+ *
+ * `inspect(input)` returns:
+ * - `undefined` when the route state is unknown (missing/partial provider or
+ *   model evidence, enumeration failure, or an expired snapshot);
+ * - `null` when the check is disabled or non-custom, or the route is confirmed
+ *   healthy;
+ * - the route-issue object when the configured primary and fallbacks are
+ *   confirmed unavailable.
+ *
+ * `check(input)` remains the lossy compatibility wrapper: it returns the issue
+ * object or `null`, collapsing unknown into `null`.
  */
 export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_TTL_MS, now = Date.now } = {}) {
   let snapshot = null
@@ -83,24 +94,24 @@ export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_T
     return true
   }
 
-  const check = ({ llm, config, enabled = true } = {}) => {
+  const inspect = ({ llm, config, enabled = true } = {}) => {
     if (enabled !== true || config?.mode !== 'custom') return null
     const candidates = routeCandidates(config)
-    if (candidates === null) return null
-    if (llm === null || typeof llm !== 'object' || typeof llm.listProviders !== 'function') return null
+    if (candidates === null) return undefined
+    if (llm === null || typeof llm !== 'object' || typeof llm.listProviders !== 'function') return undefined
     let providers
     try {
       // llm.listProviders() reads the adapter registration Map synchronously.
       // Never call listModels/isModelInCatalog here: provider adapters may fetch.
       providers = llm.listProviders()
     } catch (_) {
-      return null
+      return undefined
     }
-    if (!Array.isArray(providers)) return null
+    if (!Array.isArray(providers)) return undefined
     const providerIds = []
     for (const entry of providers) {
       const id = catalogId(entry?.id)
-      if (id === null) return null
+      if (id === null) return undefined
       providerIds.push(id)
     }
     const liveProviders = new Set(providerIds)
@@ -110,13 +121,18 @@ export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_T
       // decide the remaining candidates. All providers missing is conclusive.
       if (!candidates.some(({ provider }) => liveProviders.has(provider))) return issueFor(candidates)
     }
-    if (snapshot === null) return null
+    if (snapshot === null) return undefined
     const elapsed = now() - snapshot.capturedAt
-    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= maxAge) return null
+    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= maxAge) return undefined
     const available = new Set(snapshot.models.map(({ provider, id }) => keyOf(provider, id)))
     if (candidates.some(({ provider, model }) => available.has(keyOf(provider, model)))) return null
     return issueFor(candidates)
   }
 
-  return { observe, invalidate, check }
+  const check = (input) => {
+    const result = inspect(input)
+    return result === undefined ? null : result
+  }
+
+  return { observe, invalidate, inspect, check }
 }

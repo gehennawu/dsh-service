@@ -1,18 +1,6 @@
-// 非严重提醒的唯一类别与阈值清单。阈值只接收有界整数，偏好按浏览器保存。
-const ALERT_GROUPS = {
-  versions: ['update', 'network', 'restart'],
-  storage: ['empty', 'old', 'large', 'disk', 'cleanup'],
-  models: ['auth', 'quota', 'expiry', 'route', 'usage'],
-  service: ['plugins', 'incompatible', 'skills', 'schedule', 'sync', 'permissions', 'diagnostics'],
-}
-const ALERT_LIMITS = {
-  network: [['network', 2, 10, 'times']], old: [['old', 30, 365, 'days']],
-  large: [['largeGB', 5, 10240, 'gb'], ['largePct', 10, 100, 'pct']],
-  disk: [['diskGB', 5, 10240, 'gb'], ['diskPct', 10, 100, 'pct']],
-  expiry: [['expiry', 7, 90, 'days']],
-  ...Object.fromEntries(['auth', 'quota', 'schedule', 'usage'].map(id => [id, [[id, 3, 10, 'times']]])),
-}
-const ALERT_TYPES = Object.values(ALERT_GROUPS).flat()
+const ALERT_TYPES = Object.keys(ALERT_RULES)
+const ALERT_GROUPS = {}
+for (const id of ALERT_TYPES) (ALERT_GROUPS[ALERT_RULES[id].group] ??= []).push(id)
 const ALERT_STORE = 'dsh-service-alert-policy-v1'
 const ALERT_I18N = { zh: {}, en: {} }
 for (const [key, [cn, us]] of Object.entries({
@@ -41,11 +29,7 @@ for (const [key, [cn, us]] of Object.entries({
   ALERT_I18N.en[`alerts.${key}`] = us
 }
 function normalizeAlertPolicy(raw) {
-  const limits = {}
-  for (const [id, fallback, max] of Object.values(ALERT_LIMITS).flat()) {
-    const value = raw?.limits?.[id]
-    limits[id] = Number.isSafeInteger(value) && value > 0 && value <= max ? value : fallback
-  }
+  const limits = normalizeAlertLimits(raw?.limits)
   const disabled = ALERT_TYPES.filter(id => Array.isArray(raw?.disabled) && raw.disabled.includes(id))
   const muted = {}
   for (const [key, entry] of Object.entries(raw?.muted || {})) {
@@ -94,7 +78,7 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
       const enabled = !policy.disabled.includes(type)
       return h('div', { key: type, style: row },
         h('div', { style: label }, t(type), ['large', 'disk'].includes(type) ? h('div', { style: hint }, t(`${type}Hint`)) : null),
-        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, (ALERT_LIMITS[type] || []).map(field => limitInput(type, field))),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, (ALERT_RULES[type].limits || []).map(field => limitInput(type, field))),
         h(SvcSwitch, { testId: `alert-toggle-${type}`, ariaLabel: t(type), checked: enabled, onClick: () => save({ ...policy, disabled: enabled ? [...policy.disabled, type] : policy.disabled.filter(id => id !== type) }) }))
     }))))
 }

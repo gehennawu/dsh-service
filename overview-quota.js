@@ -2,9 +2,6 @@
 // 后台自动查询、缓存命中、单飞拒绝、冷却拒绝与暂停渠道不会进入计数。状态仅在宿主内存，
 // 不保留错误正文、端点、账号或凭据。配置开关和次数阈值由宿主/客户端共用纯函数校验。
 
-export const QUOTA_QUERY_FAILURE_MIN_THRESHOLD = 1
-export const QUOTA_QUERY_FAILURE_MAX_THRESHOLD = 10
-export const QUOTA_QUERY_FAILURE_DEFAULT_THRESHOLD = 3
 const MAX_COUNTER = 1_000_000
 const MAX_PROVIDER_LENGTH = 256
 const MAX_TRACKED_PROVIDERS = 512
@@ -12,17 +9,9 @@ const MAX_TRACKED_PROVIDERS = 512
 const validProvider = (provider) => typeof provider === 'string' && provider !== '' &&
   provider.length <= MAX_PROVIDER_LENGTH && !/[\u0000-\u001f\u007f]/.test(provider)
 
-/** 配置项合法值必须是 1–10 的整数；缺失/非法值回退默认值，不把用户输入直接用作计数边界。 */
-export function normalizeQuotaQueryFailureThreshold(value, fallback = QUOTA_QUERY_FAILURE_DEFAULT_THRESHOLD) {
-  if (Number.isSafeInteger(value) && value >= QUOTA_QUERY_FAILURE_MIN_THRESHOLD && value <= QUOTA_QUERY_FAILURE_MAX_THRESHOLD) return value
-  return Number.isSafeInteger(fallback) && fallback >= QUOTA_QUERY_FAILURE_MIN_THRESHOLD && fallback <= QUOTA_QUERY_FAILURE_MAX_THRESHOLD
-    ? fallback
-    : QUOTA_QUERY_FAILURE_DEFAULT_THRESHOLD
-}
-
 /**
  * 创建只读 health 暴露的连续失败仓。begin 仅由 quota-refresh 在接受一次手动强制查询后调用；
- * 所有 settle 由宿主 quotaThrottle 的包装器转发，只有存在手动 pending 的渠道才计数：
+ * 所有 settle 由宿主 quotaThrottle 的观察者转发，只有存在手动 pending 的渠道才计数：
  * - success：清 pending 与该渠道连续失败；
  * - failure：清 pending 并递增连续失败；
  * - forget/resetGates：配置/暂停/停用/删除改变该渠道，清 pending 与旧失败；
@@ -97,40 +86,20 @@ export function createQuotaQueryFailureTracker() {
 }
 
 /**
- * 在 index.js 创建 quotaThrottle 后立即包装原始对象的 settle/forget/resetGates/prune；
- * 不替换对象身份，因此所有既有调用点都会经过同一通知路径。返回幂等解除函数。
+ * 把 quotaThrottle 的内置观察事件转发给失败仓。只注册并返回幂等解除函数，
+ * 不改写节流器的方法；解除只影响本观察者，其他观察者和节流行为保持不变。
  */
 export function observeQuotaThrottle(throttle, tracker) {
-  const original = {
-    settle: throttle.settle,
-    forget: throttle.forget,
-    resetGates: throttle.resetGates,
-    prune: throttle.prune,
-  }
+  if (typeof throttle?.observe !== 'function') throw new TypeError('quota throttle must provide observe()')
+  const detach = throttle.observe((event) => {
+    if (event?.type === 'settle') tracker.settle(event.provider, event.outcome)
+    else if (event?.type === 'forget' || event?.type === 'resetGates') tracker.forget(event.provider)
+    else if (event?.type === 'prune') tracker.prune(event.activeProviders)
+  })
   let active = true
-  throttle.settle = function settle(provider, outcome, ...rest) {
-    const result = original.settle.call(this, provider, outcome, ...rest)
-    if (active) tracker.settle(provider, outcome)
-    return result
-  }
-  throttle.forget = function forget(provider, ...rest) {
-    const result = original.forget.call(this, provider, ...rest)
-    if (active) tracker.forget(provider)
-    return result
-  }
-  throttle.resetGates = function resetGates(provider, ...rest) {
-    const result = original.resetGates.call(this, provider, ...rest)
-    if (active) tracker.forget(provider)
-    return result
-  }
-  throttle.prune = function prune(activeProviders, ...rest) {
-    const result = original.prune.call(this, activeProviders, ...rest)
-    if (active) tracker.prune(activeProviders)
-    return result
-  }
   return () => {
     if (!active) return
     active = false
-    for (const [key, method] of Object.entries(original)) throttle[key] = method
+    detach()
   }
 }

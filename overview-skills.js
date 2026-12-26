@@ -6,6 +6,8 @@
  * and throttles rescans; it does not discover or read skill files itself.
  */
 
+import { createSingleFlightCache } from './overview-cache.js'
+
 export const SKILL_FAILURE_REFRESH_MS = 5 * 60 * 1000
 
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -72,56 +74,13 @@ export function summarizeSkillFailures(entries) {
 export function createSkillFailureMonitor({ scan, now = Date.now, maxAgeMs = SKILL_FAILURE_REFRESH_MS } = {}) {
   if (typeof scan !== 'function') throw new TypeError('skill failure monitor requires a scan function')
   const interval = Number.isFinite(maxAgeMs) && maxAgeMs >= 0 ? maxAgeMs : SKILL_FAILURE_REFRESH_MS
-  let lastAttemptAt = null
-  let summary = null
-  let inFlight = null
-  let disposed = false
-  let revision = 0
+  const cache = createSingleFlightCache({
+    read: () => scan(),
+    summarize: (result) => summarizeSkillFailures(result?.entries),
+    refreshMs: interval,
+    now,
+  })
 
-  const refresh = () => {
-    if (disposed) return Promise.resolve(null)
-    if (inFlight !== null) return inFlight
-    const at = now()
-    if (lastAttemptAt !== null && at >= lastAttemptAt && at - lastAttemptAt < interval) {
-      return Promise.resolve(summary)
-    }
-    lastAttemptAt = at
-    const myRevision = revision
-    const task = Promise.resolve()
-      .then(() => scan())
-      .then((result) => {
-        if (disposed || myRevision !== revision) return null
-        summary = summarizeSkillFailures(result?.entries)
-        return summary
-      }, () => {
-        if (disposed || myRevision !== revision) return null
-        summary = null
-        return null
-      })
-      .finally(() => {
-        if (inFlight === task) inFlight = null
-      })
-    inFlight = task
-    return task
-  }
-
-  const dispose = () => {
-    disposed = true
-    revision += 1
-    summary = null
-  }
-
-  // Force the next refresh to scan again (for example after the skill manager
-  // changes a skill file). An older in-flight scan can no longer publish.
-  const invalidate = () => {
-    if (disposed) return
-    revision += 1
-    lastAttemptAt = null
-    summary = null
-    // Detach an older scan so the caller gets a fresh result rather than its
-    // pre-invalidation promise. The detached task is ignored on completion.
-    inFlight = null
-  }
-
-  return { refresh, invalidate, dispose }
+  // An older in-flight scan can no longer publish.
+  return { refresh: cache.read, invalidate: cache.invalidate, dispose: cache.dispose }
 }

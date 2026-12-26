@@ -6,6 +6,7 @@ import test from 'node:test'
 
 import { apply, diskHealthFromSpace } from '../index.js'
 import { summarizePluginFailures } from '../plugin-health.js'
+import { createStrictContext } from './strict-context.js'
 
 const GIB = 1024 * 1024 * 1024
 
@@ -28,6 +29,14 @@ function createHealthHost({ services = {}, dshHome } = {}) {
   if (!serviceMap.has('timer')) {
     serviceMap.set('timer', { timeout: () => () => {}, interval: () => () => {} })
   }
+  for (const name of [
+    'agentDefaultModel', 'agentPresets', 'agents', 'commands', 'connection', 'credentials', 'fs',
+    'jobs', 'llm', 'loader', 'pluginManager', 'profileContext', 'sandboxPolicy', 'schedule',
+    'sessionPersistence', 'sessionQuery', 'sessions', 'settings', 'subagents', 'subprocess',
+    'terminals', 'workspaceRegistry',
+  ]) {
+    if (!serviceMap.has(name)) serviceMap.set(name, undefined)
+  }
   class FixtureConnection {
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
@@ -40,7 +49,7 @@ function createHealthHost({ services = {}, dshHome } = {}) {
   const connection = new FixtureConnection()
   const previousHome = process.env.DSH_HOME
   if (dshHome !== undefined) process.env.DSH_HOME = dshHome
-  const ctx = {
+  const ctx = createStrictContext({ services: serviceMap, properties: {
     logger: { info() {}, warn() {}, error() {} },
     get settings() { return serviceMap.get('settings') },
     get subagents() { return serviceMap.get('subagents') },
@@ -48,7 +57,6 @@ function createHealthHost({ services = {}, dshHome } = {}) {
       connection.owner = this
       return serviceMap.get('connection') ?? connection
     },
-    get(service) { return serviceMap.get(service) },
     inject(required, callback) {
       const names = Array.isArray(required) ? required : [required]
       const scope = Object.create(ctx)
@@ -57,7 +65,7 @@ function createHealthHost({ services = {}, dshHome } = {}) {
         if (typeof dispose === 'function') disposers.push(dispose)
         return dispose
       }
-      if (names.every((service) => serviceMap.has(service))) {
+      if (names.every((service) => serviceMap.get(service) !== undefined)) {
         const dispose = callback(scope)
         if (typeof dispose === 'function') disposers.push(dispose)
       }
@@ -70,7 +78,7 @@ function createHealthHost({ services = {}, dshHome } = {}) {
     },
     emit() {},
     on() { return () => {} },
-  }
+  } })
   try {
     apply(ctx, undefined)
   } finally {
@@ -118,17 +126,17 @@ test('summarizePluginFailures skips disabled, groups, and healthy phases; dedupe
     failedEntry('broken-d', '@scope/broken-d'),
     failedEntry('broken-no-name', ''),
   ]
-  const ctx = { get: (name) => name === 'loader' ? { entries: () => entries } : undefined }
+  const ctx = createStrictContext({ services: { loader: { entries: () => entries } } })
   assert.deepEqual(summarizePluginFailures(ctx), {
     failed: 5,
     names: ['@scope/broken-a', '@scope/broken-b', '@scope/broken-c'],
   })
-  const fallback = { get: () => ({ entries: () => [{ id: 'entry-id', options: {}, fiber: { state: 3 } }] }) }
+  const fallback = createStrictContext({ services: { loader: { entries: () => [{ id: 'entry-id', options: {}, fiber: { state: 3 } }] } } })
   assert.deepEqual(summarizePluginFailures(fallback), { failed: 1, names: ['entry-id'] })
-  assert.equal(summarizePluginFailures({ get: () => undefined }), null)
-  assert.equal(summarizePluginFailures({ get: () => ({ entries: () => { throw new Error('boom') } }) }), null)
-  assert.equal(summarizePluginFailures({ get: () => ({ entries: () => null }) }), null)
-  assert.equal(summarizePluginFailures({ get() { throw new Error('unavailable') } }), null)
+  assert.equal(summarizePluginFailures(createStrictContext({ services: { loader: undefined } })), null)
+  assert.equal(summarizePluginFailures(createStrictContext({ services: { loader: { entries: () => { throw new Error('boom') } } } })), null)
+  assert.equal(summarizePluginFailures(createStrictContext({ services: { loader: { entries: () => null } } })), null)
+  assert.equal(summarizePluginFailures(createStrictContext({ services: { get loader() { throw new Error('unavailable') } } })), null)
 })
 
 test('overview backup directory check is read-only and recovers when a blocking file is replaced', async (t) => {

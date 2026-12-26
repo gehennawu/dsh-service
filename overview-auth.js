@@ -3,9 +3,6 @@
 
 export const MODEL_AUTH_CONSECUTIVE_FAILURES = 3
 export const MODEL_AUTH_WINDOW_MS = 15 * 60 * 1000
-// Once alerted, a provider with no new event for this long drops out. A later
-// failure can alert again after the normal consecutive-failure threshold.
-export const MODEL_AUTH_ALERT_TTL_MS = 24 * 60 * 60 * 1000
 
 const MAX_SESSIONS = 256
 const MAX_PROVIDERS = 128
@@ -63,15 +60,28 @@ function positiveInteger(value, fallback) {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback
 }
 
+/**
+ * Bounded in-memory authentication-failure tracker for the overview.
+ *
+ * - `recordSessionEvent(session, event)` consumes only explicit failure events
+ *   and non-interrupted assistant messages. Failures count within the
+ *   15-minute window; an explicit successful message resets the provider.
+ * - `snapshot(minimum)` lists providers whose observed failure streak reached
+ *   `minimum`. Reached alerts have no time-based expiry and remain until an
+ *   explicit success, `clear()`, eviction, or `dispose()`.
+ * - `recoveredProviders()` returns a bounded copy of provider names observed
+ *   failing and later confirmed successful. It never includes providers with
+ *   only successful traffic, and a new failure withdraws that provider.
+ */
 export function createOverviewAuthTracker(options = {}) {
   const now = typeof options.now === 'function' ? options.now : Date.now
   const threshold = positiveInteger(options.threshold, MODEL_AUTH_CONSECUTIVE_FAILURES)
   const windowMs = positiveInteger(options.windowMs, MODEL_AUTH_WINDOW_MS)
-  const alertTtlMs = positiveInteger(options.alertTtlMs, MODEL_AUTH_ALERT_TTL_MS)
   const maxSessions = positiveInteger(options.maxSessions, MAX_SESSIONS)
   const maxProviders = positiveInteger(options.maxProviders, MAX_PROVIDERS)
   const sessions = new Map()
   let streaks = new Map()
+  const recovered = new Set()
   let disposed = false
 
   const currentTime = () => {
@@ -108,6 +118,7 @@ export function createOverviewAuthTracker(options = {}) {
 
   const dropProvider = (provider) => {
     streaks.delete(provider)
+    recovered.delete(provider)
   }
 
   const trimProviders = () => {
@@ -122,10 +133,10 @@ export function createOverviewAuthTracker(options = {}) {
   }
 
   const noteFailure = (provider, at) => {
+    recovered.delete(provider)
     let entry = streaks.get(provider)
     if (entry !== undefined) {
       streaks.delete(provider)
-      if (at - entry.lastAt >= alertTtlMs) entry = undefined
     }
     if (entry === undefined) {
       entry = { provider, failed: 0, firstAt: at, lastAt: at, alerted: false, recent: [], peak: 0 }
@@ -141,7 +152,9 @@ export function createOverviewAuthTracker(options = {}) {
   }
 
   const noteSuccess = (provider) => {
-    dropProvider(provider)
+    if (!streaks.delete(provider)) return
+    recovered.add(provider)
+    while (recovered.size > maxProviders) recovered.delete(recovered.values().next().value)
   }
 
   const recordSessionEvent = (session, event) => {
@@ -192,13 +205,8 @@ export function createOverviewAuthTracker(options = {}) {
 
   const snapshot = (minimum = threshold) => {
     if (disposed) return []
-    const at = currentTime()
     const alerts = []
     for (const [provider, entry] of streaks) {
-      if (at - entry.lastAt >= alertTtlMs) {
-        streaks.delete(provider)
-        continue
-      }
       if (entry.failed < minimum) continue
       alerts.push({
         provider,
@@ -214,6 +222,7 @@ export function createOverviewAuthTracker(options = {}) {
   const clear = (provider) => {
     if (provider === undefined) {
       streaks = new Map()
+      recovered.clear()
       sessions.clear()
       return
     }
@@ -224,10 +233,21 @@ export function createOverviewAuthTracker(options = {}) {
   return {
     recordSessionEvent,
     snapshot,
+    /**
+     * Names of providers for which this tracker observed authentication
+     * failures and then confirmed success with a non-interrupted assistant
+     * message. Only failing providers can enter the list, so unrelated
+     * successful traffic is never disclosed. Entries are bounded by
+     * `maxProviders`, are withdrawn on the provider's next failure, and are
+     * cleared by `clear()` and `dispose()`. Unlike failure alerts, entries do
+     * not expire silently over time.
+     */
+    recoveredProviders: () => disposed ? [] : [...recovered],
     clear,
     dispose: () => {
       disposed = true
       streaks.clear()
+      recovered.clear()
       sessions.clear()
     },
   }

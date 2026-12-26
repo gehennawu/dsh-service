@@ -7081,12 +7081,6 @@
       ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
       // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/仓库提交默认关）与 localStorage 持久化。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
-      // 只在本机记录提醒指纹和截止时间，不落盘渠道名、任务名或错误文案。
-      const alertFingerprint = (value) => {
-        let hash = 0
-        for (let i = 0; i < value.length; i++) hash = (Math.imul(hash, 31) + value.charCodeAt(i)) | 0
-        return `alert-${hash}`
-      }
       const OVERVIEW_WIDGET_DEFS = [
         { id: 'status', defaultEnabled: true, feature: null },
         { id: 'runtime', defaultEnabled: true, feature: null },
@@ -10532,23 +10526,25 @@
           const namesOf = (items) => items.slice(0, 3).join(translate('tabs.alert.join')) + (items.length > 3 ? '…' : '')
           const warn = (type, text, page, identity) => statusItems.push({ type, level: 'warning', text, page, identity })
           const auth = (health?.modelAuthFailures || []).map(item => item.provider).sort()
-          if (auth.length) warn('auth', translate('overview.authFailed', { names: namesOf(auth) }), 'providers', auth)
+          for (const provider of auth) warn('auth', translate('overview.authFailed', { names: provider }), 'providers', provider)
           const quota = (health?.quotaQueryFailures || []).filter(item => item.failed >= limits.quota).map(item => item.provider)
-          if (features.quotaLookup !== false && quota.length) warn('quota', translate('alerts.quotaText', { times: limits.quota, names: namesOf(quota) }), 'quota', quota)
+          if (features.quotaLookup !== false) {
+            for (const provider of quota) warn('quota', translate('alerts.quotaText', { times: limits.quota, names: provider }), 'quota', provider)
+          }
           const failedUsage = health?.usageSyncFailure
           if (!usageError && features.modelUsage !== false && failedUsage?.pendingNewSessions > 0 && failedUsage.consecutiveFailures >= limits.usage) warn('usage', translate('alerts.usageText', { times: failedUsage.consecutiveFailures, count: failedUsage.pendingNewSessions }), 'usage')
-          if (features.subagentRoute !== false && health?.routeIssue) warn('route', translate('overview.routeInvalid'), 'subagent', health.routeIssue)
+          if (features.subagentRoute !== false && health?.routeIssue) warn('route', translate('overview.routeInvalid'), 'subagent', [health.routeIssue.provider, health.routeIssue.model])
           for (const [type, summary, key, page] of [['schedule', health?.scheduleFailures, 'overview.scheduleFailed', null], ['skills', features.skillManager !== false && health?.skillFailures, 'overview.skillsFailed', 'skills'], ['incompatible', health?.incompatiblePlugins, 'alerts.incompatibleText', null]]) {
             if (!(summary?.failed > 0)) continue
             const names = namesOf(summary.names || [])
-            warn(type, translate(key, { count: summary.failed, times: limits.schedule, names: names ? ` (${names})` : '' }), page, [summary.failed, names])
+            warn(type, translate(key, { count: summary.failed, times: limits.schedule, names: names ? ` (${names})` : '' }), page)
           }
           const failedPlugins = health?.pluginFailures
           if (failedPlugins?.failed > 0 && (healthSampleAt >= diagnosticsLoadedAt || !diagnostics?.checks?.some(check => check.id === 'plugins'))) {
             const names = failedPlugins.names?.join(translate('tabs.alert.join'))
-            warn('plugins', translate('overview.pluginsFailed', { count: failedPlugins.failed, names: names ? ` (${names})` : '' }), compareSemver(version, '0.3.0-rc.1') === -1 ? 'diagnostics' : null, failedPlugins)
+            warn('plugins', translate('overview.pluginsFailed', { count: failedPlugins.failed, names: names ? ` (${names})` : '' }), compareSemver(version, '0.3.0-rc.1') === -1 ? 'diagnostics' : null)
           }
-          if (syncFailures.length) warn('sync', translate('overview.syncFailed'), null, syncFailures)
+          if (syncFailures.length) warn('sync', translate('overview.syncFailed'), null)
           const disk = health?.disk
           const gib = 1024 ** 3
           const low = disk?.totalBytes > 0 ? disk.availableBytes < limits.diskGB * gib && disk.availableBytes / disk.totalBytes * 100 < limits.diskPct : disk?.low
@@ -10559,13 +10555,13 @@
           if (['dns', 'timeout', 'connect', 'tls'].includes(updateNetwork?.code)) {
             statusItems.push({ type: 'network', identity: [updateNetwork.kind, updateNetwork.code], level: 'warning', text: translate(`overview.network.${updateNetwork.code}`), retry: true })
           }
-          if (permissionAbnormal > 0) warn('permissions', translate('permissions.summary.warning', { count: permissionAbnormal }), 'diagnostics', permissionAbnormal)
+          if (permissionAbnormal > 0) warn('permissions', translate('permissions.summary.warning', { count: permissionAbnormal }), 'diagnostics')
           if (features.backupMaintenance !== false && restoreCleanupPending) warn('cleanup', translate('backup.cleanupPending'), 'backup')
           if (pendingRestart) statusItems.push({ type: 'restart', identity: installedVersion, level: 'info', text: translate('overview.restartPending'), page: 'restart' })
           if (updateOutdated) statusItems.push({ type: 'update', identity: [dshUpdate?.latest, pluginState?.latest], level: 'info', text: translate('overview.updateAvailable') })
           const expiry = health?.resetCardExpiry
           if (features.quotaLookup !== false && expiry?.count > 0 && expiry.nearest > Date.now()) {
-            statusItems.push({ type: 'expiry', identity: expiry, level: 'info', text: translate('overview.cardsExpiring', { days: limits.expiry, count: expiry.count, provider: expiry.provider, date: formatLocalDateTime(expiry.nearest) }), page: 'quota' })
+            statusItems.push({ type: 'expiry', identity: [expiry.provider, expiry.nearest], level: 'info', text: translate('overview.cardsExpiring', { days: limits.expiry, count: expiry.count, provider: expiry.provider, date: formatLocalDateTime(expiry.nearest) }), page: 'quota' })
           }
           if (backupLoaded && backups.items.length === 0) statusItems.push({ type: 'empty', level: 'info', text: translate('overview.backupEmpty'), page: 'backup' })
           // createdAt 是备份文件 mtime，不是归档内的快照时间；缺失或无效日期不推断过期。
@@ -10591,7 +10587,7 @@
           const priority = { error: 0, warning: 1, info: 2 }
           const suppressed = []
           const activeAlerts = statusItems.filter(item => {
-            item.key = alertFingerprint(JSON.stringify([item.type, item.identity]))
+            item.key = alertKey(item.type, item.identity)
             if (item.level === 'error') return true
             if (disabledAlerts.includes(item.type)) return false
             if (!muted[item.key]) return true
@@ -10599,17 +10595,15 @@
             return false
           }).sort((a, b) => priority[a.level] - priority[b.level])
           const snoozedCount = suppressed.length
-          const confirmed = {
-            update: updateInfo && !updateError && updateInfo.dsh?.status !== 'unavailable' && updateInfo.plugin?.status !== 'unavailable',
-            network: updateInfo && !updateError && !updateNetwork?.failed, restart: version && installedVersion,
-            old: backupLoaded, empty: backupLoaded, large: backupLoaded && disk, cleanup: backupLoaded,
-            disk, quota: health?.quotaQueryFailures, auth: health?.modelAuthFailures,
-            plugins: health?.pluginFailures, incompatible: health?.incompatiblePlugins, schedule: health?.scheduleFailures,
-            skills: health?.skillFailures, permissions, diagnostics, sync: overviewLayoutReady,
-            expiry: health && features.quotaLookup !== false, usage: health && 'usageSyncFailure' in health,
-            route: health && 'routeIssue' in health,
+          const observation = {
+            health, updateInfo, updateError, updateNetwork, version, installedVersion, backupLoaded,
+            permissions, diagnostics, overviewLayoutReady, quotaEnabled: features.quotaLookup !== false,
           }
-          const resolved = Object.keys(muted).filter(key => muted[key].until === null && confirmed[muted[key].type] && !healthError && !statusItems.some(item => item.key === key))
+          const resolved = Object.keys(muted).filter(key => {
+            const entry = muted[key]
+            return entry.until === null && !healthError && !statusItems.some(item => item.key === key)
+              && ALERT_RULES[entry.type].observed(observation, key)
+          })
           const visibleAlerts = alertsExpanded ? activeAlerts : activeAlerts.slice(0, 3)
           const statusLevel = activeAlerts[0]?.level || (statusItems.length ? 'info' : 'normal')
           const statusText = statusLevel === 'normal'

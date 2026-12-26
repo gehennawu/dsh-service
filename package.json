@@ -43,6 +43,8 @@
     "model-smart-fill.js",
     "plugin-health.js",
     "update-network.js",
+    "overview-cache.js",
+    "overview-policy.js",
     "overview-skills.js",
     "overview-auth.js",
     "overview-route.js",

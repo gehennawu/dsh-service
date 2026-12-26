@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { apply } from '../index.js'
+import { createStrictContext } from './strict-context.js'
 import {
   UPDATE_NETWORK_RETRY_COOLDOWN_MS,
   classifyUpdateNetworkError,
@@ -83,24 +84,31 @@ function createUpdateHost(t, home) {
     },
   }
   const services = new Map([['webServer', webServer], ['connection', connection]])
-  const ctx = {
+  for (const name of [
+    'agentDefaultModel', 'agentPresets', 'agents', 'commands', 'credentials', 'fs', 'jobs', 'llm',
+    'loader', 'pluginManager', 'profileContext', 'sandboxPolicy', 'schedule', 'sessionPersistence',
+    'sessionQuery', 'sessions', 'settings', 'subagents', 'subprocess', 'terminals', 'timer',
+    'workspaceRegistry',
+  ]) {
+    if (!services.has(name)) services.set(name, undefined)
+  }
+  const ctx = createStrictContext({ services, properties: {
     logger: { info() {}, warn() {}, error() {} },
     effect(callback) {
       const dispose = callback()
       if (typeof dispose === 'function') disposers.push(dispose)
       return typeof dispose === 'function' ? dispose : () => {}
     },
-    get(name) { return services.get(name) },
     inject(names, callback) {
       const required = Array.isArray(names) ? names : [names]
-      if (!required.every((name) => services.has(name))) return () => {}
+      if (!required.every((name) => services.get(name) !== undefined)) return () => {}
       const scope = Object.create(ctx)
       scope.effect = ctx.effect
       return callback(scope)
     },
     on() { return () => {} },
     emit() {},
-  }
+  } })
   connection.owner = ctx
   const previousHome = process.env.DSH_HOME
   const previousRuntime = process.env.DSH_SERVICE_RUNTIME_ENV
