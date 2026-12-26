@@ -6607,10 +6607,12 @@ test('expired reset cards are pruned from disk on read, keyed to the client time
     ],
   }))
   const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
-  // health 是面板常驻轮询：即便概览不再提示，它仍要推进「过期卡自动移除」。
+  // health 同时推进过期清理并返回 7 天内到期的摘要。
   const health = await host.handler('health', { timezoneOffsetMinutes: 0 })
   assert.equal(health.ok, true)
-  // 提示字段已整条移除：不再下发。
+  assert.equal(health.value.resetCardExpiry.count, 1)
+  assert.equal(health.value.resetCardExpiry.provider, 'zai-coding-cn')
+  assert.equal('label' in health.value.resetCardExpiry, false)
   assert.equal('resetCardsExpiringSoon' in health.value, false)
   // 读配置即自动移除过期卡并落盘：昨日卡消失，其余保留。
   const config = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
@@ -6671,6 +6673,21 @@ test('reset card RPC and legacy migration use the target IANA timezone rather th
   assert.equal(config.resetCards[1].expiresAt, '2099-12-02T13:00:00.000Z')
 })
 
+test('health counts the inclusive seven-day reset window using client end-of-day', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-reset-window-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const now = Date.parse('2026-12-26T16:00:00Z')
+  t.mock.method(Date, 'now', () => now)
+  const week = 7 * 86400000
+  const expiries = ['2026-12-26', '2026-12-27', new Date(now + week).toISOString(), new Date(now + week + 1).toISOString(), null]
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({
+    version: 1, kinds: {}, resetCards: expiries.map((expiresAt, i) => ({ id: `card${i}`, provider: 'zai-coding-cn', label: 'private', expiresAt })),
+  }))
+  const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+  const health = await host.handler('health', { timeZone: 'Asia/Shanghai', timezoneOffsetMinutes: -480 })
+  assert.deepEqual(health.value.resetCardExpiry, { count: 2, nearest: now + 86400000 - 1, provider: 'zai-coding-cn' })
+})
+
 test('health prunes an expired reset card when the config TTL elapses without an mtime change', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-ttl-expiry-home-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -6681,7 +6698,7 @@ test('health prunes an expired reset card when the config TTL elapses without an
     kinds: { 'zai-coding-cn': 'zai-coding-cn' },
     resetCards: [
       // 4 秒后到期的精确时刻卡（完整 ISO 串，避开 datetime-local 的分钟截断）：
-      // 首次加载未过期且在 24h 窗口内 → 提醒；mock 时间推进 6 秒后既过期、又跨过 5s 配置 TTL。
+      // 首次加载在 7 天窗口内；mock 时间推进 6 秒后既过期、又跨过 5s 配置 TTL。
       { id: 'dying', provider: 'zai-coding-cn', label: '临期卡', expiresAt: new Date(base + 4000).toISOString() },
       // 远期卡：prune 后必须继续留在磁盘与配置里。
       { id: 'keep', provider: 'zai-coding-cn', label: '远期卡', expiresAt: '2099-01-01' },
@@ -6698,6 +6715,7 @@ test('health prunes an expired reset card when the config TTL elapses without an
     const first = await host.handler('health', { timezoneOffsetMinutes: 0 })
     assert.equal(first.ok, true)
     assert.equal('resetCardsExpiringSoon' in first.value, false)
+    assert.equal(first.value.resetCardExpiry.count, 1)
     let config = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
     assert.deepEqual(config.resetCards.map((card) => card.id), ['dying', 'keep'])
     // 推进 6 秒（> 5s TTL 且已跨过到期时刻）：慢路径 stat 后 mtime 未变、不重新加载，
@@ -6705,6 +6723,7 @@ test('health prunes an expired reset card when the config TTL elapses without an
     mockNow += 6000
     const second = await host.handler('health', { timezoneOffsetMinutes: 0 })
     assert.equal(second.ok, true)
+    assert.equal(second.value.resetCardExpiry, undefined)
     // 内存剔除后落盘：磁盘只剩远期卡。
     config = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
     assert.deepEqual(config.resetCards.map((card) => card.id), ['keep'])
@@ -6762,6 +6781,7 @@ test('health does not touch the quota config when quota lookup is disabled', asy
   const health = await host.handler('health', { timezoneOffsetMinutes: 0 })
   assert.equal(health.ok, true)
   assert.equal('resetCardsExpiringSoon' in health.value, false)
+  assert.equal(health.value.resetCardExpiry, undefined)
   // 功能关闭 → 不因 health 轮询触发额度配置读改写，过期卡保持原样。
   const config = parseQuotaConfigText(await readFile(storedPath, 'utf8'))
   assert.deepEqual(config.resetCards.map((card) => card.id), ['stale'])

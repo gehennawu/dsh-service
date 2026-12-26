@@ -368,3 +368,154 @@ test('syncNavDom skips a drawer nav when the settings dialog is not mounted', as
   assert.equal(drawerRow.hasAttribute('data-dsh-section-id'), false, 'a drawer nav must never be treated as the settings nav')
   assert.equal(drawerRow.style.display, '', 'and its rows must not be hidden by the settings nav feature')
 })
+
+// ─── 配置后端同步失败聚合 ───────────────────────────────────────────────────
+
+function createValueSync(api, section = 'settingsNav', overrides = {}) {
+  let local = null
+  const backend = api.createSectionValueSync({
+    section,
+    readLocal: () => local,
+    writeLocal: (value) => { local = value },
+    hasPayload: (value) => value !== null && typeof value === 'object',
+    isBlank: (value) => value === null,
+    ...overrides,
+  })
+  return { backend, readLocal: () => local }
+}
+
+test('config sync failures report transport and RPC failures, clear on success, and keep stable snapshots', async () => {
+  let failPull = true
+  const { api } = await loadNavTabs({
+    rpcCall: async (endpoint, payload) => {
+      if (endpoint === 'config-get' && payload?.section === 'settingsNav') {
+        if (failPull) throw new Error('offline')
+        return { ok: true, value: null }
+      }
+      if (endpoint === 'config-set' && payload?.section === 'settingsNav') return { ok: true, value: null }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    },
+  })
+  const notifications = []
+  const unsubscribe = api.configSyncFailures.subscribe(() => notifications.push(api.configSyncFailures.getSnapshot()))
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [])
+  const { backend } = createValueSync(api)
+
+  await backend.ensureSynced()
+  const failedSnapshot = api.configSyncFailures.getSnapshot()
+  assert.deepEqual([...failedSnapshot], ['settingsNav'])
+  assert.equal(api.configSyncFailures.getSnapshot(), failedSnapshot, 'unchanged reads must reuse the snapshot reference')
+  assert.equal(notifications.length, 1)
+
+  failPull = false
+  await backend.ensureSynced()
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [])
+  assert.equal(notifications.length, 2)
+  assert.deepEqual(notifications.map((snapshot) => [...snapshot]), [['settingsNav'], []])
+  unsubscribe()
+  unsubscribe()
+})
+
+test('config sync failures aggregate distinct sections and clear only the section that succeeds', async () => {
+  let failQuotaPull = true
+  let failNavWrite = true
+  const { api } = await loadNavTabs({
+    rpcCall: async (endpoint, payload) => {
+      if (endpoint === 'config-get' && payload?.section === 'quotaCards') {
+        if (failQuotaPull) return { ok: false, error: 'storage-unavailable' }
+        return { ok: true, value: null }
+      }
+      if (endpoint === 'config-get') return { ok: true, value: null }
+      if (endpoint === 'config-set' && payload?.section === 'settingsNav') {
+        if (failNavWrite) throw new Error('offline')
+        return { ok: true, value: payload.value }
+      }
+      if (endpoint === 'config-set' && payload?.section === 'quotaCards') return { ok: true, value: null }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    },
+  })
+  let notifications = 0
+  api.configSyncFailures.subscribe(() => { notifications += 1 })
+  const quota = createValueSync(api, 'quotaCards').backend
+  const nav = createValueSync(api).backend
+
+  await quota.ensureSynced()
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['quotaCards'])
+  await nav.persist({ order: ['general'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['quotaCards', 'settingsNav'])
+  assert.equal(notifications, 2)
+  await nav.persist({ order: ['models'] })
+  assert.equal(notifications, 2, 'repeated failures in one section must not emit a new snapshot')
+
+  failNavWrite = false
+  await nav.persist({ order: ['models'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['quotaCards'])
+  failQuotaPull = false
+  await quota.ensureSynced()
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [])
+  assert.equal(notifications, 4)
+})
+
+test('config sync failures ignore unsupported sections but track rejected writes and migration responses', async () => {
+  let mode = 'unsupported-pull'
+  const { api } = await loadNavTabs({
+    rpcCall: async (endpoint) => {
+      if (mode === 'unsupported-pull' && endpoint === 'config-get') return { ok: false, error: 'invalid-section' }
+      if (mode === 'unsupported-write' && endpoint === 'config-set') return { ok: false, error: 'invalid-section' }
+      if (mode === 'rejected-write' && endpoint === 'config-set') return { ok: false, error: 'persist-failed' }
+      if (mode === 'migration-failed' && endpoint === 'config-get') return { ok: true, value: null }
+      if (mode === 'migration-failed' && endpoint === 'config-set') return { ok: false, error: 'persist-failed' }
+      throw new Error(`unexpected ${mode} ${endpoint}`)
+    },
+  })
+  const normal = createValueSync(api).backend
+  await normal.ensureSynced()
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [], 'an unrecognized host section is a compatibility fallback, not a failure')
+
+  mode = 'unsupported-write'
+  await normal.persist({ order: ['general'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [], 'an unsupported write stays silent')
+
+  mode = 'rejected-write'
+  await normal.persist({ order: ['models'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['settingsNav'])
+
+  mode = 'migration-failed'
+  const migrating = createValueSync(api, 'overviewWidgets', {
+    readLocal: () => ({ order: ['usage'] }),
+    refreshOnMount: true,
+  }).backend
+  await migrating.ensureSynced()
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['overviewWidgets', 'settingsNav'])
+})
+
+test('stale config pulls neither report late failures nor clear a newer section failure', async () => {
+  const pulls = []
+  let failWrite = false
+  const { api } = await loadNavTabs({
+    rpcCall: (endpoint) => {
+      if (endpoint === 'config-get') return new Promise((resolve, reject) => pulls.push({ resolve, reject }))
+      if (endpoint === 'config-set') return failWrite
+        ? Promise.reject(new Error('offline'))
+        : Promise.resolve({ ok: true, value: {} })
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    },
+  })
+  const { backend } = createValueSync(api)
+
+  const firstPull = backend.ensureSynced()
+  await backend.persist({ order: ['general'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [])
+  pulls.shift().reject(new Error('late failure'))
+  await firstPull
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], [], 'a stale on-screen pull must not report a late failure')
+
+  const { backend: secondBackend } = createValueSync(api, 'quotaCards')
+  const secondPull = secondBackend.ensureSynced()
+  failWrite = true
+  await secondBackend.persist({ order: ['models'] })
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['quotaCards'])
+  pulls.shift().resolve({ ok: true, value: null })
+  await secondPull
+  assert.deepEqual([...api.configSyncFailures.getSnapshot()], ['quotaCards'], 'a stale pull success must not clear a newer write failure')
+})

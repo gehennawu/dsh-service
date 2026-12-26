@@ -15,6 +15,15 @@ import https from 'node:https'
 import { brotliCompress, constants as zlibConstants, gzip, zstdCompress } from 'node:zlib'
 import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
+import { classifyUpdateNetworkError, createUpdateNetworkTracker } from './update-network.js'
+import { createSkillFailureMonitor } from './overview-skills.js'
+import { createSubagentRouteInspector } from './overview-route.js'
+import { createOverviewAuthTracker } from './overview-auth.js'
+import { createScheduleFailureMonitor } from './overview-schedule.js'
+import { createIncompatiblePluginMonitor } from './overview-incompatible.js'
+import { createMemoryPressureMonitor } from './overview-memory.js'
+import { createQuotaQueryFailureTracker, observeQuotaThrottle } from './overview-quota.js'
+import { createUsageSyncFailureMonitor } from './overview-usage.js'
 
 const GIT_ACTIVITY_CACHE_MS = 60 * 1000
 const GIT_ACTIVITY_CACHE_MAX = 16
@@ -190,7 +199,7 @@ import {
   suggestionId,
   undoPreviewModels,
 } from './model-workbench.js'
-import { collectPluginHealth, pluginCheckItem, restartPluginEntry } from './plugin-health.js'
+import { collectPluginHealth, pluginCheckItem, restartPluginEntry, summarizePluginFailures } from './plugin-health.js'
 import {
   buildCliproxyAccountPlan as buildCliproxyAccountPlanAdapter,
   cliproxyFetchGuard as cliproxyFetchGuardAdapter,
@@ -688,7 +697,9 @@ function requestNpmRegistryJson(url, maxBytes) {
       if (status < 200 || status >= 300) {
         response.resume()
         // 路由缺失/包缺失（含 scoped 包在 dist-tags 路由上的 401）都换 packument 再判一次。
-        fail(new Error(`npm registry 返回 HTTP ${status}`), true)
+        const error = new Error(`npm registry 返回 HTTP ${status}`)
+        error.registryHttpStatus = status
+        fail(error, true)
         return
       }
 
@@ -698,7 +709,9 @@ function requestNpmRegistryJson(url, maxBytes) {
       response.on('data', (chunk) => {
         bytes += Buffer.byteLength(chunk)
         if (bytes > maxBytes) {
-          fail(new Error('npm registry 响应过大'))
+          const error = new Error('npm registry 响应过大')
+          error.registryResponseInvalid = true
+          fail(error)
           request.destroy()
           return
         }
@@ -711,7 +724,9 @@ function requestNpmRegistryJson(url, maxBytes) {
         try {
           data = JSON.parse(body)
         } catch (_) {
-          fail(new Error('解析 npm 响应失败'), true)
+          const error = new Error('解析 npm 响应失败')
+          error.registryResponseInvalid = true
+          fail(error, true)
           return
         }
         succeed(data)
@@ -720,7 +735,9 @@ function requestNpmRegistryJson(url, maxBytes) {
     request.on('error', fail)
     request.on('timeout', () => {
       request.destroy()
-      fail(new Error('请求 npm registry 超时'))
+      const error = new Error('请求 npm registry 超时')
+      error.updateNetworkCode = 'timeout'
+      fail(error)
     })
   })
 }
@@ -742,6 +759,7 @@ function publishedVersionsFromTags(distTags) {
   if (versions.length === 0) {
     // 回执形状不对也值得换 packument 再判一次（镜像改写/路由回错页）。
     const error = new Error('npm 响应中没有有效的 latest、next 或 alpha 版本')
+    error.registryResponseInvalid = true
     error.registryRetryable = true
     throw error
   }
@@ -972,6 +990,22 @@ async function backupItemForId(dshHome, id) {
 }
 
 const BACKUP_STAT_CONCURRENCY = 4
+// 与备份预估的目录约束一致；首次备份前目录可以不存在，不创建探测文件。
+async function backupDirectoryIssue(dshHome) {
+  const dir = join(dshHome, 'backups')
+  try {
+    const info = await lstat(dir)
+    if (!info.isDirectory()) return 'invalid'
+    return await hasAgentAccess(dir, true) ? null : 'access'
+  } catch (error) {
+    if (error?.code !== 'ENOENT') return 'access'
+    try {
+      await access(dshHome, fsConstants.W_OK | fsConstants.X_OK)
+      return null
+    } catch (_) { return 'access' }
+  }
+}
+
 async function listBackups(dshHome) {
   const backupDir = join(dshHome, 'backups')
   await mkdir(backupDir, { recursive: true, mode: 0o700 })
@@ -3554,10 +3588,11 @@ function needsToolReplay(previous, cutoff) {
   return Object.keys(previous.toolCalls || {}).length > 0 || Object.keys(previous.hours || {}).some(key => key >= hour)
 }
 
-async function refreshUsageIndex(ctx, dshHome, currentIndex) {
+async function refreshUsageIndex(ctx, dshHome, currentIndex, attempt) {
   const persistence = ctx.get('sessionPersistence')
   if (persistence == null || (typeof persistence.open !== 'function' && typeof persistence.readFrom !== 'function')) throw new Error('session-persistence-unavailable')
   const snapshots = await persistenceListSnapshots(persistence)
+  attempt?.observeSnapshots(snapshots)
   // This is our JSON-only usage cache, not a live Host object. Publish only after save succeeds:
   // the top-level map is copied, and any session object we rewrite is copied first, so a failed
   // save leaves the previously published index untouched.
@@ -4187,7 +4222,32 @@ async function collectPersistedSessionCount(ctx) {
   }
 }
 
-function collectHealth(ctx) {
+const HEALTH_DISK_LOW_RATIO = 0.1
+const HEALTH_DISK_LOW_BYTES = 5 * 1024 * 1024 * 1024
+
+export function diskHealthFromSpace(totalBytes, availableBytes) {
+  if (!Number.isFinite(totalBytes) || !Number.isFinite(availableBytes)) return null
+  if (totalBytes <= 0 || availableBytes < 0 || availableBytes > totalBytes) return null
+  return {
+    availableBytes,
+    totalBytes,
+    low: availableBytes < HEALTH_DISK_LOW_BYTES && availableBytes / totalBytes < HEALTH_DISK_LOW_RATIO,
+  }
+}
+
+async function collectDiskHealth(dshHome) {
+  if (typeof dshHome !== 'string' || dshHome === '') return null
+  try {
+    const info = await statfs(dshHome, { bigint: true })
+    const totalBytes = Number(info.blocks * info.bsize)
+    const availableBytes = Number(info.bavail * info.bsize)
+    return diskHealthFromSpace(totalBytes, availableBytes)
+  } catch (_) {
+    return null
+  }
+}
+
+async function collectHealth(ctx, dshHome) {
   const sessionsService = ctx.get('sessions')
   const activity = collectActiveWork(ctx)
   const memory = process.memoryUsage()
@@ -4203,6 +4263,8 @@ function collectHealth(ctx) {
     liveSessions: sessionsService === undefined ? 0 : sessionsService.list().length,
     activeAgents: activity.items.filter((item) => item.type === 'agent').length,
     activeJobs: activity.items.filter((item) => item.type === 'job').length,
+    pluginFailures: summarizePluginFailures(ctx),
+    disk: await collectDiskHealth(dshHome),
   }
 }
 
@@ -4593,7 +4655,8 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
       if (path === undefined) continue
       const base = { id: skillIdFor(path), path, source: def.source, rank: SKILL_SOURCE_RANK[def.source] ?? 999, dir: def.dir, writable: dirWritable && await hasAgentAccess(path, false) }
       try {
-        const info = await stat(path)
+        const info = await lstat(path)
+        if (!info.isFile()) continue
         if (info.size > MAX_SKILL_FILE_BYTES) { entries.push({ ...base, invalid: 'too-large' }); continue }
         const cached = fileCache?.get(path)
         if (cached !== undefined && cached.size === info.size && cached.mtimeMs === info.mtimeMs) {
@@ -4627,7 +4690,7 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
   for (const entry of entries) {
     if (entry.invalid === undefined && winners.get(entry.name) !== entry) entry.shadowed = true
   }
-  entries.sort((left, right) => left.rank - right.rank || left.name.localeCompare(right.name) || (left.path < right.path ? -1 : 1))
+  entries.sort((left, right) => left.rank - right.rank || (left.name ?? '').localeCompare(right.name ?? '') || left.path.localeCompare(right.path))
   return { roots, entries }
 }
 
@@ -4865,18 +4928,20 @@ async function describeSkillDraft(llm, entryName, rawContent, provider, model, o
 }
 
 /** 模型清单白名单：describe/批量运行时以此复核 provider/model 组合。 */
-async function listSkillModels(llm, agentDefaultModel) {
+async function listSkillModels(llm, agentDefaultModel, inspector) {
   const providers = typeof llm.listProviders === 'function' ? llm.listProviders() : []
+  let complete = Array.isArray(providers) && providers.length > 0
   const models = []
   const seen = new Set()
   for (const provider of Array.isArray(providers) ? providers : []) {
-    if (typeof provider?.id !== 'string') continue
+    if (typeof provider?.id !== 'string') { complete = false; continue }
     let providerModels
     try {
       providerModels = await llm.listModels(provider.id)
-    } catch (_) { continue }
+    } catch (_) { complete = false; continue }
+    if (!Array.isArray(providerModels)) complete = false
     for (const model of Array.isArray(providerModels) ? providerModels : []) {
-      if (typeof model?.id !== 'string') continue
+      if (typeof model?.id !== 'string') { complete = false; continue }
       const key = provider.id + '\u0000' + model.id
       if (seen.has(key)) continue
       seen.add(key)
@@ -4888,6 +4953,7 @@ async function listSkillModels(llm, agentDefaultModel) {
     const selection = agentDefaultModel?.currentSelection?.()
     if (typeof selection?.provider === 'string' && typeof selection?.model === 'string') current = { provider: selection.provider, model: selection.model }
   } catch (_) {}
+  inspector?.observe(models, { complete })
   return { models, ...(current !== undefined ? { current } : {}) }
 }
 
@@ -4915,8 +4981,8 @@ function publicSubagentReasoning(reasoning) {
 // 子代理模型清单：沿用 skills-models 的 provider/model 白名单口径，为每个模型附加
 // publicSubagentReasoning 裁剪的 reasoning metadata；resolveModelInfo 缺席或单模型解析失败
 // 时保留原有目录项（不让整个快照失败）。
-async function listSubagentModels(llm, agentDefaultModel) {
-  const catalog = await listSkillModels(llm, agentDefaultModel)
+async function listSubagentModels(llm, agentDefaultModel, inspector) {
+  const catalog = await listSkillModels(llm, agentDefaultModel, inspector)
   const resolve = llm !== undefined && typeof llm.resolveModelInfo === 'function'
     ? (provider, model) => llm.resolveModelInfo(provider, model)
     : null
@@ -6437,11 +6503,38 @@ function apply(ctx, featureConfig) {
   let usageRefreshPromise
   let updateCache
   let updatePromise
+  const updateNetworkTracker = createUpdateNetworkTracker()
+  const decorateUpdateResult = (result, minimum) => {
+    const updateNetwork = updateNetworkTracker.view(Date.now(), minimum)
+    if (result.ok === true) return Object.assign({}, result, { value: Object.assign({}, result.value, { updateNetwork }) })
+    return Object.assign({}, result, { updateNetwork })
+  }
   // release 正文缓存：键 `kind@版本`——同一 kind 的「当前版本」与「可用新版本」各占一槽，
   // 版本一变即自然失效，不必手工清理。
   const releaseNotesCache = new Map()
   const releaseHistoryCache = new Map()
   const quotaThrottle = createQuotaThrottle()
+  const quotaQueryFailures = createQuotaQueryFailureTracker()
+  const detachQuotaObserver = observeQuotaThrottle(quotaThrottle, quotaQueryFailures)
+  const usageSync = createUsageSyncFailureMonitor()
+  const incompatiblePlugins = createIncompatiblePluginMonitor({ ctx })
+  const memoryMonitors = new Map()
+  // 不同浏览器可以选不同阈值，不能相互重置连续采样窗口。
+  const samplePressure = (policy) => {
+    const key = `${policy.thresholdPercent}:${policy.durationMinutes}`
+    const monitor = memoryMonitors.get(key) ?? createMemoryPressureMonitor()
+    memoryMonitors.delete(key)
+    memoryMonitors.set(key, monitor)
+    if (memoryMonitors.size > 16) memoryMonitors.delete(memoryMonitors.keys().next().value)
+    return monitor.sample(policy)
+  }
+  ctx.effect(() => () => {
+    detachQuotaObserver()
+    quotaQueryFailures.dispose()
+    usageSync.dispose()
+    incompatiblePlugins.dispose()
+    memoryMonitors.clear()
+  }, 'dsh-service overview alert monitors')
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
   const modelProfileDir = ctx.get('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
@@ -6461,6 +6554,7 @@ function apply(ctx, featureConfig) {
   // 技能文件解析缓存：键=绝对路径，值=stat 指纹（size+mtimeMs）+ 评估结果。
   // 列表/定位类接口每次都重跑目录发现与 stat，只跳过未变文件的读盘与解析。
   const skillFileCache = new Map()
+  const skillFailureMonitor = createSkillFailureMonitor({ scan: () => scanSkillEntries(ctx, dshHome, skillFileCache) })
   const skillsBatchRef = { current: null }
   // 单条补全的运行日志环形缓冲：客户端在「生成中」期间轮询展示。
   // 条目是结构化 {at, code, params}，本地化文案由客户端词典渲染。
@@ -6507,11 +6601,29 @@ function apply(ctx, featureConfig) {
       try { call.abort(new Error('batch-cancelled')) } catch (_) {}
     }
     skillsActiveControllers.clear()
+    skillFailureMonitor.dispose()
     skillFileCache.clear()
   }, 'dsh-service skills batch teardown')
   // ── 子代理路由（v0.27）：三态配置 + subagents seam ─────────────────────
   // 内存态即 seam 读取的事实源：保存端点落盘成功后原地替换，派生路径零读盘。
   const subagentRouteRef = { current: createEmptySubagentRoute() }
+  const routeInspector = createSubagentRouteInspector()
+  const observeModels = (list) => (llm, defaults) => list(llm, defaults, routeInspector)
+  const overviewAuth = createOverviewAuthTracker()
+  const scheduleMonitor = createScheduleFailureMonitor({ ctx })
+  ctx.effect(() => {
+    const offModels = ctx.on?.('llm/models-updated', routeInspector.invalidate)
+    const offAuth = ctx.on?.('session/event', (session, event) => {
+      if (!['request/context', 'model/selection', 'llm/retry', 'turn/end', 'assistant/message'].includes(event?.type)) return
+      try { overviewAuth.recordSessionEvent(session, event) } catch (_) {}
+    })
+    return () => {
+      offModels?.()
+      offAuth?.()
+      overviewAuth.dispose()
+      scheduleMonitor.dispose()
+    }
+  }, 'dsh-service overview observers')
   const subagentRouteLoadPromise = Promise.resolve().then(async () => {
     subagentRouteRef.current = await loadSubagentRoute(dshHome)
   })
@@ -7252,19 +7364,45 @@ function apply(ctx, featureConfig) {
     } },
     'check-update': { handle: async (payload, rpcEndpoint) => {
       const now = Date.now()
-      if (updateCache && now - updateCache.checkedAt < updateCache.ttl) {
-        return updateCache.ok
-          ? { ok: true, value: Object.assign({}, updateCache.value, { cached: true }) }
-          : { ok: false, error: updateCache.error, cached: true }
+      const minimum = Number.isSafeInteger(payload?.networkThreshold) && payload.networkThreshold >= 1 && payload.networkThreshold <= 10 ? payload.networkThreshold : 2
+      const cachedFresh = updateCache !== undefined && now - updateCache.checkedAt < updateCache.ttl
+      const cachedResponse = () => updateCache.ok
+        ? { ok: true, value: Object.assign({}, updateCache.value, { cached: true }) }
+        : { ok: false, error: updateCache.error, cached: true }
+      let forceRetry = false
+      const retryEligible = cachedFresh && updateNetworkTracker.view(now).failed > 0
+      if (payload?.retry === true && retryEligible) {
+        // An explicit retry may bypass a fresh failure/partial-network cache immediately. Only
+        // subsequent forced retries wait for the cooldown. Cache hits never advance the streak.
+        if (!updateNetworkTracker.canRetry(now)) return decorateUpdateResult(cachedResponse(), minimum)
+        updateNetworkTracker.markRetry(now)
+        forceRetry = true
       }
+      if (cachedFresh && !forceRetry) {
+        return decorateUpdateResult(cachedResponse(), minimum)
+      }
+      let leader = false
       try {
         if (updatePromise === undefined) {
+          leader = true
           updatePromise = Promise.allSettled([
             fetchPublishedVersions(DSH_PACKAGE),
             fetchPublishedVersions(PLUGIN_PACKAGE),
           ]).finally(() => { updatePromise = undefined })
         }
         const [dshResult, pluginResult] = await updatePromise
+        if (leader) {
+          const roundFailures = []
+          if (dshResult.status === 'rejected') {
+            const code = classifyUpdateNetworkError(dshResult.reason)
+            if (code !== null) roundFailures.push({ kind: 'dsh', code })
+          }
+          if (pluginResult.status === 'rejected') {
+            const code = classifyUpdateNetworkError(pluginResult.reason)
+            if (code !== null) roundFailures.push({ kind: 'plugin', code })
+          }
+          updateNetworkTracker.recordRound(roundFailures)
+        }
         const dsh = dshResult.status === 'fulfilled'
           ? { current: dshVersion, latest: dshResult.value.latest, tags: dshResult.value.tags, upToDate: atLeastSemver(dshVersion, dshResult.value.latest), status: 'available', url: 'https://github.com/deepseek-ai/DeepSeek-Harness/releases' }
           : { current: dshVersion, latest: null, tags: { latest: null, next: null, alpha: null }, upToDate: null, status: 'unavailable', url: 'https://github.com/deepseek-ai/DeepSeek-Harness/releases' }
@@ -7279,12 +7417,12 @@ function apply(ctx, featureConfig) {
           : { current: pluginVersion, installed: installedVersion, latest: null, tags: { latest: null, next: null, alpha: null }, upToDate: null, status: pluginError.includes('HTTP 404') ? 'unpublished' : 'unavailable', url: 'https://github.com/gehennawu/dsh-service/releases' }
         if (dsh.status === 'unavailable' && plugin.status === 'unavailable') throw dshResult.reason
         const value = { checkedAt: now, cached: false, dsh, plugin }
-        updateCache = { ok: true, value, checkedAt: now, ttl: 10 * 60 * 1000 }
-        return { ok: true, value }
+        if (leader) updateCache = { ok: true, value, checkedAt: now, ttl: 10 * 60 * 1000 }
+        return decorateUpdateResult({ ok: true, value }, minimum)
       } catch (error) {
         const message = error?.message || String(error)
-        updateCache = { ok: false, error: message, checkedAt: now, ttl: 60 * 1000 }
-        return { ok: false, error: message, cached: false }
+        if (leader) updateCache = { ok: false, error: message, checkedAt: now, ttl: 60 * 1000 }
+        return decorateUpdateResult({ ok: false, error: message, cached: false }, minimum)
       }
 
     } },
@@ -7358,10 +7496,37 @@ function apply(ctx, featureConfig) {
       return { ok: true, value: await collectPersistedSessionCount(ctx) }
     } },
     'health': { handle: async (payload, rpcEndpoint) => {
-      const value = await collectHealth(ctx)
-      // 概览不再提示重置卡到期（用户裁决整条去掉）。但 health 仍是面板最常打的读路径，
-      // 借它推进「过期卡自动移除」：额度功能开启时读一次配置（内部按客户端时区固化+剔除）。
-      if (featureEnabled('quotaLookup')) await refreshQuotaConfigCache()
+      const offset = quotaClientOffset
+      const zone = quotaClientTimeZone
+      const value = await collectHealth(ctx, dshHome)
+      const limits = payload?.alertLimits
+      const limit = (key, fallback, max = 10) => Number.isSafeInteger(limits?.[key]) && limits[key] >= 1 && limits[key] <= max ? limits[key] : fallback
+      value.modelAuthFailures = overviewAuth.snapshot(limit('auth', 3))
+      value.scheduleFailures = await scheduleMonitor.inspect(limit('schedule', 3))
+      value.incompatiblePlugins = await incompatiblePlugins.inspect()
+      value.memoryPressure = await samplePressure({ thresholdPercent: limit('memoryPct', 85, 100), durationMinutes: limit('memoryMinutes', 5, 60) })
+      if (featureEnabled('modelUsage')) value.usageSyncFailure = usageSync.inspect(limit('usage', 3))
+      if (featureEnabled('backupMaintenance')) value.backupDirectoryIssue = await backupDirectoryIssue(dshHome)
+      if (featureEnabled('skillManager')) value.skillFailures = await skillFailureMonitor.refresh()
+      if (featureEnabled('subagentRoute')) {
+        await subagentRouteLoadPromise
+        value.routeIssue = routeInspector.check({ llm: ctx.get('llm'), config: subagentRouteRef.current })
+      }
+      // 复用过期清理的配置快照，只返回临期数量和最近一张的渠道、时刻，不传账号和备注。
+      if (featureEnabled('quotaLookup')) {
+        value.quotaQueryFailures = quotaQueryFailures.snapshot()
+        const expiryWindow = limit('expiry', 7, 90) * 86400000
+        const { resetCards } = await refreshQuotaConfigCache()
+        const now = Date.now()
+        let count = 0, nearest = Infinity, provider
+        for (const card of resetCards) {
+          const at = resetCardExpiryMs(card.expiresAt, offset, zone)
+          if (at === null || at <= now || at > now + expiryWindow) continue
+          count++
+          if (at < nearest) { nearest = at; provider = card.provider }
+        }
+        if (count) value.resetCardExpiry = { count, nearest, provider }
+      }
       return { ok: true, value }
 
     } },
@@ -7423,9 +7588,14 @@ function apply(ctx, featureConfig) {
     } },
     'usage-refresh': { feature: 'modelUsage', handle: async (payload, rpcEndpoint) => {
       if (usageRefreshPromise === undefined) {
-        usageRefreshPromise = getUsageIndex().then((index) => refreshUsageIndex(ctx, dshHome, index)).then((index) => {
-          usageIndexPromise = Promise.resolve(index)
-          return index
+        usageRefreshPromise = getUsageIndex().then(async (index) => {
+          const attempt = usageSync.begin(index)
+          try {
+            const next = await refreshUsageIndex(ctx, dshHome, index, attempt)
+            attempt.finish(next)
+            usageIndexPromise = Promise.resolve(next)
+            return next
+          } catch (error) { attempt.fail(); throw error }
         }).finally(() => { usageRefreshPromise = undefined })
       }
       return { ok: true, value: cachedPublicUsage(await usageRefreshPromise, payload?.timezoneOffsetMinutes) }
@@ -7568,10 +7738,10 @@ function apply(ctx, featureConfig) {
   const rpcEndpoints = mergeRouteTables([
     coreRoutes,
     mainModelFallback.routes,
-    createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels, locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
+    createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels: observeModels(listSkillModels), locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
-    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
-    createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels, listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
+    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
+    createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
     createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
@@ -7614,6 +7784,7 @@ function apply(ctx, featureConfig) {
   const dispatchEndpoint = createRpcDispatcher({ endpoints: rpcEndpoints, featureEnabled, logger: ctx.logger })
   // 只接受额度时区端点的上下文；usage 的固定偏移不能覆盖额度的 IANA 时区规则。
   const dispatchRpc = (endpoint, payload, signal) => {
+    if (endpoint === 'skills-list') skillFailureMonitor.invalidate()
     if (endpoint === 'quota' || endpoint === 'quota-reset-card' || endpoint === 'health') rememberQuotaClientOffset(payload)
     return dispatchEndpoint(endpoint, payload, signal)
   }

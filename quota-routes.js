@@ -27,6 +27,7 @@ export function createQuotaRoutes({
   readQuotaProfiles,
   resolveQuotaKind,
   rpcTechnicalFailure,
+  quotaQueryFailures,
 }) {
   return {
     'quota': { feature: 'quotaLookup', handle: async (payload, rpcEndpoint) => {
@@ -174,7 +175,15 @@ export function createQuotaRoutes({
           if (forced.reason === 'inflight') return { ok: true }
           return { ok: false, error: 'refresh-cooldown', nextAllowedAt: forced.nextAllowedAt }
         }
-        kickQuotaRefresh(profile, adapter, config, { manual: true })
+        // 只有通过 force 接受、真正发起的手动查询才进入连续失败计数。缓存命中、单飞/冷却拒绝
+        // 在上方已经返回；自动 quota 快照不调用 begin。结果由宿主 settle 包装器配对。
+        quotaQueryFailures?.begin(providerName)
+        try {
+          kickQuotaRefresh(profile, adapter, config, { manual: true })
+        } catch (error) {
+          quotaQueryFailures?.cancelPending(providerName)
+          throw error
+        }
         return { ok: true }
       } catch (error) {
         return rpcTechnicalFailure(error)

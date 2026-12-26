@@ -320,11 +320,44 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
       // localStorage 仍是首帧缓存，后端成功拉到时为权威事实源。
       // 值形态通用核心：readLocal/writeLocal 操作整个区块值；hasPayload 判远端是否已存过该区块；
       // refreshOnMount 区块区分显式重置和空缓存；迁移只允许填充尚未配置的区块。
+      const configSyncFailureListeners = new Set()
+      let configSyncFailureSections = Object.freeze([])
+      const setConfigSyncSectionFailed = (section, failed) => {
+        const present = configSyncFailureSections.includes(section)
+        if (present === failed) return
+        configSyncFailureSections = Object.freeze(failed
+          ? [...configSyncFailureSections, section].sort()
+          : configSyncFailureSections.filter((item) => item !== section))
+        for (const listener of Array.from(configSyncFailureListeners)) {
+          if (!configSyncFailureListeners.has(listener)) continue
+          try { listener() } catch (_) {}
+        }
+      }
+      // 旧宿主不识别新区块时按既有降级口径静默运行，不把兼容缺口当成同步故障。
+      const isUnsupportedConfigSection = (res) => res?.ok === false && ['invalid-section', 'unknown-endpoint', 'unsupported'].includes(res.error)
+      const configSyncFailures = {
+        getSnapshot: () => configSyncFailureSections,
+        subscribe: (listener) => {
+          if (typeof listener !== 'function') return () => {}
+          configSyncFailureListeners.add(listener)
+          return () => { configSyncFailureListeners.delete(listener) }
+        },
+      }
+      ctx.effect(() => () => {
+        configSyncFailureListeners.clear()
+        configSyncFailureSections = Object.freeze([])
+      }, 'dsh-service config sync failures')
       const createSectionValueSync = ({ section, readLocal, writeLocal, hasPayload, isBlank, refreshOnMount = false }) => {
         let synced = false
         let revision = 0
         let pending = null
         let writing = null
+        const markFailed = () => setConfigSyncSectionFailed(section, true)
+        const markSucceeded = () => setConfigSyncSectionFailed(section, false)
+        const settleWrite = (res) => {
+          if (res?.ok === true) markSucceeded()
+          else if (!isUnsupportedConfigSection(res)) markFailed()
+        }
         const persist = (value) => {
           const edit = { value }
           pending = edit
@@ -332,8 +365,12 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
           const send = async () => {
             try {
               const res = await rpcCall('config-set', { section, value })
+              if (pending === edit) settleWrite(res)
               if (res?.ok === true && pending === edit) pending = null
-            } catch (_) {} // 保留最后一次未确认的编辑，下一次挂载重试。
+            } catch (_) {
+              // 保留最后一次未确认的编辑，下一次挂载重试。
+              if (pending === edit) markFailed()
+            }
           }
           const task = writing ? writing.then(send) : send()
           writing = task
@@ -349,8 +386,10 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
             if (ticket !== revision) return
             if (!res || res.ok !== true || res.value === undefined) {
               synced = false
+              if (!isUnsupportedConfigSection(res)) markFailed()
               return
             }
+            markSucceeded()
             const remote = res.value
             if (hasPayload(remote)) {
               writeLocal(remote)
@@ -361,10 +400,19 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
             if (!refreshOnMount) return persist(isBlank(local) ? null : local)
             if (isBlank(local)) return
             const result = await rpcCall('config-set', { section, value: local, onlyIfAbsent: true })
-            if (ticket === revision && result?.ok && hasPayload(result.value)) writeLocal(result.value)
+            if (ticket !== revision) return
+            if (result?.ok === true) {
+              markSucceeded()
+              if (hasPayload(result.value)) writeLocal(result.value)
+            } else if (!isUnsupportedConfigSection(result)) {
+              markFailed()
+            }
           } catch (_) {
             // 拉取失败（瞬时网络/宿主重启窗口）：允许同会话内下次打开面板重试。
-            if (ticket === revision) synced = false
+            if (ticket === revision) {
+              synced = false
+              markFailed()
+            }
           }
         }
         return {
@@ -405,5 +453,5 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         },
       })
   const ensureSettingsNavBackendSynced = settingsNavBackend.ensureSynced
-  return { settingsNavBackend, createSectionBackendSync, createSectionValueSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
+  return { settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
 }

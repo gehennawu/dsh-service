@@ -427,7 +427,7 @@
         document.head.appendChild(svcStyle)
       }
       ctx.effect(() => () => { if (svcStyle) svcStyle.remove() }, 'dsh-service theme styles')
-      ctx.effect(() => ctx.locale.register(NS, { zh: { ...zh, ...USAGE_FORECAST_I18N.zh, ...SPACE_CLEANUP_I18N.zh, ...PROJECT_SPACE_I18N.zh }, en: { ...en, ...USAGE_FORECAST_I18N.en, ...SPACE_CLEANUP_I18N.en, ...PROJECT_SPACE_I18N.en } }), 'dsh-service dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh: { ...zh, ...ALERT_I18N.zh, ...USAGE_FORECAST_I18N.zh, ...SPACE_CLEANUP_I18N.zh, ...PROJECT_SPACE_I18N.zh }, en: { ...en, ...ALERT_I18N.en, ...USAGE_FORECAST_I18N.en, ...SPACE_CLEANUP_I18N.en, ...PROJECT_SPACE_I18N.en } }), 'dsh-service dictionaries')
       const t = ctx.locale.bind(NS)
       // 当前生效界面语言（显式设置 > 浏览器语言 > en 兜底，locale 快照已折算）：'zh' | 'en'。
       // 供 AI 补全等宿主侧语言相关动作取用；宿主只收枚举，不收自由文本。
@@ -470,7 +470,7 @@
       // ── 设置栏左侧标签手动排序与显隐：正文已整段抽至 src/client/settings-nav-tabs.js
       // （工厂作用域分片，清单见 scripts/client-source.mjs）。工厂在本位原位调用，返回值
       // 解构回原名供下游（导航管理子页、额度卡、版本通知等）零改动消费。
-      const { settingsNavBackend, createSectionBackendSync, createSectionValueSync, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
+      const { settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
       const persistSettingsNavToBackend = settingsNavBackend.persist
       const persistSettingsNavReset = settingsNavBackend.persistReset
 
@@ -517,6 +517,7 @@
       const CONFIG_TABS = [
         { id: 'features', labelKey: 'tabs.features' },
         { id: 'notifications', labelKey: 'tabs.notifications' },
+        { id: 'alerts', labelKey: 'alerts.title' },
         { id: 'navOrder', labelKey: 'tabs.navOrder' },
       ]
       const getVisibleModelTabs = (features, hasFallback) => [
@@ -7080,6 +7081,12 @@
       ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
       // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/仓库提交默认关）与 localStorage 持久化。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
+      // 只在本机记录提醒指纹和截止时间，不落盘渠道名、任务名或错误文案。
+      const alertFingerprint = (value) => {
+        let hash = 0
+        for (let i = 0; i < value.length; i++) hash = (Math.imul(hash, 31) + value.charCodeAt(i)) | 0
+        return `alert-${hash}`
+      }
       const OVERVIEW_WIDGET_DEFS = [
         { id: 'status', defaultEnabled: true, feature: null },
         { id: 'runtime', defaultEnabled: true, feature: null },
@@ -7229,6 +7236,35 @@
         const translate = useTranslation()
         const { value: features } = useFeatures()
         const [health, setHealth] = useState(null)
+        const [alertsExpanded, setAlertsExpanded] = useState(false)
+        const [alertPolicy, setAlertPolicy] = useState(readAlertPolicy)
+        const { limits, muted, disabled: disabledAlerts } = alertPolicy
+        const policyRef = useRef(alertPolicy)
+        const savePolicy = (next) => {
+          const policy = normalizeAlertPolicy(next)
+          if (policy.limits.network !== policyRef.current.limits.network) lazyLoads.current.update = false
+          policyRef.current = policy
+          setAlertPolicy(policy)
+          try { localStorage.setItem(ALERT_STORE, JSON.stringify(policy)) } catch (_) {}
+        }
+        const restoreAlerts = keys => {
+          const current = policyRef.current
+          const remaining = { ...current.muted }
+          for (const key of keys) delete remaining[key]
+          savePolicy({ ...current, muted: remaining })
+        }
+        useEffect(() => {
+          const deadlines = Object.values(muted).map(item => item.until).filter(Number.isFinite)
+          if (!deadlines.length) return undefined
+          return ctx.timer.timeout(() => savePolicy(policyRef.current), Math.max(1, Math.min(...deadlines) - Date.now()))
+        }, [muted])
+        const [syncFailures, setSyncFailures] = useState(configSyncFailures.getSnapshot())
+        useEffect(() => {
+          const refresh = () => setSyncFailures(configSyncFailures.getSnapshot())
+          const unsubscribe = configSyncFailures.subscribe(refresh)
+          refresh()
+          return unsubscribe
+        }, [])
         const [healthError, setHealthError] = useState(null)
         // 最近一次 health 响应的落地时刻：运行时长与启动时刻都以它为基准，重渲染不再读
         // Date.now()，否则每次切页/展开都会把启动时间往后推（采样时点才是可信基准）。
@@ -7271,6 +7307,7 @@
           }
         }
         const [backupListReady, setBackupListReady] = useState(false)
+        const backupDirectoryFailed = useRef(false)
         const [backupBusy, setBackupBusy] = useState(false)
         const [backupProgress, setBackupProgress] = useState(null)
         // v0.45.1 单调守卫：总进度只进不退（重试/异常快照不回退条幅）。
@@ -7296,6 +7333,14 @@
         const [pluginVersion, setPluginVersion] = useState(null)
         const [updateInfo, setUpdateInfo] = useState(null)
         const [updateError, setUpdateError] = useState(null)
+        const [updateNetwork, setUpdateNetwork] = useState(null)
+        const [retryingUpdate, setRetryingUpdate] = useState(false)
+        const [retryCooling, setRetryCooling] = useState(false)
+        useEffect(() => {
+          const delay = updateNetwork?.retryAfterMs
+          setRetryCooling(delay > 0)
+          if (delay > 0) return ctx.timer.timeout(() => setRetryCooling(false), delay)
+        }, [updateNetwork])
         const [usage, setUsage] = useState(null)
         // 概览独立摘要：不借用统计页的 usage 缓存，只在概览读 usage-errors（旧宿主回退只读缓存）。
         const [overviewErrors, setOverviewErrors] = useState({ models: [], tools: [] })
@@ -7464,16 +7509,28 @@
         }, [activeTab])
         // 更新快照的统一落库口径：失败只置错误文案，成功同时清掉旧的错误态。
         const applyUpdateResult = (res) => {
+          setUpdateNetwork(res?.value?.updateNetwork ?? res?.updateNetwork ?? null)
           if (!res || res.ok === false) { setUpdateError(translate('update.unavailable')); return }
           setUpdateInfo(res.value)
           setUpdateError(null)
+        }
+        const retryUpdate = async () => {
+          if (retryingUpdate || retryCooling) return
+          setRetryingUpdate(true)
+          try {
+            applyUpdateResult(await rpcCall('check-update', { retry: true, networkThreshold: limits.network }))
+          } catch (_) {
+            setUpdateError(translate('update.unavailable'))
+          } finally {
+            setRetryingUpdate(false)
+          }
         }
         useEffect(() => {
           if (activeTab !== 'overview' || lazyLoads.current.update) return undefined
           lazyLoads.current.update = true
           let active = true
           let settled = false
-          rpcCall('check-update', {}).then((res) => {
+          rpcCall('check-update', limits.network === 2 ? {} : { networkThreshold: limits.network }).then((res) => {
             settled = true
             if (!active) return
             applyUpdateResult(res)
@@ -7489,7 +7546,7 @@
         // 升级落地后宿主已作废其更新缓存，这里再取一次：让「已安装 X，重启后生效」立刻
         // 取代升级按钮，且概览不再误报「检测到新版本可用」。
         const refreshUpdate = async () => {
-          const res = await rpcCall('check-update', {}).catch(() => null)
+          const res = await rpcCall('check-update', limits.network === 2 ? {} : { networkThreshold: limits.network }).catch(() => null)
           if (res) applyUpdateResult(res)
         }
         // 「本次更新内容」的展开/收起：点开即取（宿主侧按 kind+版本缓存，重复点开只回缓存），
@@ -7805,6 +7862,11 @@
             setBackupListReady(false)
             return undefined
           }
+          if (health?.backupDirectoryIssue) backupDirectoryFailed.current = true
+          else if (health?.backupDirectoryIssue === null && backupDirectoryFailed.current) {
+            backupDirectoryFailed.current = false
+            lazyLoads.current.backup = false
+          }
           if ((activeTab !== 'overview' && !(activeTab === 'maintenance' && panelMaintenancePage === 'backup')) || lazyLoads.current.backup) return undefined
           lazyLoads.current.backup = true
           let active = true
@@ -7814,6 +7876,7 @@
             if (!active) return
             if (!res || res.ok === false) setBackupError(translate('backup.error'))
             else {
+              setBackupError(null)
               setBackups(res.value)
               setBackupListReady(true)
               setRestoreCleanupPending(res.value?.restoreCleanupPending === true)
@@ -7826,7 +7889,7 @@
             active = false
             if (!settled) lazyLoads.current.backup = false
           }
-        }, [features.backupMaintenance, activeTab, panelMaintenancePage])
+        }, [features.backupMaintenance, activeTab, panelMaintenancePage, Boolean(health?.backupDirectoryIssue)])
         // 运行状况卡只读内存态，30 s 一次足够；页面在后台/隐藏时完全不发请求，
         // 回到前台立即补一次（不等下一个周期），避免为一个数字常驻轮询。
         //
@@ -7860,7 +7923,7 @@
             if (inflight) return
             inflight = true
             try {
-              const res = await rpcCall('health', {})
+              const res = await rpcCall('health', { alertLimits: limits })
               if (!active) return
               if (!res || res.ok === false) throw new Error(res && res.error ? res.error : 'health failed')
               const sampledAt = Date.now()
@@ -10415,6 +10478,10 @@
               metaTruncated)
           }
           // 版本卡只放版本与升级：运行环境信息在健康诊断检查项与重启确认提示中呈现（用户复核口径）。
+          const retryUpdateButton = React.createElement('button', {
+            type: 'button', className: svcButtonClass('ghost', 'sm'), style: { flex: 'none' },
+            'data-testid': 'overview-retry-update', disabled: retryingUpdate || retryCooling, onClick: retryUpdate,
+          }, translate(retryingUpdate ? 'update.checking' : 'overview.retryUpdate'))
           const versionBlock = React.createElement('div', { key: 'version-card', 'data-testid': 'version-card', style: card },
             React.createElement('div', { key: 'title', style: sectionTitle }, translate('version.title')),
             React.createElement('div', { className: 'dshsvc-version-surface', style: displaySurface },
@@ -10422,6 +10489,7 @@
               releaseNotesPanel('plugin'),
               versionRow('dsh', 'DSH', version, dshUpdate, null, 'dsh', true),
               releaseNotesPanel('dsh'),
+              updateNetwork?.failed > 0 && (!updateNetwork.code || disabledAlerts.includes('network')) ? retryUpdateButton : null,
               upgradeManualConfirm
                 ? React.createElement('div', { 'data-testid': 'upgrade-manual-confirm', style: { marginTop: '10px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(211,51,51,0.08)', border: '1px solid rgba(211,51,51,0.3)' } },
                     React.createElement('p', { style: { margin: '0 0 6px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', fontWeight: 600 } }, translate('update.manualConfirmTitle')),
@@ -10443,56 +10511,145 @@
           // 严重度 error > warning > info > normal：error=RPC/健康/诊断/备份/统计/额度/重启错误；
           // warning=权限异常/非 advisory 诊断警告；info=可更新/无备份。
           // 额度窗口占用不再聚合进概览状态；运行环境（疑似终端手动启动）不进概览状态项。
-          const updateOutdated = updateInfo !== null && updateInfo !== undefined &&
-            ((updateInfo.dsh && updateInfo.dsh.upToDate === false) || (updateInfo.plugin && updateInfo.plugin.upToDate === false))
-          const backupLoaded = features.backupMaintenance !== false && backupListReady && !backupBusy && !backupError
+          const pendingRestart = pluginRestartPending || pluginState?.restartPending || dshUpdate?.restartPending
+          const updateOutdated = (!dshUpdate?.restartPending && dshUpdate?.upToDate === false) ||
+            (!pluginRestartPending && !pluginState?.restartPending && pluginState?.upToDate === false)
+          const directoryIssue = features.backupMaintenance !== false && health?.backupDirectoryIssue
+          const backupLoaded = features.backupMaintenance !== false && !directoryIssue && backupListReady && !backupBusy && !backupError
           const failingChecks = (diagnostics?.checks || []).filter((check) => check.status === 'error' || (check.status === 'warning' && check.advisory !== true && check.id !== 'permissions'))
           const statusItems = []
           if (healthError) statusItems.push({ level: 'error', text: healthError, page: 'diagnostics' })
           if (usageError && features.modelUsage !== false) statusItems.push({ level: 'error', text: usageError, page: 'usage' })
-          if (backupError && features.backupMaintenance !== false) statusItems.push({ level: 'error', text: backupError, page: 'backup' })
+          if (directoryIssue) statusItems.push({ level: 'error', text: translate(directoryIssue === 'invalid' ? 'overview.backupInvalid' : 'overview.backupAccess'), page: 'backup' })
+          else if (backupError && features.backupMaintenance !== false) statusItems.push({ level: 'error', text: backupError, page: 'backup' })
           if (restartFlowState.error) statusItems.push({ level: 'error', text: String(restartFlowState.error), page: 'restart' })
           if (permissionError) statusItems.push({ level: 'error', text: permissionError, page: 'diagnostics' })
           for (const check of failingChecks) {
-            statusItems.push({ level: check.status === 'error' ? 'error' : 'warning', text: translate(`health.check.${check.id}`) + '：' + diagnosticDetail(check), page: 'diagnostics' })
+            if (check.id === 'backup-storage' && (directoryIssue || backupError)) continue
+            if (check.id === 'plugins' && health?.pluginFailures != null && healthSampleAt >= diagnosticsLoadedAt) continue
+            statusItems.push({ type: check.id === 'plugins' ? 'plugins' : 'diagnostics', identity: check.id, level: check.status === 'error' ? 'error' : 'warning', text: translate(`health.check.${check.id}`) + '：' + diagnosticDetail(check), page: 'diagnostics' })
           }
-          if (permissionAbnormal > 0) statusItems.push({ level: 'warning', text: translate('permissions.summary.warning', { count: permissionAbnormal }), page: 'diagnostics' })
-          if (features.backupMaintenance !== false && restoreCleanupPending) statusItems.push({ level: 'warning', text: translate('backup.cleanupPending'), page: 'backup' })
-          if (updateOutdated) statusItems.push({ level: 'info', text: translate('overview.updateAvailable') })
-          if (backupLoaded && backups.items.length === 0) statusItems.push({ level: 'info', text: translate('overview.backupEmpty'), page: 'backup' })
+          const namesOf = (items) => items.slice(0, 3).join(translate('tabs.alert.join')) + (items.length > 3 ? '…' : '')
+          const warn = (type, text, page, identity) => statusItems.push({ type, level: 'warning', text, page, identity })
+          const auth = (health?.modelAuthFailures || []).map(item => item.provider).sort()
+          if (auth.length) warn('auth', translate('overview.authFailed', { names: namesOf(auth) }), 'providers', auth)
+          const quota = (health?.quotaQueryFailures || []).filter(item => item.failed >= limits.quota).map(item => item.provider)
+          if (features.quotaLookup !== false && quota.length) warn('quota', translate('alerts.quotaText', { times: limits.quota, names: namesOf(quota) }), 'quota', quota)
+          const failedUsage = health?.usageSyncFailure
+          if (!usageError && features.modelUsage !== false && failedUsage?.pendingNewSessions > 0 && failedUsage.consecutiveFailures >= limits.usage) warn('usage', translate('alerts.usageText', { times: failedUsage.consecutiveFailures, count: failedUsage.pendingNewSessions }), 'usage')
+          const pressure = health?.memoryPressure
+          if (pressure?.sustained) warn('memory', translate('alerts.memoryText', { minutes: limits.memoryMinutes, pct: limits.memoryPct, current: Math.round(pressure.usagePercent) }), null, pressure.highSince)
+          if (features.subagentRoute !== false && health?.routeIssue) warn('route', translate('overview.routeInvalid'), 'subagent', health.routeIssue)
+          for (const [type, summary, key, page] of [['schedule', health?.scheduleFailures, 'overview.scheduleFailed', null], ['skills', features.skillManager !== false && health?.skillFailures, 'overview.skillsFailed', 'skills'], ['incompatible', health?.incompatiblePlugins, 'alerts.incompatibleText', null]]) {
+            if (!(summary?.failed > 0)) continue
+            const names = namesOf(summary.names || [])
+            warn(type, translate(key, { count: summary.failed, times: limits.schedule, names: names ? ` (${names})` : '' }), page, [summary.failed, names])
+          }
+          const failedPlugins = health?.pluginFailures
+          if (failedPlugins?.failed > 0 && (healthSampleAt >= diagnosticsLoadedAt || !diagnostics?.checks?.some(check => check.id === 'plugins'))) {
+            const names = failedPlugins.names?.join(translate('tabs.alert.join'))
+            warn('plugins', translate('overview.pluginsFailed', { count: failedPlugins.failed, names: names ? ` (${names})` : '' }), compareSemver(version, '0.3.0-rc.1') === -1 ? 'diagnostics' : null, failedPlugins)
+          }
+          if (syncFailures.length) warn('sync', translate('overview.syncFailed'), null, syncFailures)
+          const disk = health?.disk
+          const gib = 1024 ** 3
+          const low = disk?.totalBytes > 0 ? disk.availableBytes < limits.diskGB * gib && disk.availableBytes / disk.totalBytes * 100 < limits.diskPct : disk?.low
+          if (low) warn('disk', translate('overview.diskLow', { space: formatMemorySize(disk.availableBytes) }), 'cleanup')
+          if (backupLoaded && disk?.totalBytes > 0 && backups.totalBytes > limits.largeGB * gib && backups.totalBytes / disk.totalBytes * 100 > limits.largePct) {
+            statusItems.push({ type: 'large', level: 'info', text: translate('alerts.largeText', { size: formatMemorySize(backups.totalBytes), pct: +(100 * backups.totalBytes / disk.totalBytes).toFixed(1) }), page: 'backup' })
+          }
+          if (['dns', 'timeout', 'connect', 'tls'].includes(updateNetwork?.code)) {
+            statusItems.push({ type: 'network', identity: [updateNetwork.kind, updateNetwork.code], level: 'warning', text: translate(`overview.network.${updateNetwork.code}`), retry: true })
+          }
+          if (permissionAbnormal > 0) warn('permissions', translate('permissions.summary.warning', { count: permissionAbnormal }), 'diagnostics', permissionAbnormal)
+          if (features.backupMaintenance !== false && restoreCleanupPending) warn('cleanup', translate('backup.cleanupPending'), 'backup')
+          if (pendingRestart) statusItems.push({ type: 'restart', identity: installedVersion, level: 'info', text: translate('overview.restartPending'), page: 'restart' })
+          if (updateOutdated) statusItems.push({ type: 'update', identity: [dshUpdate?.latest, pluginState?.latest], level: 'info', text: translate('overview.updateAvailable') })
+          const expiry = health?.resetCardExpiry
+          if (features.quotaLookup !== false && expiry?.count > 0 && expiry.nearest > Date.now()) {
+            statusItems.push({ type: 'expiry', identity: expiry, level: 'info', text: translate('overview.cardsExpiring', { days: limits.expiry, count: expiry.count, provider: expiry.provider, date: formatLocalDateTime(expiry.nearest) }), page: 'quota' })
+          }
+          if (backupLoaded && backups.items.length === 0) statusItems.push({ type: 'empty', level: 'info', text: translate('overview.backupEmpty'), page: 'backup' })
           // createdAt 是备份文件 mtime，不是归档内的快照时间；缺失或无效日期不推断过期。
-          else if (backupLoaded && backups.items.every(({ createdAt }) => createdAt && new Date(createdAt).getTime() < Date.now() - 7 * 86400000)) {
-            statusItems.push({ level: 'info', text: translate('overview.backupOld'), page: 'backup' })
+          else if (backupLoaded && backups.items.every(({ createdAt }) => createdAt && new Date(createdAt).getTime() < Date.now() - limits.old * 86400000)) {
+            statusItems.push({ type: 'old', level: 'info', text: translate('overview.backupOld', { days: limits.old }), page: 'backup' })
           }
           const reviewItem = (page) => {
-            if (!page || features[MAINTENANCE_TAB_FEATURES[page]] === false) return null
-            const primary = page === 'usage'
+            if (!page || features[MAINTENANCE_TAB_FEATURES[page]] === false || (page === 'providers' && features.modelCatalog === false)) return null
+            const primary = page === 'usage' || page === 'quota'
+            const modelPage = page === 'subagent' || page === 'providers'
+            const label = modelPage ? (page === 'subagent' ? 'tabs.subagentRoute' : 'tabs.providers') : primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]
             return React.createElement('button', {
               type: 'button', className: svcButtonClass('ghost', 'sm'), style: { flex: 'none' },
               'data-testid': 'overview-review-' + page,
               onClick: () => {
                 if (!canLeaveModelConfig()) return
-                if (!primary) selectMaintenanceTab(page)
-                setActiveTab(primary ? page : 'maintenance')
+                if (modelPage) setModelsTab(page)
+                else if (!primary) selectMaintenanceTab(page)
+                setActiveTab(modelPage ? 'models' : primary ? page : 'maintenance')
               },
-            }, translate('overview.review', { page: translate(primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]) }))
+            }, translate('overview.review', { page: translate(label) }))
           }
-          const statusLevel = statusItems.some((item) => item.level === 'error') ? 'error'
-            : statusItems.some((item) => item.level === 'warning') ? 'warning'
-              : statusItems.length ? 'info' : 'normal'
+          const priority = { error: 0, warning: 1, info: 2 }
+          const suppressed = []
+          const activeAlerts = statusItems.filter(item => {
+            item.key = alertFingerprint(JSON.stringify([item.type, item.identity]))
+            if (item.level === 'error') return true
+            if (disabledAlerts.includes(item.type)) return false
+            if (!muted[item.key]) return true
+            suppressed.push(item.key)
+            return false
+          }).sort((a, b) => priority[a.level] - priority[b.level])
+          const snoozedCount = suppressed.length
+          const confirmed = {
+            update: updateInfo && !updateError && updateInfo.dsh?.status !== 'unavailable' && updateInfo.plugin?.status !== 'unavailable',
+            network: updateInfo && !updateError && !updateNetwork?.failed, restart: version && installedVersion,
+            old: backupLoaded, empty: backupLoaded, large: backupLoaded && disk, cleanup: backupLoaded,
+            disk, memory: health?.memoryPressure, quota: health?.quotaQueryFailures, auth: health?.modelAuthFailures,
+            plugins: health?.pluginFailures, incompatible: health?.incompatiblePlugins, schedule: health?.scheduleFailures,
+            skills: health?.skillFailures, permissions, diagnostics, sync: overviewLayoutReady,
+            expiry: health && features.quotaLookup !== false, usage: health && 'usageSyncFailure' in health,
+            route: health && 'routeIssue' in health,
+          }
+          const resolved = Object.keys(muted).filter(key => muted[key].until === null && confirmed[muted[key].type] && !healthError && !statusItems.some(item => item.key === key))
+          const visibleAlerts = alertsExpanded ? activeAlerts : activeAlerts.slice(0, 3)
+          const statusLevel = activeAlerts[0]?.level || (statusItems.length ? 'info' : 'normal')
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
-            : translate(`overview.status.${statusLevel}`, { count: statusItems.length })
-          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: statusItems.length === 0 ? '12px' : 0 }) },
+              : !activeAlerts.length ? translate(!snoozedCount || suppressed.some(key => muted[key].until === null) ? 'alerts.hidden' : 'overview.allSnoozed') : translate(`overview.status.${statusLevel}`, { count: activeAlerts.length })
+          const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, displaySurface, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginBottom: activeAlerts.length === 0 ? '12px' : 0 }) },
             React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
-            React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText))
-          const overviewActionablesBlock = statusItems.length === 0
+            React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText),
+            React.createElement(AlertRecovery, { resolved: resolved.join(','), clear: restoreAlerts }),
+            snoozedCount ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-restore-alerts', onClick: () => restoreAlerts(suppressed) }, translate(suppressed.some(key => muted[key].until === null) ? 'alerts.restoreHidden' : 'overview.restoreAlerts', { count: snoozedCount })) : null)
+          const overviewActionablesBlock = activeAlerts.length === 0
             ? null
             : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, displaySurface, { marginTop: '10px', marginBottom: '12px', padding: '4px 10px' }) },
-                statusItems.map((item, index) => React.createElement('div', { key: `${item.level}-${index}`, style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
+                visibleAlerts.map((item, index) => React.createElement('div', { key: `${item.key}-${index}`, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
                   React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
-                  React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
-                  reviewItem(item.page))))
+                  React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
+                  item.retry ? retryUpdateButton : reviewItem(item.page),
+                  item.level === 'error' ? null : React.createElement('select', {
+                    value: '', 'data-testid': `overview-snooze-${index}`, 'aria-label': `${translate('overview.snooze')} · ${item.text}`,
+                    style: { width: '50px', fontSize: '14px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsh-svc-border)', borderRadius: '6px', padding: '5px' },
+                    onChange: event => {
+                      const action = event.target.value
+                      if (action === 'settings') { setConfigTab('alerts'); setActiveTab('configuration'); return }
+                      if (action === 'disable') { savePolicy({ ...alertPolicy, disabled: [...disabledAlerts, item.type] }); return }
+                      const days = Number(action)
+                      if (action !== 'ignore' && ![1, 3, 7].includes(days)) return
+                      const until = action === 'ignore' ? null : Date.now() + days * 86400000
+                      savePolicy({ ...alertPolicy, muted: { ...muted, [item.key]: { type: item.type, until } } })
+                    },
+                  }, React.createElement('option', { value: '', disabled: true }, '⋯'),
+                  [1, 3, 7].map(days => React.createElement('option', { key: days, value: String(days) }, translate('overview.snoozeDays', { days }))),
+                  React.createElement('option', { value: 'ignore' }, translate('alerts.ignore')),
+                  React.createElement('option', { value: 'disable' }, translate('alerts.disable')),
+                  React.createElement('option', { value: 'settings' }, translate('alerts.title'))))),
+                activeAlerts.length > 3 ? React.createElement('button', {
+                  type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-expand-alerts', 'aria-expanded': alertsExpanded,
+                  style: { width: '100%' }, onClick: () => setAlertsExpanded(!alertsExpanded),
+                }, translate(alertsExpanded ? 'overview.lessAlerts' : 'overview.moreAlerts', { count: activeAlerts.length - 3 })) : null)
           const fmtOverviewDayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
           const refreshTitle = (timestamp, scanned = false) => {
             const date = new Date(timestamp)
@@ -11652,6 +11809,8 @@
               ? React.createElement('div', { 'data-testid': 'config-notifications-page', style: Object.assign({}, card, features.taskNotifications === false ? { opacity: 0.55 } : {}) },
                   renderNotifications(),
                   ...(features.taskNotifications === false ? [React.createElement('p', { key: 'notify-off-hint', style: Object.assign({}, hint, { marginTop: '8px' }) }, translate('config.notificationsDisabled'))] : []))
+              : configTab === 'alerts'
+                ? React.createElement(AlertSettings, { policy: alertPolicy, save: savePolicy, translate, formatTime: formatLocalDateTime, surface: displaySurface, heading: sectionTitle, hint })
               : configTab === 'navOrder'
                 ? React.createElement(SettingsNavOrderSection, null)
                 // FeatureGroups 的根不带卡式内边距（官方插件卡共用该组件），配置页在这里补上，

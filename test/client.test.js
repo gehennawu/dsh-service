@@ -2223,6 +2223,7 @@ test('disabling the active primary page returns the panel to overview', async ()
 
 test('overview layout aggregates status and actionable items without core action buttons', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.8.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 2, activeAgents: 0, activeJobs: 0 } }
@@ -2257,6 +2258,7 @@ test('overview layout aggregates status and actionable items without core action
 
 test('overview status is informational when only update or empty-backup hints exist, and hidden when nothing is wrong beyond that', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.8.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true }, plugin: { current: '0.8.0', latest: '0.9.0', upToDate: false, url: 'https://github.com/gehennawu/dsh-service/releases' } } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
@@ -2272,6 +2274,7 @@ test('overview status is informational when only update or empty-backup hints ex
   assert.match(renderer.text('settings.section'), /还没有备份，建议创建一份/)
   // 干净场景（已是最新 + 已有备份）：无任何可行动项，状态摘要为正常运行。
   const clean = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.8.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
@@ -2285,6 +2288,16 @@ test('overview status is informational when only update or empty-backup hints ex
   assert.match(clean.text('settings.section'), /所有系统运行正常/)
 })
 
+test('overview skips stale backup reminders when the newest backup is 29 days old', async () => {
+  const items = [31, 29].map(days => ({ id: `b${days}`, createdAt: new Date(Date.now() - days * 86400000).toISOString() }))
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'backup-list') return { ok: true, value: { items, totalBytes: 1024 } }
+    return { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  assert.doesNotMatch(renderer.text(), /建议检查备份/)
+})
+
 test('overview reviews stale backups only after loading and links to maintenance without creating a backup', async () => {
   const calls = []
   const gate = Promise.withResolvers()
@@ -2296,23 +2309,23 @@ test('overview reviews stale backups only after loading and links to maintenance
     return { ok: false, error: 'offline' }
   })
   await renderer.load()
-  assert.doesNotMatch(renderer.text(), /还没有备份|超过 7 天/)
+  assert.doesNotMatch(renderer.text(), /还没有备份|超过 30 天/)
   // 高于已验证基线的宿主不再生成概览提示：该信息只留在 README 兼容声明里，不作为概览可行动项。
   assert.doesNotMatch(renderer.text(), /高于已验证版本|部分功能尚未验证/)
-  const item = { id: 'old', name: 'old.tar.gz', sizeBytes: 1024, createdAt: new Date(Date.now() - 8 * 86400000).toISOString() }
+  const item = { id: 'old', name: 'old.tar.gz', sizeBytes: 1024, createdAt: new Date(Date.now() - 31 * 86400000).toISOString() }
   gate.resolve({ ok: true, value: { items: [item], totalBytes: 1024 } })
   await renderer.flush()
-  assert.match(renderer.text(), /超过 7 天/)
+  assert.match(renderer.text(), /超过 30 天/)
   renderer.findByTestId('overview-review-backup').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('backup-list'), true)
   assert.deepEqual(calls.filter((key) => key.startsWith('backup-')), ['backup-list'])
 })
 
-test('a soon-expiring reset card no longer produces an overview info item', async () => {
-  // 概览提示整条去掉：即便宿主仍下发该字段（旧宿主 / 滚动升级窗口），概览也不得再渲染重置卡提示。
+test('overview ignores the obsolete timezone-unsafe reset card field', async () => {
   const healthPayload = { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0, resetCardsExpiringSoon: [{ provider: 'zai-coding-cn', label: '周额度重置卡' }] }
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true }, plugin: { current: '0.9.0', latest: '0.9.0', upToDate: true } } }
     if (endpoint === 'health') return { ok: true, value: healthPayload }
@@ -2328,8 +2341,143 @@ test('a soon-expiring reset card no longer produces an overview info item', asyn
   assert.match(renderer.text('settings.section'), /所有系统运行正常/)
 })
 
+test('overview groups new alerts, retries a network failure and links expiring cards to quota', async () => {
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: false, error: 'offline' }
+    if (endpoint === 'health') return { ok: true, value: {
+      disk: { low: true, availableBytes: 1024 ** 3 }, pluginFailures: { failed: 2, names: ['sample', 'other'] },
+      resetCardExpiry: { count: 3, nearest: Date.now() + 86400000, provider: 'demo' },
+    } }
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.5', pluginVersion: '2.1.0', installedVersion: '2.2.0', instanceId: 'test' } }
+    if (endpoint === 'check-update') return payload.retry ? { ok: true, value: { plugin: { upToDate: true } } } : { ok: false, error: 'offline', updateNetwork: { code: 'dns', kind: 'both' } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 1 } }
+    return { ok: true, value: { providers: [], errors: { models: [], tools: [] } } }
+  })
+  await renderer.load()
+  assert.match(renderer.text(), /展开其余 3 条/)
+  assert.equal(renderer.hasTest('overview-review-quota'), false)
+  renderer.findByTestId('overview-expand-alerts').props.onClick()
+  await renderer.flush()
+  const text = renderer.text()
+  for (const pattern of [/仅剩 1 GB/, /2 个插件加载失败.*sample/, /配置尚未同步/, /3 张重置卡将在 7 天内到期.*demo/, /重启服务后生效/, /DNS 设置/, /有 6 项需要注意/]) assert.match(text, pattern)
+  await renderer.findByTestId('overview-retry-update').props.onClick()
+  await renderer.flush()
+  assert.doesNotMatch(renderer.text(), /DNS 设置/)
+  renderer.findByTestId('overview-review-quota').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-status'), false)
+})
+
+test('overview prioritizes backup directory errors, collapses and restores snoozed warnings', async () => {
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'health') return { ok: true, value: {
+      backupDirectoryIssue: 'access', routeIssue: { code: 'subagent-route-unavailable' },
+      modelAuthFailures: [{ provider: 'demo-auth' }], skillFailures: { failed: 2, names: ['bad-skill'] },
+      scheduleFailures: { failed: 1, names: ['daily-report'] },
+    } }
+    if (endpoint === 'backup-list') return { ok: false, error: 'EACCES' }
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    return { ok: true, value: { errors: { models: [], tools: [] } } }
+  })
+  await renderer.load()
+  assert.match(renderer.text(), /有 5 项需要处理.*备份目录无法访问.*demo-auth.*子代理自定义路由.*展开其余 2 条/)
+  assert.equal(renderer.hasTest('overview-snooze-0'), false)
+  assert.doesNotMatch(renderer.text(), /daily-report|bad-skill/)
+  renderer.findByTestId('overview-expand-alerts').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /daily-report.*bad-skill/)
+  renderer.findByTestId('overview-snooze-1').props.onChange({ target: { value: '3' } })
+  await renderer.flush()
+  assert.doesNotMatch(renderer.text(), /demo-auth/)
+  assert.match(renderer.text(), /有 4 项需要处理.*恢复已推迟的提醒（1）/)
+  assert.ok(renderer.pendingTimerDelays().some(delay => Math.abs(delay - 3 * 86400000) < 5000))
+  renderer.findByTestId('overview-restore-alerts').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /demo-auth/)
+  renderer.findByTestId('overview-expand-alerts').props.onClick()
+  await renderer.flush()
+  assert.doesNotMatch(renderer.text(), /daily-report|bad-skill/)
+  renderer.findByTestId('overview-review-subagent').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-status'), false)
+})
+
+test('overview snooze survives reopening, expires locally and never reports a hidden warning as healthy', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'health') return { ok: true, value: { scheduleFailures: { failed: 1, names: ['weekly-audit'] } } }
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 1 } }
+    return { ok: true, value: { errors: { models: [], tools: [] } } }
+  })
+  await renderer.load()
+  renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value: '1' } })
+  await renderer.flush()
+  assert.doesNotMatch(localStorage.getItem('dsh-service-alert-policy-v1'), /weekly-audit/)
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await renderer.flush()
+  assert.match(renderer.text(), /当前提醒已推迟/)
+  assert.doesNotMatch(renderer.text(), /weekly-audit|所有系统运行正常/)
+  now += 86400000
+  await renderer.advanceTimer(86400000)
+  await renderer.flush()
+  assert.match(renderer.text(), /weekly-audit/)
+})
+
+test('overview alert settings support individual restore, thresholds, ignoring one occurrence and disabling a type', async () => {
+  const health = { disk: { totalBytes: 40 * 1024 ** 3, availableBytes: 20 * 1024 ** 3 },
+    quotaQueryFailures: [{ provider: 'quota-demo', failed: 3 }], incompatiblePlugins: { failed: 1, names: ['blocked-plugin'] },
+    memoryPressure: { sustained: true, usagePercent: 93, highSince: 123 }, usageSyncFailure: { pendingNewSessions: 2, consecutiveFailures: 3 } }
+  let lastLimits
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'health') { lastLimits = payload.alertLimits; return { ok: true, value: { ...health } } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 6 * 1024 ** 3 } }
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    return { ok: true, value: { errors: { models: [], tools: [] } } }
+  })
+  await renderer.load()
+  const click = async id => { renderer.findByTestId(id).props.onClick(); await renderer.flush() }
+  const action = async value => { renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value } }); await renderer.flush() }
+  await click('overview-expand-alerts')
+  assert.match(renderer.text(), /quota-demo.*2 个会话未计入.*93%.*blocked-plugin.*备份占用 6 GB/)
+  await action('ignore')
+  await action('3')
+  await action('settings')
+  assert.equal(renderer.hasTest('config-alerts-page'), true)
+  assert.match(renderer.text(), /已推迟的提醒.*恢复时间.*已忽略的提醒/)
+  await click('alert-restore-usage')
+  assert.equal(renderer.hasTest('alert-restore-quota'), true)
+  await click('alert-toggle-incompatible')
+  for (const [key, value] of [['largePct', '15'], ['memoryMinutes', '10'], ['expiry', '14']]) {
+    renderer.findByTestId(`alert-limit-${key}`).props.onBlur({ target: { value } })
+    await renderer.flush()
+  }
+  renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(lastLimits.expiry, 14)
+  assert.equal(lastLimits.memoryMinutes, 10)
+  assert.doesNotMatch(renderer.text(), /quota-demo|blocked-plugin|备份占用 6 GB/)
+  assert.match(renderer.text(), /2 个会话未计入/)
+  health.quotaQueryFailures = []
+  await renderer.advanceTimer(30000)
+  await renderer.flush()
+  health.quotaQueryFailures = [{ provider: 'quota-demo', failed: 3 }]
+  await renderer.advanceTimer(30000)
+  await renderer.flush()
+  assert.match(renderer.text(), /quota-demo/)
+  await action('disable')
+  assert.doesNotMatch(renderer.text(), /quota-demo/)
+})
+
 test('a manual-launch runtime environment no longer occupies the overview actionable list', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance', runtimeEnv: { platform: 'linux', supervisorKind: null, manualStartLikely: true } } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true }, plugin: { current: '0.9.0', latest: '0.9.0', upToDate: true } } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v22.14.0', liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
@@ -2359,6 +2507,7 @@ test('a manual-launch runtime environment no longer occupies the overview action
 test('quota windows at high usage no longer surface as overview attention items', async () => {
   const usageFixture = { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] }
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
     if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
@@ -2425,7 +2574,7 @@ test('configuration page aggregates features and notifications without subpage m
     return out
   }
   assert.match(flattenNode(header), /配置/)
-  assert.match(flattenNode(header), /功能开关、任务通知与设置栏标签管理。/)
+  assert.match(flattenNode(header), /功能开关、任务通知、提醒管理与设置栏标签管理。/)
   // 切到「通知」子页；任务通知功能关闭时页面保留并置灰标注。
   await renderer.findByTestId('config-tab-notifications').props.onClick()
   await renderer.flush()
@@ -3657,6 +3806,10 @@ test('backup estimate is on demand, retries on older hosts, distinguishes partia
     return { ok: false, error: 'offline' }
   })
   await renderer.load()
+  if (renderer.hasTest('overview-expand-alerts')) {
+    renderer.findByTestId('overview-expand-alerts').props.onClick()
+    await renderer.flush()
+  }
   renderer.findByTestId('overview-review-backup').props.onClick()
   await renderer.flush()
   assert.deepEqual(calls, ['backup-list'])
@@ -4921,7 +5074,8 @@ test('an installed-but-not-restarted upgrade hides the upgrade button on a fresh
   assert.match(renderer.text('settings.section'), /已安装 1\.5\.2，重启后生效/)
   assert.doesNotMatch(renderer.text('settings.section'), /升级插件/)
   assert.equal(renderer.hasTest('upgrade-manual-pending'), true, 'manual environment keeps the hand-restart guidance')
-  assert.equal(renderer.hasTest('overview-actionables'), false, 'no bogus update item while restart is pending')
+  assert.equal(renderer.hasTest('overview-review-restart'), true)
+  assert.doesNotMatch(renderer.text(), /检测到新版本可用/)
 })
 
 test('after the process finally restarts the card returns to the ordinary up-to-date state', async () => {
@@ -5152,11 +5306,12 @@ test('diagnostics renders a recognized supervisor and a satisfied node version a
 test('a failing usage index shows a readable diagnostics row as info and does not enter overview attention items', async () => {
   const updatedAt = Date.UTC(2026, 0, 2, 3, 4)
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     assert.equal(channel, '/dsh-service')
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: false, error: 'unavailable' }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v22.14.0', liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
-    // 诊断时间固定，但备份保持新鲜，避免混入独立的七天提醒。
+    // 诊断时间固定，但备份保持新鲜，避免混入独立的备份提醒。
     if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b', sizeBytes: 1, createdAt: new Date().toISOString() }], totalBytes: 1 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: { updatedAt: 0, indexedSessions: 0, totals: {}, projects: [], days: {} } }
@@ -5182,6 +5337,7 @@ test('a failing usage index shows a readable diagnostics row as info and does no
 
 test('a healthy usage index renders as ok and never enters overview attention items', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     assert.equal(channel, '/dsh-service')
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: false, error: 'unavailable' }
@@ -5203,6 +5359,7 @@ test('a healthy usage index renders as ok and never enters overview attention it
 
 test('the notification-permission row is client-owned: appended after host checks, warning when denied, and invisible to overview alerts', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     assert.equal(channel, '/dsh-service')
     if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', pluginVersion: '0.9.0', instanceId: 'old-instance' } }
     if (endpoint === 'check-update') return { ok: false, error: 'unavailable' }
@@ -22537,6 +22694,7 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   const renderer = createRenderer(async (channel, endpoint) => {
     calls.push(endpoint)
     assert.equal(channel, '/dsh-service')
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-1' } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
     if (endpoint === 'health') {
@@ -22658,6 +22816,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   }
   const rpc = async (channel, endpoint, payload = {}) => {
     calls.push(endpoint)
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-w' } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upToDate: false }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 120, rssBytes: 64 * 1024 * 1024, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 1, activeAgents: 0, activeJobs: 0 } }
@@ -23192,6 +23351,7 @@ test('overview hides backup snapshot card when backupMaintenance is disabled and
     return ''
   }
   const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-2' } }
     if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upToDate: false }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
     if (endpoint === 'health') return { ok: false, error: 'health-down' }

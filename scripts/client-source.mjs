@@ -43,6 +43,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client/space-cleanup.js',
   // 「编辑」正文的行定位纯函数：apply 的编辑正文直接引用，同处 factory 作用域。
   'src/client/editor-lines.js',
+  'src/client/alert-settings.js',
   'src/client/apply.js',
 ]
 

@@ -186,6 +186,49 @@ export function pluginCheckItem(report) {
   }
 }
 
+const MAX_SUMMARY_FAILED_NAMES = 3
+
+/**
+ * 概览用的轻量插件失败摘要：只读 Loader 条目与 fiber 状态，不构建错误详情。
+ * 停用（含祖先停用）和 group 条目不算失败；同名插件只计一次，名称最多返回 3 个。
+ * loader 缺席或枚举失败返回 null（健康轮询不能因插件数据不可用而失败）。
+ *
+ * @returns {{failed: number, names: string[]} | null}
+ */
+export function summarizePluginFailures(ctx) {
+  let loader
+  let entries
+  try {
+    loader = typeof ctx?.get === 'function' ? ctx.get('loader') : undefined
+    if (loader === undefined || loader === null || typeof loader.entries !== 'function') return null
+    entries = loader.entries()
+  } catch (_) {
+    return null
+  }
+  const seen = new Set()
+  const names = []
+  try {
+    for (const entry of entries) {
+      try {
+        if (entry?.options?.group === true) continue
+        if (entry?.disabled === true) continue
+        if (entry?.fiber?.state !== PLUGIN_FIBER_STATE.FAILED) continue
+        const moduleName = typeof entry?.options?.name === 'string' && entry.options.name !== '' ? entry.options.name : null
+        const entryId = typeof entry?.id === 'string' && entry.id !== '' ? entry.id : null
+        const name = moduleName ?? entryId
+        if (name === null || seen.has(name)) continue
+        seen.add(name)
+        if (names.length < MAX_SUMMARY_FAILED_NAMES) names.push(name)
+      } catch (_) {
+        // 单条条目读取失败不拖垮整次健康摘要。
+      }
+    }
+  } catch (_) {
+    return null
+  }
+  return { failed: seen.size, names }
+}
+
 /**
  * 重新加载一个 failed 插件的 fiber（唯一的修复动作——只对已失败条目生效，绝不打扰
  * 正在运行/等待依赖的插件）。entryId 只接受宿主 loader 实际列出的条目 id；其余一律
