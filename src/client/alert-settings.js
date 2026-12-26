@@ -3,13 +3,13 @@ const ALERT_GROUPS = {
   versions: ['update', 'network', 'restart'],
   storage: ['empty', 'old', 'large', 'disk', 'cleanup'],
   models: ['auth', 'quota', 'expiry', 'route', 'usage'],
-  service: ['plugins', 'incompatible', 'skills', 'schedule', 'sync', 'memory', 'permissions', 'diagnostics'],
+  service: ['plugins', 'incompatible', 'skills', 'schedule', 'sync', 'permissions', 'diagnostics'],
 }
 const ALERT_LIMITS = {
   network: [['network', 2, 10, 'times']], old: [['old', 30, 365, 'days']],
   large: [['largeGB', 5, 10240, 'gb'], ['largePct', 10, 100, 'pct']],
   disk: [['diskGB', 5, 10240, 'gb'], ['diskPct', 10, 100, 'pct']],
-  expiry: [['expiry', 7, 90, 'days']], memory: [['memoryPct', 85, 100, 'pct'], ['memoryMinutes', 5, 60, 'minutes']],
+  expiry: [['expiry', 7, 90, 'days']],
   ...Object.fromEntries(['auth', 'quota', 'schedule', 'usage'].map(id => [id, [[id, 3, 10, 'times']]])),
 }
 const ALERT_TYPES = Object.values(ALERT_GROUPS).flat()
@@ -24,19 +24,17 @@ for (const [key, [cn, us]] of Object.entries({
   auth: ['模型认证异常', 'Authentication failures'], quota: ['额度查询持续失败', 'Manual quota check failures'], expiry: ['重置卡即将到期', 'Expiring reset cards'],
   route: ['子代理路由失效', 'Unavailable subagent routes'], usage: ['模型统计同步异常', 'Usage sync failures'],
   plugins: ['插件加载异常', 'Plugin load failures'], incompatible: ['插件版本不兼容', 'Incompatible plugins'], skills: ['技能加载异常', 'Skill load failures'],
-  schedule: ['定时任务执行失败', 'Scheduled task failures'], sync: ['配置同步失败', 'Settings sync failures'], memory: ['容器内存持续紧张', 'Sustained memory pressure'],
+  schedule: ['定时任务执行失败', 'Scheduled task failures'], sync: ['配置同步失败', 'Settings sync failures'],
   permissions: ['文件权限异常', 'Permission issues'], diagnostics: ['其他诊断警告', 'Other diagnostic warnings'],
-  times: ['次', 'times'], days: ['天', 'days'], minutes: ['分钟', 'min'], gb: ['GB', 'GB'], pct: ['%', '%'],
+  times: ['次', 'times'], days: ['天', 'days'], gb: ['GB', 'GB'], pct: ['%', '%'],
   reset: ['恢复默认设置', 'Reset settings'], note: ['设置自动保存在此浏览器。红色错误始终显示，不能关闭、忽略或推迟。', 'Saved in this browser. Errors cannot be turned off, ignored or snoozed.'],
   largeHint: ['总大小和磁盘占比均超过阈值', 'Both size and disk share must exceed the limits'], diskHint: ['可用空间和剩余比例均低于阈值', 'Both available space and percentage must be below the limits'],
-  memoryHint: ['使用率达到阈值并持续指定时间', 'At or above the threshold for the full duration'],
   restore: ['恢复', 'Restore'], until: ['恢复时间：{time}', 'Resumes: {time}'], ignored: ['已忽略的提醒', 'Ignored alerts'], later: ['已推迟的提醒', 'Snoozed alerts'],
   ignore: ['忽略本次提醒', 'Ignore this occurrence'], disable: ['关闭此类提醒', 'Disable this type'], hidden: ['当前没有待处理的提醒', 'No active alerts'],
   restoreHidden: ['恢复隐藏的提醒（{count}）', 'Restore hidden alerts ({count})'],
   quotaText: ['额度查询连续失败至少 {times} 次：{names}。', 'Manual quota checks failed at least {times} times in a row: {names}.'],
   usageText: ['模型统计连续同步失败 {times} 次，仍有 {count} 个会话未计入。', 'Usage sync failed {times} times in a row. {count} session(s) still missing.'],
   largeText: ['备份占用 {size}，占磁盘总容量的 {pct}%。', 'Backups use {size} ({pct}% of disk capacity).'],
-  memoryText: ['容器内存使用率已连续 {minutes} 分钟达到或超过 {pct}%，当前为 {current}%。', 'Container memory has been at or above {pct}% for {minutes} min. Current: {current}%.'],
   incompatibleText: ['有 {count} 个插件因版本不兼容未加载{names}。', '{count} plugin(s) blocked by version requirements{names}.'],
 })) {
   ALERT_I18N.zh[`alerts.${key}`] = cn
@@ -95,7 +93,7 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
     Object.entries(ALERT_GROUPS).map(([group, types]) => section(group, types.map(type => {
       const enabled = !policy.disabled.includes(type)
       return h('div', { key: type, style: row },
-        h('div', { style: label }, t(type), ['large', 'disk', 'memory'].includes(type) ? h('div', { style: hint }, t(`${type}Hint`)) : null),
+        h('div', { style: label }, t(type), ['large', 'disk'].includes(type) ? h('div', { style: hint }, t(`${type}Hint`)) : null),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, (ALERT_LIMITS[type] || []).map(field => limitInput(type, field))),
         h(SvcSwitch, { testId: `alert-toggle-${type}`, ariaLabel: t(type), checked: enabled, onClick: () => save({ ...policy, disabled: enabled ? [...policy.disabled, type] : policy.disabled.filter(id => id !== type) }) }))
     }))))

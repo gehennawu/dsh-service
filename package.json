@@ -47,7 +47,6 @@
     "overview-auth.js",
     "overview-route.js",
     "overview-schedule.js",
-    "overview-memory.js",
     "overview-incompatible.js",
     "overview-quota.js",
     "overview-usage.js",

@@ -10537,8 +10537,6 @@
           if (features.quotaLookup !== false && quota.length) warn('quota', translate('alerts.quotaText', { times: limits.quota, names: namesOf(quota) }), 'quota', quota)
           const failedUsage = health?.usageSyncFailure
           if (!usageError && features.modelUsage !== false && failedUsage?.pendingNewSessions > 0 && failedUsage.consecutiveFailures >= limits.usage) warn('usage', translate('alerts.usageText', { times: failedUsage.consecutiveFailures, count: failedUsage.pendingNewSessions }), 'usage')
-          const pressure = health?.memoryPressure
-          if (pressure?.sustained) warn('memory', translate('alerts.memoryText', { minutes: limits.memoryMinutes, pct: limits.memoryPct, current: Math.round(pressure.usagePercent) }), null, pressure.highSince)
           if (features.subagentRoute !== false && health?.routeIssue) warn('route', translate('overview.routeInvalid'), 'subagent', health.routeIssue)
           for (const [type, summary, key, page] of [['schedule', health?.scheduleFailures, 'overview.scheduleFailed', null], ['skills', features.skillManager !== false && health?.skillFailures, 'overview.skillsFailed', 'skills'], ['incompatible', health?.incompatiblePlugins, 'alerts.incompatibleText', null]]) {
             if (!(summary?.failed > 0)) continue
@@ -10605,7 +10603,7 @@
             update: updateInfo && !updateError && updateInfo.dsh?.status !== 'unavailable' && updateInfo.plugin?.status !== 'unavailable',
             network: updateInfo && !updateError && !updateNetwork?.failed, restart: version && installedVersion,
             old: backupLoaded, empty: backupLoaded, large: backupLoaded && disk, cleanup: backupLoaded,
-            disk, memory: health?.memoryPressure, quota: health?.quotaQueryFailures, auth: health?.modelAuthFailures,
+            disk, quota: health?.quotaQueryFailures, auth: health?.modelAuthFailures,
             plugins: health?.pluginFailures, incompatible: health?.incompatiblePlugins, schedule: health?.scheduleFailures,
             skills: health?.skillFailures, permissions, diagnostics, sync: overviewLayoutReady,
             expiry: health && features.quotaLookup !== false, usage: health && 'usageSyncFailure' in health,

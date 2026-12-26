@@ -2445,7 +2445,8 @@ test('overview alert settings support individual restore, thresholds, ignoring o
   const click = async id => { renderer.findByTestId(id).props.onClick(); await renderer.flush() }
   const action = async value => { renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value } }); await renderer.flush() }
   await click('overview-expand-alerts')
-  assert.match(renderer.text(), /quota-demo.*2 个会话未计入.*93%.*blocked-plugin.*备份占用 6 GB/)
+  assert.match(renderer.text(), /quota-demo.*2 个会话未计入.*blocked-plugin.*备份占用 6 GB/)
+  assert.doesNotMatch(renderer.text(), /容器内存使用率|93%/, 'ignore legacy host memory alerts')
   await action('ignore')
   await action('3')
   await action('settings')
@@ -2454,14 +2455,15 @@ test('overview alert settings support individual restore, thresholds, ignoring o
   await click('alert-restore-usage')
   assert.equal(renderer.hasTest('alert-restore-quota'), true)
   await click('alert-toggle-incompatible')
-  for (const [key, value] of [['largePct', '15'], ['memoryMinutes', '10'], ['expiry', '14']]) {
+  assert.equal(renderer.hasTest('alert-toggle-memory'), false)
+  for (const [key, value] of [['largePct', '15'], ['expiry', '14']]) {
     renderer.findByTestId(`alert-limit-${key}`).props.onBlur({ target: { value } })
     await renderer.flush()
   }
   renderer.findButton('概览').props.onClick()
   await renderer.flush()
   assert.equal(lastLimits.expiry, 14)
-  assert.equal(lastLimits.memoryMinutes, 10)
+  assert.equal('memoryMinutes' in lastLimits || 'memoryPct' in lastLimits, false)
   assert.doesNotMatch(renderer.text(), /quota-demo|blocked-plugin|备份占用 6 GB/)
   assert.match(renderer.text(), /2 个会话未计入/)
   health.quotaQueryFailures = []

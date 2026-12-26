@@ -21,7 +21,6 @@ import { createSubagentRouteInspector } from './overview-route.js'
 import { createOverviewAuthTracker } from './overview-auth.js'
 import { createScheduleFailureMonitor } from './overview-schedule.js'
 import { createIncompatiblePluginMonitor } from './overview-incompatible.js'
-import { createMemoryPressureMonitor } from './overview-memory.js'
 import { createQuotaQueryFailureTracker, observeQuotaThrottle } from './overview-quota.js'
 import { createUsageSyncFailureMonitor } from './overview-usage.js'
 
@@ -6518,22 +6517,11 @@ function apply(ctx, featureConfig) {
   const detachQuotaObserver = observeQuotaThrottle(quotaThrottle, quotaQueryFailures)
   const usageSync = createUsageSyncFailureMonitor()
   const incompatiblePlugins = createIncompatiblePluginMonitor({ ctx })
-  const memoryMonitors = new Map()
-  // 不同浏览器可以选不同阈值，不能相互重置连续采样窗口。
-  const samplePressure = (policy) => {
-    const key = `${policy.thresholdPercent}:${policy.durationMinutes}`
-    const monitor = memoryMonitors.get(key) ?? createMemoryPressureMonitor()
-    memoryMonitors.delete(key)
-    memoryMonitors.set(key, monitor)
-    if (memoryMonitors.size > 16) memoryMonitors.delete(memoryMonitors.keys().next().value)
-    return monitor.sample(policy)
-  }
   ctx.effect(() => () => {
     detachQuotaObserver()
     quotaQueryFailures.dispose()
     usageSync.dispose()
     incompatiblePlugins.dispose()
-    memoryMonitors.clear()
   }, 'dsh-service overview alert monitors')
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
@@ -7504,7 +7492,6 @@ function apply(ctx, featureConfig) {
       value.modelAuthFailures = overviewAuth.snapshot(limit('auth', 3))
       value.scheduleFailures = await scheduleMonitor.inspect(limit('schedule', 3))
       value.incompatiblePlugins = await incompatiblePlugins.inspect()
-      value.memoryPressure = await samplePressure({ thresholdPercent: limit('memoryPct', 85, 100), durationMinutes: limit('memoryMinutes', 5, 60) })
       if (featureEnabled('modelUsage')) value.usageSyncFailure = usageSync.inspect(limit('usage', 3))
       if (featureEnabled('backupMaintenance')) value.backupDirectoryIssue = await backupDirectoryIssue(dshHome)
       if (featureEnabled('skillManager')) value.skillFailures = await skillFailureMonitor.refresh()
