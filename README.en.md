@@ -59,12 +59,25 @@ Under **Plugins → Plugin configuration**, host-level switches: **Health diagno
 
 The Overview uses a customizable widget dashboard, defaulting to: **Status summary & actionables → Process & runtime cards → Versions → Recent errors (shown when non-empty)**. Click **Customize cards** in the page header to toggle widgets on/off and reorder them via drag-and-drop or up/down buttons (the layout is persisted host-side in the unified `dsh-service-config.json` and rides plugin backups; `localStorage` only serves as the first-frame cache — opening the panel after switching browsers or devices syncs automatically, and an existing customized layout in the browser migrates to the backend on first pull). Four optional widgets — **Today’s model usage**, **7-day usage trend**, **Storage overview** (reads saved scan history with a 7-day size trend without scanning disk), and **Git commit activity** (local Git branch history across registered workspaces, showing an annual heatmap and repo breakdown with year switching) — are off by default and issue zero extra RPCs until enabled; once enabled, they auto-sync on Overview entry/return and include a manual **Refresh** action. Links jump to the corresponding pages without running repairs, scans, or backups. By default, Overview flags an empty backup directory, pending restore cleanup, or a gap of more than 30 days since the most recent backup file was modified. File times do not indicate the snapshot date of an imported archive.
 
-- **Status summary bar**: aggregates health, backup, statistics, and restart issues with a segmented severity bar and per-level count badges.
-- **Alerts**: In **Configuration → Alerts**, toggle alert types, adjust thresholds or restore defaults. Snooze non-error alerts for 1, 3 or 7 days, ignore an occurrence or restore individual alerts. Preferences stay in this browser. Errors always remain visible.
+- **Status summary**: Errors come first, followed by warnings and informational alerts. Expand the list to see more than the first three.
 - **Process and runtime**: platform and Node version sit in a compact environment strip above four visual cards — RSS memory (client-side 30s polling sparkline with delta badge, keeping up to 30 in-memory samples with zero disk usage), session status (live vs. persisted share bar with jump link), live load (active agents vs. background jobs segmented bar), and uptime (24-hour stability bar and start timestamp).
 - **Versions**: icon tiles, borderless monospace version chips, borderless inline changelog toggles, borderless glowing status dot indicators, and an accented inline release-notes panel for both `dsh-service` and `DSH`.
 - **Optional summary widgets (4 available, off by default)**: enable **Today’s model usage** (today's tokens, calls, cache hit rate, input/output/cache composition bar, and top 4 models today), **7-day usage trend** (7-day total, daily average, peak day, and 3-color stacked bar + trend line combo chart), **Storage overview** (data size, eligible cleanup, disk usage bar, and 7-day size trend), or **Git commit activity** (GitHub-style daily commit heatmap and per-repo breakdown across all authors and local branches, deduplicated by commit, excluding remote-tracking branches and tags, with click-to-filter repo rows) from **Customize cards**; each respects its feature toggle.
 - **Recent errors**: when 48-hour errors exist, shows a model vs. tool comparison bar and per-item proportional bars inside the collapsible lists. In the "all projects" view, identical `tool · code` entries (models: provider/model · code · status) merge into one row with summed counts and an "N projects" note; selecting a single project restores per-project rows.
+
+#### How do I manage Overview alerts?
+
+Open **Configuration → Alerts** to toggle alert types, adjust thresholds or restore defaults. Unlike the dashboard layout, alert preferences stay in this browser and do not sync across devices.
+
+| Alert | Default trigger |
+| --- | --- |
+| Low disk space | Free space on the data volume falls below both 5 GiB and 10% of capacity. |
+| Large backups | Backups exceed both 5 GiB and 10% of disk capacity. |
+| Update connection failures | Two consecutive update checks fail due to network problems. Cached results do not count. |
+| Authentication failures | Three consecutive authentication failures for the same provider within 15 minutes. |
+| Quota or scheduled task failures | Three consecutive failed manual quota checks for the same provider, or three consecutive failures of the same active scheduled task. |
+
+To deal with a non-error alert later, **snooze it for 1, 3 or 7 days**. Choose **Ignore this occurrence** to hide just this problem or **Disable this type** to hide the entire category. You can restore individual snoozed or ignored alerts in **Alerts**. **Errors cannot be disabled, snoozed or ignored**. An inaccessible backup directory is one example.
 
 ### Maintenance and Configuration pages
 
@@ -73,7 +86,7 @@ The Overview uses a customizable widget dashboard, defaulting to: **Status summa
 ![Configuration page](./screenshots/configuration_en.png)
 
 - Maintenance groups Health diagnostics, Sessions, Skills, Backups, Space cleanup and Restart, remembering the latest subpage.
-- Configuration groups feature switches, notifications and settings-navigation tabs; feature switches and notifications use compact grouped lists (two-column group layout on wide screens for features, width-capped single card for notifications, hairline row dividers with one-line descriptions right beside each switch), while navigation tabs support drag / arrow ordering and visibility controls. Service Control always remains visible.
+- Configuration groups feature switches, alerts, notifications and settings-navigation tabs; feature switches and notifications use compact grouped lists (two-column group layout on wide screens for features, width-capped single card for notifications, hairline row dividers with one-line descriptions right beside each switch), while navigation tabs support drag / arrow ordering and visibility controls. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
 
 ### Version and updates
