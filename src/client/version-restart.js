@@ -339,6 +339,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         const translate = useTranslation()
         const flow = useRestartFlow()
         const runtimeEnv = useRuntimeEnv()
+        const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
         // 左列专属入口可能先于「服务控制」面板挂载：走共享 version 快照（与面板同一次请求）。
         useEffect(() => {
           fetchVersionSnapshot()
@@ -360,29 +361,38 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         const renderSectionHeader = () => {
           if (standalone === true) return null
           return SvcSectionHeader
-            ? React.createElement(SvcSectionHeader, { title: translate('restart.title'), action: navSwitch })
-            : React.createElement('div', { style: sectionTitle }, translate('restart.title'))
+            ? React.createElement(SvcSectionHeader, { title: translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title'), action: navSwitch })
+            : React.createElement('div', { style: sectionTitle }, translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title'))
         }
         const wrapStandalone = (inner) => {
           if (standalone !== true) return inner
+          const title = translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title')
           const headerNode = SvcPageHeader
-            ? React.createElement(SvcPageHeader, { title: translate('restart.title') })
+            ? React.createElement(SvcPageHeader, { title })
             : React.createElement('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
                 React.createElement('div', { className: 'dshsvc-page-header-row' },
-                  React.createElement('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, translate('restart.title'))))
+                  React.createElement('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, title)))
           return React.createElement('div', { 'data-dshsvc-root': '', className: 'dshsvc-page' },
             headerNode,
             React.createElement('div', { style: { padding: '14px 2px 2px', color: 'var(--dsw-alias-label-primary)' } }, inner))
         }
 
-        // 重启后提示：桌面端（宿主由应用托管）与手动启动环境都不会自动拉起，等待文案换成
-        // 各自的指引；托管环境仍示「服务恢复后自动刷新」。
-        const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
+        // 桌面端不能由插件重启：只保留说明卡片，不显示重启按钮、确认门或活动检查。
+        if (desktopManaged) {
+          return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
+            renderSectionHeader(),
+            React.createElement('div', { 'data-testid': 'restart-desktop-guidance', style: { ...displaySurface, padding: '16px', background: 'var(--dsh-svc-card-bg)', borderRadius: '12px', display: 'grid', gap: '8px', minWidth: 0, overflowWrap: 'anywhere' } },
+              React.createElement('p', { style: { margin: 0, fontSize: '13px', lineHeight: 1.6 } }, translate('restart.desktopGuidanceBody')),
+              React.createElement('p', { 'data-testid': 'restart-desktop-guidance-steps', style: { margin: 0, fontSize: '13px', lineHeight: 1.6 } }, translate('restart.desktopGuidanceSteps')),
+              React.createElement('p', { style: { ...hint, marginTop: 0 } }, translate('restart.desktopGuidanceNote')))))
+        }
+
+        // 重启后提示：手动启动环境不会自动拉起，等待文案换成指引；托管环境仍示「服务恢复后自动刷新」。
         if (flow.stage === 2) {
           return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
             renderSectionHeader(),
             React.createElement('p', { role: 'status', style: { margin: 0, fontSize: '16px', fontWeight: 650 } }, translate('restart.sent')),
-            React.createElement('p', { style: hint }, translate(desktopManaged ? 'restart.sentDesktopHint' : runtimeEnv !== null && runtimeEnv.manualStartLikely === true ? 'restart.sentManualHint' : 'restart.sentHint'))))
+            React.createElement('p', { style: hint }, translate(runtimeEnv !== null && runtimeEnv.manualStartLikely === true ? 'restart.sentManualHint' : 'restart.sentHint'))))
         }
 
         const activityLabels = {
@@ -391,12 +401,10 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
           terminal: translate('activity.terminal'),
         }
         const activityItems = flow.activity && Array.isArray(flow.activity.items) ? flow.activity.items : []
-        // 桌面端 / 疑似终端手动启动：确认前就把「退出后无人拉起」讲清楚（两段式确认的后果清单）。
-        const manualWarn = desktopManaged
-          ? React.createElement('p', { 'data-testid': 'restart-desktop-warn', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '6px 0 0' }) }, translate('restart.desktopWarn'))
-          : runtimeEnv !== null && runtimeEnv.manualStartLikely === true
-            ? React.createElement('p', { 'data-testid': 'restart-manual-warn', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '6px 0 0' }) }, translate('restart.manualWarn'))
-            : null
+        // 疑似终端手动启动：确认前就把「退出后无人拉起」讲清楚（两段式确认的后果清单）。
+        const manualWarn = runtimeEnv !== null && runtimeEnv.manualStartLikely === true
+          ? React.createElement('p', { 'data-testid': 'restart-manual-warn', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '6px 0 0' }) }, translate('restart.manualWarn'))
+          : null
         const activityWarning = flow.stage === 3
           ? React.createElement('div', { role: 'alert', 'data-testid': 'restart-activity-warning', style: { marginTop: '12px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(211,51,51,0.1)', border: '1px solid rgba(211,51,51,0.35)' } },
               React.createElement('p', { style: { margin: '0 0 8px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', fontWeight: 600 } },

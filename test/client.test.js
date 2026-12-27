@@ -5385,9 +5385,10 @@ test('desktop runtime env greys the one-click upgrade and points at the desktop 
   assert.doesNotMatch(renderer.text('settings.section'), /desktop-managed-upgrade/)
 })
 
-test('desktop restart guides to the desktop app and starts no recovery polling', async () => {
+test('desktop restart is a read-only guidance card in both locales and makes no restart or activity calls', async () => {
   let webRestarts = 0
-  const renderer = createRenderer(stubPanelRpc({
+  let activityChecks = 0
+  const baseRpc = stubPanelRpc({
     version: { runtimeEnv: { platform: 'win32', supervisorKind: null, manualStartLikely: false, electronShell: true } },
     endpoints: {
       web: () => {
@@ -5395,24 +5396,34 @@ test('desktop restart guides to the desktop app and starts no recovery polling',
         return { ok: true, value: { instanceId: 'old-instance', requiresManualRestart: true } }
       },
     },
-  }))
+  })
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'activity') activityChecks += 1
+    return baseRpc(channel, endpoint)
+  })
 
   await renderer.load()
   await renderer.findButton('维护').props.onClick()
   await renderer.flush()
   await renderer.findButton('重启').props.onClick()
   await renderer.flush()
-  // 确认前就把后果讲清楚（两段式确认的后果清单）：桌面端确认后既不会退出也不会自动重启。
-  renderer.findByTestId('restart-desktop-warn')
+  assert.equal(renderer.hasTest('restart-card'), true)
+  assert.equal(renderer.hasTest('restart-desktop-guidance'), true)
+  assert.match(renderer.text('settings.section'), /重启桌面应用/)
+  assert.match(renderer.text('settings.section'), /请从桌面应用的托盘或菜单退出 DSH，然后重新打开应用/)
+  assert.match(renderer.text('settings.section'), /仅提供重启说明，不会发送重启指令或关闭应用/)
+  assert.equal(renderer.hasTest('restart-region'), false, '桌面端没有重启操作区')
+  assert.equal(renderer.hasTest('restart-desktop-warn'), false, '不再显示会让人以为能点重启的确认警告')
   assert.equal(renderer.hasTest('restart-manual-warn'), false, '桌面端不是「疑似终端手动启动」')
-  assert.match(renderer.text('settings.section'), /请从应用托盘\/菜单退出后重新打开应用/)
-  await renderer.findButton('重启 dsh web').props.onClick()
+  assert.doesNotMatch(renderer.text('settings.section'), /重启 dsh web|确认重启|仍要重启/)
+  assert.equal(webRestarts, 0, '桌面端只读卡片不触发重启请求')
+  assert.equal(activityChecks, 0, '桌面端只读卡片不触发活动检查')
+
+  renderer.setLocale('en')
   await renderer.flush()
-  await renderer.findButton('确认重启').props.onClick()
-  await renderer.flush()
-  assert.equal(webRestarts, 1)
-  assert.match(renderer.text('settings.section'), /请在桌面端退出应用后重新打开/)
-  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 10000).length, 0, '桌面端不会有新实例，不启动恢复轮询')
+  assert.match(renderer.text('settings.section'), /Restart the desktop app/)
+  assert.match(renderer.text('settings.section'), /Quit DSH from the desktop app's tray or menu, then open the app again/)
+  assert.match(renderer.text('settings.section'), /does not send a restart request or close the app/)
 })
 
 // 已装好待重启（installedVersion 领先运行版本）是宿主事实而不是点击残留：重挂载/刷新页面后
