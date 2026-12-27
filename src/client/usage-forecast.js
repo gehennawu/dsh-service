@@ -153,7 +153,7 @@ function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
       minWidth: 0, marginTop: '10px', overflowWrap: 'anywhere',
       display: 'flex', flexWrap: 'wrap', gap: '8px',
     } },
-      card('average', t('trend.average'), formatTokens(baseline.average), text('total', formatTokens(baseline.total)), baseline.average, baseline.total),
+      card('average', `${t('trend.average')} · ${date(baseline.startKey)} – ${date(baseline.endKey)}`, formatTokens(baseline.average), text('total', formatTokens(baseline.total)), baseline.average, baseline.total),
       card('comparison', text('week', date(baseline.startKey) + ' – ' + date(baseline.endKey)), previous.comparison.available ? change(previous.comparison.changePercent) : '—', text('previous', formatTokens(previous.average)), undefined, previous.average),
       card('extra', selector, value, detail, ['month', 'today', 'peak'].includes(metric) ? extra.total : undefined))
   }

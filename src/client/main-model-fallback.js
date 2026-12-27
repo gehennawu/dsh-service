@@ -826,7 +826,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
           }))),
       React.createElement('div', { id: describeId, style: { display: 'grid', gap: '4px' } },
         React.createElement('p', { style: hintStyle }, translate(global ? 'mainModelFallback.global.description' : 'mainModelFallback.enable.description')),
-        global && React.createElement('p', { style: hintStyle }, translate('mainModelFallback.global.changeHint'))),
+        global && React.createElement('p', { style: { ...hintStyle, fontSize: '13px', lineHeight: '20px', paddingTop: '12px', borderTop: '1px solid var(--dsh-svc-border)' } }, translate('mainModelFallback.global.changeHint'))),
       guidance !== null
         ? React.createElement('p', { id: hintId, style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, guidance)
         : null
@@ -906,7 +906,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
     const translate = useTranslation()
     const enabled = useFeatures().value.mainModelFallback !== false
     return h('section', { 'data-testid': 'main-model-fallback-settings', style: { padding: '4px 0 14px', marginBottom: '12px', minWidth: 0 } },
-      h('div', { style: { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' } }, translate('mainModelFallback.label')),
+      h('div', { style: { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' } }, translate('mainModelFallback.label')),
       enabled ? h(MainModelFallbackPane, { global: true })
         : h('p', { role: 'status', style: hintStyle }, translate('mainModelFallback.settings.disabled')))
   }

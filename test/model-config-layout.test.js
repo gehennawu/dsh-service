@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../src/client/model-config.js', import.meta.url), 'utf8')
-test('model configuration uses measured navigation with no default open row', () => {
+test('model configuration uses measured navigation with desktop auto-selection', () => {
   assert.match(source, /className: 'dsh-model-workspace'/)
   assert.match(source, /className: 'dsh-model-content'/)
   assert.match(source, /\.dsh-model-workspace\[data-narrow=true\]/)
@@ -11,24 +11,24 @@ test('model configuration uses measured navigation with no default open row', ()
   assert.doesNotMatch(source, /\[data-testid="model-providers"\]\s*\{[^}]*container/)
   assert.match(source, /const \[workspaceRef, workspaceWidth\] = useElementWidth\(\)/)
   assert.match(source, /const narrow = workspaceWidth > 0 && workspaceWidth <= 819/)
-  assert.match(source, /grid-template-columns:minmax\(250px,28%\) minmax\(0,1fr\)/)
-  assert.match(source, /@media\(max-width:640px\)/)
+  assert.match(source, /grid-template-columns:clamp\(220px,25%,260px\) minmax\(0,1fr\)/)
+  assert.match(source, /workspaceWidth <= 819 \|\| selected/)
   assert.match(source, /routes.find\(\(row\) => row.route === selected.route\)/)
   assert.match(source, /const active = selected \? .* : null/)
   assert.doesNotMatch(source, /if \(selected\) return el\(RouteDetail/)
 })
 test('provider selection guards drafts and reuses theme-aware channel icons', () => {
-  assert.match(source, /const select = .*\{\s*if \(!canLeave\(\)\) return/)
+  assert.match(source, /const select = .*\{[^}]*if \(!canLeave\(\)\) return/)
   assert.match(source, /modelIconNode\(row.route, size/)
   assert.match(source, /features.modelProviderIcons !== false/)
-  assert.match(source, /'aria-expanded': active\?\.route === row.route/)
+  assert.match(source, /'aria-current': active\?\.route === row.route/)
   assert.match(source, /model-provider-fallback-/)
   assert.match(source, /id: 'model-routes-refresh'/)
   assert.equal((source.match(/id: 'model-add'/g) ?? []).length, 1)
 })
 test('model names show IDs on hover and capability controls use stable horizontal widths', () => {
   assert.match(source, /className: 'dsh-model-row-name', title: item.id/)
-  assert.match(source, /item.name\?\.trim\(\) \|\| item.id/)
+  assert.match(source, /item.name.trim\(\) !== item.id/)
   assert.match(source, /REASONING_LEVELS = \['minimal', 'low', 'medium', 'high', 'xhigh', 'max'\]/)
   assert.match(source, /gridTemplateColumns: 'minmax\(0, 2fr\) minmax\(0, 1fr\)'/)
   assert.match(source, /flex: '1 1 0'/)

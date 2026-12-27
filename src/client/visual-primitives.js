@@ -225,6 +225,8 @@
       // 类名全部带 dshsvc- 专属前缀，不限定在 [data-dshsvc-root] 内，保证官方 ShellModal portal 与全屏恢复层同样命中。
       const SVC_PRIMITIVE_CSS = [
         '.dshsvc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:var(--dsh-svc-control-h,36px);padding:6px 14px;border:1px solid transparent;border-radius:var(--dsh-svc-radius-control,8px);cursor:pointer;font:inherit;font-size:13px;font-weight:550;line-height:20px;color:var(--dsh-svc-text);background:var(--dsh-svc-content-bg);transition:border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease,background var(--dsh-svc-dur-fast,120ms) ease}',
+        '[data-dshsvc-root] :is(button,summary,a,select,input):focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsh-svc-brand));outline-offset:2px}',
+        '@media(pointer:coarse){[role=dialog] .dshsvc-btn:not([role=switch]),[data-dshsvc-root] :is(.dshsvc-btn:not([role=switch]),button[data-testid^=nav-order-],button[data-testid^=usage-model-scope-],button[data-testid=sessions-overview-toggle]){min-block-size:44px;min-inline-size:44px}}',
         '.dshsvc-btn:disabled{cursor:not-allowed;opacity:.45}',
         '.dshsvc-btn--sm{min-height:28px;padding:4px 10px;font-size:12px;line-height:18px}',
         '.dshsvc-btn--xs{min-height:22px;padding:1px 8px;font-size:11px;line-height:16px;gap:4px}',

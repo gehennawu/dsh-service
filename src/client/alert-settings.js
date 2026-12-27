@@ -4,7 +4,9 @@ for (const id of ALERT_TYPES) (ALERT_GROUPS[ALERT_RULES[id].group] ??= []).push(
 const ALERT_STORE = 'dsh-service-alert-policy-v1'
 const ALERT_I18N = { zh: {}, en: {} }
 for (const [key, [cn, us]] of Object.entries({
-  title: ['提醒管理', 'Alerts'], versions: ['版本与更新', 'Versions and updates'], storage: ['备份与存储', 'Backups and storage'],
+  title: ['告警规则', 'Alert rules'], all: ['全部', 'All'], enabledCount: ['已启用 {count} / {total} 条规则', '{count} of {total} rules enabled'],
+  condition: ['触发阈值', 'Threshold'], rule: ['规则', 'Rule'], enabled: ['启用', 'Enabled'],
+  versions: ['版本与更新', 'Versions and updates'], storage: ['备份与存储', 'Backups and storage'],
   models: ['模型与额度', 'Models and quota'], service: ['服务与插件', 'Service and plugins'],
   update: ['新版本可用', 'Updates available'], network: ['更新检查网络异常', 'Update connection failures'], restart: ['升级完成待重启', 'Restart pending'],
   empty: ['尚未创建备份', 'No backups'], old: ['备份长期未更新', 'Outdated backups'], large: ['备份占用过大', 'Large backups'],
@@ -46,23 +48,21 @@ function AlertRecovery({ clear, resolved }) {
   return null
 }
 function AlertSettings({ policy, save, translate, formatTime, surface, heading, hint }) {
+  const [filter, setFilter] = React.useState('all')
   const h = React.createElement
   const t = (id, params) => translate(`alerts.${id}`, params)
   const button = (id, label, onClick) => h('button', { type: 'button', 'data-testid': id, onClick, className: svcButtonClass('ghost', 'sm') }, label)
-  const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '10px 0', borderTop: '1px solid var(--dsh-svc-border)', fontSize: '13px' }
+  const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '12px 0', borderTop: '1px solid var(--dsh-svc-border)', fontSize: '14px', lineHeight: '22px' }
   const label = { flex: '1 1 155px', minWidth: 0, overflowWrap: 'anywhere' }
-  const panel = { ...surface, minWidth: 0, padding: '16px', overflowWrap: 'anywhere' }
+  const panel = { ...surface, borderRadius: '12px', background: 'var(--dsh-svc-card-bg)', minWidth: 0, padding: '16px', overflowWrap: 'anywhere' }
   const section = (key, children) => {
-    const types = ALERT_GROUPS[key]
     return h('section', { key, 'data-testid': `alerts-group-${key}`, style: panel },
-      h('div', { style: { ...heading, display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '16px' } },
-        t(key), types ? h('span', { style: { ...hint, fontVariantNumeric: 'tabular-nums' } },
-          `${types.filter(id => !policy.disabled.includes(id)).length} / ${types.length}`) : null), children)
+      h('h3', { style: heading }, t(key)), children)
   }
   const limitInput = (type, [id, , max, unit]) => h('label', { key: id, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
     h('input', { key: `${id}-${policy.limits[id]}`, type: 'number', min: 1, max, step: 1, defaultValue: policy.limits[id],
       'aria-label': `${t(type)} · ${t(unit)}`, 'data-testid': `alert-limit-${id}`,
-      style: { width: '68px', padding: '5px 6px', borderRadius: '6px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)', color: 'inherit' },
+      style: { boxSizing: 'border-box', width: '78px', minHeight: '34px', padding: '5px 6px', fontVariantNumeric: 'tabular-nums', borderRadius: '6px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)', color: 'inherit' },
       onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() },
       onBlur: event => {
         const value = Number(event.target.value)
@@ -71,7 +71,24 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
       },
     }), t(unit))
   return h('div', { 'data-testid': 'config-alerts-page', style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: '16px' } },
-    h('div', { style: { ...row, borderTop: 'none' } }, h('span', { style: { ...hint, ...label } }, t('note')),
+    h('style', null, `
+      .dshsvc-alert-table{container-type:inline-size;min-width:0}
+      .dshsvc-alert-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,34%) 64px;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsh-svc-border);font-size:14px;line-height:22px}
+      .dshsvc-alert-line>:last-child{justify-self:end;grid-column:3;grid-row:1}
+      .dshsvc-alert-limits{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--dsw-alias-label-secondary)}
+      .dshsvc-alert-header{color:var(--dsw-alias-label-secondary);font-size:12px;border:0;padding-block:8px}
+      @container(max-width:620px){
+        .dshsvc-alert-line{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:12px}
+        .dshsvc-alert-line>:last-child{grid-column:2}
+        .dshsvc-alert-header{display:none}
+        .dshsvc-alert-limits{grid-row:2;grid-column:1/-1}
+      }
+      @media(pointer:coarse){.dshsvc-alert-limits input{min-height:44px}}
+    `),
+    h('div', { style: { ...row, borderTop: 'none', padding: 0 } },
+      h('div', { style: label },
+        h('strong', { 'data-testid': 'alerts-enabled-count', role: 'status', style: { fontSize: '16px', fontWeight: 600 } }, t('enabledCount', { count: ALERT_TYPES.length - policy.disabled.length, total: ALERT_TYPES.length })),
+        h('div', { style: { ...hint, marginTop: '4px', fontSize: '13px' } }, t('note'))),
       button('alerts-reset', t('reset'), () => save({ ...normalizeAlertPolicy(), muted: policy.muted }))),
     ['later', 'ignored'].map(group => {
       const items = Object.entries(policy.muted).filter(([, item]) => (item.until === null) === (group === 'ignored'))
@@ -80,12 +97,25 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
         item.until ? h('div', { style: hint }, t('until', { time: formatTime(item.until) })) : null),
         button(`alert-restore-${item.type}`, t('restore'), () => { const muted = { ...policy.muted }; delete muted[key]; save({ ...policy, muted }) }))))
     }),
-    h('div', { 'data-testid': 'alerts-rules-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,435px),1fr))', gap: '16px', alignItems: 'start' } },
-    Object.entries(ALERT_GROUPS).map(([group, types]) => section(group, types.map(type => {
-      const enabled = !policy.disabled.includes(type)
-      return h('div', { key: type, style: { ...row, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto' } },
-        h('div', { style: label }, t(type), ['large', 'disk'].includes(type) ? h('div', { style: hint }, t(`${type}Hint`)) : null),
-        ALERT_RULES[type].limits?.length ? h('div', { style: { gridColumn: '1/-1', gridRow: 2, display: 'flex', gap: '12px', flexWrap: 'wrap' } }, ALERT_RULES[type].limits.map(field => limitInput(type, field))) : null,
-        h(SvcSwitch, { testId: `alert-toggle-${type}`, ariaLabel: t(type), checked: enabled, onClick: () => save({ ...policy, disabled: enabled ? [...policy.disabled, type] : policy.disabled.filter(id => id !== type) }) }))
-    })))))
+    h('div', { role: 'group', 'aria-label': t('title'), style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
+      ['all', ...Object.keys(ALERT_GROUPS)].map(key => h('button', {
+        key, type: 'button', 'data-testid': `alert-filter-${key}`, 'aria-pressed': filter === key,
+        className: svcButtonClass('row') + ' dshsvc-btn--segment', onClick: () => setFilter(key),
+      }, t(key)))),
+    h('div', { className: 'dshsvc-alert-table', 'data-testid': 'alerts-rules-grid', style: { ...panel, padding: 0 } },
+      h('div', { className: 'dshsvc-alert-line dshsvc-alert-header', 'aria-hidden': true },
+        h('span', null, t('rule')), h('span', null, t('condition')), h('span', null, t('enabled'))),
+      Object.entries(ALERT_GROUPS).filter(([key]) => filter === 'all' || filter === key).map(([group, types]) =>
+        h('section', { key: group, 'data-testid': `alerts-group-${group}` },
+          h('h3', { style: { ...heading, margin: 0, padding: '10px 16px', display: 'flex', gap: '12px', alignItems: 'center', background: 'var(--dsh-svc-raised-bg)' } },
+            t(group), h('span', { style: { ...hint, margin: 0, fontVariantNumeric: 'tabular-nums' } }, `${types.filter(id => !policy.disabled.includes(id)).length} / ${types.length}`)),
+          types.map(type => {
+            const enabled = !policy.disabled.includes(type)
+            const limits = ALERT_RULES[type].limits
+            return h('div', { key: type, className: 'dshsvc-alert-line' },
+              h('div', { style: { ...label, color: enabled ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)' } }, t(type),
+                ['large', 'disk'].includes(type) ? h('div', { style: { ...hint, marginTop: '2px' } }, t(`${type}Hint`)) : null),
+              limits?.length ? h('div', { className: 'dshsvc-alert-limits' }, limits.map(field => limitInput(type, field))) : null,
+              h(SvcSwitch, { testId: `alert-toggle-${type}`, ariaLabel: t(type), checked: enabled, onClick: () => save({ ...policy, disabled: enabled ? [...policy.disabled, type] : policy.disabled.filter(id => id !== type) }) }))
+          })))))
 }

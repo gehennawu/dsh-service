@@ -351,7 +351,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
         const card = svcCardStyle()
         const displaySurface = svcSurfaceStyle()
-        const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: '0 0 8px', color: 'var(--dsw-alias-label-primary)' }
+        const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' }
         const navSwitch = showNavToggle === true
           ? (SvcShortcutToggle
               ? React.createElement(SvcShortcutToggle, { testId: 'restart-nav-switch', label: translate('restart.navToggle'), hint: translate('restart.navToggleHint'), checked: navEnabled, onToggle: () => setNavEnabled(!navEnabled) })
@@ -414,12 +414,12 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         // 重启按钮区块
         return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
           renderSectionHeader(),
-          React.createElement('div', { 'data-testid': 'restart-region', style: { ...displaySurface, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,350px),1fr))', gap: '18px', overflowWrap: 'anywhere' } },
-            React.createElement('section', { 'data-testid': 'restart-impact', style: { minWidth: 0, padding: '8px' } },
+          React.createElement('div', { 'data-testid': 'restart-region', style: { ...displaySurface, padding: '16px', background: 'var(--dsh-svc-card-bg)', borderRadius: '12px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,350px),1fr))', gap: '18px', overflowWrap: 'anywhere' } },
+            React.createElement('section', { 'data-testid': 'restart-impact', style: { minWidth: 0, padding: 0 } },
               React.createElement('h3', { style: sectionTitle }, translate('restart.impact')),
               React.createElement('p', { style: { margin: 0, fontSize: '13px', lineHeight: 1.6 } }, translate('restart.description')),
               manualWarn),
-            React.createElement('section', { 'data-testid': 'restart-check', 'aria-busy': flow.busy, style: { minWidth: 0, border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)', padding: '16px', borderRadius: '10px' } },
+            React.createElement('section', { 'data-testid': 'restart-check', 'aria-busy': flow.busy, style: { minWidth: 0, borderInlineStart: '3px solid var(--dsh-svc-border-strong)', paddingInlineStart: '16px' } },
               React.createElement('h3', { style: sectionTitle }, translate('restart.checkTitle')),
               flow.stage === 0 ? React.createElement('p', { style: hint }, translate('restart.beforeCheck')) : null,
               flow.stage === 1 ? React.createElement('p', { role: 'status', style: hint }, translate(manualWarn ? 'restart.idleManual' : 'restart.idleHint')) : null,

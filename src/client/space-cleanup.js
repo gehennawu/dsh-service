@@ -669,7 +669,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const linePath = trendPoints.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xAt(index).toFixed(2)} ${yAt(pointBytes(point)).toFixed(2)}`).join(' ')
     const areaPath = `${linePath} L ${xAt(trendPoints.length - 1).toFixed(2)} ${plotBottom} L ${xAt(0).toFixed(2)} ${plotBottom} Z`
 
-    const surface = svcSurfaceStyle()
+    const surface = svcSurfaceStyle({ padding: '16px', borderRadius: '12px', background: 'var(--dsh-svc-card-bg)' })
     const metricCell = { padding: '8px 10px', borderRadius: 8, background: 'var(--dsh-svc-page-bg)', border: '1px solid var(--dsh-svc-border)', minWidth: 0, display: 'grid', gap: 3 }
     const diffList = (rows, labelFn, prefix) => h('div', { style: { display: 'grid', gap: 4, minWidth: 0 } },
       rows.map(row => h('div', { key: row.name, 'data-testid': prefix + row.name, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, padding: '3px 0', borderBottom: '1px solid var(--dsh-svc-border)' } },
@@ -864,7 +864,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const used = disk?.total ? Math.max(0, disk.total - disk.free) : 0
     const reserved = disk?.total ? Math.max(0, disk.free - disk.available) : 0
     const usedPct = disk?.total ? Math.round(100 * used / disk.total) : 0
-    const surface = svcSurfaceStyle()
+    const surface = svcSurfaceStyle({ padding: '16px', borderRadius: '12px', background: 'var(--dsh-svc-card-bg)' })
     const statCard = { ...surface, padding: '10px 12px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }
     const statValue = { display: 'block', fontSize: 22, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }
     const subHint = { ...hint, margin: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums' }
@@ -1299,9 +1299,9 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     }
 
     const card = svcCardStyle()
-    const surface = svcSurfaceStyle()
+    const surface = svcSurfaceStyle({ padding: '16px', borderRadius: '12px', background: 'var(--dsh-svc-card-bg)' })
     const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '4px', lineHeight: 1.5, overflowWrap: 'anywhere' }
-    const sectionTitle = { fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--dsw-alias-label-primary)' }
+    const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--dsw-alias-label-primary)' }
 
     const detailText = (item) => {
       const detail = item.detail ?? {}
@@ -1378,12 +1378,12 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
               'data-testid': 'cleanup-detail-toggle-' + item.id,
               'aria-expanded': isOpen,
               onClick: () => toggleDetails(item.id),
-              style: { border: '1px solid var(--dsh-svc-border)', borderRadius: '999px', background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)', cursor: 'pointer', padding: '2px 8px', fontSize: '11px', lineHeight: 1.4, whiteSpace: 'nowrap' },
+              style: { border: '1px solid var(--dsh-svc-border)', borderRadius: '999px', background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)', cursor: 'pointer', padding: '2px 8px', fontSize: '12px', lineHeight: 1.4, whiteSpace: 'nowrap' },
             }, translate(isOpen ? 'cleanup.details.hide' : 'cleanup.details.show'), isOpen ? ' ▴' : ' ▾'))),
         isOpen ? h('div', { 'data-testid': 'cleanup-details-' + item.id, style: { marginTop: '10px', marginLeft: '25px', padding: '9px 11px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-page-bg)', display: 'grid', gap: '4px' } },
           h('div', { 'data-testid': 'cleanup-hint-' + item.id, style: { ...hint, margin: 0, color: 'var(--dsh-svc-text)' } }, translate('cleanup.hint.' + baseId(item.id))),
-          h('div', { 'data-testid': 'cleanup-detail-' + item.id, style: { ...hint, margin: 0, fontSize: '11px' } }, detailText(item)),
-          item.detail?.displayPath ? h('code', { style: { fontSize: '11px', color: 'var(--dsh-svc-text-muted)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, item.detail.displayPath) : null) : null)
+          h('div', { 'data-testid': 'cleanup-detail-' + item.id, style: { ...hint, margin: 0, fontSize: '12px' } }, detailText(item)),
+          item.detail?.displayPath ? h('code', { style: { fontSize: '12px', color: 'var(--dsh-svc-text-muted)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, item.detail.displayPath) : null) : null)
     }
 
     const applyIds = (ids) => {
