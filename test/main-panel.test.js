@@ -53,7 +53,7 @@ test('the narrow standalone page reserves safe areas and keeps the fallback navi
   assert.match(narrow, /MAIN_PANEL_SELECTOR \+ '\{[^}]*height:auto;margin-block-start:var\(--dshsvc-panel-top-gap\);padding:0/)
   assert.match(narrow, /'\[data-sidebar-drawer\] ' \+ MAIN_PANEL_SELECTOR.*var\(--dshsvc-panel-drawer-offset/)
   assert.match(source, /'\[data-sidebar-drawer\] \[data-global-panel\] ' \+ MAIN_PANEL_SELECTOR.*48px - var\(--dsh-frame-top-clearance/)
-  assert.match(source, /'@media \(max-width:1023px\)\{',\s*'[^']*:has\(\[data-dshsvc-fab\]\):not\(:has\(\[data-sidebar-opener\]\)\)[^']*' \+ MAIN_PANEL_SELECTOR.* - var\(--dshsvc-panel-drawer-offset,0px\)/)
+  assert.match(source, /'@media \(max-width:1023px\)\{',\s*'[^']*\[data-dshsvc-has-fab\]:not\(\[data-dshsvc-native-opener\]\)[^']*' \+ MAIN_PANEL_SELECTOR.* - var\(--dshsvc-panel-drawer-offset,0px\)/)
   assert.match(narrow, /\.dshsvc-tabs\{[^}]*scrollbar-width:none/)
   assert.match(narrow, /\.dshsvc-tabs::-webkit-scrollbar\{display:none\}/)
   assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\] \.dshsvc-tabs\{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden/)

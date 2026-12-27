@@ -42,7 +42,7 @@ html[data-dshsvc-mobile] [data-dshsvc-frame] { grid-template-columns: 0px minmax
 /* 0.1.5+ 右栏列（rightbarCol）：官方右栏自有窄屏语义（<768 开=浮层全屏 portal 到
    body，闭=0 轨），第三轨改 auto 让官方宽度生效——钉 0px 会把 push 态面板挤没。
    :has 特异性高于上一条，天然覆盖；旧宿主无 rightbar 标记时仍走 0px 模板。 */
-html[data-dshsvc-mobile] [data-dshsvc-frame]:has([data-dshsvc-rightbar]) { grid-template-columns: 0px minmax(0, 1fr) auto !important; }
+html[data-dshsvc-mobile] [data-dshsvc-frame][data-dshsvc-has-rightbar] { grid-template-columns: 0px minmax(0, 1fr) auto !important; }
 html[data-dshsvc-mobile] [data-dshsvc-sidebar] { grid-column: 1 !important; grid-row: 1 !important; }
 html[data-dshsvc-mobile] [data-dshsvc-center] { grid-column: 2 !important; grid-row: 1 !important; }
 html[data-dshsvc-mobile] [data-dshsvc-details] { grid-column: 3 !important; grid-row: 1 !important; }
@@ -330,28 +330,20 @@ html[data-dshsvc-mobile] [data-testid^="usage-summary-"] > span:last-child {
   overflow-wrap: anywhere;
   text-align: end;
 }
-/* 设置/任意模态打开时藏抽屉钮：抽屉列自带 z-index:32 层叠上下文会把模态的
-   z1000 封顶在 32，body 级 z33 的钮反而浮在设置页上（真机实测）。:has 不支持时
-   退化为旧行为（钮仍显示），无副作用。
-   排除侧栏抽屉自身：alpha.3 起抽屉开着时也是 aria-modal dialog，但它本来就由
-   JS 内联隐藏 FAB（drawerOpen），这条规则只该管「真正的模态」。 */
-html[data-dshsvc-mobile] body:has([role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"])) [data-dshsvc-fab] {
+/* 设置/任意模态打开时藏抽屉钮：由合并节流观察器写入 html[data-dshsvc-modal-open]，
+   避免全局祖先伪类匹配在流式输出与 DOM 变化时触发全树样式失效。 */
+html[data-dshsvc-mobile][data-dshsvc-modal-open] [data-dshsvc-fab] {
   display: none !important;
 }
-/* 0.2.2-alpha.3 起官方把 shell.leading 座从「macOS 折叠专用」扩成「所有抽屉态」
-   （AppFrame leadingMounted = drawer || darwin&&collapsed），web 窄屏头部会渲染
-   原生抽屉钮（data-sidebar-opener，alpha.2 及以前无此标记）——与插件 FAB 重复
-   （用户截图实报）。官方钮在位即藏 FAB，功能等价（同为 toggleSidebar）不留死钮；
-   :has 不支持或老宿主（无标记）退化为旧行为。抽屉开时座位 inert 但仍在 DOM，
-   FAB 本就随 drawerOpen 内联隐藏，两路一致。 */
-html[data-dshsvc-mobile] body:has([data-sidebar-opener]) [data-dshsvc-fab] {
+/* 0.2.2-alpha.3 起官方把 shell.leading 座从「macOS 折叠专用」扩成「所有抽屉态」，
+   web 窄屏头部会渲染原生抽屉钮（data-sidebar-opener）。由状态属性 data-dshsvc-native-opener
+   驱动 FAB 让位，避免全局祖先伪类匹配开销；老宿主无该属性，FAB 照常。 */
+html[data-dshsvc-mobile][data-dshsvc-native-opener] [data-dshsvc-fab] {
   display: none !important;
 }
-/* 0.2.2-alpha.3 官方自带抽屉遮罩（AppFrame 新增 data-sidebar-mask，z-index 70、
-   rgba(0,0,0,.5)、自带点击关闭）。插件自有 backdrop 在它下层（z31、.42），两层叠
-   起来把背景压到约 71% 黑（真机实测两元素同时可见）。官方遮罩在位即藏自有
-   backdrop；老宿主无该元素、规则空转，点击关闭仍由自有 backdrop 承担。 */
-html[data-dshsvc-mobile] body:has([data-sidebar-mask]) [data-dshsvc-backdrop] {
+/* 0.2.2-alpha.3 官方自带抽屉遮罩（data-sidebar-mask）：由状态属性 data-dshsvc-native-mask
+   驱动隐藏插件自有 backdrop，避免两层遮罩叠加。 */
+html[data-dshsvc-mobile][data-dshsvc-native-mask] [data-dshsvc-backdrop] {
   display: none !important;
 }
 /* composer 底行单行紧凑：收紧间距与左右内边距，换出可用宽度。
@@ -396,7 +388,8 @@ html[data-dshsvc-mobile] [class*="uV2eYG_row"][data-model-compact] [class*="_7KE
    手机触屏打开下拉菜单时，官方 autoFocus 的搜索框会立即强制唤起软键盘，
    遮挡大半屏幕与列表项；移动端列表已按厂家分组且篇幅有限，隐藏搜索行更清爽直接。 */
 html[data-dshsvc-mobile] [class*="_7KE1Ra_searchRow"],
-/* 旧版结构回退只隐藏直接包含搜索输入的行，不隐藏整个插件子面板。 */
+/* 旧版结构回退只隐藏直接包含搜索输入的行，不隐藏整个插件子面板（语义属性 data-model-menu 优先）。 */
+html[data-dshsvc-mobile] [data-model-menu] > div:has(> [role="searchbox"], > span > [role="searchbox"]):not(:has([data-dshsvc-main-model-fallback-pane])),
 html[data-dshsvc-mobile] [class*="_7KE1Ra_menu"] > div:has(> [role="searchbox"], > span > [role="searchbox"]):not(:has([data-dshsvc-main-model-fallback-pane])) {
   display: none !important;
 }
@@ -631,7 +624,7 @@ html[data-dshsvc-mobile] [data-plugin-panel] [class*="X_2TxG_addButton"] { white
 html[data-dshsvc-mobile] [class*="wSkVaW_headerUtilities"] { margin-left: 4px !important; }
 html[data-dshsvc-mobile] [class*="wSkVaW_titleCluster"] { gap: 4px !important; }
 html[data-dshsvc-mobile] [class*="ZKlsPq_root"] { gap: 4px !important; }
-html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) { flex: none !important; }
+html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] { flex: none !important; }
 /* 动作芯片泊位 v4（rc.3 图标+数量态；模式回标题行，子代理+任务下标签行
    右锚成对；官方标签行没有第三方挂载点，泊位=自有 CSS absolute 定位）：
    · rc.2 标定（任务 right:110 + max-width calc(100vw−282px)、子代理 right:16、
@@ -697,7 +690,7 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
      状态入口渐隐」）。插件把任务/子代理芯片绝对定位到标题行下方的 tab 行（bottom:4px），
      落在 cluster 盒外 ⇒ 被整块裁掉（真机 390：芯片 rect y43..71 vs cluster clip y7..43）。
      芯片在场时解除该层 clip/mask，让既有泊位重新可见；无芯片时保留官方渐隐。 */
-  html[data-dshsvc-mobile] [class*="wSkVaW_titleCluster"]:has([class*="ZKlsPq_root"], [class*="QsffPG_trigger"]) {
+  html[data-dshsvc-mobile] [class*="wSkVaW_titleCluster"][data-dshsvc-has-chips] {
     overflow: visible !important;
     overflow-x: visible !important;
     overflow-y: visible !important;
@@ -712,7 +705,7 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
      压在「创造模式」上），两者同减又只是把 cluster 变窄、标题零收益。故此处保持官方值，
      标题宽度改从字号（下面 13px）与右侧芯片尺寸上找。 */
   html[data-dshsvc-mobile] [class*="wSkVaW_headerActions"] div:has(> button[class*="QsffPG_trigger"]),
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) {
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] {
     position: absolute !important;
     bottom: 4px !important;
     z-index: 2;
@@ -724,15 +717,14 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
     width: auto !important;
     max-width: none !important;
   }
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) {
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] {
     right: 16px !important;
     width: auto !important;
   }
-  /* 分隔符只作用于已泊出的子代理根；带 lineage 切换器而留在 crumbs 里的根
-     （:has 守卫排除的那支）保持官方形态不受影响。 */
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_separator"] { display: none !important; }
+  /* 分隔符只作用于已泊出的子代理根；带 lineage 切换器而留在 crumbs 里的根保持官方形态不受影响。 */
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_separator"] { display: none !important; }
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"],
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] {
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] {
     position: relative !important;
     box-sizing: border-box !important;
     height: 28px !important;
@@ -754,23 +746,23 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
      旧版结构的直子 chevron/StateDot 与 rc.2 的运行 spinner（textModeActivity）
      整体隐藏，activitySlot 是胶囊唯一图标，尺寸钉 14px。 */
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] { width: auto !important; min-width: 28px !important; padding: 0 7px !important; }
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] { width: auto !important; min-width: 28px !important; padding: 0 7px !important; }
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] { width: auto !important; min-width: 28px !important; padding: 0 7px !important; }
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] > svg,
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] > [class*="QsffPG_triggerDot"],
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] [class*="QsffPG_textModeActivity"],
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] > svg { display: none !important; }
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] > svg { display: none !important; }
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] [class*="QsffPG_activitySlot"],
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] [class*="QsffPG_activitySlot"] > svg,
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] [class*="ZKlsPq_activitySlot"],
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] [class*="ZKlsPq_activitySlot"] > svg { width: 14px !important; height: 14px !important; }
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] [class*="ZKlsPq_activitySlot"],
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] [class*="ZKlsPq_activitySlot"] > svg { width: 14px !important; height: 14px !important; }
   /* 两枚芯片的官方计数文本整段隐藏（rc.2 子代理计数已带 ZKlsPq_count 类；
      旧宿主为无类 span，两条都保留），数字由 JS 抽到 data-dshsvc-count、::after 只画数字
      （不裁文本 ⇒ 不会出现半个「个」）。 */
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] > [class*="QsffPG_count"] { display: none !important; }
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] > [class*="ZKlsPq_count"],
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"] > span:not([class]) { display: none !important; }
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] > [class*="ZKlsPq_count"],
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"] > span:not([class]) { display: none !important; }
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"][data-dshsvc-count]::after,
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"][data-dshsvc-count]::after {
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"][data-dshsvc-count]::after {
     content: attr(data-dshsvc-count);
     margin-left: 0;
     font-size: 11px !important;
@@ -779,14 +771,12 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
     color: inherit;
   }
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"]:hover,
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"]:hover { background: var(--dsw-alias-interactive-bg-hover); }
-  /* 运行中闪烁：任务以官方在场的 textModeActivity spinner 为「运行」判据，图标
-     （color 作用于 sprite currentColor）与胶囊底色同节奏闪烁；rc.2 子代理 trigger
-     无任何运行标记（计数为树内总数语义），两段动画都不参与，常亮即可。 */
-  html[data-dshsvc-mobile] [class*="QsffPG_trigger"]:has([class*="QsffPG_textModeActivity"]) [class*="QsffPG_activitySlot"] {
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"]:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  /* 运行中闪烁：由 decorateHeaderChips 幂等打标的 data-dshsvc-chip-running 驱动，避免 :has() 重算。 */
+  html[data-dshsvc-mobile] [class*="QsffPG_trigger"][data-dshsvc-chip-running] [class*="QsffPG_activitySlot"] {
     animation: dshsvc-chip-icon-blink 1200ms ease-in-out infinite;
   }
-  html[data-dshsvc-mobile] [class*="QsffPG_trigger"]:has([class*="QsffPG_textModeActivity"]) {
+  html[data-dshsvc-mobile] [class*="QsffPG_trigger"][data-dshsvc-chip-running] {
     animation: dshsvc-chip-in 180ms ease-out, dshsvc-chip-pill-blink 1200ms ease-in-out infinite;
   }
   html[data-dshsvc-mobile] [class*="QsffPG_root"] > [class*="QsffPG_menu"],
@@ -815,7 +805,7 @@ html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switche
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"],
-  html[data-dshsvc-mobile] [class*="ZKlsPq_root"]:not(:has([class*="ZKlsPq_switcherTrigger"])) [class*="ZKlsPq_trigger"],
+  html[data-dshsvc-mobile] [class*="ZKlsPq_root"][data-dshsvc-chip-root="count"] [class*="ZKlsPq_trigger"],
   html[data-dshsvc-mobile] [class*="QsffPG_trigger"] [class*="QsffPG_activitySlot"] { animation: none !important; }
 }
 /* 模式芯片（创造/默认等预设名）恢复可见 —— 官方 0.1.7-rc.1 起的窄屏隐藏语义
@@ -932,15 +922,12 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] [data-dshsvc-fab] {
   pointer-events: none !important;
 }
 /* 0.2.2-alpha.3 起官方抽屉钮挂在帧根独立的 shell.leading 座（[data-shell-leading]），
-   不在会话头部内：沉浸态头部上滑时它不跟着走，而 FAB 已让位给官方钮藏起，
-   全屏阅读区左上角因此残留一枚可点的抽屉钮（误触风险）。官方钮在位时把整个座
-   按 FAB 同款位移+淡出隐藏，沉浸标记移除即恢复；老宿主无该座、:has 不支持时
-   选择器空转，回退由 FAB 自己的沉浸规则承接。 */
-html[data-dshsvc-mobile] body:has([data-sidebar-opener]) [data-shell-leading] {
+   由 html[data-dshsvc-native-opener] 状态属性门控，避免全局祖先伪类重排扫描。 */
+html[data-dshsvc-mobile][data-dshsvc-native-opener] [data-shell-leading] {
   transition: transform var(--ds-transition-duration-slow, .25s) var(--ds-ease-in-out, ease),
     opacity var(--ds-transition-duration-slow, .25s) var(--ds-ease-in-out, ease);
 }
-html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) [data-shell-leading] {
+html[data-dshsvc-mobile][data-dshsvc-immersive][data-dshsvc-native-opener] [data-shell-leading] {
   transform: translateY(calc(0px - var(--dshsvc-header-h, 76px) - env(safe-area-inset-top, 0px))) !important;
   opacity: 0 !important;
   pointer-events: none !important;
@@ -951,8 +938,8 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
   html[data-dshsvc-mobile] [data-dshsvc-chat-header],
   html[data-dshsvc-mobile][data-dshsvc-immersive] [data-dshsvc-fab],
   html[data-dshsvc-mobile] [data-dshsvc-fab],
-  html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) [data-shell-leading],
-  html[data-dshsvc-mobile] body:has([data-sidebar-opener]) [data-shell-leading] { transition: none !important; }
+  html[data-dshsvc-mobile][data-dshsvc-immersive][data-dshsvc-native-opener] [data-shell-leading],
+  html[data-dshsvc-mobile][data-dshsvc-native-opener] [data-shell-leading] { transition: none !important; }
 }
 `
 
@@ -1012,6 +999,27 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           try { return typeof ctx.get === 'function' ? ctx.get('layout') : undefined } catch (_) { return undefined }
         }
 
+        const setHtmlFlag = (attr, on) => {
+          const root = document.documentElement
+          if (!root) return
+          const has = typeof root.hasAttribute === 'function' ? root.hasAttribute(attr) : root.getAttribute?.(attr) !== null
+          if (on && !has) { try { root.setAttribute(attr, '') } catch (_) {} }
+          else if (!on && has) { try { root.removeAttribute(attr) } catch (_) {} }
+        }
+
+        const syncShellStateAttrs = () => {
+          let hasOpener = false
+          let hasMask = false
+          let hasModal = false
+          try { hasOpener = document.querySelector('[data-sidebar-opener]') !== null } catch (_) {}
+          try { hasMask = document.querySelector('[data-sidebar-mask]') !== null } catch (_) {}
+          try { hasModal = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-shortcut-modal="sidebar"])') !== null } catch (_) {}
+          setHtmlFlag('data-dshsvc-native-opener', hasOpener)
+          setHtmlFlag('data-dshsvc-native-mask', hasMask)
+          setHtmlFlag('data-dshsvc-modal-open', hasModal)
+          setHtmlFlag('data-dshsvc-has-fab', state.fab !== null && state.fab.isConnected !== false)
+        }
+
         const syncSurfaces = () => {
           // 详情列移动端永久离屏（CSS），backdrop 只服务侧栏抽屉；
           // 若外部把详情打开（openDetails），这里自愈式收掉，避免空态盖屏。
@@ -1022,6 +1030,7 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
             }
             state.detailsOpen = false
           }
+          syncShellStateAttrs()
           // 抽屉开启时收起 FAB：关闭走外壳原生侧栏钮或外侧遮罩，绝不在
           // 抽屉面板上叠画第二套关闭件（真机反馈：
           // 那只会变成糊在侧栏 logo 上的不明物）。工作区侧板、官方右栏
@@ -1042,28 +1051,39 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
         }
 
         /** body 级监听的节流入口：同帧多次变更合并为一次读改（脏标记 + 单发调度），
-            回调内严格「无变化不写 DOM」，杜绝 观察器→写DOM→再触发 的自激循环。 */
+            追踪校准定时器防抖复用，杜绝流式输出时堆积并发同步布局。 */
         let syncScheduled = false
+        const syncTimers = { fast: null, settle1: null, settle2: null }
+        const clearSyncTimers = () => {
+          syncScheduled = false
+          for (const key of ['fast', 'settle1', 'settle2']) {
+            if (syncTimers[key] !== null) {
+              try { clearTimeout(syncTimers[key]) } catch (_) {}
+              syncTimers[key] = null
+            }
+          }
+        }
+        const runSyncPass = () => {
+          if (!state.active) return
+          try {
+            readOverlayState()
+            syncSurfaces()
+          } catch (_) {}
+        }
         const scheduleSync = () => {
           if (syncScheduled || !state.active) return
           syncScheduled = true
           // 定时器可能活过宿主环境/测试清理期——回调整体兜底，绝不外抛
-          setTimeout(() => {
+          syncTimers.fast = setTimeout(() => {
+            syncTimers.fast = null
             syncScheduled = false
-            if (!state.active) return
-            try {
-              readOverlayState()
-              syncSurfaces()
-            } catch (_) {}
+            runSyncPass()
           }, 50)
-          // 追踪采样：外壳的显隐走过渡动画，50ms 那次读到的可能是动画前旧值；
-          // 动画落定后再校准两次，否则 UI 僵在旧状态、要再碰一下屏幕才刷新。
-          for (const delay of [400, 900]) {
-            setTimeout(() => {
-              if (!state.active) return
-              try { readOverlayState(); syncSurfaces() } catch (_) {}
-            }, delay)
-          }
+          // 追踪采样：防抖合并，避免高频 DOM 变化堆积重复布局读。
+          if (syncTimers.settle1 !== null) { try { clearTimeout(syncTimers.settle1) } catch (_) {} }
+          if (syncTimers.settle2 !== null) { try { clearTimeout(syncTimers.settle2) } catch (_) {} }
+          syncTimers.settle1 = setTimeout(() => { syncTimers.settle1 = null; runSyncPass() }, 400)
+          syncTimers.settle2 = setTimeout(() => { syncTimers.settle2 = null; runSyncPass() }, 900)
         }
 
         const readOverlayState = () => {
@@ -1193,15 +1213,35 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
          * 值不变就不写，避免 body 级观察器自激。
          */
         const decorateHeaderChips = () => {
-          // rc.2 分界：chat-header 标记要等沉浸可用性路径（首次滚动）才打，未滚动时
-          // 旧实现拿不到 header 会让数字永远不出现（真机 390 复核 data-dshsvc-count
-          // 恒空）。计数 stem 全文档唯一（switcherTrigger 另有跳过守卫），直接全文档
-          // 查找，不再依赖 header 打标。
+          // 幂等打标：同时维护计数数字、非 switcher 子代理根标记、任务运行标记及 titleCluster
+          // 芯片在场标记，替代 15 处高频 :has() / :not(:has(...)) 样式重算；值不变不写 DOM。
+          try {
+            for (const root of document.querySelectorAll('[class*="ZKlsPq_root"]')) {
+              const isSwitcher = typeof root.querySelector === 'function' && root.querySelector('[class*="ZKlsPq_switcherTrigger"]') !== null
+              const cur = typeof root.getAttribute === 'function' ? root.getAttribute('data-dshsvc-chip-root') : null
+              if (!isSwitcher && cur !== 'count') root.setAttribute('data-dshsvc-chip-root', 'count')
+              else if (isSwitcher && cur !== null) root.removeAttribute('data-dshsvc-chip-root')
+            }
+          } catch (_) {}
+          try {
+            for (const cluster of document.querySelectorAll('[class*="wSkVaW_titleCluster"]')) {
+              const hasChip = typeof cluster.querySelector === 'function' && cluster.querySelector('[class*="ZKlsPq_root"], [class*="QsffPG_trigger"]') !== null
+              const cur = typeof cluster.hasAttribute === 'function' ? cluster.hasAttribute('data-dshsvc-has-chips') : cluster.getAttribute?.('data-dshsvc-has-chips') !== null
+              if (hasChip && !cur) cluster.setAttribute('data-dshsvc-has-chips', '')
+              else if (!hasChip && cur) cluster.removeAttribute('data-dshsvc-has-chips')
+            }
+          } catch (_) {}
           let nodes = []
           try { nodes = document.querySelectorAll('[class*="ZKlsPq_trigger"], [class*="QsffPG_trigger"]') } catch (_) { return }
           for (const el of nodes) {
             const cls = typeof el.className === 'string' ? el.className : ''
             if (/ZKlsPq_switcherTrigger/.test(cls)) continue
+            if (/QsffPG_trigger/.test(cls)) {
+              const running = typeof el.querySelector === 'function' && el.querySelector('[class*="QsffPG_textModeActivity"]') !== null
+              const curRun = typeof el.hasAttribute === 'function' ? el.hasAttribute('data-dshsvc-chip-running') : el.getAttribute?.('data-dshsvc-chip-running') !== null
+              if (running && !curRun) { try { el.setAttribute('data-dshsvc-chip-running', '') } catch (_) {} }
+              else if (!running && curRun) { try { el.removeAttribute('data-dshsvc-chip-running') } catch (_) {} }
+            }
             const label = typeof el.getAttribute === 'function' ? el.getAttribute('aria-label') : null
             const text = typeof el.textContent === 'string' ? el.textContent : ''
             const match = /(\d+)/.exec(label || '') || /(\d+)/.exec(text)
@@ -2020,9 +2060,11 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
               sawDetails = true
             } else if (!sawRightbar && /rightbarCol/.test(className)) {
               child.setAttribute('data-dshsvc-rightbar', '')
+              frame.setAttribute('data-dshsvc-has-rightbar', '')
               sawRightbar = true
             }
           }
+          if (!sawRightbar) frame.removeAttribute('data-dshsvc-has-rightbar')
           return true
         }
 
@@ -2033,6 +2075,9 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           HEADER_CHIP_SELECTOR,
           '[data-conversation-scroll]',
           '[data-composer-seat]',
+          '[data-sidebar-opener]',
+          '[data-sidebar-mask]',
+          '[role="dialog"]',
           '[data-sidebar-right-open]',
           '[data-sidebar-right-expand]',
           '[data-sidebar-right-toggle]',
@@ -2156,8 +2201,9 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
             state.workspaceObserver.observe(document.body, {
               attributes: true,
               attributeFilter: [
-                'class', 'style', 'hidden', 'aria-label',
+                'class', 'style', 'hidden', 'aria-label', 'role', 'aria-modal',
                 'data-phase', 'data-conversation-scroll', 'data-composer-seat',
+                'data-sidebar-opener', 'data-sidebar-mask',
                 'data-sidebar-right-open', 'data-sidebar-right-expand',
               ],
               childList: true,
@@ -2247,6 +2293,7 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
         const deactivate = () => {
           if (!state.active) return
           state.active = false
+          clearSyncTimers()
           state.drawerOpen = false
           state.detailsOpen = false
           state.rightbarOpen = false
@@ -2255,6 +2302,10 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           detachImmersiveListeners()
           document.documentElement.removeAttribute('data-dshsvc-mobile')
           document.documentElement.removeAttribute('data-dshsvc-immersive')
+          document.documentElement.removeAttribute('data-dshsvc-native-opener')
+          document.documentElement.removeAttribute('data-dshsvc-native-mask')
+          document.documentElement.removeAttribute('data-dshsvc-modal-open')
+          document.documentElement.removeAttribute('data-dshsvc-has-fab')
           if (state.headerRO !== null) {
             try { state.headerRO.disconnect() } catch (_) {}
             state.headerRO = null
@@ -2274,11 +2325,17 @@ html[data-dshsvc-mobile][data-dshsvc-immersive] body:has([data-sidebar-opener]) 
           for (const el of [state.styleTag, state.backdrop, state.fab, state.debugChip]) {
             if (el !== null && el.isConnected) el.remove()
           }
-          for (const el of document.querySelectorAll('[data-dshsvc-count]')) {
-            try { el.removeAttribute('data-dshsvc-count') } catch (_) {}
+          for (const el of document.querySelectorAll('[data-dshsvc-count],[data-dshsvc-chip-root],[data-dshsvc-chip-running],[data-dshsvc-has-chips]')) {
+            try {
+              el.removeAttribute('data-dshsvc-count')
+              el.removeAttribute('data-dshsvc-chip-root')
+              el.removeAttribute('data-dshsvc-chip-running')
+              el.removeAttribute('data-dshsvc-has-chips')
+            } catch (_) {}
           }
-          for (const el of document.querySelectorAll('[data-dshsvc-frame],[data-dshsvc-sidebar],[data-dshsvc-center],[data-dshsvc-details],[data-dshsvc-rightbar],[data-dshsvc-chat-header]')) {
+          for (const el of document.querySelectorAll('[data-dshsvc-frame],[data-dshsvc-has-rightbar],[data-dshsvc-sidebar],[data-dshsvc-center],[data-dshsvc-details],[data-dshsvc-rightbar],[data-dshsvc-chat-header]')) {
             el.removeAttribute('data-dshsvc-frame')
+            el.removeAttribute('data-dshsvc-has-rightbar')
             el.removeAttribute('data-dshsvc-sidebar')
             el.removeAttribute('data-dshsvc-center')
             el.removeAttribute('data-dshsvc-details')

@@ -85,11 +85,11 @@ function cssRules(css) {
 
 const MOBILE_SCOPE = 'html[data-dshsvc-mobile]'
 const IMMERSIVE_SCOPE = 'html[data-dshsvc-mobile][data-dshsvc-immersive]'
+const NATIVE_OPENER = '[data-dshsvc-native-opener]'
 const LEADING_SEAT = '[data-shell-leading]'
-const OPENER = '[data-sidebar-opener]'
 const FAB = '[data-dshsvc-fab]'
-const LEADING_SELECTOR = `${MOBILE_SCOPE} body:has(${OPENER}) ${LEADING_SEAT}`
-const LEADING_IMMERSIVE_SELECTOR = `${IMMERSIVE_SCOPE} body:has(${OPENER}) ${LEADING_SEAT}`
+const LEADING_SELECTOR = `${MOBILE_SCOPE}${NATIVE_OPENER} ${LEADING_SEAT}`
+const LEADING_IMMERSIVE_SELECTOR = `${IMMERSIVE_SCOPE}${NATIVE_OPENER} ${LEADING_SEAT}`
 
 test('official drawer control (shell.leading seat) follows the immersive flag in CSS', () => {
   // 过渡常驻在座位上，隐藏只由沉浸属性驱动：非沉浸态必须可点可见。
@@ -119,7 +119,8 @@ test('official drawer control (shell.leading seat) follows the immersive flag in
   assert.ok(leadingRules.length >= 2, `expected transition + immersive rules for the leading seat, saw ${leadingRules.length}`)
   for (const rule of leadingRules) {
     assert.ok(rule.selector.includes(MOBILE_SCOPE), `leading-seat rule must stay inside the mobile scope: ${rule.selector}`)
-    assert.ok(rule.selector.includes(`body:has(${OPENER})`), `leading-seat rule must be gated on the official opener: ${rule.selector}`)
+    assert.ok(rule.selector.includes(NATIVE_OPENER), `leading-seat rule must be gated on the official opener flag: ${rule.selector}`)
+    assert.equal(rule.selector.includes('body:has('), false, `leading-seat rule must avoid global body:has(): ${rule.selector}`)
   }
   const hidingRules = leadingRules.filter((rule) => /opacity:\s*0/.test(rule.body))
   assert.equal(hidingRules.length, 1, 'exactly one leading-seat rule hides it')
@@ -128,8 +129,8 @@ test('official drawer control (shell.leading seat) follows the immersive flag in
 })
 
 test('legacy FAB keeps its own immersive rule and lets the official opener win (old-host fallback)', () => {
-  // 官方钮在位即藏 FAB：两枚同功能钮不并存（老宿主无该座、规则空转，FAB 照常）。
-  const yieldRules = ruleBodies(MOBILE_CSS, `${MOBILE_SCOPE} body:has(${OPENER}) ${FAB}`)
+  // 官方钮在位即藏 FAB（经 html[data-dshsvc-native-opener] 状态属性驱动，避免全局 body:has）。
+  const yieldRules = ruleBodies(MOBILE_CSS, `${MOBILE_SCOPE}${NATIVE_OPENER} ${FAB}`)
   assert.equal(yieldRules.length, 1)
   assert.match(yieldRules[0], /display:\s*none !important/)
 
@@ -150,7 +151,7 @@ test('reduced motion disables the immersive transition for both drawer controls'
   const covers = (element) => selectors.some((selector) => selector.includes(element) && selector.includes(MOBILE_SCOPE))
   assert.ok(covers(FAB), `reduced-motion block must cover the legacy FAB\n${block}`)
   assert.ok(covers(LEADING_SEAT), `reduced-motion block must cover the official leading seat\n${block}`)
-  assert.ok(selectors.filter((selector) => selector.includes(LEADING_SEAT)).every((selector) => selector.includes(`body:has(${OPENER})`)),
+  assert.ok(selectors.filter((selector) => selector.includes(LEADING_SEAT)).every((selector) => selector.includes(NATIVE_OPENER)),
     'reduced-motion leading-seat selectors must keep the official-opener gate')
   assert.equal((block.match(/transition: none !important/g) ?? []).length, 1, 'single transition: none declaration for the whole list')
 })
@@ -185,7 +186,7 @@ const REVEAL_SETTLE_MS = 400 // 官方 --ds-transition-duration-slow 兜底 .25s
  */
 function pageHtml({ officialSeat }) {
   return `<!doctype html>
-<html data-dshsvc-mobile style="--dshsvc-header-h:76px">
+<html data-dshsvc-mobile${officialSeat ? ' data-dshsvc-native-opener' : ''} style="--dshsvc-header-h:76px">
 <head><meta charset="utf-8"><style>
   html, body { margin: 0; padding: 0; }
   body { width: 390px; height: 844px; }

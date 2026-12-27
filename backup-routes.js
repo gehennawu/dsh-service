@@ -23,6 +23,7 @@ export function createBackupRoutes({
   exportBackup,
   formatBackupTimestamp,
   importBackup,
+  inspectStoragesMeta,
   listBackups,
   listLocalProfiles,
   name,
@@ -33,7 +34,15 @@ export function createBackupRoutes({
       try {
         const value = await listBackups(dshHome)
         const restoreCleanupPending = await backupIntegrity.retryRestoreCleanup()
-        return { ok: true, value: restoreCleanupPending ? { ...value, restoreCleanupPending } : value }
+        const storageMeta = typeof inspectStoragesMeta === 'function' ? await inspectStoragesMeta(dshHome).catch(() => null) : null
+        return {
+          ok: true,
+          value: {
+            ...value,
+            ...(restoreCleanupPending ? { restoreCleanupPending } : {}),
+            ...(storageMeta !== null ? { storageMeta } : {}),
+          },
+        }
       } catch (error) {
         return rpcFailure(error)
       }
@@ -45,7 +54,7 @@ export function createBackupRoutes({
     } },
     'backup-estimate': { feature: 'backupMaintenance', handle: async (payload, rpcEndpoint) => {
       try {
-        return { ok: true, value: await estimateBackup(ctx, dshHome, dshVersion) }
+        return { ok: true, value: await estimateBackup(ctx, dshHome, dshVersion, { includeStorages: payload?.includeStorages }) }
       } catch (error) {
         return rpcFailure(error)
       }
@@ -65,7 +74,7 @@ export function createBackupRoutes({
             return withValidator(source, (validator) => validator.inspectBackup(source.id))
           }, setBackupProgress, async (source, root) => {
             return withValidator(source, (validator) => validator.verifyArchivedTree(source, root))
-          }).finally(clearBackupProgress)
+          }, { includeStorages: payload?.includeStorages }).finally(clearBackupProgress)
         }) }
       } catch (error) {
         return rpcFailure(error)

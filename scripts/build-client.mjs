@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { minify } from 'terser'
 
+import { VERIFIED_DSH_BASELINE, readGitShortHead } from '../compat-self-check.js'
 import { checkClientSource, clientSourceBounds } from './check-client-source.mjs'
 import { INLINE_ANCHOR as ANCHOR, readClientSource } from './client-source.mjs'
 
@@ -121,3 +124,15 @@ const result = await minify(inlined, {
 if (typeof result.code !== 'string' || result.code === '') throw new Error('terser produced no client artifact')
 const target = new URL('../client.js', import.meta.url)
 await writeFile(target, result.code + '\n')
+
+// 构建期注入轻量构建元数据（供生产环境无 .git 时自诊断读取）；内容未变则不重写磁盘。
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const buildMetaTarget = new URL('../build-meta.json', import.meta.url)
+const nextMeta = `${JSON.stringify({
+  buildId: readGitShortHead(repoRoot),
+  verifiedBaseline: VERIFIED_DSH_BASELINE,
+}, null, 2)}\n`
+const prevMeta = await readFile(buildMetaTarget, 'utf8').catch(() => null)
+if (prevMeta !== nextMeta) {
+  await writeFile(buildMetaTarget, nextMeta)
+}

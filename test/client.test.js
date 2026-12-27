@@ -11803,10 +11803,9 @@ test('subagent models dock row: svcStyle claims a full line only on 0.1.6 dock r
     await renderer.flush()
 
     assert.match(injectedStyles.join('\n'), /\[data-dsh-service-subagent-models-dock\]:is\(:hover,:focus-visible\)\{background:var\(--dsw-alias-interactive-bg-hover\)\}/)
-    // 0.1.6 dock 行：累计行在场才开 wrap + 撑满整行（既有行为，不得回退）；「独占一行」
-    // 的 flex:0 0 100% 用**后代选择器**声明——穿透槽位 wrapper 的 display:contents 依然
-    // 命中，且只在 dock 行形态下生效。
-    assert.match(injectedStyles.join('\n'), /\[class\*="uV2eYG_dock"\]:has\(\[data-dsh-service-subagent-models-dock\]\)\{flex-wrap:wrap;width:100%;row-gap:0\}/)
+    // 0.1.6 dock 行：由组件挂载的 data-dshsvc-subagent-dock 属性替代 :has()，
+    // 兼顾流式输出性能与独占一行的后代选择器语义。
+    assert.match(injectedStyles.join('\n'), /\[data-dshsvc-subagent-dock\]\{flex-wrap:wrap;width:100%;row-gap:0\}/)
     assert.match(injectedStyles.join('\n'), /\[class\*="uV2eYG_dock"\] \[data-dsh-service-subagent-row\]\{flex:0 0 100%\}/)
     assert.doesNotMatch(injectedStyles.join('\n'), /\[data-dsh-service-subagent-models-dock\]\{flex:0 0 100%/)
     // 老宿主（0.1.5-rc.1/rc.2）上没有 uV2eYG_dock 元素：同槽位直接渲染为 uV2eYG_root
@@ -12005,7 +12004,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     // 0.2.2-alpha.2 起 official observeControlRow 按「子项宽度和 + gap」判定 compact，
     // 间距再收 2px 用于把 expanded 状态塞回可用宽度（详见下方 composer 行断言）。
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_standardControls"\] \{ gap: 4px !important; min-width: 0 !important; flex: 0 1 auto !important; \}/)
-    assert.match(styleTag.textContent, /\[class\*="ZKlsPq_root"\]:not\(:has\(\[class\*="ZKlsPq_switcherTrigger"\]\)\) \{ flex: none !important; \}/)
+    assert.match(styleTag.textContent, /\[class\*="ZKlsPq_root"\]\[data-dshsvc-chip-root="count"\] \{ flex: none !important; \}/)
     // 动作芯片泊位 v6（2026-11-12 rc.2 官方 sprite 图标态）：模式回标题行（headerActions
     // 保持官方在流不泊），子代理+任务两枚计数芯片 ≤560 右锚泊入标签行成对。
     // rc.2 官方 trigger 自带 sprite 图标（layers/users）；胶囊直接复用官方 activitySlot，
@@ -12029,8 +12028,8 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     // 绝对定位到标题行下方的 tab 行（落在 cluster 盒外），会被整块裁掉（真机 390：
     // 芯片 rect y43..71 vs cluster clip y7..43）。芯片在场时必须解除该层 clip/mask，
     // 无芯片时保留官方渐隐。
-    assert.match(parkingGroup[0], /\[class\*="wSkVaW_titleCluster"\]:has\(\[class\*="ZKlsPq_root"\], \[class\*="QsffPG_trigger"\]\) \{[^}]*overflow: visible !important/s)
-    assert.match(parkingGroup[0], /\[class\*="wSkVaW_titleCluster"\]:has\([\s\S]*?mask: none !important/s)
+    assert.match(parkingGroup[0], /\[class\*="wSkVaW_titleCluster"\]\[data-dshsvc-has-chips\] \{[^}]*overflow: visible !important/s)
+    assert.match(parkingGroup[0], /\[class\*="wSkVaW_titleCluster"\]\[data-dshsvc-has-chips\] \{[\s\S]*?mask: none !important/s)
     // alpha.2 真实 DOM 在 headerActions 与任务 div 之间还有 data-slot/display:contents 包装；
     // 任务 div 自身仍是 button 的直属父节点。不得要求它也是 headerActions 的直属子节点。
     const jobChip = '[class*="wSkVaW_headerActions"] div:has(> button[class*="QsffPG_trigger"])'
@@ -12040,9 +12039,9 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(parkingGroup[0], /div:has\(> button\[class\*="QsffPG_trigger"\]\) \{[^}]*right: 58px !important/s)
     assert.match(parkingGroup[0], /div:has\(> button\[class\*="QsffPG_trigger"\]\) \{[^}]*width: auto !important/s)
     assert.match(parkingGroup[0], /div:has\(> button\[class\*="QsffPG_trigger"\]\) \{[^}]*max-width: none !important/s)
-    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]:not\(:has\(\[class\*="ZKlsPq_switcherTrigger"\]\)\) \{[^}]*right: 16px !important/s)
-    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]:not\(:has\(\[class\*="ZKlsPq_switcherTrigger"\]\)\) \{[^}]*width: auto !important/s)
-    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]:not\(:has\(\[class\*="ZKlsPq_switcherTrigger"\]\)\) \[class\*="ZKlsPq_separator"\] \{ display: none !important; \}/)
+    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]\[data-dshsvc-chip-root="count"\] \{[^}]*right: 16px !important/s)
+    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]\[data-dshsvc-chip-root="count"\] \{[^}]*width: auto !important/s)
+    assert.match(parkingGroup[0], /\[class\*="ZKlsPq_root"\]\[data-dshsvc-chip-root="count"\] \[class\*="ZKlsPq_separator"\] \{ display: none !important; \}/)
     // 两枚同形态：图标 + 数字胶囊（宽度自适应、7px 左右内边距）；同一底色/描边，箭头/圆点隐藏
     assert.match(parkingGroup[0], /\[class\*="QsffPG_trigger"\] \{ width: auto !important; min-width: 28px !important; padding: 0 7px !important; \}/)
     assert.match(parkingGroup[0], /\[class\*="ZKlsPq_trigger"\] \{ width: auto !important; min-width: 28px !important; padding: 0 7px !important; \}/)
@@ -12068,7 +12067,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     // 动效：进场常驻；任务运行中官方图标（color）与胶囊底色同节奏闪烁，子代理无
     // 运行标记恒常亮（rc.2 trigger 无 spinner）
     assert.match(parkingGroup[0], /animation: dshsvc-chip-in 180ms ease-out;/)
-    assert.match(parkingGroup[0], /\[class\*="QsffPG_trigger"\]:has\(\[class\*="QsffPG_textModeActivity"\]\) \[class\*="QsffPG_activitySlot"\] \{\s*animation: dshsvc-chip-icon-blink 1200ms ease-in-out infinite;/)
+    assert.match(parkingGroup[0], /\[class\*="QsffPG_trigger"\]\[data-dshsvc-chip-running\] \[class\*="QsffPG_activitySlot"\] \{\s*animation: dshsvc-chip-icon-blink 1200ms ease-in-out infinite;/)
     assert.doesNotMatch(parkingGroup[0], /::after \{[^}]*dshsvc-chip/, '运行信号只用图标闪烁，不加光点')
     // 胶囊底色与图标同节奏闪烁（1200ms），reduced-motion 下同被关闭
     assert.match(parkingGroup[0], /animation: dshsvc-chip-in 180ms ease-out, dshsvc-chip-pill-blink 1200ms ease-in-out infinite;/)
@@ -12204,14 +12203,11 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.doesNotMatch(styleTag.textContent, /:not\(\[data-details-collapsed\]\) \[data-dshsvc-details\]/)
     assert.match(styleTag.textContent, /:not\(\[data-sidebar-collapsed\]\) \[data-dshsvc-sidebar\] \{[^}]*left: 0 !important/s)
     assert.match(styleTag.textContent, /\[role="dialog"\]\[aria-modal="true"\]:not\(\[data-shortcut-modal="sidebar"\]\) \{[^}]*height: 100% !important/s)
-    // 真机第七轮：模态打开藏抽屉钮、关闭钮钉右上角（导航条让位）、composer 底行禁换行
-    assert.match(styleTag.textContent, /body:has\(\[role="dialog"\]\[aria-modal="true"\]:not\(\[data-shortcut-modal="sidebar"\]\)\) \[data-dshsvc-fab\] \{[^}]*display: none !important/s)
-    // 0.2.2-alpha.3 起官方 shell.leading 座覆盖所有抽屉态（data-sidebar-opener），
-    // 官方钮在位时插件 FAB 必须让位，否则抽屉钮成对出现
-    assert.match(styleTag.textContent, /body:has\(\[data-sidebar-opener\]\) \[data-dshsvc-fab\] \{[^}]*display: none !important/s)
-    // alpha.3 官方新增抽屉遮罩 data-sidebar-mask（z70/.5）自带关闭；插件 backdrop
-    // 若仍叠加会把背景压到 ~71% 黑（同类「官方新件与插件补件重复」）
-    assert.match(styleTag.textContent, /body:has\(\[data-sidebar-mask\]\) \[data-dshsvc-backdrop\] \{[^}]*display: none !important/s)
+    // 模态打开、官方抽屉钮、官方遮罩由 html 状态属性门控，消除全局 body:has(...) 样式重算
+    assert.doesNotMatch(styleTag.textContent, /body:has\(/, 'MOBILE_CSS must not use high-cost global body:has(...) selectors')
+    assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\]\[data-dshsvc-modal-open\] \[data-dshsvc-fab\] \{[^}]*display: none !important/s)
+    assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\]\[data-dshsvc-native-opener\] \[data-dshsvc-fab\] \{[^}]*display: none !important/s)
+    assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\]\[data-dshsvc-native-mask\] \[data-dshsvc-backdrop\] \{[^}]*display: none !important/s)
     // 2026-09-15 用户点名：移除底部沉浸把手（常驻小胶囊钮）——DOM/样式/词典全清
     assert.doesNotMatch(styleTag.textContent, /data-dshsvc-handle/)
     assert.match(styleTag.textContent, /\[class\*="VOzbGW_close"\] \{[^}]*position: absolute !important/s)
@@ -12725,8 +12721,9 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
     const workspaceObserver = observers.find((observer) => observer.target === bodyEl && observer.options?.attributes === true)
     assert.ok(workspaceObserver)
     assert.deepEqual(workspaceObserver.options.attributeFilter, [
-      'class', 'style', 'hidden', 'aria-label',
+      'class', 'style', 'hidden', 'aria-label', 'role', 'aria-modal',
       'data-phase', 'data-conversation-scroll', 'data-composer-seat',
+      'data-sidebar-opener', 'data-sidebar-mask',
       'data-sidebar-right-open', 'data-sidebar-right-expand',
     ])
     const originalSetTimeout = globalThis.setTimeout

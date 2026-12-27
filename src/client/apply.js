@@ -305,11 +305,12 @@
           // 共占第一行（官方原位），累计行居第二行。row-gap:0 把换行后的两行贴紧
           // （官方 gap:12px 纵横同值，拆开只收纵向、横向列距不动）。
           // 哈希词干随 DSH 版本漂移，与 mobile.css 同一口径按当前词干匹配、升级时复核。
-          '[class*="uV2eYG_dock"]:has([data-dsh-service-subagent-models-dock]){flex-wrap:wrap;width:100%;row-gap:0}',
+          // 用组件挂接的 data-dshsvc-subagent-dock 替代 :has()，避免 dock 频繁变化触发祖先样式失效。
+          '[data-dshsvc-subagent-dock]{flex-wrap:wrap;width:100%;row-gap:0}',
           // 累计行「独占一行」的 flex:0 0 100% 只在 0.1.6 的 dock 行形态下声明（后代选择
           // 器，穿透槽位 wrapper 的 display:contents 依然命中）；老宿主上这条 dock 行不存在，
           // 累计行回到列布局的内容高（单行），不再被撑成整座容器那么高。
-          '[class*="uV2eYG_dock"] [data-dsh-service-subagent-row]{flex:0 0 100%}',
+          '[data-dshsvc-subagent-dock] [data-dsh-service-subagent-row],[class*="uV2eYG_dock"] [data-dsh-service-subagent-row]{flex:0 0 100%}',
           '@media(pointer:coarse){[data-dsh-service-subagent-models-dock]{min-height:32px}}',
           '[data-dsh-service-subagent-models-dock]{background:transparent;border-radius:6px;text-decoration:none}',
           '[data-dsh-service-subagent-models-dock]:is(:hover,:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}',
@@ -8075,18 +8076,25 @@
         const [permissionDeep, setPermissionDeep] = useState(null)
         const [permissionDeepBusy, setPermissionDeepBusy] = useState(false)
         const [backups, setBackups] = useState({ items: [], totalBytes: 0 })
+        const [backupStorageChoice, setBackupStorageChoice] = useState({ workspace: false, schedule: false })
+        const backupStoragePayload = () => {
+          const includeStorages = {}
+          if (backupStorageChoice.workspace) includeStorages.workspace = true
+          if (backupStorageChoice.schedule) includeStorages.schedule = true
+          return Object.keys(includeStorages).length > 0 ? { includeStorages } : {}
+        }
         const [estimate, setEstimate] = useState(null)
         const estimateGeneration = useRef(0)
         useEffect(() => {
           setEstimate(null)
           return () => { estimateGeneration.current += 1 }
-        }, [features.backupMaintenance, backups])
+        }, [features.backupMaintenance, backups, backupStorageChoice.workspace, backupStorageChoice.schedule])
         const estimateBackup = async () => {
           if (estimate === 'loading' || backupBusy || backupImportBusy) return
           const generation = ++estimateGeneration.current
           setEstimate('loading')
           try {
-            const res = await rpcCall('backup-estimate', {})
+            const res = await rpcCall('backup-estimate', backupStoragePayload())
             if (generation !== estimateGeneration.current) return
             setEstimate(res?.ok && res.value?.sections && res.value?.temporary ? res.value : 'failed')
           } catch (_) {
@@ -8118,6 +8126,7 @@
         const [backupDetails, setBackupDetails] = useState(false)
         const [version, setVersion] = useState(null)
         const [pluginVersion, setPluginVersion] = useState(null)
+        const [versionCompat, setVersionCompat] = useState(null)
         const [updateInfo, setUpdateInfo] = useState(null)
         const [updateError, setUpdateError] = useState(null)
         const [updateNetwork, setUpdateNetwork] = useState(null)
@@ -8254,7 +8263,13 @@
           return pct > 0 && pct < 0.1 ? '<0.1' : String(Math.round(pct * 10) / 10)
         }
         const [usageRange, setUsageRange] = useState('7')
-        const [activeTab, setActiveTab] = useState('overview')
+        const [activeTab, setActiveTab] = useState(() => {
+          const requested = consumePendingServiceTab()
+          return requested || 'overview'
+        })
+        useEffect(() => subscribePendingServiceTab((tab) => {
+          if (tab) setActiveTab(tab)
+        }), [])
         // 共用浮层：三处图表提示共享定位/清理/触屏状态机；筛选、年份或页签变化即收起。
         const chartTip = useChartTooltip(`${activeTab}|${usageProject}|${heatScope}|${gitYear}|${gitSelectedRepo || ''}`)
         // 仓库日历横向滚动定位/渐隐。pending 仅在首次打开、切年或切回概览时置真，
@@ -8342,6 +8357,7 @@
             if (res && res.ok) {
               setVersion(res.value.current)
               setPluginVersion(res.value.pluginVersion || null)
+              if (res.value.compat && typeof res.value.compat === 'object') setVersionCompat(res.value.compat)
             }
           }).catch(() => { settled = true })
           return () => {
@@ -9170,9 +9186,9 @@
           if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
           void poll()
           try {
-            const res = await rpcCall('backup-create', {})
+            const res = await rpcCall('backup-create', backupStoragePayload())
             if (!res || res.ok === false) throw Object.assign(new Error('backup failed'), { code: res?.error })
-            setBackups({ items: res.value.items, totalBytes: res.value.totalBytes })
+            setBackups(prev => ({ ...(prev?.storageMeta ? { storageMeta: prev.storageMeta } : {}), items: res.value.items, totalBytes: res.value.totalBytes }))
           } catch (error) {
             setBackupError(mapBackupRestoreError(error?.code))
           } finally {
@@ -10458,11 +10474,45 @@
                 : null)
             : null
 
+          const compatInfo = diagnostics?.compat ?? versionCompat
+          const compatBlock = compatInfo
+            ? (() => {
+                const sv = compatInfo.storageVersions || {}
+                const storageParts = []
+                if (sv.workspace != null) storageParts.push(`workspace v${sv.workspace}`)
+                if (sv.schedule != null) storageParts.push(`schedule v${sv.schedule}`)
+                const storageText = storageParts.length > 0 ? storageParts.join(' · ') : translate('health.compat.storageNone')
+                const rows = [
+                  ['dshVersion', compatInfo.dshVersion || '—'],
+                  ['pluginVersion', compatInfo.pluginVersion || '—'],
+                  ['installSource', translate(`health.compat.installSource.${compatInfo.installSource || 'unknown'}`)],
+                  ['buildId', compatInfo.buildId || '—'],
+                  ['verifiedBaseline', compatInfo.verifiedBaseline || '—'],
+                  ['timerService', compatInfo.timerService || '—'],
+                  ['requestEventMode', compatInfo.requestEventMode || '—'],
+                  ['storageVersions', storageText],
+                  ['backupCoverage', translate(`health.compat.backupCoverage.${compatInfo.backupCoverage === 'partial' ? 'partial' : 'standard'}`)],
+                ]
+                return React.createElement('div', {
+                  'data-testid': 'compat-self-check-card',
+                  style: { ...displaySurface, marginTop: '14px', background: 'var(--dsh-svc-card-bg)', padding: '14px 16px', borderRadius: '12px' },
+                },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' } },
+                    React.createElement('strong', { style: { fontSize: '14px', color: 'var(--dsh-svc-text)' } }, translate('health.compat.title')),
+                    React.createElement('span', { style: svcBadgeStyle(compatInfo.status === 'warning' ? 'warning' : 'success') }, translate('health.overall.' + (compatInfo.status === 'warning' ? 'warning' : 'ok')))),
+                  React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,180px),1fr))', gap: '8px 14px' } },
+                    rows.map(([key, value]) => React.createElement('div', { key, 'data-testid': `compat-field-${key}`, style: { minWidth: 0, padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
+                      React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '2px' } }, translate(`health.compat.${key}`)),
+                      React.createElement('div', { style: { fontSize: '12.5px', fontWeight: 600, fontFamily: key === 'buildId' || key === 'timerService' || key === 'requestEventMode' ? 'var(--ds-font-family-code, monospace)' : undefined, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, String(value))))))
+              })()
+            : null
+
           const diagnosticsRecheckButton = React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))
           return React.createElement('div', { key: 'health-section', 'data-testid': 'health-card', style: card },
             // 区块标题与「重新诊断」同归健康诊断子页内，不再越级放到「维护」父页头。
             React.createElement(SvcSectionHeader, { title: translate('tabs.health'), action: diagnosticsRecheckButton }),
             healthSummaryBlock,
+            compatBlock,
             pluginIssueBlock,
             permissionBlock)
         }
@@ -10530,14 +10580,14 @@
           const backupKpiSub = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.45, fontVariantNumeric: 'tabular-nums' }
 
           const previewStyle = { ...hint, padding: '12px 14px', margin: '8px 0 10px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', overflowWrap: 'anywhere' }
-          const ESTIMATE_COLORS = { sessions: '#4f8cff', config: '#2fbf71', profiles: '#f3a83b', meta: '#9b7bff' }
+          const ESTIMATE_COLORS = { sessions: '#4f8cff', config: '#2fbf71', profiles: '#f3a83b', storages: '#14b8a6', meta: '#9b7bff' }
           const renderEstimate = () => {
             if (estimate === 'failed') return React.createElement('p', { role: 'status', style: hint }, translate('backup.estimate.failed'))
             if (!estimate?.sections) return null
             const { sections, temporary, checkedAt } = estimate
             const size = (bytes) => Number.isFinite(bytes) ? formatSize(bytes) : translate('backup.estimate.unknown')
             const partial = !estimate.complete || !estimate.available || !Number.isFinite(temporary.availableBytes)
-            const sectionEntries = ['sessions', 'config', 'profiles', 'meta']
+            const sectionEntries = ['sessions', 'config', 'profiles', 'storages', 'meta']
               .map((key) => ({ key, section: sections[key], bytes: Math.max(0, Number(sections[key]?.bytes) || 0), color: ESTIMATE_COLORS[key] }))
               .filter((entry) => Boolean(entry.section))
             const breakdownTotal = sectionEntries.reduce((sum, entry) => sum + entry.bytes, 0)
@@ -10594,7 +10644,7 @@
               kept: { color: '#2fbf71', tone: 'success' },
             }
             const totalByAction = { removed: 0, replaced: 0, added: 0, kept: 0 }
-            for (const key of ['sessions', 'config', 'profiles']) {
+            for (const key of ['sessions', 'config', 'profiles', 'storages']) {
               const counts = diff[key]?.counts
               if (!counts) continue
               for (const action of ['removed', 'replaced', 'added', 'kept']) {
@@ -10624,7 +10674,7 @@
                       }, translate('backup.diff.' + action, { count: totalByAction[action] })))))
                 : null,
               React.createElement('div', { 'data-testid': 'backup-diff-groups', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,245px),1fr))', gap: '12px', overflowWrap: 'anywhere' } },
-              ['sessions', 'config', 'profiles'].map((key) => {
+              ['sessions', 'config', 'profiles', 'storages'].map((key) => {
                 const group = diff[key]
                 const actions = ['removed', 'replaced', 'added', 'kept'].filter((action) => group?.counts?.[action] > 0)
                 if (!actions.length) return null
@@ -10694,6 +10744,53 @@
                   disabled: backupBusy || backupImportBusy || estimate === 'loading',
                   onClick: estimateBackup,
                 }, translate(estimate === 'loading' ? 'backup.estimate.loading' : estimate ? 'backup.estimate.refresh' : 'backup.estimate.action'))),
+              (() => {
+                const meta = backups?.storageMeta ?? estimate?.coverage?.storages ?? null
+                const ws = meta?.optional?.workspace
+                const sch = meta?.optional?.schedule
+                const hasOptional = Boolean(ws?.present || sch?.present)
+                if (!meta?.present && !hasOptional) return null
+                const toggleStorage = (key, checked) => setBackupStorageChoice((prev) => ({ ...prev, [key]: checked }))
+                return React.createElement('div', {
+                  'data-testid': 'backup-upgrade-safety',
+                  style: { margin: '8px 0 10px', padding: '10px 12px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', display: 'grid', gap: '6px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+                },
+                  React.createElement('div', { style: { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('backup.scope.title')),
+                  React.createElement('div', null, translate('backup.scope.included')),
+                  React.createElement('div', null, translate('backup.scope.excluded'),
+                    (meta?.excludedCount || 0) > 0 ? ' ' + translate('backup.scope.excludedCount', { count: meta.excludedCount }) : null),
+                  hasOptional
+                    ? React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', paddingTop: '4px' } },
+                        React.createElement('span', { style: { fontWeight: 550, color: 'var(--dsw-alias-label-primary)' } }, translate('backup.scope.optionalTitle')),
+                        ws?.present
+                          ? React.createElement('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: backupBusy ? 'default' : 'pointer', color: 'var(--dsw-alias-label-primary)' } },
+                              React.createElement('input', {
+                                type: 'checkbox',
+                                'data-testid': 'backup-include-workspace',
+                                checked: backupStorageChoice.workspace === true,
+                                disabled: backupBusy,
+                                onChange: (event) => toggleStorage('workspace', event.target.checked),
+                              }),
+                              translate('backup.scope.workspace'),
+                              ws.version != null ? React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('backup.scope.domainVersion', { version: ws.version })) : null,
+                              React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, formatSize(ws.bytes || 0)))
+                          : null,
+                        sch?.present
+                          ? React.createElement('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: backupBusy ? 'default' : 'pointer', color: 'var(--dsw-alias-label-primary)' } },
+                              React.createElement('input', {
+                                type: 'checkbox',
+                                'data-testid': 'backup-include-schedule',
+                                checked: backupStorageChoice.schedule === true,
+                                disabled: backupBusy,
+                                onChange: (event) => toggleStorage('schedule', event.target.checked),
+                              }),
+                              translate('backup.scope.schedule'),
+                              sch.version != null ? React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('backup.scope.domainVersion', { version: sch.version })) : null,
+                              React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontVariantNumeric: 'tabular-nums' } }, formatSize(sch.bytes || 0)))
+                          : null)
+                    : null,
+                  React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, translate('backup.scope.snapshotHint')))
+              })(),
               renderEstimate(),
               backupBusy && backupProgress?.active === true
                 ? React.createElement('div', { 'data-testid': 'backup-progress', role: 'status', style: { marginBottom: '12px', padding: '12px 14px', borderRadius: '8px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)', display: 'grid', gap: '8px' } },
@@ -10785,7 +10882,7 @@
                                   ? React.createElement('div', null,
                                       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                                         React.createElement('span', { style: svcBadgeStyle(backupRestoreReport.validForRestore ? 'success' : 'danger') }, translate(backupRestoreReport.validForRestore ? 'backup.integrity.ok' : 'backup.integrity.invalid')),
-                                        React.createElement('span', { 'data-testid': 'backup-archive-format', style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '12px' }) }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
+                                        React.createElement('span', { 'data-testid': 'backup-archive-format', style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '12px' }) }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v3' ? 'backup.format.v3' : backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
                                         (backupRestoreReport.dshVersion ?? backupRestorePlan?.reportSummary?.dshVersion)
                                           ? React.createElement('span', { 'data-testid': 'backup-source-version', style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '12px' }) }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
                                           : null),
@@ -10861,7 +10958,10 @@
                                   // 用户以为 patch 也被回滚了（实际是刻意保留）。
                                   React.createElement('li', { 'data-testid': 'backup-plan-profile-patches' }, (backupRestorePlan.targets?.profiles?.patches?.length || 0) > 0
                                     ? translate('backup.plan.profilePatches', { count: backupRestorePlan.targets.profiles.patches.length })
-                                    : translate('backup.plan.profilePatchesAbsent'))),
+                                    : translate('backup.plan.profilePatchesAbsent')),
+                                  (backupRestorePlan.targets?.storages?.replace?.length || 0) > 0
+                                    ? React.createElement('li', { 'data-testid': 'backup-plan-storages' }, translate('backup.plan.storages', { count: backupRestorePlan.targets.storages.replace.length, files: backupRestorePlan.targets.storages.replace.join(', ') }))
+                                    : null),
                                 backupBusy ? null : renderRestoreDiff(backupRestorePlan.diff),
                                 React.createElement('p', { style: Object.assign({}, hint, { margin: '0 0 8px' }) }, translate('backup.plan.expires', { time: new Date(backupRestorePlan.expiresAt).toLocaleTimeString() })),
                                 React.createElement('div', { style: { display: 'flex', gap: '8px' } },
@@ -11096,6 +11196,12 @@
               React.createElement('div', { 'data-testid': 'overview-env-bar', className: 'dshsvc-runtime-env' },
                 React.createElement('span', { 'data-testid': 'overview-env-platform' }, React.createElement('span', { className: 'dshsvc-runtime-sr' }, translate('health.platform')), platformLabel),
                 React.createElement('span', { 'data-testid': 'overview-env-node' }, translate('health.nodeVersion'), ' ', nodeLabel),
+                versionCompat
+                  ? React.createElement('span', { 'data-testid': 'overview-env-compat' },
+                      translate(`health.compat.installSource.${versionCompat.installSource || 'unknown'}`),
+                      versionCompat.buildId ? ` · ${versionCompat.buildId}` : '',
+                      versionCompat.timerService ? ` · ${versionCompat.timerService}` : '')
+                  : null,
                 React.createElement('time', { 'data-testid': 'overview-uptime-since', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined }, translate('overview.uptime.since', { time: startedText }))))
           }
 
@@ -13226,6 +13332,54 @@
           }
         }, 'dsh-service sidebar main panel')
       }
+      let pendingServiceTab = null
+      const pendingServiceTabListeners = new Set()
+      const consumePendingServiceTab = () => {
+        const next = pendingServiceTab
+        pendingServiceTab = null
+        return next
+      }
+      const subscribePendingServiceTab = (listener) => {
+        pendingServiceTabListeners.add(listener)
+        return () => pendingServiceTabListeners.delete(listener)
+      }
+      const navigateServiceSection = (targetTab) => {
+        pendingServiceTab = targetTab || 'overview'
+        for (const listener of pendingServiceTabListeners) {
+          try { listener(pendingServiceTab) } catch (_) {}
+        }
+        try {
+          if (typeof document !== 'undefined') {
+            const wantLabels = targetTab === 'quota'
+              ? [t('tabs.quota'), t('nav.label')]
+              : [t('nav.label')]
+            const navButtons = document.querySelectorAll('[role="dialog"] nav button, [role="dialog"] [role="tab"]')
+            for (const label of wantLabels) {
+              for (const btn of navButtons) {
+                if ((btn.textContent || '').trim() === label) {
+                  btn.click()
+                  return
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      const { mount: mountProviderCardQuota } = createProviderCardQuotaExtension({
+        ctx,
+        t,
+        useTranslation,
+        featureEnabled,
+        featureScope,
+        quotaStore,
+        quotaExtractBalance,
+        quotaWindowDisplayLabel,
+        quotaWindowValueText,
+        formatClockTime,
+        navigateServiceSection,
+      })
+      ctx.effect(() => mountProviderCardQuota() || (() => {}), 'dsh-service provider-card quota')
+
       ctx.slots.inject('settings.section', () => {
         const disposePanel = ctx.slots.register(
           { name: 'settings.section', id: 'dsh-service', order: 99, label: () => t('nav.label') },

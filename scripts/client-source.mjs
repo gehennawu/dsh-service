@@ -37,6 +37,8 @@ const CLIENT_SOURCE_FILES = [
   'src/client/model-config.js',
   // 侧栏主面板（P1）：同样必须在 apply.js 之前——apply 的同步函数体在声明处立即调用它。
   'src/client/main-panel.js',
+  // 官方模型设置页扩展（P2：供应商卡片额度摘要与底栏快捷入口）：在 apply.js 之前声明。
+  'src/client/provider-card-quota.js',
   // 空间清理页（维护子页）：词典常量与工厂都在 apply.js 之前声明；apply 在 SvcSectionHeader 定义后调用。
   'src/client/project-space.js',
   'src/client/space-cleanup.js',

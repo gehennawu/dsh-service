@@ -152,7 +152,8 @@ import { createSessionsRoutes, sessionOperationState } from './session-routes.js
 import { createQuotaRoutes } from './quota-routes.js'
 import { createSubagentRoutes } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
-import { listenRequestFailure } from './request-failure.js'
+import { listenRequestFailure, detectPreferredRequestEventMode } from './request-failure.js'
+import { collectCompatSelfCheck } from './compat-self-check.js'
 import { createBackupRoutes } from './backup-routes.js'
 import { createCleanupRoutes } from './cleanup-routes.js'
 import { createScanCoordinator } from './scan-coordinator.js'
@@ -319,6 +320,8 @@ const MAX_BACKUP_ESTIMATE_ENTRIES = 200000
 const BACKUP_ESTIMATE_TAR_ENTRY_OVERHEAD_BYTES = 2048
 const BACKUP_CONFIG_FILES = Object.freeze(['settings.yaml', 'cordis.patch.yml', 'AGENTS.md', 'dsh-service-config.json'])
 const BACKUP_PROFILE_FILES = Object.freeze(['package.json', 'cordis.patch.yml'])
+const BACKUP_STORAGE_FILES = Object.freeze(['workspace.json', 'schedule.json'])
+const MAX_STORAGE_META_READ_BYTES = 8 * 1024 * 1024
 const instanceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 const backupIdSecret = randomBytes(32)
 // 归档命名：`dsh-backup-<UTC 时间戳>[-dsh<备份时的 DSH 版本>].tar.gz`。版本段是可选的，
@@ -903,8 +906,8 @@ function backupNameVersionSuffix(version) {
 
 // 归档内元数据（`meta/backup.json`）：恢复预检据此显示「这份备份出在哪个 DSH 版本」，
 // 与文件名里的版本段互为印证。内容全部来自宿主常量与运行版本，浏览器不参与任何字段。
-function backupMetadataPayload(version, createdAt) {
-  return Buffer.from(`${JSON.stringify({
+function backupMetadataPayload(version, createdAt, extra = {}) {
+  const payload = {
     version: BACKUP_META_VERSION,
     dshVersion: typeof version === 'string' ? version : '',
     pluginVersion: typeof pluginVersion === 'string' ? pluginVersion : '',
@@ -913,7 +916,77 @@ function backupMetadataPayload(version, createdAt) {
     // 与其它字段一样全部来自宿主常量，浏览器不参与；旧版插件读新归档时忽略这两个键。
     platform: process.platform,
     arch: process.arch,
-  }, null, 2)}\n`, 'utf8')
+  }
+  if (extra?.storageVersions && Object.keys(extra.storageVersions).length > 0) {
+    payload.storageVersions = extra.storageVersions
+  }
+  if (Array.isArray(extra?.includedStorages) && extra.includedStorages.length > 0) {
+    payload.includedStorages = extra.includedStorages
+  }
+  return Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+}
+
+function normalizeBackupStorageSelection(raw) {
+  if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return []
+  const selected = []
+  if (raw.workspace === true) selected.push('workspace.json')
+  if (raw.schedule === true) selected.push('schedule.json')
+  return selected
+}
+
+async function readStorageDomainInfo(filePath) {
+  let info
+  try { info = await lstat(filePath) } catch (error) {
+    if (error?.code === 'ENOENT') return { present: false, bytes: 0, version: null }
+    return { present: false, bytes: 0, version: null, unreadable: true }
+  }
+  if (info.isSymbolicLink() || !info.isFile()) return { present: false, bytes: 0, version: null, unsafe: true }
+  let version = null
+  if (info.size > 0 && info.size <= MAX_STORAGE_META_READ_BYTES) {
+    try {
+      const parsed = JSON.parse(await readFile(filePath, 'utf8'))
+      if (Number.isInteger(parsed?.unit?.version)) version = parsed.unit.version
+    } catch (_) {}
+  }
+  return { present: true, bytes: info.size, version }
+}
+
+async function inspectStoragesMeta(dshHome) {
+  const root = join(dshHome, 'storages')
+  const empty = {
+    present: false,
+    optional: {
+      workspace: { present: false, bytes: 0, version: null },
+      schedule: { present: false, bytes: 0, version: null },
+    },
+    excludedCount: 0,
+    excludedNames: [],
+    storageVersions: {},
+  }
+  let rootInfo
+  try { rootInfo = await lstat(root) } catch (_) { return empty }
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return empty
+  const workspace = await readStorageDomainInfo(join(root, 'workspace.json'))
+  const schedule = await readStorageDomainInfo(join(root, 'schedule.json'))
+  const excludedNames = []
+  try {
+    const entries = await readdir(root, { withFileTypes: true })
+    for (const entry of entries) {
+      if (BACKUP_STORAGE_FILES.includes(entry.name)) continue
+      excludedNames.push(entry.name)
+    }
+    excludedNames.sort()
+  } catch (_) {}
+  const storageVersions = {}
+  if (workspace.version !== null) storageVersions.workspace = workspace.version
+  if (schedule.version !== null) storageVersions.schedule = schedule.version
+  return {
+    present: workspace.present || schedule.present || excludedNames.length > 0,
+    optional: { workspace, schedule },
+    excludedCount: excludedNames.length,
+    excludedNames: excludedNames.slice(0, 12),
+    storageVersions,
+  }
 }
 
 // 目标平台的事实来源：执行恢复的那台机器的进程平台。声明式覆盖只服务测试与验证
@@ -1605,7 +1678,43 @@ async function estimateBackupAvailableBytes(backupDir, issues) {
   return null
 }
 
-async function estimateBackup(ctx, dshHome, dshVersion) {
+async function estimateBackupStorages(dshHome, selectedFiles, issues) {
+  const result = { files: 0, bytes: 0, selected: [...selectedFiles], complete: true }
+  if (selectedFiles.length === 0) return result
+  const root = join(dshHome, 'storages')
+  let rootInfo
+  try { rootInfo = await lstat(root) } catch (error) {
+    if (error?.code === 'ENOENT') return result
+    issues.add(estimateFsFailureCode(error), 'storages')
+    result.complete = false
+    return result
+  }
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+    issues.add('backup-source-unsafe', 'storages')
+    result.complete = false
+    return result
+  }
+  for (const file of selectedFiles) {
+    if (!BACKUP_STORAGE_FILES.includes(file)) continue
+    let info
+    try { info = await lstat(join(root, file)) } catch (error) {
+      if (error?.code === 'ENOENT') continue
+      issues.add(estimateFsFailureCode(error), 'storages')
+      result.complete = false
+      continue
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+      issues.add('backup-source-unsafe', 'storages')
+      result.complete = false
+      continue
+    }
+    result.files += 1
+    result.bytes = safeEstimateSum(result.bytes, info.size)
+  }
+  return result
+}
+
+async function estimateBackup(ctx, dshHome, dshVersion, options = {}) {
   const issues = createBackupEstimateIssues()
   let available = true
   let homeReadable = true
@@ -1623,6 +1732,7 @@ async function estimateBackup(ctx, dshHome, dshVersion) {
       homeReadable = false
     }
   }
+  const selectedStorages = normalizeBackupStorageSelection(options?.includeStorages)
   const sessions = homeReadable
     ? await estimateBackupSessions(ctx, dshHome, issues)
     : { count: 0, files: 0, directories: 0, bytes: 0, complete: false, mode: 'filesystem' }
@@ -1632,18 +1742,28 @@ async function estimateBackup(ctx, dshHome, dshVersion) {
   const profiles = homeReadable
     ? await estimateBackupProfiles(dshHome, issues)
     : { profiles: 0, files: 0, bytes: 0, complete: false }
-  const metaBytes = backupMetadataPayload(dshVersion, new Date()).length
-  const totalBytes = safeEstimateSum(safeEstimateSum(safeEstimateSum(sessions.bytes, config.bytes), profiles.bytes), metaBytes)
+  const storages = homeReadable
+    ? await estimateBackupStorages(dshHome, selectedStorages, issues)
+    : { files: 0, bytes: 0, selected: selectedStorages, complete: false }
+  const storageMeta = homeReadable ? await inspectStoragesMeta(dshHome) : null
+  const metaBytes = backupMetadataPayload(dshVersion, new Date(), {
+    storageVersions: storageMeta?.storageVersions,
+    includedStorages: selectedStorages,
+  }).length
+  const totalBytes = safeEstimateSum(
+    safeEstimateSum(safeEstimateSum(safeEstimateSum(sessions.bytes, config.bytes), profiles.bytes), storages.bytes),
+    metaBytes,
+  )
   const availableBytes = await estimateBackupAvailableBytes(join(dshHome, 'backups'), issues)
   if (availableBytes === null) available = false
   const stagingBytes = totalBytes
-  const archiveFileCount = safeEstimateSum(sessions.files, safeEstimateSum(config.files, profiles.files)) + 1
+  const archiveFileCount = safeEstimateSum(sessions.files, safeEstimateSum(config.files, safeEstimateSum(profiles.files, storages.files))) + 1
   const archiveBytes = safeEstimateSum(
     totalBytes,
     safeEstimateSum(Math.max(64 * 1024, Math.ceil(totalBytes / 100)), archiveFileCount * BACKUP_ESTIMATE_TAR_ENTRY_OVERHEAD_BYTES),
   )
   const requiredBytes = safeEstimateSum(stagingBytes, archiveBytes)
-  const complete = available && sessions.complete && config.complete && profiles.complete
+  const complete = available && sessions.complete && config.complete && profiles.complete && storages.complete
   const sufficient = availableBytes === null
     ? null
     : availableBytes < requiredBytes
@@ -1660,8 +1780,16 @@ async function estimateBackup(ctx, dshHome, dshVersion) {
       sessions,
       config,
       profiles,
+      ...(selectedStorages.length > 0 ? { storages } : {}),
       meta: { bytes: metaBytes },
     },
+    ...(storageMeta !== null ? {
+      coverage: {
+        included: ['sessions', 'config', 'profiles', ...selectedStorages.map((name) => `storages/${name}`)],
+        excluded: ['attachments', 'credentials', 'node_modules', 'pnpm-store', 'storages-cache-and-third-party'],
+        storages: storageMeta,
+      },
+    } : {}),
     totalBytes,
     temporary: {
       stagingBytes,
@@ -1752,7 +1880,7 @@ function discardBackupTemporary(path) {
   return rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {})
 }
 
-async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive) {
+async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive, options = {}) {
   // 会话目录优先走持久化 seam（稳定读取，v0.45.1）；不可用（旧宿主/后端缺失/读取失败）时回退
   // fs.cp 整树复制 + stat 前后校验，第二次整次重试兜底，失败不发布不完整归档。
   const workspace = join(backupDir, `.staging-${randomUUID()}`)
@@ -1765,9 +1893,29 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
     // 每个 profile 的常驻常规文件：0.1.7-alpha.1 起 `cordis.patch.yml` 是 Profile 的用户配置层
     // （bundle 之上、settings 的真正落点），只带 package.json 会「备份成功但配置全丢」。
     const profileNames = BACKUP_PROFILE_FILES
+    const selectedStorages = normalizeBackupStorageSelection(options?.includeStorages)
+    const storageMeta = await inspectStoragesMeta(dshHome)
+    const storagesSource = join(dshHome, 'storages')
+    const actualStorages = []
+    let storagesBytes = 0
+    if (selectedStorages.length > 0 && await pathExists(storagesSource)) {
+      const rootInfo = await lstat(storagesSource)
+      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw Object.assign(new Error('backup-source-unsafe'), { code: 'backup-source-unsafe' })
+      for (const file of selectedStorages) {
+        const srcPath = join(storagesSource, file)
+        if (!(await pathExists(srcPath))) continue
+        const info = await lstat(srcPath)
+        if (!info.isFile() || info.isSymbolicLink()) throw Object.assign(new Error('backup-source-unsafe'), { code: 'backup-source-unsafe' })
+        actualStorages.push(file)
+        storagesBytes += info.size
+      }
+    }
     // 备份时版本信息（归档 `meta/backup.json`）先落定载荷：它要计入总量口径，
     // 才不至于让复制阶段出现「已复制 > 总量」的假象。
-    const metaPayload = backupMetadataPayload(dshVersion, backupCreatedAtFromName(name))
+    const metaPayload = backupMetadataPayload(dshVersion, backupCreatedAtFromName(name), {
+      storageVersions: storageMeta?.storageVersions,
+      includedStorages: actualStorages,
+    })
     const metaBytes = metaPayload.length
     let configBytes = 0
     for (const file of configNames) configBytes += await sumBackupTree(join(dshHome, file))
@@ -1799,7 +1947,7 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
         try { const info = await lstat(entry.path); if (info.isFile()) sessionsBytes += info.size } catch (_) {}
       }
     } else if (await pathExists(sessionsSource)) sessionsBytes = await sumBackupTree(sessionsSource)
-    const totalBytes = sessionsBytes + configBytes + profilesBytes + metaBytes
+    const totalBytes = sessionsBytes + configBytes + profilesBytes + storagesBytes + metaBytes
     let copiedBytes = 0
     // 快照形状恒定：任何阶段都带全部字段，客户端轮询无需按阶段判形。
     const report = (phase, archiveBytes) => onProgress({ phase, copiedBytes, totalBytes, archiveBytes })
@@ -1857,6 +2005,14 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
       }
     }
 
+    if (actualStorages.length > 0) {
+      const storagesTarget = join(workspace, 'storages')
+      await mkdir(storagesTarget, { recursive: true, mode: 0o700 })
+      for (const file of actualStorages) {
+        await copyStableFile(join(storagesSource, file), join(storagesTarget, file), onCopied)
+      }
+    }
+
     await assertSafeBackupTree(workspace)
     // 备份时版本信息：写进归档 `meta/backup.json`，与文件名里的版本段互为印证。
     // 放在暂存树与打包之间——先写后打，tar 的条目集合天然包含它；字节计入复制阶段
@@ -1881,7 +2037,8 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
           } catch (_) {}
         }
       })()
-      const volatileSource = await runTar(ctx, workspace, ['-czf', temporary, 'sessions', 'config', 'profiles', 'meta'])
+      const tarRoots = ['sessions', 'config', 'profiles', 'meta', ...(actualStorages.length > 0 ? ['storages'] : [])]
+      const volatileSource = await runTar(ctx, workspace, ['-czf', temporary, ...tarRoots])
       // 退出码 1 只说明 tar 认为某个文件在读取期间变化过，不能据此判定归档好坏：
       // 拿归档回头核对暂存树，逐条目全等才继续，任何差异都判为不完整并拒绝发布。
       if (volatileSource) {
@@ -1915,13 +2072,13 @@ async function createBackupAttempt(ctx, dshHome, backupDir, name, validateArchiv
   }
 }
 
-async function createBackup(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive) {
+async function createBackup(ctx, dshHome, backupDir, name, validateArchive, onProgress = () => {}, verifyArchive, options = {}) {
   const snapshot = await listBackups(dshHome)
   if (snapshot.items.some((item) => item.name === name)) throw new Error('backup-name-collision')
   let lastError
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      await createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress, verifyArchive)
+      await createBackupAttempt(ctx, dshHome, backupDir, name, validateArchive, onProgress, verifyArchive, options)
       const result = await listBackups(dshHome)
       return { item: result.items.find((item) => item.name === name), ...result }
     } catch (error) {
@@ -4293,10 +4450,21 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
   // advisory 警告（手动启动环境的黄色提示）只做行内呈现：不把 overall 拉成 warning。
   if (checks.some((check) => check.status === 'error')) status = 'error'
   else if (checks.some((check) => check.status === 'warning' && check.advisory !== true)) status = 'warning'
+  const storageMeta = await inspectStoragesMeta(dshHome).catch(() => null)
+  const compat = collectCompatSelfCheck({
+    ctx,
+    dshHome,
+    dshVersion: options.dshVersion ?? dshVersion,
+    pluginVersion,
+    pluginRoot: options.pluginRoot ?? loadedPluginDir,
+    requestEventMode: options.requestEventMode ?? detectPreferredRequestEventMode({ dshVersion: options.dshVersion ?? dshVersion, ctx }),
+    storageMeta,
+  })
   return {
     status,
     checkedAt: Date.now(),
     checks,
+    compat,
     ...(pluginReport?.available ? { pluginIssues: pluginReport.issues } : {}),
   }
 }
@@ -6589,6 +6757,8 @@ function apply(ctx, featureConfig) {
     platform: readBackupPlatform(),
     // 工厂只要名字清单（映射校验用）；端点另取带 hasManifest/hasPatch 的完整形态。
     listProfiles: async () => (await listLocalProfiles(dshHome)).map((profile) => profile.name),
+    dshVersion,
+    inspectStorages: () => inspectStoragesMeta(dshHome),
   })
   // 空间清理：只读扫描 → 两段式计划/提交；pnpm store prune 经 runCommandResult 白名单通道。
   // 目标全部由宿主按固定规则重新解析，浏览器只回传条目 id（规格：docs/planning/space-cleanup.md）。
@@ -7471,7 +7641,17 @@ function apply(ctx, featureConfig) {
       // 客户端对缺字段的老宿主静默降级。
       // installedVersion = 磁盘上已安装的版本（升级后立刻变新）：与 pluginVersion（运行中进程
       // 的版本）不一致即「已装好、待重启生效」，供客户端收起升级按钮并改示重启指引。
-      return { ok: true, value: { current: dshVersion, pluginVersion, installedVersion: await installedPluginVersionOrNull(dshHome), instanceId, runtimeEnv } }
+      const storageMeta = await inspectStoragesMeta(dshHome).catch(() => null)
+      const compat = collectCompatSelfCheck({
+        ctx,
+        dshHome,
+        dshVersion,
+        pluginVersion,
+        pluginRoot: loadedPluginDir,
+        requestEventMode: detectPreferredRequestEventMode({ dshVersion, ctx }),
+        storageMeta,
+      })
+      return { ok: true, value: { current: dshVersion, pluginVersion, installedVersion: await installedPluginVersionOrNull(dshHome), instanceId, runtimeEnv, compat } }
 
     } },
     'check-update': { handle: async (payload, rpcEndpoint) => {
@@ -7645,7 +7825,16 @@ function apply(ctx, featureConfig) {
     'diagnostics': { feature: 'healthDiagnostics', handle: async (payload, rpcEndpoint) => {
       // usageIndex 按需启动并复用同一个 promise（不在检查里重读磁盘 JSON——索引可达数百 KB）；
       // modelUsage 关闭时整个 usage-index 检查项缺席，避免用陈旧索引报假故障。
-      return { ok: true, value: await collectDiagnostics(ctx, dshHome, runtimeEnv, { usageEnabled: featureEnabled('modelUsage'), usageIndex: featureEnabled('modelUsage') ? getUsageIndex() : undefined }) }
+      return {
+        ok: true,
+        value: await collectDiagnostics(ctx, dshHome, runtimeEnv, {
+          usageEnabled: featureEnabled('modelUsage'),
+          usageIndex: featureEnabled('modelUsage') ? getUsageIndex() : undefined,
+          dshVersion,
+          pluginRoot: loadedPluginDir,
+          requestEventMode: detectPreferredRequestEventMode({ dshVersion, ctx }),
+        }),
+      }
 
     } },
     'plugin-restart': { feature: 'healthDiagnostics', audit: true, handle: async (payload, rpcEndpoint) => {
@@ -7854,7 +8043,7 @@ function apply(ctx, featureConfig) {
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
-    createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, listBackups, listLocalProfiles, name, rpcFailure }),
+    createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, inspectStoragesMeta, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
     createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
       coordinator: scanCoordinator, hostBusy: () => backupQueueSize > 0 || collectActiveWork(ctx).hasActive,

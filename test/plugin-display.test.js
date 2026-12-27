@@ -14,9 +14,10 @@ test('plugin display resources are exported and included in the package', () => 
 })
 
 test('plugin metadata provides meaningful Chinese and English display text', () => {
-  for (const [language, title] of [['zh', 'DSH 运维面板'], ['en', 'DSH Operations Panel']]) {
+  for (const language of ['zh', 'en']) {
     const { meta } = JSON.parse(read(`locale/${language}.json`))
-    assert.equal(meta.title, title)
+    assert.equal(meta.title, 'DSH Service')
+    if (language === 'zh') assert.equal(meta.description, manifest.description)
     assert.ok(meta.description.length > 20)
   }
 })

@@ -59,9 +59,9 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs > .dshsvc-tab{flex:none;white-space:nowrap;min-height:44px}',
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs > .dshsvc-tab:focus-visible{outline:2px solid var(--dsh-svc-brand,currentColor);outline-offset:-2px}',
     '}',
-    // 与旧版悬浮侧栏按钮的启用范围一致；宿主已经留位时扣掉对应高度。
+    // 与旧版悬浮侧栏按钮的启用范围一致；改用 html 状态属性，避免全局祖先伪类重排。
     '@media (max-width:1023px){',
-    'html[data-dshsvc-mobile] body:has([data-dshsvc-fab]):not(:has([data-sidebar-opener])) ' + MAIN_PANEL_SELECTOR + '{--dshsvc-panel-top-gap:max(12px,calc(max(56px + env(safe-area-inset-top,0px),var(--dsh-frame-top-clearance,0px)) - var(--dshsvc-panel-drawer-offset,0px)));flex:1 1 0%;height:auto;margin-block-start:var(--dshsvc-panel-top-gap);padding:0}',
+    'html[data-dshsvc-mobile][data-dshsvc-has-fab]:not([data-dshsvc-native-opener]) ' + MAIN_PANEL_SELECTOR + '{--dshsvc-panel-top-gap:max(12px,calc(max(56px + env(safe-area-inset-top,0px),var(--dsh-frame-top-clearance,0px)) - var(--dshsvc-panel-drawer-offset,0px)));flex:1 1 0%;height:auto;margin-block-start:var(--dshsvc-panel-top-gap);padding:0}',
     '}',
   ].join('')
 

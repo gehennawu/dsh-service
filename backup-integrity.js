@@ -10,6 +10,8 @@ const CONFIG_FILES = Object.freeze(['settings.yaml', 'cordis.patch.yml', 'AGENTS
 // `cordis.patch.yml` 是 0.1.7-alpha.1 起的 Profile 用户配置层：漏掉它会出现「备份成功、
 // 恢复后个性化配置全丢」。package.json 承载 bundle 启停清单，两者必须成对。
 const PROFILE_FILES = Object.freeze(['package.json', 'cordis.patch.yml'])
+// storages/ 可选白名单常规文件（工作区与计划任务配置）：不包含缓存、凭据或第三方插件存储。
+const STORAGE_FILES = Object.freeze(['workspace.json', 'schedule.json'])
 // 归档内元数据（备份时的 DSH/插件版本）：唯一一个「读后即丢弃、绝不落盘覆盖」的分区。
 // 它必须出现在白名单里，否则 0.1.7 起新插件所出的归档会被判 `backup-entry-unexpected`
 // 而全部不可恢复——这是最容易踩的反向兼容坑。
@@ -122,6 +124,7 @@ function emptySections() {
     sessions: { files: 0, dirs: 0, bytes: 0 },
     config: { files: [], missing: [...CONFIG_FILES], bytes: 0 },
     profiles: { items: [], count: 0, bytes: 0, patchFiles: [] },
+    storages: { files: [], bytes: 0 },
   }
 }
 
@@ -137,7 +140,110 @@ function parseBackupMetadata(data) {
   // 来源平台/架构（本版新增字段）：缺失或非法一律 null，界面对「早于本版的归档」不显示来源。
   const platform = typeof parsed.platform === 'string' && META_PLATFORM_RE.test(parsed.platform) ? parsed.platform : null
   const arch = typeof parsed.arch === 'string' && META_PLATFORM_RE.test(parsed.arch) ? parsed.arch : null
-  return { dshVersion: version, createdAt, platform, arch }
+  let storageVersions = null
+  if (parsed.storageVersions !== null && typeof parsed.storageVersions === 'object' && !Array.isArray(parsed.storageVersions)) {
+    const clean = {}
+    for (const key of ['workspace', 'schedule']) {
+      const val = parsed.storageVersions[key]
+      if (Number.isInteger(val) && val >= 0 && val <= 999) clean[key] = val
+    }
+    if (Object.keys(clean).length > 0) storageVersions = clean
+  }
+  const includedStorages = Array.isArray(parsed.includedStorages)
+    ? parsed.includedStorages.filter((name) => typeof name === 'string' && STORAGE_FILES.includes(name))
+    : null
+  return {
+    dshVersion: version,
+    createdAt,
+    platform,
+    arch,
+    ...(storageVersions !== null ? { storageVersions } : {}),
+    ...(includedStorages !== null ? { includedStorages } : {}),
+  }
+}
+
+function parseSimpleSemver(value) {
+  if (typeof value !== 'string') return null
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value.trim())
+  if (m === null) return null
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    pre: m[4] ? m[4].split('.') : [],
+  }
+}
+
+function compareSimpleSemver(left, right) {
+  const a = parseSimpleSemver(left)
+  const b = parseSimpleSemver(right)
+  if (a === null || b === null) return null
+  for (const field of ['major', 'minor', 'patch']) {
+    if (a[field] !== b[field]) return a[field] < b[field] ? -1 : 1
+  }
+  if (a.pre.length === 0 && b.pre.length === 0) return 0
+  if (a.pre.length === 0) return 1
+  if (b.pre.length === 0) return -1
+  const len = Math.max(a.pre.length, b.pre.length)
+  for (let i = 0; i < len; i += 1) {
+    if (i >= a.pre.length) return -1
+    if (i >= b.pre.length) return 1
+    const pa = a.pre[i]
+    const pb = b.pre[i]
+    if (pa === pb) continue
+    const na = /^\d+$/.test(pa)
+    const nb = /^\d+$/.test(pb)
+    if (na && nb) return Number(pa) < Number(pb) ? -1 : 1
+    if (na !== nb) return na ? -1 : 1
+    return pa < pb ? -1 : 1
+  }
+  return 0
+}
+
+function collectUpgradeSafetyNotices({ dshVersion, sourceVersion, archiveStorages, metadataStorageVersions, currentStorages }) {
+  const notices = []
+  const archivedNames = new Set(Array.isArray(archiveStorages) ? archiveStorages : [])
+  const currentOptional = currentStorages?.optional ?? null
+  const presentCurrent = []
+  if (currentOptional?.workspace?.present) {
+    presentCurrent.push(currentOptional.workspace.version != null ? `workspace v${currentOptional.workspace.version}` : 'workspace')
+  }
+  if (currentOptional?.schedule?.present) {
+    presentCurrent.push(currentOptional.schedule.version != null ? `schedule v${currentOptional.schedule.version}` : 'schedule')
+  }
+  const hasUncoveredStorages = (currentStorages?.excludedCount ?? 0) > 0
+    || (currentOptional?.workspace?.present && !archivedNames.has('workspace.json'))
+    || (currentOptional?.schedule?.present && !archivedNames.has('schedule.json'))
+  if (hasUncoveredStorages && (presentCurrent.length > 0 || (currentStorages?.excludedCount ?? 0) > 0)) {
+    const detail = presentCurrent.length > 0 ? presentCurrent.join(', ') : 'storages/'
+    notices.push({ code: 'storage-not-included', detail })
+  }
+  const versionOrder = compareSimpleSemver(sourceVersion, dshVersion)
+  if (versionOrder !== null && versionOrder > 0) {
+    notices.push({ code: 'version-downgrade-risk', detail: `${sourceVersion} → ${dshVersion}` })
+  }
+  const mismatches = []
+  if (metadataStorageVersions && currentOptional) {
+    for (const [domain, file] of [['workspace', 'workspace.json'], ['schedule', 'schedule.json']]) {
+      const fromVer = metadataStorageVersions[domain]
+      const curVer = currentOptional[domain]?.version
+      if (Number.isInteger(fromVer) && Number.isInteger(curVer) && fromVer !== curVer) {
+        mismatches.push(`${domain} v${fromVer}→v${curVer}`)
+      } else if (Number.isInteger(curVer) && !archivedNames.has(file) && versionOrder !== null && versionOrder !== 0) {
+        // 版本跨越且归档未覆盖该存储域时另走下面的跨主次版本提示
+      }
+    }
+  }
+  if (mismatches.length > 0) {
+    notices.push({ code: 'storage-version-mismatch', detail: mismatches.join(', ') })
+  } else if (versionOrder !== null && versionOrder < 0 && presentCurrent.length > 0) {
+    const a = parseSimpleSemver(sourceVersion)
+    const b = parseSimpleSemver(dshVersion)
+    if (a && b && (a.major !== b.major || a.minor !== b.minor)) {
+      notices.push({ code: 'storage-version-mismatch', detail: `${sourceVersion} → ${dshVersion} (${presentCurrent.join(', ')})` })
+    }
+  }
+  return notices
 }
 
 // 只提示疑似旧配置，不解释 YAML 标签、别名或表达式，也不把配置值带回浏览器。
@@ -272,13 +378,26 @@ function validateEntry(path, type, data, state) {
   const sections = state.sections
   const parts = path.split('/')
   const root = parts[0]
-  if (!['sessions', 'config', 'profiles', 'meta'].includes(root)) throw domainError('backup-entry-unexpected')
+  if (!['sessions', 'config', 'profiles', 'meta', 'storages'].includes(root)) throw domainError('backup-entry-unexpected')
   if (parts.length === 1 && type !== 'directory') throw domainError('backup-entry-type')
 
   if (root === 'sessions') {
     state.present.add('sessions')
     if (type === 'file') { sections.sessions.files += 1; sections.sessions.bytes += data.length }
     else sections.sessions.dirs += 1
+    return
+  }
+
+  // 可选存储域白名单分区：只允许 workspace.json 与 schedule.json 两个合法 JSON 对象文件。
+  if (root === 'storages') {
+    if (parts.length === 1) return
+    if (parts.length !== 2 || type !== 'file' || !STORAGE_FILES.includes(parts[1])) throw domainError('backup-entry-unexpected')
+    let parsed
+    try { parsed = JSON.parse(data.toString('utf8')) } catch (_) { throw domainError('backup-storage-invalid') }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw domainError('backup-storage-invalid')
+    const version = Number.isInteger(parsed?.unit?.version) ? parsed.unit.version : null
+    sections.storages.files.push({ name: parts[1], sizeBytes: data.length, ...(version === null ? {} : { version }) })
+    sections.storages.bytes += data.length
     return
   }
 
@@ -409,9 +528,14 @@ function parseTar(expanded, options = {}) {
   state.sections.profiles.items.sort((a, b) => a.name.localeCompare(b.name))
   state.sections.profiles.patchFiles.sort((a, b) => a.name.localeCompare(b.name))
   state.sections.profiles.count = state.sections.profiles.items.length
-  // 归档格式标签：v1 = 不含 Profile 补丁（0.1.7-alpha.1 之前的插件所出）；v2 = 含补丁层。
+  state.sections.storages.files.sort((a, b) => a.name.localeCompare(b.name))
+  // 归档格式标签：v1 = 不含 Profile 补丁；v2 = 含补丁层；v3 = 含可选 storages 配置白名单。
   // 恢复旧归档时据此给出「未包含项」提示而不判损坏。
-  const archiveFormat = state.sections.profiles.patchFiles.length > 0 ? 'v2' : 'v1'
+  const archiveFormat = state.sections.storages.files.length > 0
+    ? 'v3'
+    : state.sections.profiles.patchFiles.length > 0
+      ? 'v2'
+      : 'v1'
   // 备份时版本信息：`metadata` 为 null 表示该归档未记录（旧插件所出，或元数据非法）。
   // 文件名里的版本段由调用方（index.js 的 backupVersionFromName）解析后随 source 带入，
   // 两层信息在报告里并列，客户端优先信元数据。
@@ -684,16 +808,16 @@ async function fingerprintNode(path, logical, hash, summary, visit) {
   hash.update(`F\0${logical}\0${info.size}\0${await hashFile(path)}\0`)
 }
 
-async function fingerprintTargets(dshHome, profileNames, platform, visit) {
+async function fingerprintTargets(dshHome, profileNames, platform, visit, storageNames = []) {
   try {
-    return await readTargetFingerprint(dshHome, profileNames, visit)
+    return await readTargetFingerprint(dshHome, profileNames, visit, storageNames)
   } catch (error) {
     if (restoreFailureCode(error, platform) === 'restore-files-locked') throw domainError('restore-files-locked')
     throw error
   }
 }
 
-async function readTargetFingerprint(dshHome, profileNames, visit) {
+async function readTargetFingerprint(dshHome, profileNames, visit, storageNames = []) {
   const hash = createHash('sha256')
   const summary = { bytes: 0 }
   await fingerprintNode(join(dshHome, 'sessions'), 'sessions', hash, summary, visit)
@@ -706,6 +830,14 @@ async function readTargetFingerprint(dshHome, profileNames, visit) {
     // 目标指纹覆盖白名单里的每个文件：漏掉补丁会让「恢复期间用户改了配置」检测不到
     // （指纹相同 → 覆盖写，用户的新改动被旧快照悄悄顶掉）。
     for (const file of PROFILE_FILES) await fingerprintNode(join(profileRoot, file), `profiles/${name}/${file}`, hash, summary, visit)
+  }
+  if (Array.isArray(storageNames) && storageNames.length > 0) {
+    const storagesRoot = join(dshHome, 'storages')
+    await assertDirectoryOrMissing(storagesRoot)
+    for (const name of storageNames) {
+      if (!STORAGE_FILES.includes(name)) continue
+      await fingerprintNode(join(storagesRoot, name), `storages/${name}`, hash, summary, visit)
+    }
   }
   return { fingerprint: hash.digest('hex'), bytes: summary.bytes }
 }
@@ -839,12 +971,13 @@ function finishDiffGroup(group) {
 // 覆盖按「实际写入目标」计，即使新旧字节相同也仍是覆盖；关掉 manifest 写入或缺补丁层时，
 // 本机已有文件归为保留，不能误报成移除。
 function buildRestoreDiff(archiveEntries, target, mapping, localProfiles) {
-  const archived = { sessions: new Set(), config: new Set(), profiles: new Set() }
+  const archived = { sessions: new Set(), config: new Set(), profiles: new Set(), storages: new Set() }
   for (const entry of archiveEntries) {
     const parts = entry.path.split('/')
     if (parts[0] === 'sessions' && parts.length >= 2) archived.sessions.add(parts[1])
     if (parts[0] === 'config' && parts.length === 2) archived.config.add(parts[1])
     if (parts[0] === 'profiles' && parts.length === 3 && entry.type === 'file') archived.profiles.add(`${parts[1]}/${parts[2]}`)
+    if (parts[0] === 'storages' && parts.length === 2 && entry.type === 'file') archived.storages.add(parts[1])
   }
   const diff = { version: 1, limit: MAX_DIFF_ITEMS }
   for (const category of ['sessions', 'config']) {
@@ -856,6 +989,14 @@ function buildRestoreDiff(archiveEntries, target, mapping, localProfiles) {
       addDiffItem(group, before && after ? 'replaced' : after ? 'added' : 'removed', name)
     }
     diff[category] = finishDiffGroup(group)
+  }
+  if (archived.storages.size > 0) {
+    const storagesGroup = emptyDiffGroup()
+    for (const name of [...archived.storages].sort()) {
+      const before = target.storages?.has(name) === true
+      addDiffItem(storagesGroup, before ? 'replaced' : 'added', name)
+    }
+    diff.storages = finishDiffGroup(storagesGroup)
   }
   const profiles = emptyDiffGroup()
   for (const entry of mapping) {
@@ -917,6 +1058,8 @@ export function createBackupIntegrity(options) {
     // 目标机可选的 profile 名清单（宿主侧 readdir 结果）；映射的目标必须落在其中
     // 或与源同名（同名新建是既有语义）。
     listProfiles = async () => [],
+    dshVersion = null,
+    inspectStorages = async () => null,
   } = options
   const plans = new Map()
   let recoveryError
@@ -965,7 +1108,24 @@ export function createBackupIntegrity(options) {
     await prunePlans()
     const source = await resolveSource(id)
     if (source === undefined) return undefined
-    return (await inspectArchive(source, { platform, dshHome })).report
+    const report = (await inspectArchive(source, { platform, dshHome })).report
+    if (report.validForRestore) {
+      const currentStorages = await inspectStorages().catch(() => null)
+      const safetyNotices = collectUpgradeSafetyNotices({
+        dshVersion,
+        sourceVersion: report.dshVersion ?? null,
+        archiveStorages: (report.sections?.storages?.files ?? []).map((f) => f.name),
+        metadataStorageVersions: report.metadata?.storageVersions ?? null,
+        currentStorages,
+      })
+      if (safetyNotices.length > 0) {
+        return {
+          ...report,
+          notices: [...(report.notices ?? []), ...safetyNotices].slice(0, MAX_NOTICES),
+        }
+      }
+    }
+    return report
   }
 
   // tar 报「读取期间有变化」时的完整性兜底：解析归档并把它逐条目核对回暂存树。
@@ -1021,17 +1181,19 @@ export function createBackupIntegrity(options) {
         await rm(existing.staging, { recursive: true, force: true })
       }
     }
-    const targetView = { sessions: new Set(), config: new Set(), profiles: new Set() }
+    const targetView = { sessions: new Set(), config: new Set(), profiles: new Set(), storages: new Set() }
+    const storageTargets = (inspected.report.sections?.storages?.files ?? []).map((file) => file.name).filter((name) => STORAGE_FILES.includes(name))
     const targetState = await fingerprintTargets(dshHome, targetProfiles, platform, (logical) => {
       const parts = logical.split('/')
       if (parts[0] === 'sessions' && parts.length >= 2) targetView.sessions.add(parts[1])
       if (parts[0] === 'config' && parts.length === 2) targetView.config.add(parts[1])
       if (parts[0] === 'profiles' && parts.length === 3) targetView.profiles.add(`${parts[1]}/${parts[2]}`)
-    })
+      if (parts[0] === 'storages' && parts.length === 2) targetView.storages.add(parts[1])
+    }, storageTargets)
     const planId = randomUUID()
     const staging = join(dshHome, 'backups', `.restore-plan-${planId}`)
     await materialize(inspected.parsed, staging)
-    // 跨平台提示按**映射后**的目标路径重算，再补一条会话目录可写探测（占用/权限）。
+    // 跨平台提示按**映射后**的目标路径重算，再补一条会话目录可写探测（占用/权限）与升级/降级安全提示。
     const notices = collectPlatformNotices(inspected.parsed.entries.map((entry) => remapProfilePath(entry.path, remap)), {
       platform,
       dshHome,
@@ -1040,6 +1202,14 @@ export function createBackupIntegrity(options) {
     const probeDetail = await probeSessionsWritable(dshHome)
     if (probeDetail !== null) notices.push({ code: 'target-sessions-unwritable', detail: probeDetail })
     notices.push(...restoreMigrationNotices(inspected.parsed.entries, mapping))
+    const currentStorages = await inspectStorages().catch(() => null)
+    notices.push(...collectUpgradeSafetyNotices({
+      dshVersion,
+      sourceVersion: inspected.report.dshVersion ?? null,
+      archiveStorages: storageTargets,
+      metadataStorageVersions: inspected.report.metadata?.storageVersions ?? null,
+      currentStorages,
+    }))
     const preparedAt = now()
     const configPresent = new Set(inspected.report.sections.config.files.map((item) => item.name))
     const configRemove = []
@@ -1060,6 +1230,7 @@ export function createBackupIntegrity(options) {
       targetFingerprint: targetState.fingerprint,
       mapping,
       targetProfiles,
+      storageTargets,
       notices: notices.slice(0, MAX_NOTICES),
       reportSummary: {
         entryCount: inspected.report.archive.entryCount,
@@ -1068,6 +1239,7 @@ export function createBackupIntegrity(options) {
         configFiles: inspected.report.sections.config.files.length,
         profiles: archivedNames.length,
         profilePatches: patchSources.size,
+        storages: storageTargets.length,
         archiveFormat: inspected.report.archiveFormat,
         // 备份时的 DSH 版本随计划下发：恢复是不可逆动作，确认前必须让用户看清
         // 「这份快照来自哪个版本」——降级恢复读不动新格式会话，写清楚才不至于误点。
@@ -1080,6 +1252,7 @@ export function createBackupIntegrity(options) {
         config: { replace: inspected.report.sections.config.files.map((item) => item.name), remove: configRemove, newBytes: inspected.report.sections.config.bytes },
         // mapping 是恢复行为的唯一事实源；upsert/patches 是它的两个投影，供既有界面直接计数。
         profiles: { mapping, upsert: manifestsReplaced, patches: patchesReplaced, untouched: true, newBytes: inspected.report.sections.profiles.bytes },
+        ...(storageTargets.length > 0 ? { storages: { replace: storageTargets, newBytes: inspected.report.sections.storages.bytes } } : {}),
       },
       diff: buildRestoreDiff(inspected.parsed.entries, targetView, mapping, Array.isArray(listedProfiles) ? listedProfiles : null),
       // 旧归档（v1，不含补丁层）恢复时显式告知「哪些文件没带」，不判损坏、不阻断。
@@ -1090,6 +1263,7 @@ export function createBackupIntegrity(options) {
         ...(crossName.length > 0 ? ['profile-mapped'] : []),
         ...(manifestSkipped.length > 0 ? ['profile-manifest-skipped'] : []),
         ...(patchesReplaced.length > 0 ? ['profile-patches-replaced'] : ['profile-patches-absent']),
+        ...(storageTargets.length > 0 ? ['storages-replaced'] : []),
         'service-restart-required',
       ],
       previousInstanceId,
@@ -1124,7 +1298,7 @@ export function createBackupIntegrity(options) {
       await rm(plan.staging, { recursive: true, force: true })
       throw domainError('restore-source-changed')
     }
-    const targetState = await fingerprintTargets(dshHome, plan.targetProfiles, platform).catch(async (error) => {
+    const targetState = await fingerprintTargets(dshHome, plan.targetProfiles, platform, undefined, plan.storageTargets ?? []).catch(async (error) => {
       await rm(plan.staging, { recursive: true, force: true }).catch(() => {})
       throw error
     })
@@ -1153,6 +1327,10 @@ export function createBackupIntegrity(options) {
       if (entry.patch === true) {
         await addOperation(join(dshHome, 'profiles', entry.target, 'cordis.patch.yml'), join(plan.staging, 'profiles', entry.source, 'cordis.patch.yml'), `profiles/${entry.target}/cordis.patch.yml`)
       }
+    }
+    for (const file of plan.storageTargets ?? []) {
+      if (!STORAGE_FILES.includes(file)) continue
+      await addOperation(join(dshHome, 'storages', file), join(plan.staging, 'storages', file), `storages/${file}`)
     }
     const journalPath = join(dshHome, JOURNAL_FILE)
     try {
@@ -1211,4 +1389,4 @@ export function createBackupIntegrity(options) {
   return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, activeStagingDirs, dispose }
 }
 
-export { COMMITTED_RESTORE_PREFIX, CONFIG_FILES, PLAN_TTL_MS, RESTORE_PLAN_ID_RE, collectPlatformNotices, normalizeProfileMapping, restoreFailureCode }
+export { COMMITTED_RESTORE_PREFIX, CONFIG_FILES, PLAN_TTL_MS, RESTORE_PLAN_ID_RE, STORAGE_FILES, collectPlatformNotices, collectUpgradeSafetyNotices, normalizeProfileMapping, restoreFailureCode }

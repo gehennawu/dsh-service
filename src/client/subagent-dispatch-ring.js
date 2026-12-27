@@ -309,6 +309,18 @@ function createSubagentDispatchRing({ serviceTimer, ctx, rpcCall, useTranslation
           }
         }, [props.sessionId, open])
         useEffect(() => { setExpanded(null); setFailedChild(null) }, [props.sessionId])
+        // 挂输入卡下方 dock 行（conversation.composer.dock 槽位）：给父 dock 幂等打标
+        // data-dshsvc-subagent-dock，替代 CSS :has() 选择器降低流式输出样式重算开销。
+        // 必须位于条件 return null 之前，严格遵守 React Hooks 调用顺序不变量。
+        useEffect(() => {
+          if (!entries.length) return undefined
+          const dock = triggerRef.current?.closest?.('[class*="uV2eYG_dock"]') ?? null
+          if (!dock) return undefined
+          try { dock.setAttribute('data-dshsvc-subagent-dock', '') } catch (_) {}
+          return () => {
+            try { dock.removeAttribute('data-dshsvc-subagent-dock') } catch (_) {}
+          }
+        }, [entries.length])
         if (!entries.length) return null
         const text = subagentRouteListText(entries)
         const h = React.createElement
@@ -370,14 +382,6 @@ function createSubagentDispatchRing({ serviceTimer, ctx, rpcCall, useTranslation
           quotaState === 'loading' ? translate('quota.refreshing') : quotaState === 'failed' ? translate('subagent.dock.quotaFailed') :
             [...modelsByProvider].map(([provider, models]) => h('div', { key: provider },
               h('div', { style: secondary }, provider), renderAgentQuota(provider, models, translate)))))
-        // 挂输入卡下方 dock 行（conversation.composer.dock 槽位）：svcStyle 的
-        // `[class*="uV2eYG_dock"] [data-dsh-service-subagent-row]{flex:0 0 100%}`
-        // 让本行在 0.1.6 dock 行（开 wrap，见 apply.js :has 规则）独占官方统计的下一行。
-        // 这条 flex 不能写进行内样式：老宿主（0.1.5-rc.1/rc.2）上同槽位渲染为
-        // uV2eYG_root（flex-direction:column）的子项，横向语义的 flex-basis:100% 在那里
-        // 变成「占满容器高度」，一行文字被撑成 ~150px 空壳（issue #3 底部空白）。
-        // order:1 仍须有——官方 DOM 里槽位排在上下文圆环之前，100% 行会把圆环挤到
-        // 第三行；order 后移让统计胶囊+圆环共占第一行（官方原位），本行居第二行。
         const trigger = h('button', {
           ref: triggerRef, type: 'button', title, 'aria-haspopup': 'dialog', 'aria-expanded': open,
           'aria-label': `${translate('subagent.dock.label')}${text}`,
