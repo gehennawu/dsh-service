@@ -23,6 +23,7 @@ export const LEGACY_ONLY_STEMS = Object.freeze({
   _7KE1Ra_groupTitle: '0.2.0-rc.2 移除的模型分组标题（已由 data-menu-group-heading 替代）',
   _7KE1Ra_triggerEffort: '旧版模型触发钮内独立思考等级节点（老宿主紧凑态回退）',
   nArs4W_panel: '旧宿主工作区侧板容器（现行已改为官方右栏体系）',
+  nArs4W_panelHidden: '旧工作区侧板的隐藏状态，仅与 nArs4W_panel 配套使用',
   nArs4W_toggleButton: '旧宿主工作区侧板开关钮',
   QsffPG_activitySlot: '0.2.3-alpha.1 前头部任务芯片图标槽（现行并入会话面板 data-session-panel-toggle）',
   QsffPG_count: '0.2.3-alpha.1 前头部任务计数文本',
@@ -54,7 +55,11 @@ const SLOT_CONST_RE = /const\s+([A-Z0-9_]+)\s*=\s*['"]([a-z][a-z0-9.-]+)['"]/g
 
 export function extractPluginContract(source) {
   const stems = new Set()
-  for (const match of source.matchAll(/\[class\*="([A-Za-z0-9_]{5,8}_[A-Za-z0-9]+)"\]/g)) {
+  // 同时覆盖带构建前缀的锚点、裸后缀和导航类名；排除 :not 的泛化反选条件。
+  for (const match of source.matchAll(/\[class\*=["']([\w-]+)["'](?:\s+i)?\]/g)) {
+    if (match[1] !== 'Slot') stems.add(match[1])
+  }
+  for (const match of source.matchAll(/\/([A-Za-z0-9_]{5,8}_[A-Za-z0-9]+)\/\.test\(/g)) {
     stems.add(match[1])
   }
   const constMap = new Map()

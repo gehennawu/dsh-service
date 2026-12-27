@@ -274,6 +274,18 @@ test('quotaExtractBalance extracts amount, currency, symbol and window for balan
   assert.equal(api.quotaExtractBalance([{ id: 'points', kindKey: 'points', text: '1234.25 points', unit: 'points' }]), null, 'Poe points must not become a currency gauge')
 })
 
+test('quotaExtractBalance preserves debt and explicit currencies without fabricating zero', async () => {
+  const { api } = await loadQuotaCore()
+  const parse = (text, label) => api.quotaExtractBalance([{ id: 'balance', text, label }])
+  assert.equal(parse('¥-12.34').amount, -12.34)
+  assert.equal(parse('-$1,200.00').amount, -1200)
+  assert.equal(parse('-$1,200.00').currency, 'USD')
+  assert.equal(parse('12.34 HKD', 'HKD').symbol.trim(), 'HKD')
+  assert.equal(parse('12.34 HKD').currency, 'HKD')
+  assert.equal(parse('¥200', 'JPY').currency, 'JPY')
+  for (const invalid of ['¥', 'n/a', '10 / 20', '1.2.3', '']) assert.equal(parse(invalid), null)
+})
+
 test('resolveBalanceBaseline applies floor, detects recharge, and persists in localStorage', async () => {
   const storage = createStorageMock()
   const { api } = await loadQuotaCore({ storage })

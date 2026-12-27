@@ -41,7 +41,6 @@
     "project-space.js",
     "workspace-directory.js",
     "model-workbench.js",
-    "model-workbench-routes.js",
     "model-workbench-settings.js",
     "model-config-routes.js",
     "provider-availability.js",

@@ -37,6 +37,13 @@ export function createSkillsRoutes({
 }) {
   // 仅批量循环持有的调用句柄：取消批量只能中断自己的 signal，单项生成保持独立。
   let activeBatchCall = null
+  // 开关和旧键修复共用队列，重扫、读、改、替换均在同一临界区内。
+  let edits = Promise.resolve()
+  const editSkill = (...args) => {
+    const current = edits.then(() => mutateSkillEntryById(...args))
+    edits = current.then(() => undefined, () => undefined)
+    return current
+  }
   return {
     'skills-list': { feature: 'skillManager', handle: async (payload, rpcEndpoint) => {
       try {
@@ -71,7 +78,7 @@ export function createSkillsRoutes({
       if (typeof payload?.enable !== 'boolean') return { ok: false, error: 'invalid-enable' }
       try {
         const index = await skillsIndexRef.current
-        const outcome = await mutateSkillEntryById(ctx, dshHome, index, payload?.id, false, (raw) => ({ text: setSkillInvocationKey(raw, field, payload.enable) }), skillFileCache)
+        const outcome = await editSkill(ctx, dshHome, index, payload?.id, false, (raw) => ({ text: setSkillInvocationKey(raw, field, payload.enable) }), skillFileCache)
         if (!outcome.ok) return { ok: false, error: outcome.error, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) }
         return { ok: true, value: { entry: outcome.entry } }
       } catch (error) {
@@ -82,7 +89,7 @@ export function createSkillsRoutes({
     'skills-fix-keys': { feature: 'skillManager', audit: true, handle: async (payload, rpcEndpoint) => {
       try {
         const index = await skillsIndexRef.current
-        const outcome = await mutateSkillEntryById(ctx, dshHome, index, payload?.id, true, (raw) => {
+        const outcome = await editSkill(ctx, dshHome, index, payload?.id, true, (raw) => {
           const fixed = fixLegacySkillInvocationKeys(raw)
           return { text: fixed.text }
         }, skillFileCache)

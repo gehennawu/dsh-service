@@ -280,6 +280,10 @@ test('P2-2/P2-3: host compat checker flags CSS stem drift, missing slots, and up
   const { source } = await readClientSource()
   const contract = extractPluginContract(source)
   assert.ok(contract.stems.length >= 30)
+  for (const stem of ['nArs4W_panelHidden', '_toBottomSlot', '_rail', '_older', '_close', '_mask', 'navList', 'navIcon', '_panelRow', '_newSession']) {
+    assert.ok(contract.stems.includes(stem), stem)
+  }
+  assert.ok(!contract.stems.includes('Slot'))
   assert.ok(contract.slots.includes('settings.section'))
 
   const fakeArtifacts = {

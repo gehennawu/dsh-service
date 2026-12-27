@@ -142,6 +142,11 @@ export function createOverviewAuthTracker(options = {}) {
       entry = { provider, failed: 0, firstAt: at, lastAt: at, alerted: false, recent: [], peak: 0 }
     }
     entry.recent = entry.recent.filter(time => at - time <= windowMs).slice(-9)
+    // 未触发的旧计数不能跨窗口累积；已触发的告警仍等成功或显式清理。
+    if (!entry.alerted && entry.recent.length === 0) {
+      entry.firstAt = at
+      entry.peak = 0
+    }
     entry.recent.push(at)
     entry.peak = Math.max(entry.peak, entry.recent.length)
     entry.failed = entry.peak

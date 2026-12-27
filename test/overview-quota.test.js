@@ -123,13 +123,16 @@ test('throttle observers can be removed independently and cannot disrupt throttl
   assert.throws(() => throttle.observe(null), TypeError)
 })
 
-test('quota failure observer clears pending counts when resetGates is rejected for inflight work', () => {
+test('quota failure observer clears pending counts when resetGates supersedes inflight work', () => {
   const tracker = createQuotaQueryFailureTracker()
   const throttle = createQuotaThrottle()
   const detach = observeQuotaThrottle(throttle, tracker)
-  assert.equal(throttle.attempt('alpha', 100_000).ok, true)
+  const old = throttle.attempt('alpha', 100_000)
+  assert.equal(old.ok, true)
   tracker.begin('alpha')
-  assert.equal(throttle.resetGates('alpha').reason, 'inflight')
+  assert.equal(throttle.resetGates('alpha').ok, true)
+  assert.equal(old.isCurrent(), false)
+  assert.equal(throttle.attempt('alpha', 100_001).ok, true)
   assert.equal(throttle.settle('alpha', { ok: false }), undefined)
   assert.deepEqual(tracker.snapshot(), [], 'observed reset preserves the previous clear-on-command contract')
   detach()

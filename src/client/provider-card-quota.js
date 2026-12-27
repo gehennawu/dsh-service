@@ -15,6 +15,7 @@ function createProviderCardQuotaExtension({
   quotaStore,
   quotaExtractBalance,
   quotaWindowDisplayLabel,
+  quotaWindowPartsText,
   quotaWindowValueText,
   formatClockTime,
   navigateServiceSection,
@@ -77,16 +78,6 @@ function createProviderCardQuotaExtension({
     return null
   }
 
-  const formatBalanceText = (balanceInfo) => {
-    if (!balanceInfo) return null
-    const amount = Number(balanceInfo.amount)
-    if (!Number.isFinite(amount)) return null
-    const prefix = typeof balanceInfo.currency === 'string' && balanceInfo.currency
-      ? (balanceInfo.currency === 'CNY' || balanceInfo.currency === 'RMB' ? '¥' : balanceInfo.currency === 'USD' ? '$' : balanceInfo.currency + ' ')
-      : ''
-    return `${prefix}${amount.toFixed(2)}`
-  }
-
   const renderServiceSectionLink = ({ section, testId, label, fontSize, padding }) => React.createElement('button', {
     type: 'button',
     'data-testid': testId,
@@ -110,19 +101,22 @@ function createProviderCardQuotaExtension({
     if (!featureEnabled('quotaLookup')) return null
     if (!props || props.configured !== true || !props.provider) return null
     const row = matchQuotaRow(snapshot, props.provider)
-    if (!row || row.status === 'unconfigured' || row.status === 'disabled') return null
+    if (row?.adapted !== true || row.enabled === false || row.status === 'unconfigured' || row.status === 'disabled') return null
     const windows = Array.isArray(row.windows) ? row.windows.filter(Boolean) : []
-    const balanceInfo = typeof quotaExtractBalance === 'function' ? quotaExtractBalance(windows) : null
-    const balanceText = formatBalanceText(balanceInfo)
-    const primaryWindow = windows.find((w) => w && (Number.isFinite(Number(w.remaining)) || Number.isFinite(Number(w.used)) || Number.isFinite(Number(w.remainingPercent)) || Number.isFinite(Number(w.usedPercent)))) || windows[0] || null
-    if (!balanceText && !primaryWindow) return null
-
-    const metricLabel = balanceText
-      ? translate('modelsCard.quota.balance')
-      : quotaWindowDisplayLabel(primaryWindow, translate)
-    const metricValue = balanceText || quotaWindowValueText(primaryWindow)
-    const checkedAt = Number(row.checkedAt || snapshot?.updatedAt || 0)
-    const refreshedText = checkedAt > 0 ? formatClockTime(checkedAt) : null
+    const balance = quotaExtractBalance(windows)
+    let metricLabel = balance ? translate('modelsCard.quota.balance') : null
+    let metricValue = balance?.rawText
+    if (!balance) {
+      for (const w of windows) {
+        const text = (typeof w.text === 'string' && w.text.trim()) || quotaWindowPartsText(w, translate)
+        if (!text && !Number.isFinite(w.percent)) continue
+        metricLabel = quotaWindowDisplayLabel(w, translate)
+        metricValue = text || `${translate(w.remaining ? 'quota.panel.remaining' : 'quota.panel.used')} ${quotaWindowValueText(w)}`
+        break
+      }
+    }
+    if (!metricValue) return null
+    const refreshedText = Number.isFinite(row.fetchedAt) && row.fetchedAt > 0 ? formatClockTime(row.fetchedAt) : null
 
     return React.createElement('div', {
       'data-testid': `provider-card-quota-${props.provider.provider}`,
@@ -157,8 +151,6 @@ function createProviderCardQuotaExtension({
   const ModelsFooterLinks = () => {
     const translate = useTranslation()
     const showQuota = featureEnabled('quotaLookup')
-    const showModels = featureEnabled('modelConfig')
-    if (!showQuota && !showModels) return null
     return React.createElement('div', {
       'data-testid': 'models-footer-dshsvc',
       style: {
@@ -187,15 +179,14 @@ function createProviderCardQuotaExtension({
               padding: '2px 0',
             })
           : null,
-        showModels
-          ? renderServiceSectionLink({
-              section: 'models',
-              testId: 'models-footer-workbench-link',
-              label: translate('modelsCard.footer.openModels'),
-              fontSize: '12px',
-              padding: '2px 0',
-            })
-          : null))
+        // 模型主页面始终可达，modelCatalog 只控制供应商子页。
+        renderServiceSectionLink({
+          section: 'models',
+          testId: 'models-footer-workbench-link',
+          label: translate('modelsCard.footer.openModels'),
+          fontSize: '12px',
+          padding: '2px 0',
+        })))
   }
 
   const mount = guard('provider-card quota mount', () => {
@@ -231,7 +222,6 @@ function createProviderCardQuotaExtension({
       let disposeFooter = null
       const syncFooter = () => {
         if (disposeFooter !== null) { try { disposeFooter() } catch (_) {} disposeFooter = null }
-        if (!featureEnabled('quotaLookup') && !featureEnabled('modelConfig')) return
         try {
           disposeFooter = ctx.slots.register(
             { name: FOOTER_SLOT, id: 'dsh-service-models-footer', order: 90, label: () => t('nav.label') },

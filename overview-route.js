@@ -125,7 +125,7 @@ export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_T
     const elapsed = now() - snapshot.capturedAt
     if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= maxAge) return undefined
     const available = new Set(snapshot.models.map(({ provider, id }) => keyOf(provider, id)))
-    if (candidates.some(({ provider, model }) => available.has(keyOf(provider, model)))) return null
+    if (candidates.some(({ provider, model }) => liveProviders.has(provider) && available.has(keyOf(provider, model)))) return null
     return issueFor(candidates)
   }
 

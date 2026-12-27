@@ -3585,6 +3585,7 @@ test('permission panel shows the host plan and requires explicit confirmation be
     supported: true,
     planId: 'permission-plan-1',
     targetOwner: '1000:1000',
+    canChown: false,
     items: [
       { label: 'DSH_HOME', path: '/home/node/.dsh', owner: '0:0', mode: '0700', writable: true },
       { label: 'Project', path: '/workspace/project', owner: '0:0', mode: '0555', writable: false },
@@ -3634,7 +3635,7 @@ test('permission panel shows the host plan and requires explicit confirmation be
   assert.match(renderer.text('settings.section'), /DSH_HOME.*0:0.*0700/)
   await renderer.findButton('深度检查').props.onClick()
   await renderer.flush()
-  assert.match(renderer.text('settings.section'), /扫描 12 项.*目录不可编辑 1.*文件不可编辑 2/)
+  assert.match(renderer.text('settings.section'), /扫描 12 项.*属主或组不同 1.*目录不可编辑 1.*文件不可编辑 2/)
 
   await renderer.findButton('修复权限').props.onClick()
   await renderer.flush()
@@ -3642,6 +3643,7 @@ test('permission panel shows the host plan and requires explicit confirmation be
   assert.match(renderer.text('settings.section'), /跳过 \.git.*补充 Agent 读写权限.*保留已有执行位/)
 
   await renderer.findButton('确认修复').props.onClick()
+  assert.match(renderer.text('settings.section'), /不会更改属主/)
   await renderer.flush()
   assert.deepEqual(repairs, [{ planId: before.planId }])
   assert.match(renderer.text('settings.section'), /DSH_HOME.*1000:1000.*0700/)
@@ -12255,7 +12257,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
 
     // 宽视口：零挂载（head 里可能有插件自带的导航图标样式，只断言引擎产物不存在）
     assert.equal(htmlEl.attributes.has('data-dshsvc-mobile'), false)
-    assert.equal(head.children.some((el) => el.textContent?.includes('data-dshsvc-mobile')), false)
+    assert.equal(head.children.some((el) => el.dataset?.pluginCss === '@gehennawu/dsh-service/mobile.css'), false)
     assert.equal(frame.attributes.has('data-dshsvc-frame'), false)
 
     // 进入窄视口 → 引擎激活：作用域属性、样式表、三栏标记、backdrop/FAB 全部就位
@@ -12266,7 +12268,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.equal(sidebarCol.attributes.has('data-dshsvc-sidebar'), true)
     assert.equal(centerCol.attributes.has('data-dshsvc-center'), true)
     assert.equal(detailsCol.attributes.has('data-dshsvc-details'), true)
-    const styleTag = head.children.find((el) => el.textContent.includes('data-dshsvc-mobile'))
+    const styleTag = head.children.find((el) => el.dataset?.pluginCss === '@gehennawu/dsh-service/mobile.css')
     assert.notEqual(styleTag, undefined)
     // 真机反馈两处：抽屉钮钉左上角（头部预留位），设置标签条横滑
     assert.match(styleTag.textContent, /data-dshsvc-fab\]:hover/)
@@ -12614,7 +12616,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     // 功能开关热关闭：全量卸载
     await renderer.setFeature?.('mobileAdaptation', false)
     assert.equal(htmlEl.attributes.has('data-dshsvc-mobile'), false)
-    assert.equal(head.children.some((el) => el.textContent.includes('data-dshsvc-mobile')), false)
+    assert.equal(head.children.some((el) => el.dataset?.pluginCss === '@gehennawu/dsh-service/mobile.css'), false)
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-fab')), false)
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-backdrop')), false)
     assert.equal(frame.attributes.has('data-dshsvc-frame'), false)
@@ -12984,7 +12986,7 @@ test('mobile adaptation survives cold narrow load before the shell frame mounts'
 
     // 作用域属性与样式表立即生效，但抽屉件必须缺席、等待骨架
     assert.equal(htmlEl.attributes.has('data-dshsvc-mobile'), true)
-    const styleTag = head.children.find((el) => el.textContent.includes('data-dshsvc-mobile'))
+    const styleTag = head.children.find((el) => el.dataset?.pluginCss === '@gehennawu/dsh-service/mobile.css')
     assert.notEqual(styleTag, undefined)
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-fab')), false)
     assert.equal(bodyEl.children.some((el) => el.attributes.has('data-dshsvc-backdrop')), false)
@@ -13219,7 +13221,7 @@ test('mobile adaptation immersive engine hides chat chrome on downward gesture (
     await renderer.load()
 
     // 样式层：composer 滑出裁剪区、头部测高变量回退常量、reduced-motion 关动画
-    const styleTag = head.children.find((el) => el.textContent.includes('data-dshsvc-mobile'))
+    const styleTag = head.children.find((el) => el.dataset?.pluginCss === '@gehennawu/dsh-service/mobile.css')
     // 2026-09-15 几何返工：沉浸时把 composer 座移出文档流 + 淡出。不再用 transform ——
     // 变换后的视觉溢出会被计入滚动容器可滚动区域（实测 +147px），造成「底部空一大段」，
     // 回显时那截又消失导致「最后一段被输入框压住」。
@@ -18421,15 +18423,13 @@ test('model provider icons: DOM engine applies the mapped icon, clears it for un
     assert.equal(attrs.get('data-dshsvc-model-icon-seat'), 'color')
 
     // 析构对称：effect 释放后属性、变量、样式表全部摘除。
-    // 注意 directoryListeners 是共享计数：同一目录 store 上还挂着官方额度环组件
-    // （QuotaRing 的 useEffect），它不归本功能管，所以断言「本功能那一份被解开」
-    // （数量减少）而不是归零——归零会要求我们去动别的组件的订阅。
-    const listenersBeforeDispose = directoryListeners.size
+    // 工厂卸载会同时摘除额度环槽条目，所有目录订阅都应释放。
+    assert.ok(directoryListeners.size > 0)
     renderer.disposeFactory()
     assert.equal(attrs.has('data-dshsvc-model-icon'), false, 'teardown removes the slug attribute')
     assert.equal(attrs.has('data-dshsvc-model-icon-seat'), false, 'teardown removes the seat attribute')
     assert.equal(styleProps.has('--dshsvc-model-icon'), false, 'teardown removes the icon variable')
-    assert.equal(directoryListeners.size, listenersBeforeDispose - 1, 'teardown releases exactly its own directory subscription')
+    assert.equal(directoryListeners.size, 0, 'factory teardown releases both icon and slot subscriptions')
   } finally {
     delete globalThis.document
     delete globalThis.MutationObserver
@@ -20147,6 +20147,28 @@ test('models page flags an invalid provider ID as it is typed', async () => {
 
 test('models page creates a custom provider through preview and commit, then opens it', async () => {
   let created = false
+test('models page keeps the creation draft and reports the retained credential reference after a partial save', async () => {
+  const { rpc } = models3Fixture({
+    'models3-create-preview': () => ({ ok: true, value: { planId: 'new' } }),
+    'models3-create-commit': () => ({ ok: true, value: { saved: false, credentialStored: true, configurationFailed: true, ref: 'RELAY_KEY_123' } }),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsPage(renderer)
+  renderer.findByTestId('model-route-create').props.onClick()
+  await settle(renderer)
+  for (const [label, value] of [['渠道标识（小写字母、数字、连字符）', 'relay2'], ['API地址', 'https://relay2.example/v1'], ['手动模型 ID（空白或逗号分隔）', 'one'], ['API Key', 'PRIVATE_TEST_VALUE']]) {
+    byAria(renderer, label).props.onChange({ target: { value } })
+  }
+  await settle(renderer)
+  await renderer.findByTestId('model-create-save').props.onClick()
+  await settle(renderer)
+  assert.equal(renderer.hasTest('model-create-route'), true)
+  assert.equal(byAria(renderer, 'API Key').props.value, '')
+  assert.equal(byAria(renderer, 'API地址').props.value, 'https://relay2.example/v1')
+  assert.match(renderer.text('settings.section'), /密钥已写入.*RELAY_KEY_123/)
+})
+
   const extra = { route: 'relay2', displayName: 'Relay Two', source: 'custom', configured: true, modelCount: 2, runtimeLoaded: true, lastValidation: null }
   const { calls, rpc } = models3Fixture({
     'models3-snapshot': () => ({ ok: true, value: { ...MODELS3_SNAPSHOT, routes: created ? [...MODELS3_SNAPSHOT.routes, extra] : MODELS3_SNAPSHOT.routes } }),
@@ -21604,6 +21626,132 @@ test('models page built-in providers support configuring models and connection p
 
 test('models page warns before discarding a dirty draft on back navigation', async () => {
   const { rpc } = models3Fixture()
+test('sidebar model drafts guard external panel navigation but not ordinary clicks', async t => {
+  const renderer = createRenderer(models3Fixture().rpc)
+  await renderer.load()
+  await openModelsPage(renderer)
+  const previous = globalThis.document
+  t.after(() => { globalThis.document = previous })
+  const listeners = new Set()
+  const keys = new Set()
+  globalThis.document = {
+    addEventListener(type, fn) { (type === 'click' ? listeners : keys).add(fn) },
+    removeEventListener(type, fn) { (type === 'click' ? listeners : keys).delete(fn) },
+  }
+  renderer.findByTestId('model-route-create').props.onClick()
+  await settle(renderer)
+  renderer.findByTestId('model-create-route').props.ref.current = { closest: () => ({}) }
+  byAria(renderer, 'API地址').props.onChange({ target: { value: 'https://example.org' } })
+  await settle(renderer)
+  let blocked = 0
+  window.confirm = () => false
+  const click = navigation => {
+    const target = { closest: selector => selector.includes('_panelRow') ? navigation : null }
+    for (const listener of listeners) listener({ target, preventDefault() { blocked++ } })
+  }
+  click(null)
+  assert.equal(blocked, 0)
+  click({ closest: () => null, getAttribute: () => null })
+  assert.equal(blocked, 1)
+  const row = { matches: selector => selector.includes('treeitem'), closest: selector => selector.includes('data-row-key') ? row : null, getAttribute: () => null }
+  for (const listener of keys) listener({ key: 'Enter', target: row, preventDefault() { blocked++ } })
+  assert.equal(blocked, 2)
+  renderer.unmount('settings.section')
+  assert.equal(listeners.size, 0)
+  assert.equal(keys.size, 0)
+})
+
+test('keyed provider cards subscribe independently and release their hooks on unmount', async () => {
+  const slot = 'settings.models.provider-card'
+  const renderer = createRenderer(models3Fixture().rpc, { mountOnly: [] })
+  await renderer.load()
+  const store = renderer.moduleExports().modelProviderIcons.quotaStore
+  const baseline = store.listeners.size
+  const count = renderer.registrationsWithComponents(slot).length
+  assert.ok(count > 1)
+  renderer.mount(slot)
+  await renderer.flush()
+  assert.equal(store.listeners.size, baseline + count)
+  renderer.unmount(slot)
+  assert.equal(store.listeners.size, baseline)
+  renderer.mount(slot)
+  renderer.unmount(slot)
+  await renderer.flush()
+  assert.equal(store.listeners.size, baseline)
+})
+
+test('official provider quota card renders cached text, parts, basis and fetched time without querying upstream', async () => {
+  const slot = 'settings.models.provider-card'
+  const { rpc, calls } = models3Fixture()
+  const renderer = createRenderer(rpc, { mountOnly: [slot], slotProps: { [slot]: { configured: true, provider: { provider: 'sample' } } } })
+  await renderer.load()
+  const store = renderer.moduleExports().modelProviderIcons.quotaStore
+  const fetchedAt = Date.now()
+  const show = async (window, overrides = {}) => {
+    store.publish({ providers: [{ provider: 'sample', adapted: true, enabled: true, fetchedAt, windows: [window], ...overrides }] })
+    await renderer.flush()
+    return renderer.hasTest('provider-card-quota-sample') ? nodeText(renderer.findByTestId('provider-card-quota-sample')) : ''
+  }
+  const points = { id: 'points', text: '1234.25 points' }
+  const text = await show(points)
+  assert.match(text, /1234\.25 points/)
+  assert.ok(text.includes(new Date(fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })))
+  assert.match(await show({ id: 'plan', parts: [{ text: '1K' }, { text: '2K' }] }), /1K · 2K/)
+  assert.match(await show({ id: 'daily', percent: 0 }), /已用.*0%/)
+  assert.match(await show({ id: 'daily', percent: 65, remaining: true }), /剩余.*65%/)
+  assert.match(await show({ id: 'balance', text: '¥-3.00' }), /¥-3\.00/)
+  assert.equal(await show({ id: 'broken' }), '')
+  assert.equal(await show(points, { adapted: false }), '')
+  assert.equal(await show(points, { enabled: false }), '')
+  assert.equal(calls.filter(({ endpoint }) => endpoint === 'quota' || endpoint === 'quota-refresh').length, 0)
+})
+
+test('models footer respects dirty drafts and never replays a consumed tab after remount', async () => {
+  const renderer = createRenderer(models3Fixture().rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  await openModelsModel(renderer, 'm1')
+  byAria(renderer, '模型显示名称').props.onChange({ target: { value: 'draft' } })
+  await settle(renderer)
+  let confirms = 0
+  window.confirm = () => { confirms++; return false }
+  renderer.findByTestId('models-footer-quota-link').props.onClick()
+  await settle(renderer)
+  assert.equal(confirms, 1)
+  assert.equal(byAria(renderer, '模型显示名称').props.value, 'draft')
+  window.confirm = () => true
+  renderer.findByTestId('models-footer-quota-link').props.onClick()
+  await settle(renderer)
+  assert.equal(renderer.hasTest('model-detail'), false)
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await settle(renderer)
+  assert.equal(renderer.findByTestId('service-tab-overview').props['aria-selected'], 'true')
+})
+
+test('models footer uses visible settings navigation instead of the drawer or hidden shortcut', async t => {
+  const renderer = createRenderer(models3Fixture().rpc)
+  await renderer.load()
+  renderer.unmount('settings.section')
+  const clicks = []
+  const previous = globalThis.document
+  t.after(() => { globalThis.document = previous })
+  const nav = { querySelectorAll: () => [
+    { textContent: '额度查询', style: { display: 'none' }, click: () => clicks.push('hidden') },
+    { textContent: '服务控制', click: () => clicks.push('service') },
+  ] }
+  globalThis.document = {
+    querySelector: selector => selector.includes('data-shortcut-modal="settings"') ? nav : null,
+    querySelectorAll: () => [{ textContent: '额度查询', click: () => clicks.push('drawer') }],
+  }
+  renderer.findByTestId('models-footer-quota-link').props.onClick()
+  globalThis.document = previous
+  assert.deepEqual(clicks, ['service'])
+  renderer.mount('settings.section')
+  await settle(renderer)
+  assert.equal(renderer.findByTestId('service-tab-quota').props['aria-selected'], 'true')
+})
+
   const renderer = createRenderer(rpc)
   await renderer.load()
   await openModelsRoute(renderer, 'cpa')

@@ -91,7 +91,7 @@ function fixture(dshHome, sources) {
     platform: 'linux',
     listProfiles: async () => [],
   })
-  const routes = createBackupRoutes({ backupIntegrity: integrity, dshHome, rpcFailure })
+  const routes = createBackupRoutes({ backupIntegrity: integrity, dshHome, rpcFailure, withBackupLock: task => task() })
   return {
     handler: (endpoint, payload) => routes[endpoint].handle(payload),
     restarts,
@@ -103,6 +103,54 @@ function sourceFor(dshHome, id) {
   const path = join(dshHome, 'backups', ARCHIVE_NAME)
   return { id, name: ARCHIVE_NAME, path, sizeBytes: 0, mtimeMs: 0, nameVersion: null }
 }
+
+test('backup creation and import validate archives without replaying a live restore journal', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-journal-isolation-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const source = sourceFor(dshHome, 'archive')
+  await mkdir(join(dshHome, 'backups'))
+  await writeFile(source.path, validArchive())
+  const backupIntegrity = createBackupIntegrity({ dshHome, resolveBackup: async () => source })
+  t.after(() => backupIntegrity.dispose())
+  await backupIntegrity.inspectBackup(source.id) // 主实例启动恢复已结束
+  const journal = join(dshHome, 'dsh-service-restore-journal.json')
+  const rollbackDir = join(dshHome, 'backups', '.restore-rollback-test')
+  const marker = join(rollbackDir, 'original')
+  const content = JSON.stringify({ version: 1, rollbackDir, operations: [] })
+  await mkdir(rollbackDir)
+  await writeFile(marker, 'untouched')
+  await writeFile(journal, content)
+  const routes = createBackupRoutes({ dshHome, backupIntegrity, rpcFailure,
+    withBackupLock: task => task(), formatBackupTimestamp: () => '', backupNameVersionSuffix: () => '',
+    createBackup: async (ctx, home, dir, name, inspect) => inspect(source),
+    importBackup: async (home, name, data, inspect) => inspect(source),
+  })
+  for (const key of ['backup-create', 'backup-import']) {
+    const response = await routes[key].handle({})
+    assert.equal(response.value?.validForRestore, true, JSON.stringify(response.error))
+    assert.equal(await fsPromises.readFile(journal, 'utf8'), content)
+    assert.equal(await fsPromises.readFile(marker, 'utf8'), 'untouched')
+  }
+})
+
+test('backup mutations wait on the same queue while progress remains readable', async () => {
+  const calls = []
+  let release
+  let tail = new Promise(resolve => { release = resolve })
+  const record = key => async () => { calls.push(key); return key }
+  const routes = createBackupRoutes({ dshHome: '/unused', rpcFailure, backupProgress: { active: true },
+    withBackupLock(task) { tail = tail.then(task, task); return tail },
+    backupIntegrity: { prepareRestore: record('prepare'), commitRestore: record('commit') },
+    formatBackupTimestamp: () => '', backupNameVersionSuffix: () => '',
+    createBackup: record('create'), importBackup: record('import'), deleteBackup: record('delete'),
+  })
+  const jobs = ['create', 'import', 'delete', 'restore-prepare', 'restore-commit'].map(key => routes[`backup-${key}`].handle({}))
+  assert.equal((await routes['backup-progress'].handle()).value.active, true)
+  assert.deepEqual(calls, [])
+  release()
+  assert.ok((await Promise.all(jobs)).every(result => result.ok))
+  assert.deepEqual(calls, ['create', 'import', 'delete', 'prepare', 'commit'])
+})
 
 test('backup inspect rejects an oversized archive before opening or reading it', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-backup-oversize-'))
@@ -173,6 +221,52 @@ test('backup inspect refreshes source metadata on cache hits and invalidates on 
   assert.equal(third.value.validForRestore, true)
   assert.equal(third.value.sections.sessions.files, 2)
   assert.notEqual(third.value.source.sha256, first.value.source.sha256)
+})
+
+test('Linux restore rejects separate devices and rechecks same-device bind mounts before any move', { skip: process.platform !== 'linux' }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh service mounts-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  await mkdir(join(home, 'backups'))
+  await mkdir(join(home, 'sessions'))
+  await writeFile(join(home, 'sessions', 'current.jsonl'), 'current')
+  const source = sourceFor(home, 'archive')
+  await writeFile(source.path, validArchive())
+  const routes = fixture(home, new Map([[source.id, source]]))
+  t.after(() => routes.dispose())
+  const { lstat, readFile, rename } = fsPromises
+  let separate = true
+  let mount = null
+  const moves = []
+  fsPromises.lstat = async (path, ...args) => {
+    const info = await lstat(path, ...args)
+    if (separate && path === join(home, 'backups')) info.dev++
+    return info
+  }
+  fsPromises.readFile = async (path, ...args) => path === '/proc/self/mountinfo' && mount
+    ? `24 1 0:1 / ${mount.replaceAll(' ', '\\040')} rw - ext4 /dev/test rw\n` : readFile(path, ...args)
+  fsPromises.rename = async (...args) => { moves.push(args[0]); return rename(...args) }
+  syncBuiltinESMExports()
+  try {
+    const prepare = () => routes.handler('backup-restore-prepare', { id: source.id })
+    assert.equal((await prepare()).error?.message, 'restore-mount-unsupported')
+    separate = false
+    mount = join(home, 'sessions', 'current.jsonl')
+    assert.equal((await prepare()).error?.message, 'restore-mount-unsupported')
+    mount = join(home, 'unrelated')
+    const prepared = await prepare()
+    assert.equal(prepared.ok, true)
+    moves.length = 0
+    mount = join(home, 'profiles', 'web')
+    const result = await routes.handler('backup-restore-commit', { planId: prepared.value.planId })
+    assert.equal(result.error?.message, 'restore-mount-unsupported')
+    assert.deepEqual(moves, [])
+    assert.deepEqual(routes.restarts, [])
+    assert.equal(await readFile(join(home, 'sessions', 'current.jsonl'), 'utf8'), 'current')
+    assert.ok((await fsPromises.readdir(join(home, 'backups'))).every(name => name === ARCHIVE_NAME || name.startsWith('.restore-plan-')))
+  } finally {
+    Object.assign(fsPromises, { lstat, readFile, rename })
+    syncBuiltinESMExports()
+  }
 })
 
 test('restore commit bypasses the inspection cache and verifies the current fingerprint', async (t) => {

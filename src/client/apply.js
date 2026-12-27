@@ -747,7 +747,7 @@
       // ── 设置栏左侧标签手动排序与显隐：正文已整段抽至 src/client/settings-nav-tabs.js
       // （工厂作用域分片，清单见 scripts/client-source.mjs）。工厂在本位原位调用，返回值
       // 解构回原名供下游（导航管理子页、额度卡、版本通知等）零改动消费。
-      const { settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
+      const { resolveSettingsNav, settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced } = createSettingsNavTabs({ ctx, rpcCall })
       const persistSettingsNavToBackend = settingsNavBackend.persist
       const persistSettingsNavReset = settingsNavBackend.persistReset
 
@@ -5833,7 +5833,7 @@
         modelsNavToggle,
       })
 
-      function ServicePanel() {
+      function ServicePanel({ settingsEntry = false } = {}) {
         const translate = useTranslation()
         // 概览宽窄档位由实测宽度驱动：compact ≤440、stack <960、dual 960–1119、wide ≥1120。
         const [overviewRef, overviewWidth] = useElementWidth()
@@ -6093,12 +6093,10 @@
         }
         const [usageRange, setUsageRange] = useState('7')
         const [activeTab, setActiveTab] = useState(() => {
-          const requested = consumePendingServiceTab()
+          const requested = settingsEntry && consumePendingServiceTab()
           return requested || 'overview'
         })
-        useEffect(() => subscribePendingServiceTab((tab) => {
-          if (tab) setActiveTab(tab)
-        }), [])
+        useEffect(() => settingsEntry ? subscribePendingServiceTab(setActiveTab) : undefined, [settingsEntry])
         // 共用浮层：三处图表提示共享定位/清理/触屏状态机；筛选、年份或页签变化即收起。
         const chartTip = useChartTooltip(`${activeTab}|${usageProject}|${heatScope}|${usageHeatYear}|${gitYear}|${gitSelectedRepo || ''}`)
         // 仓库日历横向滚动定位/渐隐。pending 仅在首次打开、切年或切回概览时置真，
@@ -6577,13 +6575,13 @@
             if (!settled) lazyLoads.current.backup = false
           }
         }, [features.backupMaintenance, activeTab, panelMaintenancePage, Boolean(health?.backupDirectoryIssue)])
-        // 运行状况卡只读内存态，30 s 一次足够；页面在后台/隐藏时完全不发请求，
+        // 运行状况卡按 OVERVIEW_HEALTH_POLL_MS 轮询内存态；页面在后台/隐藏时完全不发请求，
         // 回到前台立即补一次（不等下一个周期），避免为一个数字常驻轮询。
         //
         // 单飞 + 单 timer：请求在飞时再触发可见性边沿不再并发第二次（否则两个响应各自
-        // 排一条 30 s 链，切几次后台就叠出几条）；隐藏时直接摘掉链，恢复可见才重新起。
+        // 排一条轮询链，切几次后台就叠出几条）；隐藏时直接摘掉链，恢复可见才重新起。
         useEffect(() => {
-          // 卡片只属于概览页：离开概览立即停链，别让 30 s 定时器在其它页常驻。
+          // 卡片只属于概览页：离开概览立即停链，别让定时器在其它页常驻。
           if (activeTab !== 'overview') return () => {}
           let active = true
           let cancelNext = null
@@ -6653,7 +6651,7 @@
         }, [activeTab])
         // 概览「持久化会话」按需一次：宿主侧走 `sessionQuery.listSessions()`——枚举会话目录、
         // 逐会话 stat 并读取文件首行的 header（同一进程内按文件 revision 记忆，未变更的文件不
-        // 重读；标题与日志正文不解析），所以只在进入概览时取一次，不进 health 的 30 s 轮询。
+        // 重读；标题与日志正文不解析），所以只在进入概览时取一次，不进 health 轮询。
         // 每次进入先回到「—」占位符（上一次的计数是旧快照，不当当前值展示）；离开概览时本轮
         // 请求随 active 作废，晚到的旧响应不得覆盖新一轮的值。
         useEffect(() => {
@@ -8427,7 +8425,7 @@
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => setPermissionDetails((value) => !value) }, translate(permissionDetails ? 'permissions.hideDetails' : 'permissions.showDetails')),
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: deepCheckPermissions, disabled: permissionDeepBusy }, translate(permissionDeepBusy ? 'permissions.deepChecking' : 'permissions.deep'))),
                 permissionDeep ? React.createElement('p', { style: hint }, translate('permissions.deepSummary', { scanned: permissionDeep.scanned, duration: permissionDeep.durationMs, owner: permissionDeep.ownerIssues, directories: permissionDeep.directoryModeIssues, files: permissionDeep.fileModeIssues, unreadable: permissionDeep.unreadable })) : null,
-                permissionDetails ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: '8px', marginTop: '8px' } },
+                permissionDetails || permissionConfirm ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: '8px', marginTop: '8px' } },
                   permissions.items.map((item) => React.createElement('div', {
                     key: item.path,
                     style: { padding: '9px 10px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)' },
@@ -8437,7 +8435,7 @@
                   React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && !item.writable ? ' ⚠' : ''}`)))) : null,
                 permissionConfirm
                   ? React.createElement('div', { style: { marginTop: '10px' } },
-                      React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(windowsAcl ? 'permissions.windowsConfirm' : 'permissions.confirmHint')),
+                      React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(windowsAcl ? 'permissions.windowsConfirm' : permissions.canChown === false ? 'permissions.confirmOwned' : 'permissions.confirmHint')),
                       windowsAcl ? React.createElement('code', null, permissions.previousAcl) : null,
                       React.createElement('div', { style: { display: 'flex', gap: '8px' } },
                         React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
@@ -11236,33 +11234,34 @@
       const consumePendingServiceTab = () => {
         const next = pendingServiceTab
         pendingServiceTab = null
-        return next
+        return next && Date.now() < next.expires ? next.tab : null
       }
       const subscribePendingServiceTab = (listener) => {
         pendingServiceTabListeners.add(listener)
         return () => pendingServiceTabListeners.delete(listener)
       }
       const navigateServiceSection = (targetTab) => {
-        pendingServiceTab = targetTab || 'overview'
-        for (const listener of pendingServiceTabListeners) {
-          try { listener(pendingServiceTab) } catch (_) {}
+        pendingServiceTab = null
+        if (pendingServiceTabListeners.size) {
+          if (!canLeaveModelConfig()) return
+          for (const listener of pendingServiceTabListeners) listener(targetTab)
+          return
         }
         try {
-          if (typeof document !== 'undefined') {
-            const wantLabels = targetTab === 'quota'
-              ? [t('tabs.quota'), t('nav.label')]
-              : [t('nav.label')]
-            const navButtons = document.querySelectorAll('[role="dialog"] nav button, [role="dialog"] [role="tab"]')
-            for (const label of wantLabels) {
-              for (const btn of navButtons) {
-                if ((btn.textContent || '').trim() === label) {
-                  btn.click()
-                  return
-                }
-              }
-            }
+          const nav = resolveSettingsNav()
+          if (!nav) return
+          const buttons = Array.from(nav.querySelectorAll('button, [role="tab"]')).filter(btn =>
+            !btn.disabled && !btn.hidden && btn.style?.display !== 'none' && !btn.closest?.('[hidden], [aria-hidden="true"]') &&
+            (!btn.getClientRects || btn.getClientRects().length > 0))
+          const byLabel = label => buttons.find(btn => (btn.textContent || '').trim() === label)
+          const shortcut = targetTab === 'quota' && byLabel(t('tabs.quota'))
+          if (shortcut) { shortcut.click(); return }
+          const service = byLabel(t('nav.label'))
+          if (service) {
+            pendingServiceTab = { tab: targetTab, expires: Date.now() + 2000 }
+            service.click()
           }
-        } catch (_) {}
+        } catch (_) { pendingServiceTab = null }
       }
       const { mount: mountProviderCardQuota } = createProviderCardQuotaExtension({
         ctx,
@@ -11273,6 +11272,7 @@
         quotaStore,
         quotaExtractBalance,
         quotaWindowDisplayLabel,
+        quotaWindowPartsText,
         quotaWindowValueText,
         formatClockTime,
         navigateServiceSection,
@@ -11282,7 +11282,7 @@
       ctx.slots.inject('settings.section', () => {
         const disposePanel = ctx.slots.register(
           { name: 'settings.section', id: 'dsh-service', order: 99, label: () => t('nav.label') },
-          () => React.createElement(ServicePanel, null),
+          () => React.createElement(ServicePanel, { settingsEntry: true }),
         )
         // 主面板的能力门可能与设置节的声明时序不同，在同一批时机复查一次（幂等）。
         if (mainPanel !== null) mainPanel.sync()

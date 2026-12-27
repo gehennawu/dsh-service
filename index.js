@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
-import { access, chmod, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { access, chmod, cp, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { BlockList } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -15,6 +15,7 @@ import https from 'node:https'
 import { brotliCompress, constants as zlibConstants, gzip, zstdCompress } from 'node:zlib'
 import { promisify } from 'node:util'
 import { ServerResponse as NodeServerResponse } from 'node:http'
+import { pipeline } from 'node:stream/promises'
 import { classifyUpdateNetworkError, createUpdateNetworkTracker } from './update-network.js'
 import { createSkillFailureMonitor } from './overview-skills.js'
 import { createSubagentRouteInspector } from './overview-route.js'
@@ -2101,12 +2102,15 @@ async function deleteBackup(dshHome, id) {
 }
 
 async function exportBackup(dshHome, downloadTokens, id) {
-  if (typeof id !== 'string' || id.length === 0) return undefined
-  const snapshot = await listBackups(dshHome)
-  const item = snapshot.items.find((candidate) => candidate.id === id)
+  const item = await backupItemForId(dshHome, id)
   if (item === undefined) return undefined
+  const info = await lstat(item.path)
+  if (!info.isFile()) return undefined
+  const now = Date.now()
+  for (const [key, entry] of downloadTokens) if (entry.expires <= now) downloadTokens.delete(key)
+  while (downloadTokens.size >= 64) downloadTokens.delete(downloadTokens.keys().next().value)
   const token = randomUUID()
-  downloadTokens.set(token, { name: item.name, path: join(dshHome, 'backups', basename(item.name)), expires: Date.now() + 60000 })
+  downloadTokens.set(token, { name: item.name, path: item.path, dev: info.dev, ino: info.ino, size: info.size, ctimeMs: info.ctimeMs, expires: now + 60000 })
   return { name: item.name, url: `/dsh-backup-download?token=${token}` }
 }
 
@@ -3254,7 +3258,8 @@ function createQuotaThrottle(options = {}) {
       }
       entry.inflight = true
       entry.lastUpstreamAt = now
-      return { ok: true }
+      // 条目身份就是配置代次；重置后旧任务不能触碰新条目的单飞位与结果。
+      return { ok: true, isCurrent: () => entries.get(provider) === entry }
     },
     /** 上游落定：成功清退避并缓存窗口；失败按失败次数指数退避（封顶 15min）。 */
     settle(provider, outcome, now = Date.now()) {
@@ -3300,21 +3305,11 @@ function createQuotaThrottle(options = {}) {
       return { ok: true }
     },
     // 凭据/适配变更后的闸门重置（保存 key/Cookie、改适配类型时调用）：旧失败是旧配置造成的，
-    // 填完就该立刻重试，不傻等最长 15min 的指数退避（GUI 反馈点名）；单飞在途不抢占。
+    // 新配置独立单飞；旧请求仍占全局并发预算，但不再阻塞新凭据。
     // 这也是手动模式唯一的「非成功解锁」路径——保存凭据/改适配本身就是用户的手动动作，
     // 且凭据类错误的「手动连接」正是保存后立刻重试。与 force() 的区别：连硬冷却一并清掉。
     resetGates(provider) {
-      const entry = entryOf(provider)
-      if (entry.inflight) {
-        notify({ type: 'resetGates', provider })
-        return { ok: false, reason: 'inflight', nextAllowedAt: null }
-      }
-      entry.failures = 0
-      entry.backoffUntil = 0
-      entry.lastManualAt = 0
-      entry.lastUpstreamAt = 0
-      entry.lastSuccessAt = 0
-      entry.manualOnly = false
+      entries.delete(provider)
       notify({ type: 'resetGates', provider })
       return { ok: true }
     },
@@ -4117,9 +4112,9 @@ function classifyUpgradeFailure(output) {
 // node_modules，替代旧的无升级语义的 npm install -g。命令、包名、版本全部宿主白名单常量。
 // 安全教义守卫：活动工作拒用、link/file 拒绝、latest 不高于当前版本拒绝（防降级）一律先于网络。
 // runtimeEnv 来自 apply() 的 detectRuntimeEnv()：疑似终端手动启动时安装成功不调度 exit(42)。
-async function upgradePlugin(ctx, dshHome, runtimeEnv) {
-  const activity = collectActiveWork(ctx)
-  if (activity.hasActive) throw new Error('active-work')
+async function upgradePlugin(ctx, dshHome, runtimeEnv, maintenanceBusy) {
+  const busy = () => maintenanceBusy() || collectActiveWork(ctx).hasActive
+  if (busy()) throw new Error('active-work')
 
   const profile = await resolveUpgradeProfile(dshHome)
   if (profile.spec.startsWith('link:')) throw new Error('link-install')
@@ -4127,7 +4122,9 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv) {
 
   const published = await fetchPublishedVersions(PLUGIN_PACKAGE)
   const targetVersion = published.latest
-  if (parseSemver(targetVersion) !== null && parseSemver(pluginVersion) !== null && compareSemver(targetVersion, pluginVersion) <= 0) {
+  const disk = await readInstalledPluginVersion(profile)
+  const baseline = disk && parseSemver(disk) !== null && compareSemver(disk, pluginVersion) > 0 ? disk : pluginVersion
+  if (parseSemver(targetVersion) !== null && parseSemver(baseline) !== null && compareSemver(targetVersion, baseline) <= 0) {
     throw new Error('no-newer-version')
   }
   const target = `${PLUGIN_PACKAGE}@${targetVersion}`
@@ -4141,6 +4138,7 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv) {
   const ok = (result) => result.exitCode === 0 && result.signal === null
 
   // pnpm 中断（signal 非 null）表示进程被终止，不做自动恢复。
+  if (busy()) throw new Error('active-work')
   let result = await run([...addArgs, target])
   if (!ok(result) && result.signal === null) {
     const failure = classifyUpgradeFailure(`${result.stderr}\n${result.stdout}`)
@@ -4167,19 +4165,30 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv) {
   // pnpm 干净退出 ≠ 真升级：minimumReleaseAge 会静默保住旧版。重读磁盘安装版本确认变化，只在其进了才重启。
   const installed = await readInstalledPluginVersion(profile)
   if (installed === null) throw new Error('installed-version-unreadable')
-  const advanced = parseSemver(installed) !== null && parseSemver(pluginVersion) !== null
-    ? compareSemver(installed, pluginVersion) > 0
-    : installed !== pluginVersion
+  const advanced = parseSemver(installed) !== null && parseSemver(baseline) !== null
+    ? compareSemver(installed, baseline) > 0
+    : installed !== baseline
   if (!advanced) throw new Error('upgrade-stale')
 
   // 手动终端启动环境没有进程管理器拉起 exit(42)：保持旧版本继续服务，把重启时机交给用户。
   // requiresManualRestart 让客户端改走「手动重启指引」而不是恢复轮询（不会有新实例）。
-  if (runtimeEnv !== undefined && runtimeEnv !== null && runtimeEnv.manualStartLikely === true) {
-    return { result: 'upgraded', profile: profile.name, previous: pluginVersion, installed, requiresManualRestart: true }
+  if (runtimeEnv?.manualStartLikely === true || busy()) {
+    return { result: 'upgraded', profile: profile.name, previous: baseline, installed, requiresManualRestart: true }
   }
 
-  scheduleRestart(ctx)
-  return { result: 'upgraded', profile: profile.name, previous: pluginVersion, installed }
+  scheduleRestart(ctx, runtimeEnv, busy)
+  return { result: 'upgraded', profile: profile.name, previous: baseline, installed }
+}
+
+async function permissionRootsMatch(plan) {
+  for (const root of plan.roots) {
+    try {
+      if (await realpath(root.source) !== root.path) return false
+      const info = await stat(root.path)
+      if (!info.isDirectory() || info.dev !== root.dev || info.ino !== root.ino || info.uid !== root.uid || info.gid !== root.gid) return false
+    } catch { return false }
+  }
+  return true
 }
 
 async function permissionSnapshot(ctx, dshHome, plans) {
@@ -4212,16 +4221,21 @@ async function permissionSnapshot(ctx, dshHome, plans) {
       aclUnavailable: failed, previousAcl: repairable ? credential.sddl : undefined }
   }
   const items = []
+  const roots = []
   for (const entry of entries) {
     try {
-      const info = await stat(entry.path)
+      const path = await realpath(entry.path)
+      if (dirname(path) === path) throw new Error('unsafe-permission-root')
+      const info = await stat(path)
       if (!info.isDirectory()) continue
+      roots.push({ path, source: entry.path, dev: info.dev, ino: info.ino, uid: info.uid, gid: info.gid })
+      if (items.some(item => item.path === path)) continue
       items.push({
         label: entry.label,
-        path: entry.path,
+        path,
         owner: `${info.uid}:${info.gid}`,
         mode: modeString(info.mode),
-        writable: await hasAgentAccess(entry.path, true),
+        writable: await hasAgentAccess(path, true),
       })
     } catch (error) {
       items.push({
@@ -4235,9 +4249,12 @@ async function permissionSnapshot(ctx, dshHome, plans) {
     }
   }
   const planId = randomUUID()
-  plans.set(planId, items.filter((item) => item.error === undefined).map((item) => item.path))
+  const home = roots.find(root => root.source === dshHome)?.path
+  plans.set(planId, { roots, home, paths: roots.map(root => root.path), expires: Date.now() + 600000 })
+  for (const [key, plan] of plans) if (plan.expires < Date.now() || plans.size > 64) plans.delete(key)
   return {
     supported: true,
+    canChown: process.getuid() === 0,
     planId,
     targetOwner: `${process.getuid()}:${process.getgid()}`,
     items,
@@ -4268,7 +4285,10 @@ async function deepCheckPermissions(dshHome, plans, planId) {
   const plan = plans.get(planId)
   if (!plan || plan.expires < Date.now()) return undefined
   const windows = process.platform === 'win32'
-  const paths = windows ? plan.paths : plan
+  if (!windows && !await permissionRootsMatch(plan)) return undefined
+  const paths = plan.paths
+  const uid = windows ? null : process.getuid()
+  const gid = windows ? null : process.getgid()
   const startedAt = Date.now()
   const result = { scanned: 0, ownerIssues: 0, directoryModeIssues: 0, fileModeIssues: 0, unreadable: 0, samples: [] }
   const queue = []
@@ -4291,10 +4311,14 @@ async function deepCheckPermissions(dshHome, plans, planId) {
       if (result.samples.length < 50) result.samples.push({ path, issue: 'unreadable', detail: error?.code || error?.message || String(error) })
       return
     }
-    if (windows && (info.isSymbolicLink() || relative(join(dshHome, '.credentials.yaml'), path) === '')) return
+    if (info.isSymbolicLink() || (windows && relative(join(dshHome, '.credentials.yaml'), path) === '')) return
     const issues = []
     const mode = info.mode & 0o777
-    if (isCredentialsDocument(path, dshHome)) {
+    if (!windows && (info.isDirectory() || info.isFile()) && (info.uid !== uid || info.gid !== gid)) {
+      result.ownerIssues++
+      issues.push('owner')
+    }
+    if (!windows && plan.home && isCredentialsDocument(path, plan.home)) {
       const accessible = await hasAgentAccess(path, false)
       if ((mode & 0o077) !== 0 || !accessible) { result.fileModeIssues += 1; issues.push('file-access') }
       if (issues.length > 0 && result.samples.length < 50) result.samples.push({ path, issue: issues.join(','), detail: modeString(info.mode) })
@@ -4346,15 +4370,26 @@ async function deepCheckPermissions(dshHome, plans, planId) {
 
 async function repairPermissions(ctx, dshHome, plans, planId) {
   if (typeof planId !== 'string') return undefined
-  const paths = plans.get(planId)
-  if (paths === undefined) return undefined
+  const plan = plans.get(planId)
+  if (!plan || plan.expires < Date.now()) return undefined
   plans.delete(planId)
   if (process.platform === 'win32') {
-    if (!paths.credential || paths.expires < Date.now()) return undefined
-    await repairCredential(dshHome, paths.credential)
+    if (!plan.credential) return undefined
+    await repairCredential(dshHome, plan.credential)
     return permissionSnapshot(ctx, dshHome, plans)
   }
-  const owner = `${process.getuid()}:${process.getgid()}`
+  if (!await permissionRootsMatch(plan)) return undefined
+  const paths = plan.paths
+  const uid = process.getuid()
+  const owned = uid === 0 ? [] : ['-uid', String(uid)]
+  // 非特权 find 可能因其他属主的不可进入目录返回非零；仍处理可达文件，最后报告失败。
+  let incomplete
+  const runPass = async argv => {
+    try { await runFixedCommand(ctx, argv) } catch (error) {
+      if (uid === 0 || !error?.message?.startsWith('find-failed:')) throw error
+      incomplete ??= error
+    }
+  }
   const roots = []
   for (const path of [...paths].sort((a, b) => a.length - b.length)) {
     if (roots.some((root) => isAtOrUnderPath(root, path))) continue
@@ -4362,17 +4397,19 @@ async function repairPermissions(ctx, dshHome, plans, planId) {
   }
   for (const path of roots) {
     // 先逐个恢复目录遍历能力；使用 `{} ;` 让 find 在进入子目录前立即 chmod，且完整跳过 .git。
-    await runFixedCommand(ctx, ['find', path, '-name', '.git', '-prune', '-o', '-type', 'd', '-exec', 'chmod', 'u+rwx', '{}', ';'])
-    await runFixedCommand(ctx, ['find', path, '-name', '.git', '-prune', '-o', '-exec', 'chown', '-h', owner, '--', '{}', '+'])
-    await runFixedCommand(ctx, ['find', path, '-name', '.git', '-prune', '-o', '-type', 'f', '-exec', 'chmod', 'u+rw', '{}', '+'])
+    const find = ['find', path, '-name', '.git', '-prune', '-o']
+    await runPass([...find, '-type', 'd', ...owned, '-exec', 'chmod', 'u+rwx', '{}', ';'])
+    if (uid === 0) await runFixedCommand(ctx, [...find, '(', '-type', 'd', '-o', '-type', 'f', ')', '-exec', 'chown', '-h', `${uid}:${process.getgid()}`, '--', '{}', '+'])
+    await runPass([...find, '-type', 'f', ...owned, '-exec', 'chmod', 'u+rw', '{}', '+'])
   }
-  try {
-    const credentials = join(dshHome, '.credentials.yaml')
+  if (plan.home) try {
+    const credentials = join(plan.home, '.credentials.yaml')
     const info = await lstat(credentials)
-    if (info.isFile()) await runFixedCommand(ctx, ['chmod', '600', '--', credentials])
+    if (info.isFile() && (uid === 0 || info.uid === uid)) await runFixedCommand(ctx, ['chmod', '600', '--', credentials])
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
   }
+  if (incomplete) throw incomplete
   return permissionSnapshot(ctx, dshHome, plans)
 }
 
@@ -4507,7 +4544,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
 }
 
 // 按需枚举会话记录。JSONL 后端会遍历目录并 stat；首行 header 未缓存或修订变化时
-// 还要打开并读取文件，但不会扫描标题或事件。此成本不进入 health 的 30 s 轮询。
+// 还要打开并读取文件，但不会扫描标题或事件。此成本不进入 health 轮询。
 async function collectPersistedSessionCount(ctx) {
   const sessionQuery = ctx.get('sessionQuery')
   if (sessionQuery === undefined || typeof sessionQuery.listSessions !== 'function') {
@@ -4697,12 +4734,13 @@ function detectRuntimeEnv(options = {}) {
 // （退出 / 重启 / 禁用第三方插件），没有自动重拉，且官方没有任何可编程重启 RPC。因此桌面端一律
 // 不 exit(42)，把「已是最新状态、需要重启」这一事实交给调用方转述（客户端改示桌面端重启指引）。
 // 返回值：scheduled=false + desktopManaged=true 时调用方不得再启动恢复轮询（不会出现新实例）。
-function scheduleRestart(ctx, runtimeEnv) {
+function scheduleRestart(ctx, runtimeEnv, blocked = () => false) {
   if (runtimeEnv !== undefined && runtimeEnv !== null && runtimeEnv.electronShell === true) {
     return { scheduled: false, desktopManaged: true }
   }
   const doExit = () => {
     try {
+      if (blocked()) return
       // 退出码 42 交给 Docker/systemd/pm2 的重启策略处理。
       process.exit(42)
     } catch (error) {
@@ -4902,8 +4940,8 @@ function buildSkillRoots(ctx, dshHome) {
       const projectRoot = workspaceDirectory(workspaceRegistry, workspace)
       if (projectRoot === undefined || seenProjects.has(projectRoot)) continue
       seenProjects.add(projectRoot)
-      roots.push({ source: 'project-dsh', dir: join(projectRoot, '.dsh', 'skills'), writable: true })
-      roots.push({ source: 'project-agents', dir: join(projectRoot, '.agents', 'skills'), writable: true })
+      roots.push({ source: 'project-dsh', projectRoot, dir: join(projectRoot, '.dsh', 'skills'), writable: true })
+      roots.push({ source: 'project-agents', projectRoot, dir: join(projectRoot, '.agents', 'skills'), writable: true })
     }
   }
   const agentsHome = process.env.DSH_AGENTS_HOME?.trim() || join(homedir(), '.agents')
@@ -4925,18 +4963,19 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
   // 去重、保留 rank 最高（数字最小）的来源标签，否则整个目录的候选都会双份并互相标遮蔽。
   const effectiveRoots = new Map()
   for (const def of buildSkillRoots(ctx, dshHome)) {
-    let dirInfo
-    try {
-      dirInfo = await stat(def.dir)
-    } catch (_) { continue }
-    if (!dirInfo.isDirectory()) continue
     let resolvedDir
     try {
+      if (def.projectRoot) {
+        // 工作区根由宿主登记，其下的 .dsh/.agents 和 skills 均须为真实目录。
+        if (!(await lstat(dirname(def.dir))).isDirectory() || !(await lstat(def.dir)).isDirectory()) continue
+      } else if (!(await stat(def.dir)).isDirectory()) continue
       resolvedDir = await realpath(def.dir)
-    } catch (_) { resolvedDir = def.dir }
+      if (def.projectRoot && !isAtOrUnderPath(await realpath(def.projectRoot), resolvedDir)) continue
+    } catch (_) { continue }
     const previous = effectiveRoots.get(resolvedDir)
-    if (previous === undefined || (SKILL_SOURCE_RANK[def.source] ?? 999) < previous.rank) {
-      effectiveRoots.set(resolvedDir, { ...def, dir: resolvedDir })
+    const rank = SKILL_SOURCE_RANK[def.source] ?? 999
+    if (previous === undefined || rank < previous.rank) {
+      effectiveRoots.set(resolvedDir, { ...def, dir: resolvedDir, rank })
     }
   }
   for (const def of effectiveRoots.values()) {
@@ -4953,7 +4992,7 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
       const bundlePath = join(def.dir, dirent.name)
       const path = dirent.isDirectory() ? join(bundlePath, 'SKILL.md') : dirent.isFile() && dirent.name.endsWith('.md') ? bundlePath : undefined
       if (path === undefined) continue
-      const base = { id: skillIdFor(path), path, source: def.source, rank: SKILL_SOURCE_RANK[def.source] ?? 999, dir: def.dir, writable: dirWritable && await hasAgentAccess(path, false) }
+      const base = { id: skillIdFor(path), path, source: def.source, rank: def.rank, dir: def.dir, writable: dirWritable && await hasAgentAccess(path, false) }
       try {
         const info = await lstat(path)
         if (!info.isFile()) continue
@@ -5065,10 +5104,25 @@ async function mutateSkillEntryById(ctx, dshHome, index, id, allowInvalid, mutat
   if (entry === undefined) return { ok: false, error: 'unknown-skill' }
   if (entry.invalid !== undefined && !(allowInvalid === true && entry.invalid.startsWith('legacy-invocation-key:'))) return { ok: false, error: 'invalid-skill', detail: entry.invalid }
   if (entry.writable !== true) return { ok: false, error: 'read-only-source' }
+  const before = await lstat(entry.path)
+  if (!before.isFile() || before.nlink !== 1 || await realpath(entry.path) !== entry.path) return { ok: false, error: 'read-only-source' }
   const raw = await readFile(entry.path, 'utf8')
   const outcome = mutate(raw, entry)
   if (outcome.text !== raw) {
-    await writeFile(entry.path, outcome.text, 'utf8')
+    const temp = join(dirname(entry.path), `.skill-${randomUUID()}.tmp`)
+    const file = await open(temp, 'wx', 0o600)
+    try {
+      try {
+        await file.writeFile(outcome.text, 'utf8')
+        const created = await file.stat()
+        if (created.uid !== before.uid || created.gid !== before.gid) await file.chown(before.uid, before.gid)
+        await file.chmod(before.mode & 0o777)
+      } finally { await file.close() }
+      const current = await lstat(entry.path)
+      if (current.ino !== before.ino || current.dev !== before.dev || current.ctimeMs !== before.ctimeMs ||
+          await realpath(entry.path) !== entry.path) return { ok: false, error: 'unknown-skill' }
+      await rename(temp, entry.path)
+    } finally { await unlink(temp).catch(() => {}) }
     // 宿主自身写入主动失效缓存：不依赖 mtime 指纹在极端情况下（同毫秒同尺寸）的判断。
     fileCache?.delete(entry.path)
   }
@@ -6209,12 +6263,12 @@ async function viewSessionPage(ctx, id, cursor, cacheRef, limit = SESSIONS_VIEW_
   let start
   let centerSeq
   if (center !== undefined && Number.isSafeInteger(center) && total > 0) {
-    // v0.37 命中窗口：以命中 seq 为中心前后各 SESSIONS_VIEW_CONTEXT 条；越界 seq 钳制到
-    // 事件范围，centerSeq 回传钳制后的实际位置（客户端按它定位/高亮）。
-    const clampedCenter = Math.min(Math.max(Number(center), 0), total - 1)
-    start = Math.max(0, clampedCenter - SESSIONS_VIEW_CONTEXT)
-    limit = Math.min(total, clampedCenter + SESSIONS_VIEW_CONTEXT + 1) - start
-    centerSeq = clampedCenter
+    // seq 有序但不必连续。命中已不存在时定位到其后第一条，越过末尾则取最后一条。
+    const match = events.findIndex(event => Number(event.seq) >= center)
+    const index = match === -1 ? total - 1 : match
+    start = Math.max(0, index - SESSIONS_VIEW_CONTEXT)
+    limit = Math.min(total, index + SESSIONS_VIEW_CONTEXT + 1) - start
+    centerSeq = Number(events[index].seq)
   } else {
     if (cursor === undefined) {
       start = 0
@@ -6238,7 +6292,6 @@ async function viewSessionPage(ctx, id, cursor, cacheRef, limit = SESSIONS_VIEW_
       tool: kind === 'tool',
     }
   })
-  const lastSeq = items.length > 0 ? items[items.length - 1].seq : (cursor ?? -1)
   return {
     ok: true,
     value: {
@@ -6249,7 +6302,7 @@ async function viewSessionPage(ctx, id, cursor, cacheRef, limit = SESSIONS_VIEW_
         createdAt: snapshot.session?.createdAt ?? 0,
       },
       items,
-      nextCursor: lastSeq < total - 1 ? lastSeq : undefined,
+      nextCursor: start + items.length < total ? items.at(-1)?.seq : undefined,
       total,
       ...(centerSeq !== undefined ? { centerSeq } : {}),
     },
@@ -6404,13 +6457,17 @@ function compressBodyAsync(body, encoding) {
   })
 }
 
-// 把 write/end 缓冲期收到的 chunk 归一化为 Buffer 追加进 pending。
+// 超限块保留给原生 write/end；不要先复制整段字符串再检查体积。
 function bufferPendingChunk(pending, chunk, encoding) {
-  if (chunk === null || chunk === undefined) return
-  if (Buffer.isBuffer(chunk)) pending.chunks.push(chunk)
-  else if (ArrayBuffer.isView(chunk)) pending.chunks.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
-  else if (typeof chunk === 'string') pending.chunks.push(Buffer.from(chunk, encoding || 'utf8'))
-  else pending.chunks.push(Buffer.from(String(chunk)))
+  if (chunk == null) return true
+  const size = Buffer.byteLength(chunk, encoding)
+  if (pending.bytes + size > MOBILE_COMPRESS_MAX_BYTES) return false
+  if (size > 0) {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    pending.chunks.push(bytes)
+    pending.bytes += bytes.length
+  }
+  return true
 }
 
 // 解析 Node write/end 的可选参数序列（encoding 字符串 / callback）。
@@ -6456,20 +6513,23 @@ function installMobileResponseCompression() {
       // (_implicitHeader → writeHead(statusCode)) 也走这里，若延迟会让原始
       // end 在未发头的 socket 上直写 body，破坏线上的帧结构。
       // setHeader 风格的响应因此保持透传（fail-open）。
-      if (headerArg === undefined || headerArg === null || typeof headerArg !== 'object') {
+      if (headerArg === null || typeof headerArg !== 'object' || Array.isArray(headerArg)) {
         return originalWriteHead.apply(this, args)
       }
       // 判定用头集合 = 当前已 setHeader 的 + 本次 writeHead 实参里的（后者覆盖前者），
       // 让「setHeader 后再 writeHead(200, {…})」这类写法也能被识别。
-      const merged = { ...this.getHeaders(), ...headerArg }
+      const headers = Object.create(null)
+      for (const [key, value] of Object.entries(headerArg)) headers[key.toLowerCase()] = value
+      const merged = { ...this.getHeaders(), ...headers }
       const encoding = pickCompressionEncoding(this.req?.headers?.['accept-encoding'])
       if (
         encoding === null ||
         merged['content-encoding'] !== undefined ||
+        merged['transfer-encoding'] !== undefined ||
         !isCompressibleJsonType(merged['content-type'])
       ) return originalWriteHead.apply(this, args)
       // 延迟收尾：先不发头、不落盘，等 end 时按实际体积决定压缩还是原样回放。
-      pendingByResponse.set(this, { writeHeadArgs: args.slice(), chunks: [], encoding })
+      pendingByResponse.set(this, { writeHeadArgs: args.slice(), headers, chunks: [], bytes: 0, encoding })
       return this
     } catch (_) {
       // 判定阶段的任何意外都退回透传，不影响宿主原有响应行为。
@@ -6477,11 +6537,20 @@ function installMobileResponseCompression() {
     }
   }
 
+  function flushPending(res, pending) {
+    pendingByResponse.delete(res)
+    replayStoredWriteHead(res, originalWriteHead, pending.writeHeadArgs)
+    for (const bytes of pending.chunks) originalWrite.call(res, bytes)
+  }
+
   function mobileCompressWrite(chunk, ...rest) {
     const pending = pendingByResponse.get(this)
     if (pending === undefined) return originalWrite.call(this, chunk, ...rest)
     const { encoding, callbacks } = parseStreamRestArgs(rest)
-    bufferPendingChunk(pending, chunk, encoding)
+    if (!bufferPendingChunk(pending, chunk, encoding)) {
+      flushPending(this, pending)
+      return originalWrite.call(this, chunk, ...rest)
+    }
     // 缓冲期的 write 回调立即以成功触发：这些 JSON 路由无人依赖背压/drain 时序，
     // 与其让调用方挂在一个永不触发的回调上，不如语义上视作「已接收」。
     for (const callback of callbacks) {
@@ -6497,10 +6566,15 @@ function installMobileResponseCompression() {
         ? originalEnd.apply(this, rest)
         : originalEnd.call(this, chunk, ...rest)
     }
+    if (typeof chunk === 'function') { rest = [chunk]; chunk = undefined }
+    const { encoding, callbacks: [endCallback] } = parseStreamRestArgs(rest)
+    if (!bufferPendingChunk(pending, chunk, encoding)) {
+      flushPending(this, pending)
+      return originalEnd.call(this, chunk, ...rest)
+    }
     pendingByResponse.delete(this)
-    if (chunk !== undefined) bufferPendingChunk(pending, chunk, parseStreamRestArgs(rest).encoding)
-    const [endCallback] = parseStreamRestArgs(rest).callbacks
-    const body = Buffer.concat(pending.chunks)
+    const body = pending.chunks.length === 1 ? pending.chunks[0] : Buffer.concat(pending.chunks, pending.bytes)
+    pending.chunks.length = 0
 
     // 透传收尾：原始 writeHead 实参 + 原始 body，字节级等价于未打补丁的行为。
     const finishPassthrough = () => {
@@ -6509,28 +6583,29 @@ function installMobileResponseCompression() {
       return originalEnd.call(this, body, endCallback)
     }
 
-    if (body.length < MOBILE_COMPRESS_MIN_BYTES || body.length > MOBILE_COMPRESS_MAX_BYTES) return finishPassthrough()
+    if (body.length < MOBILE_COMPRESS_MIN_BYTES) return finishPassthrough()
 
     // 最终头集合 = 已 setHeader 的 + 暂存 writeHead 实参里的（后者覆盖前者，符合
     // Node writeHead 语义）。注意补丁延迟了原始 writeHead，getHeaders() 里不会有
     // 实参头的身影，必须显式并进来；writeHead 之后又 setHeader 的路径同样兼容。
-    const storedHeaderArg = typeof pending.writeHeadArgs[1] === 'string' ? pending.writeHeadArgs[2] : pending.writeHeadArgs[1]
-    const finalHeaders = {
-      ...this.getHeaders(),
-      ...(storedHeaderArg && typeof storedHeaderArg === 'object' ? storedHeaderArg : {}),
-    }
-    if (!isCompressibleJsonType(finalHeaders['content-type'])) return finishPassthrough()
+    const finalHeaders = { ...this.getHeaders(), ...pending.headers }
+    if (finalHeaders['content-encoding'] !== undefined || finalHeaders['transfer-encoding'] !== undefined ||
+        !isCompressibleJsonType(finalHeaders['content-type'])) return finishPassthrough()
 
     finalHeaders['content-encoding'] = pending.encoding
     delete finalHeaders['content-length']
     finalHeaders.vary = appendVaryToken(finalHeaders.vary, 'Accept-Encoding')
 
-    compressBodyAsync(body, pending.encoding).then((compressed) => {
+    compressBodyAsync(body, pending.encoding).catch(() => null).then((compressed) => {
+      if (this.destroyed || this.headersSent || this.writableEnded) throw new Error('response no longer writable')
+      if (compressed === null) return finishPassthrough()
       finalHeaders['content-length'] = compressed.length
       replayStoredWriteHeadWithHeaders(this, originalWriteHead, pending.writeHeadArgs, finalHeaders)
-      originalWrite.call(this, compressed)
-      originalEnd.call(this, endCallback)
-    }, finishPassthrough)
+      originalEnd.call(this, compressed, endCallback)
+    }).catch(error => {
+      try { if (!this.destroyed && !this.writableEnded) this.destroy() } catch (_) {}
+      try { endCallback?.(error) } catch (_) {}
+    })
     return this
   }
 
@@ -6579,7 +6654,7 @@ async function quotaCredentialEndpoint(ctx, refreshQuotaConfig, throttle, payloa
       if (typeof credentials.set !== 'function') return { ok: false, error: 'credentials-unavailable' }
       // 去掉粘贴带入的首尾空白；空值与超长值在宿主侧拦下（凭据库本身也拒绝空串）。
       const value = typeof payload?.value === 'string' ? payload.value.trim() : ''
-      if (value === '' || value.length > 4096) return { ok: false, error: 'invalid-value' }
+      if (value === '' || value.length > 4096 || /[\r\n\0]/.test(value)) return { ok: false, error: 'invalid-value' }
       try {
         await credentials.set(name, value)
       } catch (error) {
@@ -6746,9 +6821,14 @@ function apply(ctx, featureConfig) {
   const downloadTokens = new Map()
   let backupOperation = Promise.resolve()
   let backupQueueSize = 0
+  let maintenanceWrites = 0
+  let upgradeInFlight = null
+  const maintenanceBusy = () => backupQueueSize > 0 || maintenanceWrites > 0
+  const restartBlocked = () => maintenanceBusy() || upgradeInFlight !== null
   const withBackupLock = (operation) => {
     backupQueueSize++
-    const current = backupOperation.then(operation, operation).finally(() => { backupQueueSize-- })
+    // 启动回滚必须先完成；恢复失败时禁止从不一致的目录生成备份。
+    const current = backupOperation.then(backupIntegrity.ensureRecovered).then(operation).finally(() => { backupQueueSize-- })
     backupOperation = current.catch(() => {})
     return current
   }
@@ -6765,11 +6845,11 @@ function apply(ctx, featureConfig) {
   const backupIntegrity = createBackupIntegrity({
     dshHome,
     resolveBackup: (id) => backupItemForId(dshHome, id),
-    getActiveWork: () => collectActiveWork(ctx),
+    getActiveWork: () => ({ hasActive: maintenanceWrites > 0 || upgradeInFlight !== null || collectActiveWork(ctx).hasActive }),
     isEnabled: () => featureEnabled('backupMaintenance'),
     runtimeEnv,
     previousInstanceId: instanceId,
-    scheduleRestart: () => scheduleRestart(ctx, runtimeEnv),
+    scheduleRestart: () => scheduleRestart(ctx, runtimeEnv, restartBlocked),
     resumeCommittedCleanup: true,
     // 目标平台与目标 profile 清单都由宿主侧事实提供：恢复发生在哪台机器上，
     // 就以哪台机器的进程平台与 profiles 目录为准，浏览器不参与判定。
@@ -6914,12 +6994,14 @@ function apply(ctx, featureConfig) {
   const scheduleMonitor = createScheduleFailureMonitor({ ctx })
   ctx.effect(() => {
     const offModels = ctx.on?.('llm/models-updated', routeInspector.invalidate)
+    const offAdapters = ctx.on?.('llm/adapters-updated', routeInspector.invalidate)
     const offAuth = ctx.on?.('session/event', (session, event) => {
       if (!['request/context', 'model/selection', 'llm/retry', 'turn/end', 'assistant/message'].includes(event?.type)) return
       try { overviewAuth.recordSessionEvent(session, event) } catch (_) {}
     })
     return () => {
       offModels?.()
+      offAdapters?.()
       offAuth?.()
       overviewAuth.dispose()
       scheduleMonitor.dispose()
@@ -7322,7 +7404,6 @@ function apply(ctx, featureConfig) {
   })
   let quotaConfig = createEmptyQuotaConfig()
   let quotaConfigLoaded = false
-  let quotaConfigLoadPromise
   let quotaConfigLastCheckedAt = 0
   let quotaConfigMtimeMs = 0
   const quotaConfigPath = join(dshHome, QUOTA_CONFIG_FILE)
@@ -7352,44 +7433,45 @@ function apply(ctx, featureConfig) {
     try {
       await saveQuotaConfig(dshHome, quotaConfig)
       quotaConfigMtimeMs = (await stat(quotaConfigPath)).mtimeMs
-    } catch (_) {}
+    } catch (_) { quotaConfigLoaded = false }
   }
-  const refreshQuotaConfigCache = async (force = false) => {
+  // 读路径也可能迁移或清理重置卡。与显式写入共用队列，锁内刷新不重复入队。
+  let quotaConfigWrites = Promise.resolve()
+  const withQuotaConfigLock = work => {
+    const result = quotaConfigWrites.then(work)
+    quotaConfigWrites = result.then(() => undefined, () => undefined)
+    return result
+  }
+  const refreshQuotaConfigCache = () => withQuotaConfigLock(() => refreshQuotaConfigLocked(false))
+  const refreshQuotaConfigLocked = async force => {
     const now = Date.now()
     if (!force && quotaConfigLoaded && now - quotaConfigLastCheckedAt < QUOTA_CONFIG_STAT_TTL_MS) {
       await pruneExpiredQuotaResetCards()
       return quotaConfig
     }
-    if (quotaConfigLoadPromise !== undefined) return quotaConfigLoadPromise
-    quotaConfigLoadPromise = Promise.resolve().then(async () => {
-      quotaConfigLastCheckedAt = now
-      let mtimeMs = 0
-      try {
-        const info = await stat(quotaConfigPath)
-        if (info.size > MAX_QUOTA_CONFIG_BYTES) {
-          quotaConfig = createEmptyQuotaConfig()
-          quotaConfigLoaded = true
-          quotaConfigMtimeMs = info.mtimeMs
-          return quotaConfig
-        }
-        mtimeMs = info.mtimeMs
-      } catch (_) {}
-      if (force || !quotaConfigLoaded || mtimeMs !== quotaConfigMtimeMs) {
-        quotaConfig = await loadQuotaConfig(dshHome)
+    quotaConfigLastCheckedAt = now
+    let mtimeMs = 0
+    try {
+      const info = await stat(quotaConfigPath)
+      if (info.size > MAX_QUOTA_CONFIG_BYTES) {
+        quotaConfig = createEmptyQuotaConfig()
         quotaConfigLoaded = true
-        quotaConfigMtimeMs = mtimeMs
+        quotaConfigMtimeMs = info.mtimeMs
+        return quotaConfig
       }
-      // 慢路径无论是否重新加载都 prune：mtime 未变时不重新加载，prune 是这条路上唯一的清理点。
-      await pruneExpiredQuotaResetCards()
-      return quotaConfig
-    }).finally(() => { quotaConfigLoadPromise = undefined })
-    return quotaConfigLoadPromise
+      mtimeMs = info.mtimeMs
+    } catch (_) {}
+    if (force || !quotaConfigLoaded || mtimeMs !== quotaConfigMtimeMs) {
+      quotaConfig = await loadQuotaConfig(dshHome)
+      quotaConfigLoaded = true
+      quotaConfigMtimeMs = mtimeMs
+    }
+    await pruneExpiredQuotaResetCards()
+    return quotaConfig
   }
   // 配置写串行化：所有写都从同一内存快照复制，保存成功后再替换快照，避免并发覆盖和热路径重复读盘。
-  let quotaConfigWrites = Promise.resolve()
-  const serializeQuotaConfigWrite = (work) => {
-    const result = quotaConfigWrites.then(async () => {
-      const current = copyQuotaConfig(await refreshQuotaConfigCache(true))
+  const serializeQuotaConfigWrite = (work) => withQuotaConfigLock(async () => {
+      const current = copyQuotaConfig(await refreshQuotaConfigLocked(true))
       const outcome = await work(current)
       if (outcome?.save === false) return outcome.value
       await saveQuotaConfig(dshHome, current)
@@ -7399,9 +7481,6 @@ function apply(ctx, featureConfig) {
       try { quotaConfigMtimeMs = (await stat(quotaConfigPath)).mtimeMs } catch (_) {}
       return outcome?.value
     })
-    quotaConfigWrites = result.then(() => undefined, () => undefined)
-    return result
-  }
   const quotaAbortControllers = new Set()
   let quotaDisposed = false
   let quotaActiveCount = 0
@@ -7438,6 +7517,7 @@ function apply(ctx, featureConfig) {
     const decision = quotaThrottle.attempt(profile.name, Date.now(), { manual: options.manual === true })
     if (!decision.ok) return
     const queued = enqueueQuotaWork(async () => {
+      if (!decision.isCurrent()) return
       // 排队期间用户可能刚暂停或删除：出网前再看一眼当前配置，作废的查询绝不发请求。
       if (quotaQuerySuperseded(quotaConfig, profile, adapter)) {
         quotaThrottle.settle(profile.name, { ok: false, code: 'cancelled' })
@@ -7475,9 +7555,9 @@ function apply(ctx, featureConfig) {
         const payload = await adapter.fetchUsage(context)
         const normalized = adapter.normalize(payload)
         if (!Array.isArray(normalized?.windows)) throw new Error('bad-payload:shape')
-        if (!quotaDisposed) settleQuotaOutcome(profile, adapter, { ok: true, windows: normalized.windows })
+        if (!quotaDisposed && decision.isCurrent()) settleQuotaOutcome(profile, adapter, { ok: true, windows: normalized.windows })
       } catch (error) {
-        if (!quotaDisposed) {
+        if (!quotaDisposed && decision.isCurrent()) {
           // 统一失败信封：稳定错误码（http-status:401 带状态码后缀）+ 上游原话 + 渠道事实
           // （失败端点 / 失败账号）。三者都由客户端一处渲染，各渠道不再各写一套提示。
           const detail = sanitizeQuotaErrorDetail(error?.detail)
@@ -7504,7 +7584,7 @@ function apply(ctx, featureConfig) {
   ctx.effect(() => () => sessionDeletePlans.clear(), 'dsh-service session delete plans')
   ctx.effect(() => () => sessionBytesCache.clear(), 'dsh-service session bytes cache')
   ctx.effect(() => () => sessionTitleCache.clear(), 'dsh-service session title cache')
-  ctx.effect(() => { sessionViewCache.id = null; sessionViewCache.snapshot = null }, 'dsh-service session view cache')
+  ctx.effect(() => () => { sessionViewCache.id = null; sessionViewCache.snapshot = null }, 'dsh-service session view cache')
   ctx.effect(() => () => {
     quotaDisposed = true
     quotaPending.length = 0
@@ -7539,11 +7619,12 @@ function apply(ctx, featureConfig) {
       description: 'Restart the DSH Web process after checking active work',
       handler: async (invocation) => {
         if (invocation.rawInput.trim() !== '') return { kind: 'error', text: '/restart does not accept arguments.' }
+        if (restartBlocked()) return { kind: 'error', text: 'Restart refused: maintenance in progress.' }
         const activity = collectActiveWork(ctx)
         if (activity.hasActive) return { kind: 'error', text: `Restart refused: ${activity.items.length} active item(s) detected. Use the Service Control restart tab to review them.` }
         // 桌面端不退出（见 scheduleRestart）：命令反馈必须说清「要重启的是应用」，否则用户
         // 会以为宿主进程会自己回来。
-        if (scheduleRestart(ctx, runtimeEnv).desktopManaged) {
+        if (scheduleRestart(ctx, runtimeEnv, restartBlocked).desktopManaged) {
           return { kind: 'success', text: 'DSH Desktop manages this process: quit and reopen the app to restart it.' }
         }
         return { kind: 'success', text: 'Restart scheduled. The DSH Web process will exit in 0.5 seconds.' }
@@ -7578,6 +7659,7 @@ function apply(ctx, featureConfig) {
       featureSettingsListeners.delete(syncHealthzRoute)
       if (healthzDispose !== null) healthzDispose()
     }, 'dsh-service healthz route')
+    ownerCtx.effect(() => () => downloadTokens.clear(), 'dsh-service backup download tokens')
     ownerCtx.effect(() => webServer.register({
       kind: 'exact',
       path: '/dsh-backup-download',
@@ -7585,19 +7667,33 @@ function apply(ctx, featureConfig) {
       handler: async (req, res, peer) => {
         const rejection = access.downloadRejection(req, peer)
         if (rejection !== undefined) { res.writeHead(rejection); res.end(); return }
+        if (!featureEnabled('backupMaintenance')) { res.writeHead(403); res.end(); return }
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
         const url = new URL(req.url, 'http://localhost')
         const token = url.searchParams.get('token')
         if (!token) { res.writeHead(400); res.end(); return }
         const entry = downloadTokens.get(token)
-        if (!entry || Date.now() > entry.expires) { downloadTokens.delete(token); res.writeHead(404); res.end(); return }
-        downloadTokens.delete(token)
+        if (!entry || Date.now() >= entry.expires) { downloadTokens.delete(token); res.writeHead(404); res.end(); return }
+        // 在任何异步 I/O 前消费 GET 令牌，HEAD 只校验元数据。
+        if (req.method === 'GET') downloadTokens.delete(token)
+        let file
         try {
-          const data = await readFile(entry.path)
-          res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${entry.name}"`, 'Content-Length': data.length })
-          res.end(data)
-        } catch (_) {
-          res.writeHead(500)
+          file = await open(entry.path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)
+          const info = await file.stat()
+          if (!info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino || info.size !== entry.size || info.ctimeMs !== entry.ctimeMs) {
+            downloadTokens.delete(token)
+            res.writeHead(404); res.end(); return
+          }
+          res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${entry.name}"`, 'Content-Length': info.size, 'Cache-Control': 'no-store' })
+          if (req.method === 'HEAD' || info.size === 0) { res.end(); return }
+          await pipeline(file.createReadStream({ end: info.size - 1 }), res)
+        } catch (error) {
+          if (res.destroyed) return
+          if (res.headersSent) { res.destroy(); return }
+          res.writeHead(['ENOENT', 'ELOOP'].includes(error?.code) ? 404 : 500)
           res.end()
+        } finally {
+          await file?.close().catch(() => {})
         }
       },
     }), 'dsh-service backup download route')
@@ -7791,7 +7887,8 @@ function apply(ctx, featureConfig) {
       // 用户走那条路，不产生任何 subprocess 调用。
       if (runtimeEnv.electronShell === true) return rpcFailure(new Error('desktop-managed-upgrade'))
       try {
-        const value = await upgradePlugin(ctx, dshHome, runtimeEnv)
+        upgradeInFlight ??= upgradePlugin(ctx, dshHome, runtimeEnv, maintenanceBusy).finally(() => { upgradeInFlight = null })
+        const value = await upgradeInFlight
         // 升级落地即作废更新缓存：下一次 check-update 要按新的磁盘版本重算「是否有新版本」，
         // 否则升级后 10 分钟内仍会从缓存里读到旧的 upToDate。
         updateCache = undefined
@@ -7805,7 +7902,7 @@ function apply(ctx, featureConfig) {
       return { ok: true, value: collectActiveWork(ctx) }
 
     } },
-    // 概览「持久化会话」按需计数：客户端只在进入概览时打一次，不参与 health 的 30 s 轮询。
+    // 概览「持久化会话」按需计数：客户端只在进入概览时打一次，不参与 health 轮询。
     'sessions-count': { handle: async () => {
       return { ok: true, value: await collectPersistedSessionCount(ctx) }
     } },
@@ -7946,11 +8043,11 @@ function apply(ctx, featureConfig) {
     } },
     'web': { audit: true, handle: async (payload, rpcEndpoint) => {
       const activity = collectActiveWork(ctx)
-      if (activity.hasActive && payload?.force !== true) {
+      if (restartBlocked() || (activity.hasActive && payload?.force !== true)) {
         return { ok: false, error: 'active-work', value: activity }
       }
 
-      const restart = scheduleRestart(ctx, runtimeEnv)
+      const restart = scheduleRestart(ctx, runtimeEnv, restartBlocked)
       return {
         ok: true,
         value: {
@@ -8083,6 +8180,7 @@ function apply(ctx, featureConfig) {
       } }),
     createModelConfigRoutes({
       ctx,
+      clearProviderAuth: provider => overviewAuth.clear(provider),
       loadPiCatalog: loadPiAiCatalog,
       workbenchStore,
       providerAvailability,
@@ -8104,6 +8202,15 @@ function apply(ctx, featureConfig) {
     }),
   ])
 
+  // 仅统计已通过功能及参数校验的破坏性写入。强制重启也不得中断磁盘变更。
+  for (const key of ['cleanup-commit', 'sessions-delete']) {
+    const route = rpcEndpoints[key]
+    const handle = route.handle
+    route.handle = async (...args) => {
+      maintenanceWrites++
+      try { return await handle(...args) } finally { maintenanceWrites-- }
+    }
+  }
   const dispatchEndpoint = createRpcDispatcher({ endpoints: rpcEndpoints, featureEnabled, logger: ctx.logger })
   // 只接受额度时区端点的上下文；usage 的固定偏移不能覆盖额度的 IANA 时区规则。
   const dispatchRpc = (endpoint, payload, signal) => {

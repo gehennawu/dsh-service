@@ -245,6 +245,18 @@ test('built-in route defaults derive the endpoint only for the Adapter that owns
   ])
 })
 
+test('dual-domain quota keeps a business failure over an auth miss in either order', async () => {
+  const adapter = findQuotaAdapter(createCatalog(), 'zai-coding-cn')
+  for (const index of [0, 1]) {
+    let calls = 0
+    const ctx = { profile: { name: 'zai-coding-cn' }, credential: async () => 'fixture', fetchJson: async () =>
+      calls++ === index ? { code: 1309, msg: 'plan expired' } : { code: 1001, msg: 'wrong region' } }
+    await assert.rejects(adapter.fetchUsage(ctx), error => error.message === 'no-subscription' && error.detail === 'plan expired' &&
+      error.endpoint === (index === 0 ? 'open.bigmodel.cn' : 'api.z.ai'))
+    assert.equal(calls, 2)
+  }
+})
+
 test('endpoint Adapter fetchUsage resolves credentials lazily and returns raw payload for normalize', async () => {
   const adapter = findQuotaAdapter(createCatalog(), 'opencode-go')
   let credentialCalls = 0

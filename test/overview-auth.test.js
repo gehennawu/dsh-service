@@ -130,6 +130,8 @@ test('failures outside the 15-minute window reset, while reached alerts persist 
   advance(MODEL_AUTH_WINDOW_MS + 1)
   authFailure('s1')
   assert.deepEqual(tracker.snapshot(), [], 'the first two failures are stale')
+  assert.equal(tracker.snapshot(1)[0].failed, 1)
+  assert.equal(tracker.snapshot(1)[0].firstAt, tracker.snapshot(1)[0].lastAt)
   authFailure('s1')
   authFailure('s1')
   assert.equal(tracker.snapshot()[0].provider, 'alpha')

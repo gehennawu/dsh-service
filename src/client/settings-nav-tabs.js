@@ -215,12 +215,9 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         return String(options.id ?? options.key ?? '')
       }
 
-      syncNavDom = () => {
-        if (typeof document === 'undefined' || !document.body) return
-        // 优先官方设置面板标记；0.2.2-alpha.3 起侧栏抽屉也是 role="dialog" 且在文档序
-        // 上前置，通用选择器会把抽屉 nav 当成设置页导航（排序/隐藏打到错误节点）。
-        const resolveSettingsNav = () => {
-          if (typeof document.querySelector !== 'function') return null
+      // 侧栏抽屉也是 dialog，排序和跨页跳转都只使用设置导航。
+      const resolveSettingsNav = () => {
+          if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return null
           const scoped = document.querySelector('[role="dialog"][data-shortcut-modal="settings"] nav')
           if (scoped !== null && scoped !== undefined) return scoped
           const generic = document.querySelector('[role="dialog"] nav')
@@ -229,8 +226,10 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
           const kind = owner !== null && owner !== undefined && typeof owner.getAttribute === 'function'
             ? owner.getAttribute('data-shortcut-modal')
             : null
-          return kind === 'sidebar' ? null : generic
-        }
+          return kind && kind !== 'settings' ? null : generic
+      }
+      syncNavDom = () => {
+        if (typeof document === 'undefined' || !document.body) return
         const nav = resolveSettingsNav()
         if (!nav) return
         ensureSettingsNavBackendSynced()
@@ -473,5 +472,5 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         },
       })
   const ensureSettingsNavBackendSynced = settingsNavBackend.ensureSynced
-  return { settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
+  return { resolveSettingsNav, settingsNavBackend, createSectionBackendSync, createSectionValueSync, configSyncFailures, SETTINGS_NAV_MAX_ITEMS, getRawSettingsSections, navOrderListeners, notifyNavOrderChanged, readSettingsNavHidden, readSettingsNavOrder, resolveSectionLabel, writeSettingsNavHidden, writeSettingsNavOrder, ensureSettingsNavBackendSynced }
 }
