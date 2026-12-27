@@ -147,7 +147,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
       const WB_CARD = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '12px', padding: '14px 16px', marginTop: '12px', background: 'var(--dsh-svc-raised-bg)' }
       const WB_MUTED = { margin: 0, fontSize: '12px', color: 'var(--dsh-svc-text-muted)' }
       const WB_ERROR = { margin: '8px 0 0', fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' }
-      const WB_INPUT = { width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: '13px' }
+      const WB_INPUT = { width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: '13px' }
 
       /** 撤销面板（Q56/Q90）：预览逐字段比对 → 选择 post-apply 增删处置 → 确认执行。
        * 成功才通知上层刷新；失败保留输入可重试（侧车槽位只在成功后清）。 */
@@ -385,8 +385,8 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
               const modelRows = byModel.get(modelId)
               const selectable = modelRows.filter((item) => item.kind !== 'unknown').map((item) => item.sid)
               return el('div', { key: modelId, style: { borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '8px 0', marginTop: '6px' } }, [
-                el('div', { key: 'id', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, [
-                  el('code', { key: 'code', style: { fontSize: '12px', fontWeight: 600 } }, modelId),
+                el('div', { key: 'id', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 } }, [
+                  el('code', { key: 'code', style: { minWidth: 0, maxWidth: '100%', fontSize: '12px', fontWeight: 600, overflowWrap: 'anywhere' } }, modelId),
                   selectable.length > 0 ? el('span', { key: 'ops' }, [
                     el('button', { key: 'all', type: 'button', 'data-testid': 'wb-row-all-' + modelId, style: svcRowActionStyle(), onClick: () => setModelSids(selectable, true) }, translate('models.wb.selectRow')),
                     el('span', { key: 'gap' }, ' '),
@@ -666,8 +666,8 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
             const isExpanded = expanded.has(index)
             const efforts = model.reasoningEfforts !== undefined && model.reasoningEfforts !== false && typeof model.reasoningEfforts === 'object' ? model.reasoningEfforts : {}
             return el('div', { key: model.id + '-' + index, 'data-testid': 'wb-edit-model-' + index, style: { borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '8px 0' } }, [
-              el('div', { key: 'row', style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [
-                el('code', { key: 'id', style: { fontSize: '12px', fontWeight: 600 } }, model.id || translate('models.wb.edit.addModel')),
+              el('div', { key: 'row', style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 } }, [
+                el('code', { key: 'id', style: { minWidth: 0, maxWidth: '100%', fontSize: '12px', fontWeight: 600, overflowWrap: 'anywhere' } }, model.id || translate('models.wb.edit.addModel')),
                 el('button', { key: 'toggle', type: 'button', 'data-testid': 'wb-edit-abilities-' + index, style: svcRowActionStyle(), onClick: () => toggleAbilities(index) }, isExpanded ? '▴' : '▾'),
               ]),
               isExpanded ? el('div', { key: 'fields' }, [
@@ -771,10 +771,10 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
               ? el('p', { key: 'none', style: WB_MUTED }, translate('models.wb.edit.noop'))
               : availableModels.map((entry) => {
                   const checked = selIds.has(entry.id)
-                  return el('label', { key: entry.id, style: { display: 'flex', gap: '6px', alignItems: 'center', cursor: 'pointer', fontSize: '12px' } },
+                  return el('label', { key: entry.id, style: { display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0, cursor: 'pointer', fontSize: '12px' } },
                     el('input', { type: 'checkbox', 'data-testid': 'wb-remove-pick-' + entry.id, checked, onChange: () => setSelIds((current) => { const next = new Set(current); if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id); return next }) }),
-                    el('code', null, entry.id),
-                    entry.name !== undefined ? el('span', { style: { color: 'var(--dsh-svc-text-muted)' } }, ` · ${entry.name}`) : null)
+                    el('code', { style: { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' } }, entry.id),
+                    entry.name !== undefined ? el('span', { style: { minWidth: 0, overflowWrap: 'anywhere', color: 'var(--dsh-svc-text-muted)' } }, ` · ${entry.name}`) : null)
                 })))
           if (defaultRef !== undefined) {
             children.push(el('p', { key: 'default', 'data-testid': 'wb-remove-default-ref', style: { margin: '6px 0 0', color: 'var(--dsw-alias-state-warn-label)' } }, translate('models.wb.remove.ref.default')))
@@ -897,10 +897,10 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
           el('div', { key: 'head', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, [
             el('button', {
               key: 'open', type: 'button', 'data-testid': 'models-route-' + row.route,
-              style: { display: 'flex', alignItems: 'center', gap: '8px', flex: 1, textAlign: 'left', border: '0', background: 'transparent', color: 'inherit', padding: '0', font: 'inherit', cursor: 'pointer' },
+              style: { display: 'flex', alignItems: 'center', gap: '8px', flex: 1, flexWrap: 'wrap', minWidth: 0, textAlign: 'left', border: '0', background: 'transparent', color: 'inherit', padding: '0', font: 'inherit', cursor: 'pointer' },
               onClick: onOpen,
             }, [
-              el('b', { key: 'name' }, row.displayName),
+              el('b', { key: 'name', style: { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' } }, row.displayName),
               el('span', { key: 'count', style: { color: 'var(--dsh-svc-text-muted)', fontSize: '12px' } }, translate('models.wb.modelCount').replace('{n}', String(row.modelCount))),
               ...badges.map((badge) => el('span', { key: badge.key, style: badge.style }, badge.label)),
             ]),
@@ -1183,7 +1183,7 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
         return el('div', { 'data-testid': 'models-section' }, [
           el('div', { key: 'head', style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [
             el('button', { key: 'back', type: 'button', 'data-testid': 'models-detail-back', style: svcButtonStyle('ghost'), onClick: attemptBack }, translate('models.wb.create.cancel')),
-            el('h3', { key: 'title', 'data-testid': 'models-provider-detail-title', style: { margin: '8px 0 0' } }, detail.displayName ?? route),
+            el('h3', { key: 'title', 'data-testid': 'models-provider-detail-title', style: { minWidth: 0, maxWidth: '100%', margin: '8px 0 0', overflowWrap: 'anywhere' } }, detail.displayName ?? route),
             row.source === 'builtin' ? el('span', { key: 'builtin', style: svcBadgeStyle('info') }, translate('models.wb.builtinUser')) : null,
           ]),
           el('p', { key: 'summary', 'data-testid': 'models-provider-detail-summary', style: WB_MUTED }, [detail.baseURL ?? '', detail.api !== '' ? ` · ${detail.api}` : '', ` · ${(rows ?? []).length}`]),
@@ -1501,9 +1501,9 @@ function createModelsWorkbench({ useTranslation, rpcCall, SvcTabs, useFeatures }
           children,
         ])
         return el('div', { key: model.id, 'data-testid': 'models-model-card-' + model.id, style: { borderTop: '1px solid var(--dsw-alias-border-l2)', padding: '8px 0' } }, [
-          el('div', { key: 'head', 'data-testid': 'models-model-' + model.id, style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', cursor: 'pointer' }, onClick: open }, [
-            el('code', { key: 'id', style: { fontSize: '13px', fontWeight: 600 } }, model.id),
-            typeof model.name === 'string' && model.name !== '' ? el('span', { key: 'name', style: { fontSize: '12px', color: 'var(--dsh-svc-text-muted)' } }, model.name) : null,
+          el('div', { key: 'head', 'data-testid': 'models-model-' + model.id, style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0, cursor: 'pointer' }, onClick: open }, [
+            el('code', { key: 'id', style: { minWidth: 0, maxWidth: '100%', fontSize: '13px', fontWeight: 600, overflowWrap: 'anywhere' } }, model.id),
+            typeof model.name === 'string' && model.name !== '' ? el('span', { key: 'name', style: { minWidth: 0, maxWidth: '100%', fontSize: '12px', color: 'var(--dsh-svc-text-muted)', overflowWrap: 'anywhere' } }, model.name) : null,
             Array.isArray(model.input) && model.input.includes('image') ? el('span', { key: 'img', style: svcBadgeStyle('info') }, translate('models.wb.seeImage')) : null,
             model.reasoningEfforts !== undefined ? el('span', { key: 'think', style: svcBadgeStyle('neutral') }, translate('models.wb.reasoning')) : null,
             Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? el('span', { key: 'ctx', style: { fontSize: '11px', color: 'var(--dsh-svc-text-muted)' } }, formatCapacity(model.contextWindow)) : null,

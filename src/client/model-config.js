@@ -912,7 +912,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           const routeHint = String(titleName || '').toLowerCase() !== String(row.route || '').toLowerCase() ? row.route : undefined
           return el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
             el(ProviderIcon, { row, size: 20 }),
-            el('strong', { 'data-testid': 'model-route-title', style: { fontSize: '16px', fontWeight: 600 }, title: routeHint }, titleName))
+            el('strong', { 'data-testid': 'model-route-title', style: { minWidth: 0, maxWidth: '100%', fontSize: '16px', fontWeight: 600, overflowWrap: 'anywhere' }, title: routeHint }, titleName))
         })(),
         el('div', { style: { ...actions, position: 'relative' } },
           el(SwitchControl, {
@@ -1483,16 +1483,16 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         .dsh-model-workspace { display:grid; grid-template-columns:clamp(220px,25%,260px) minmax(0,1fr); min-width:0; background:var(--dsh-svc-card-bg); border:1px solid var(--dsh-svc-border); border-radius:12px; overflow-wrap:anywhere; }
         .dsh-model-tree { min-width:0; border-inline-end:1px solid var(--dsh-svc-border); }
         .dsh-model-directory { position:sticky; top:8px; max-height:75dvh; overflow:auto; padding:16px 10px; box-sizing:border-box; }
-        .dsh-model-provider { display:flex; align-items:center; gap:9px; width:100%; min-height:38px; padding:6px 10px; border:1px solid transparent; border-radius:8px; background:transparent; font:inherit; color:inherit; cursor:pointer; text-align:start; }
+        .dsh-model-provider { display:flex; align-items:center; gap:9px; width:100%; min-width:0; min-height:38px; padding:6px 10px; border:1px solid transparent; border-radius:8px; background:transparent; font:inherit; color:inherit; cursor:pointer; text-align:start; overflow-wrap:anywhere; }
         .dsh-model-provider:hover { background:var(--dsw-alias-interactive-bg-hover); }
         .dsh-model-provider[aria-current=true] { border-color:var(--dsh-svc-border-strong); background:var(--dsh-svc-raised-bg); }
         .dsh-model-provider:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:2px; }
         .dsh-model-content { min-width:0; padding:20px 24px; }
         .dsh-model-list { border:1px solid var(--dsh-svc-border); border-radius:10px; }
-        .dsh-model-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:6px 12px; min-height:44px; box-sizing:border-box; }
+        .dsh-model-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:6px 12px; min-height:44px; min-width:0; box-sizing:border-box; }
         .dsh-model-row + .dsh-model-row { border-top:1px solid var(--dsh-svc-border); }
-        .dsh-model-row-copy { flex:1 1 190px; }
-        .dsh-model-row-name { font:13px/20px var(--dsh-svc-font-mono); max-width:100%; }
+        .dsh-model-row-copy { flex:1 1 190px; min-width:0; overflow-wrap:anywhere; }
+        .dsh-model-row-name { min-width:0; max-width:100%; overflow-wrap:anywhere; font:13px/20px var(--dsh-svc-font-mono); }
         .dsh-model-workspace[data-narrow=true] { grid-template-columns:minmax(0,1fr); }
         .dsh-model-workspace[data-narrow=true] .dsh-model-directory { position:static; max-height:none; }
         .dsh-model-workspace[data-narrow=true] .dsh-model-tree { border:0; }

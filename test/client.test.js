@@ -3627,7 +3627,7 @@ test('permission panel shows the host plan and requires explicit confirmation be
   await renderer.flush()
   const expandedText = renderer.text('settings.section')
   assert.match(expandedText, /健康提醒.*发现 1 个根目录异常/)
-  assert.match(expandedText, /发现 1 个根目录异常/)
+  assert.equal((expandedText.match(/发现 1 个根目录异常/g) || []).length, 1, 'the permission warning is shown once')
   assert.match(expandedText, /目标属主：1000:1000/)
   await renderer.findButton('查看详情').props.onClick()
   await renderer.flush()
@@ -4874,9 +4874,10 @@ test('notification switches render four independent toggles (incl. bell visibili
   assert.doesNotMatch(renderer.text('settings.section'), /关闭时下面两个开关暂停生效|页面刷新后保持|会话完成一轮任务时提醒|需要授权、审阅计划或选择答案时提醒/)
   assert.equal(renderer.hasTest('notify-cards-grid'), true)
   assert.equal(renderer.hasTest('notify-permission-badge'), true)
+  assert.equal(renderer.findByTestId('notify-cards-grid').children[0].props.style.margin, '16px 16px 0')
   const notifyRows = renderer.findAllByTestIdPrefix('notify-row-')
   assert.equal(notifyRows.length, 4)
-  assert.deepEqual(notifyRows.map((row) => row.props.style.padding), ['10px 14px', '10px 14px', '10px 14px', '10px 14px'], 'notification switches render as uniform grouped list rows')
+  assert.deepEqual(notifyRows.map((row) => row.props.style.padding), ['10px 16px', '10px 16px', '10px 16px', '10px 16px'], 'notification switches share the panel inset and render as uniform grouped list rows')
   assert.deepEqual(notifyRows.map((row) => Boolean(row.props.style.borderTop)), [false, true, true, true], 'notification rows are separated by hairline dividers')
   let switches = renderer.findSwitches()
   assert.equal(switches.length, 4, 'master + done + input + bell-visibility switches')
@@ -8523,6 +8524,8 @@ test('quota card used values share one label start and right-aligned percent slo
     ['remaining', '剩余', '21%'],
   ]) {
     const row = renderer.findByTestId(`quota-card-window-align-row-${id}`)
+    assert.equal(row.props.className, 'dshsvc-quota-window')
+    assert.equal(row.children[0].props.className, 'dshsvc-quota-line')
     const spans = collectSpans(row)
     const wrapper = spans.find((span) => span.props?.style?.display === 'inline-flex')
     assert.ok(wrapper, `${id}: value wrapper lays out basis and value side by side`)
@@ -9658,6 +9661,9 @@ test('AI describe dialog loads models, drafts a preview diff, and writes after e
   const bodyNode = renderer.findByTestId('skill-body-alpha')
   const bodyIds = bodyNode.children.filter((child) => child !== null && child.props && child.props['data-testid']).map((child) => child.props['data-testid'])
   assert.deepEqual(bodyIds, ['skill-note-alpha'], 'the note block spans the whole entry width')
+  const bodyColumns = bodyNode.children[0]
+  assert.equal(bodyColumns.props.style.flexWrap, 'wrap', 'the narrow skill body stacks description and controls')
+  assert.equal(bodyColumns.children[1].props.style.marginInlineStart, 'auto', 'wrapped controls stay right-aligned')
   // 运行日志盒保留最后一次生成的过程记录（结构化条目经词典渲染）。
   assert.equal(renderer.hasTest('skill-describe-log'), true)
   assert.match(renderer.text(), /解析成功，草稿就绪/)
@@ -10225,7 +10231,16 @@ test('cliproxy windows render as「账号 · 本地化窗口名」and management
   // 两段式组合文案：账号（数据）· 本地化窗口名（词典）——宿主不拼用户可见句子。
   assert.match(text, /codex-user@example\.com · 5 小时/)
   assert.match(text, /codex-user@example\.com · 本周/)
+  for (const [id, period] of [['5h', '5 小时'], ['week', '本周']]) {
+    const row = renderer.findByTestId(`quota-card-window-cpa-codex-user-example-com-0-codex-${id}`)
+    assert.equal(row.props.className, 'dshsvc-quota-window')
+    const line = row.children[0]
+    assert.equal(line.props.className, 'dshsvc-quota-line dshsvc-cpa-line')
+    assert.equal(line.children[0].props.title, 'codex-user@example.com')
+    assert.equal(nodeText(line.children[1]), ` · ${period}`)
+  }
   assert.match(text, /gm@gmail\.com · gemini-2\.5-pro/) // 模型名未收录 → 裸模型名兜底
+  assert.equal(renderer.findByTestId('quota-card-window-cpa-gm-gmail-com-1-gemini-2-5-pro').children[0].props['data-model-label'], '')
   assert.match(text, /43%/)
   // 稳定错误码 mgmt-disabled 的本地化文案。
   assert.match(text, /CLIProxyAPI 管理面未启用/)
@@ -12352,6 +12367,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[data-testid="backup-toolbar-actions"\] \{[^}]*flex: 1 1 100% !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child \{[^}]*flex-wrap: wrap !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child > div:last-child > button \{[^}]*flex: 1 1 0 !important/s)
+    assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child > div:last-child > button \{[^}]*min-height: 44px !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-version-"\] \{ white-space: normal !important; overflow-wrap: anywhere; \}/)
     // 手机端会话操作独占底行，标题和路径不受触控按钮挤压；
     // 列头无列可标，隐藏；批量态勾选框独占第一列跨三行。
@@ -12535,6 +12551,18 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     delete globalThis.document
     delete globalThis.MutationObserver
   }
+})
+
+test('maintenance narrow layouts and touch targets do not depend on the optional mobile adaptation feature', async () => {
+  const applySource = await readFile(new URL('../src/client/apply.js', import.meta.url), 'utf8')
+  assert.match(applySource, /\[data-testid="sessions-overview"\]\{container-type:inline-size;container-name:dshsvc-sessions-overview\}/)
+  assert.match(applySource, /@container dshsvc-sessions-overview \(min-width:262px\) and \(width < 399px\)\{\[data-dshsvc-root\] \[data-testid="sessions-metrics"\]>:last-child:nth-child\(odd\)\{grid-column:1\/-1\}\}/)
+  assert.match(applySource, /@container dshsvc-sessions-overview \(min-width:536px\) and \(width < 673px\)\{\[data-dshsvc-root\] \[data-testid="sessions-metrics"\]>:last-child:nth-child\(odd\)\{grid-column:1\/-1\}\}/)
+  assert.match(applySource, /\[data-testid="cleanup-system-view"\]\{container-type:inline-size;container-name:dshsvc-cleanup-report\}/)
+  assert.equal((applySource.match(/\[data-testid\^="cleanup-detail-toggle-"\]\{min-width:44px!important;min-height:44px!important\}/g) || []).length >= 2, true)
+  assert.match(applySource, /@container dshsvc-cleanup-report \(max-width:560px\)\{[^}]*\[data-testid\^="cleanup-detail-toggle-"\]/)
+  assert.match(applySource, /@container dshsvc-restart \(width < 718px\)\{[^}]*\.dshsvc-restart-check\{border-inline-start:0!important;padding-inline-start:0!important/)
+  assert.match(applySource, /\.dshsvc-backup-meta-sep\{display:inline\}/)
 })
 
 test('mobile adaptation 0.1.5 rightbar mode: official rightbar drives the right drawer while legacy details stays retired', async () => {
@@ -17528,6 +17556,9 @@ test('settings nav order: management page allows reordering, toggling visibility
   assert.ok(renderer.hasTest('nav-order-item-models'))
   assert.ok(renderer.hasTest('nav-order-item-plugins'))
   assert.ok(renderer.hasTest('nav-order-item-dsh-service'))
+  const navOrderIndex = renderer.findByTestId('nav-order-item-models').children[0].children[1]
+  assert.equal(navOrderIndex.props.style.width, '2ch')
+  assert.equal(navOrderIndex.props.style.textAlign, 'end')
   const preview = () => renderer.findAllByTestIdPrefix('nav-preview-').map(node => node.props['data-testid'].slice('nav-preview-'.length))
   assert.ok(preview().includes('plugins'))
 
@@ -22668,6 +22699,18 @@ test('main model fallback settings edit global policy without reading or writing
   const summaryCard = renderer.findByTestId('main-model-fallback-model-summary')
   assert.equal(summaryCard.props.style.background, 'var(--dsw-alias-bg-layer-2)')
   assert.equal(summaryCard.props.style.border, enableGroup.props.style.border)
+  const fallbackProvider = (() => {
+    const find = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return undefined
+      if (Array.isArray(node)) return node.map(find).find(Boolean)
+      if (node.props?.className === 'dshsvc-fallback-provider') return node
+      return (node.children ?? []).map(find).find(Boolean)
+    }
+    return find(summaryCard)
+  })()
+  const fallbackProviderStack = fallbackProvider?.children
+    ?.find((node) => node?.props?.style?.flexDirection === 'column')
+  assert.ok(fallbackProviderStack, 'selected model and channel name share the post-icon text column')
   assert.equal(renderer.hasTest('main-model-fallback-master-switch'), false)
   renderer.findByTestId('main-model-fallback-model-summary').props.onClick()
   await settle(renderer)
@@ -24590,6 +24633,8 @@ test('configuration feature switches render summary bar and grouped responsive c
   const cardNode = renderer.findByTestId('feature-card-modelUsage')
   assert.match(nodeText(cardNode), /模型统计.*按项目与日期统计 Token、费用与报错/)
   assert.equal(cardNode.props.style.borderLeft, undefined, 'compact grouped list rows have no left accent stripe')
+  assert.equal(cardNode.props.style.padding, '10px 16px', 'feature rows share the group header inset')
+  assert.equal(renderer.findByTestId('features-summary-bar').props.style.padding, '10px 16px')
   assert.equal(renderer.findByTestId('feature-switch-modelUsage').props['aria-checked'], 'true')
   assert.equal(renderer.findByTestId('feature-switch-healthz').props['aria-checked'], 'false')
 
@@ -24924,9 +24969,14 @@ test('overview model shares keep zero, sub-0.1, one-decimal rounding and a missi
   await renderer.flush()
   const cardText = nodeText(renderer.findByTestId('overview-usage-card'))
   assert.match(cardText, /输入 token 500 \(25%\).*输出 token 1 \(<0\.1%\).*缓存 token 1\.5千 \(75%\)/)
-  assert.match(nodeText(renderer.findByTestId('overview-usage-model-provider/big')), /2千 · 99\.9% · 1 次/)
-  assert.match(nodeText(renderer.findByTestId('overview-usage-model-provider/tiny')), /1 · <0\.1% · 1 次/)
-  assert.match(nodeText(renderer.findByTestId('overview-usage-model-provider/zero')), /0 · 0% · 1 次/)
+  const modelColumns = (view, id) => {
+    const head = view.findByTestId('overview-usage-model-provider/' + id).children[0]
+    assert.equal(head.props.className, 'dshsvc-overview-model-head')
+    return Array.from(head.children, child => nodeText(child))
+  }
+  assert.deepEqual(modelColumns(renderer, 'big'), ['provider/big', '2千', '99.9%', '1 次'])
+  assert.deepEqual(modelColumns(renderer, 'tiny'), ['provider/tiny', '1', '<0.1%', '1 次'])
+  assert.deepEqual(modelColumns(renderer, 'zero'), ['provider/zero', '0', '0%', '1 次'])
   // 比例条长度直接取份额（不是第一名铺满）：99.9 / 0.05 / 0。
   assert.equal(parseFloat(renderer.findByTestId('overview-usage-share-provider/big').props.style.width).toFixed(1), '99.9')
   assert.equal(parseFloat(renderer.findByTestId('overview-usage-share-provider/tiny').props.style.width).toFixed(2), '0.05')
@@ -24947,7 +24997,7 @@ test('overview model shares keep zero, sub-0.1, one-decimal rounding and a missi
   await emptyRenderer.load()
   await emptyRenderer.flush()
   assert.equal(emptyRenderer.hasTest('overview-usage-composition'), false, 'no composition bar without a denominator')
-  assert.match(nodeText(emptyRenderer.findByTestId('overview-usage-model-provider/zero')), /0 · — · 2 次/)
+  assert.deepEqual(modelColumns(emptyRenderer, 'zero'), ['provider/zero', '0', '—', '2 次'])
   assert.equal(emptyRenderer.findByTestId('overview-usage-share-provider/zero').props.style.width, '0%')
   emptyRenderer.disposeFactory()
 })

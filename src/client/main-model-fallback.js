@@ -857,10 +857,11 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
         title: hasSelection ? `${selectedName} · ${channelName}` : title,
       }, h('span', { style: { ...labelStyle, whiteSpace: 'normal' } },
         h('span', { style: hintStyle }, title),
-        h('span', { className: 'dshsvc-fallback-provider' },
+        h('span', { className: 'dshsvc-fallback-provider', style: { alignItems: 'flex-start' } },
           hasSelection && providerIcon(snapshot.provider, channelName),
-          h('span', { style: { ...labelStyle, fontWeight: 600 } }, selectedName ?? translate('mainModelFallback.model.choose'))),
-        hasSelection && h('span', { style: { ...hintStyle, display: 'block' } }, channelName)),
+          h('span', { style: { ...labelStyle, display: 'flex', flexDirection: 'column', minWidth: 0, whiteSpace: 'normal' } },
+            h('span', { style: { ...labelStyle, fontWeight: 600, whiteSpace: 'nowrap' } }, selectedName ?? translate('mainModelFallback.model.choose')),
+            hasSelection && h('span', { style: { ...hintStyle, display: 'block', minWidth: 0, overflowWrap: 'anywhere' } }, channelName)))),
       h(Chevron)))
       if (global && pickerView) body.push(pickerView)
       if (!global && snapshot.contextFailure) body.push(h('p', { key: 'context-failure', role: 'status', style: errorStyle },

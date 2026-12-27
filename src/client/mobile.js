@@ -203,7 +203,7 @@ html[data-dshsvc-mobile] [data-testid^="backup-row-"] > div:first-child > div:la
 html[data-dshsvc-mobile] [data-testid^="backup-row-"] > div:first-child > div:last-child > button {
   flex: 1 1 0 !important;
   min-width: 0 !important;
-  min-height: 32px !important;
+  min-height: 44px !important;
   justify-content: center !important;
 }
 html[data-dshsvc-mobile] [data-testid^="backup-row-version-"] { white-space: normal !important; overflow-wrap: anywhere; }

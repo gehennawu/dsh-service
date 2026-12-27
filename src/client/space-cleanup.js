@@ -865,16 +865,16 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const reserved = disk?.total ? Math.max(0, disk.free - disk.available) : 0
     const usedPct = disk?.total ? Math.round(100 * used / disk.total) : 0
     const surface = svcSurfaceStyle({ padding: '16px', borderRadius: '12px', background: 'var(--dsh-svc-card-bg)' })
-    const statCard = { ...surface, padding: '10px 12px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }
+    const statCard = { ...surface, padding: '10px 12px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }
     const statValue = { display: 'block', fontSize: 22, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }
     const subHint = { ...hint, margin: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums' }
 
     const overviewCards = h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,max(130px,23%)),1fr))', gap: 10, marginTop: 12 } },
       h('div', { 'data-testid': 'storage-stat-total', style: statCard },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 } },
-          h('span', { style: subHint }, t('project.total')),
+        h('div', { style: subHint }, t('project.total')),
+        h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4, minWidth: 0 } },
+          h('strong', { style: statValue }, formatSize(system.bytes)),
           prevDelta !== null ? deltaBadge(t, prevDelta) : null),
-        h('strong', { style: statValue }, formatSize(system.bytes)),
         h('div', { style: subHint }, t('cleanup.dash.allocated', { size: formatSize(system.allocated) }))),
       h('div', { 'data-testid': 'storage-stat-eligible', style: statCard },
         h('div', { style: subHint }, t('cleanup.dash.total')),
