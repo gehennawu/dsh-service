@@ -690,6 +690,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       const catalogLoading = catalog.status === 'idle' || catalog.status === 'loading'
       const showEmpty = !catalogError && !catalogLoading && filteredGroups.length === 0
       pickerView = h('div', { key: 'picker', [PANE_ATTR]: 'picker', 'data-testid': 'main-model-fallback-pane', className: 'dshsvc-fallback-picker',
+        ...(global ? { style: { padding: '12px 14px', borderRadius: '12px', background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsh-svc-border)' } } : {}),
         ...(global ? {
           onKeyDown: (event) => {
             if (event.key === 'Escape') {
@@ -780,7 +781,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
           : null
       const describeId = global ? `${ENABLE_DESC_ID}-global` : ENABLE_DESC_ID
       const hintId = global ? `${ENABLE_HINT_ID}-global` : ENABLE_HINT_ID
-      const enableDescribedBy = guidance !== null ? `${describeId} ${hintId}` : describeId
+      const enableDescribedBy = describeId
       if (!global && (snapshot.globalEnabled || snapshot.paused)) {
         body.push(h('div', { key: 'global-source', style: { display: 'grid', gap: '4px' } },
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
@@ -794,8 +795,8 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
         style: {
           display: 'flex',
           flexDirection: 'column',
-          gap: '6px',
-          ...(global ? { minWidth: 0, padding: '16px', background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)', borderRadius: '12px' } : {
+          gap: global ? '10px' : '6px',
+          ...(global ? { minWidth: 0, alignSelf: picker || expanded ? 'start' : 'stretch', padding: '16px', background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)', borderRadius: '12px' } : {
             padding: '8px 10px',
             border: '1px solid var(--dsw-alias-border-l2,#d9dce1)',
             borderRadius: 'var(--dsw-radius-md,8px)',
@@ -824,12 +825,12 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
             describedBy: enableDescribedBy,
             onClick: handleToggle,
           }))),
-      React.createElement('div', { id: describeId, style: { display: 'grid', gap: '4px' } },
+      React.createElement('div', { id: describeId, style: { display: 'flex', flexDirection: 'column', gap: '4px', flex: global ? '1' : undefined } },
         React.createElement('p', { style: hintStyle }, translate(global ? 'mainModelFallback.global.description' : 'mainModelFallback.enable.description')),
-        global && React.createElement('p', { style: { ...hintStyle, fontSize: '13px', lineHeight: '20px', paddingTop: '12px', borderTop: '1px solid var(--dsh-svc-border)' } }, translate('mainModelFallback.global.changeHint'))),
-      guidance !== null
-        ? React.createElement('p', { id: hintId, style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, guidance)
-        : null
+        guidance !== null
+          ? React.createElement('p', { id: hintId, style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, guidance)
+          : null,
+        global && React.createElement('p', { style: { ...hintStyle, fontSize: '13px', lineHeight: '20px', paddingTop: '12px', borderTop: '1px solid var(--dsh-svc-border)', marginTop: 'auto' } }, translate('mainModelFallback.global.changeHint')))
       ))
 
       if (global) selectionStart = body.length
@@ -837,12 +838,22 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       const channelName = selectedGroup ? providerName(selectedGroup) : snapshot.provider
       const selectedName = selectedModel ? modelLabel(selectedModel) : snapshot.model
       const title = translate(global ? 'mainModelFallback.global.model' : 'mainModelFallback.model.label')
+      const summaryRowStyle = global
+        ? { ...cardRowStyle, flex: '1 0 auto', height: 'auto', minHeight: '62px', padding: '12px 14px', border: '1px solid var(--dsh-svc-border)' }
+        : { ...cardRowStyle, height: 'auto', minHeight: '42px', paddingBlock: '4px' }
+      const effortRowStyle = global
+        ? { ...cardRowStyle, background: 'transparent', height: '42px', padding: '0 14px' }
+        : cardRowStyle
       body.push(h('button', {
         key: 'model', ref: modelCellRef, type: 'button', role: global ? undefined : 'menuitem', [ROW_ATTR]: '',
         'data-testid': 'main-model-fallback-model-summary', disabled: busy,
         onClick: () => { setQuery(''); setPicker(!global || !picker) },
         'aria-expanded': global ? picker : undefined,
-        style: { ...cardRowStyle, opacity: busy === true ? 0.5 : 1, cursor: busy === true ? 'default' : 'pointer', height: 'auto', minHeight: global ? '62px' : '42px', paddingBlock: global ? '12px' : '4px' },
+        style: {
+          ...summaryRowStyle,
+          opacity: busy === true ? 0.5 : 1,
+          cursor: busy === true ? 'default' : 'pointer',
+        },
         title: hasSelection ? `${selectedName} · ${channelName}` : title,
       }, h('span', { style: { ...labelStyle, whiteSpace: 'normal' } },
         h('span', { style: hintStyle }, title),
@@ -861,14 +872,19 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       }
       if (canConfigureEffort) {
         const levels = hasDefaultLevel ? effortEfforts : [{ id: '', name: defaultEffort ? translate('mainModelFallback.effort.defaultWith', { name: defaultEffort }) : translate('mainModelFallback.effort.default') }, ...effortEfforts]
-        body.push(h('div', { key: 'effort', 'data-testid': 'main-model-fallback-effort-section', 'data-model-id': snapshot.model },
+        body.push(h('div', { key: 'effort', 'data-testid': 'main-model-fallback-effort-section', 'data-model-id': snapshot.model,
+          ...(global ? { style: { minWidth: 0, background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsh-svc-border)', borderRadius: '12px' } } : {}) },
           h('button', {
             ref: effortToggleRef, type: 'button', role: 'menuitem', [ROW_ATTR]: '', disabled: locked, 'aria-disabled': saving || undefined, 'aria-expanded': expanded,
-            'data-testid': 'main-model-fallback-effort-toggle', onClick: () => { if (!busy) setExpanded(!expanded) }, style: { ...cardRowStyle, opacity: busy === true ? 0.5 : 1, cursor: busy === true ? 'default' : 'pointer' },
+            'data-testid': 'main-model-fallback-effort-toggle', onClick: () => { if (!busy) setExpanded(!expanded) }, style: {
+              ...effortRowStyle,
+              opacity: busy === true ? 0.5 : 1,
+              cursor: busy === true ? 'default' : 'pointer',
+            },
           }, h('span', { style: labelStyle }, translate(global ? 'mainModelFallback.global.effort' : 'mainModelFallback.effort.label')),
           h('span', { style: { ...labelStyle, flex: '0 1 auto', color: 'var(--dsw-alias-label-secondary)' }, title: effortLabel }, effortLabel),
           h('span', { style: { display: 'flex', transform: `rotate(${expanded ? -90 : 90}deg)` } }, h(Chevron))),
-          expanded && h('div', { role: 'group', 'aria-label': translate(global ? 'mainModelFallback.global.effort' : 'mainModelFallback.effort.label'), style: { paddingInlineStart: '8px' } },
+          expanded && h('div', { role: 'group', 'aria-label': translate(global ? 'mainModelFallback.global.effort' : 'mainModelFallback.effort.label'), style: global ? { padding: '0 6px 4px' } : { paddingInlineStart: '8px' } },
             levels.map((level) => {
               const checked = level.id === effectiveEffort || (level.id === '' && explicitEffort === null)
               const name = level.id !== '' && level.id === defaultEffort
@@ -888,8 +904,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
     if (selectionStart >= 0) {
       const controls = body.splice(selectionStart)
       body.push(h('div', { key: 'selection', 'data-testid': 'global-backup-selection', style: {
-        minWidth: 0, display: 'grid', gap: '12px', padding: '16px', borderRadius: '12px',
-        background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)',
+        minWidth: 0, alignSelf: 'stretch', display: 'flex', flexDirection: 'column', gap: '12px',
       } }, controls))
     }
     return React.createElement('div', {
@@ -905,8 +920,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
   function SettingsSection() {
     const translate = useTranslation()
     const enabled = useFeatures().value.mainModelFallback !== false
-    return h('section', { 'data-testid': 'main-model-fallback-settings', style: { padding: '4px 0 14px', marginBottom: '12px', minWidth: 0 } },
-      h('div', { style: { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' } }, translate('mainModelFallback.label')),
+    return h('section', { 'data-testid': 'main-model-fallback-settings', 'aria-label': translate('mainModelFallback.label'), style: { padding: '0 0 14px', minWidth: 0 } },
       enabled ? h(MainModelFallbackPane, { global: true })
         : h('p', { role: 'status', style: hintStyle }, translate('mainModelFallback.settings.disabled')))
   }

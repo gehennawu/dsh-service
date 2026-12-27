@@ -229,10 +229,29 @@
       // ── 类驱动控件原语 CSS：矩形几何沿用插件令牌（8px 圆角 / 36·28·22 三档），交互态取自 DSH 语义令牌 ──
       // 类名全部带 dshsvc- 专属前缀，不限定在 [data-dshsvc-root] 内，保证官方 ShellModal portal 与全屏恢复层同样命中。
       const SVC_PRIMITIVE_CSS = [
-        '.dshsvc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:var(--dsh-svc-control-h,36px);padding:6px 14px;border:1px solid transparent;border-radius:var(--dsh-svc-radius-control,8px);cursor:pointer;font:inherit;font-size:13px;font-weight:550;line-height:20px;color:var(--dsh-svc-text);background:var(--dsh-svc-content-bg);transition:border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease,background var(--dsh-svc-dur-fast,120ms) ease}',
+        '.dshsvc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:var(--dsh-svc-control-h,36px);padding:6px 14px;border:1px solid transparent;border-radius:var(--dsh-svc-radius-control,8px);cursor:pointer;font:inherit;font-size:13px;font-weight:550;line-height:20px;color:var(--dsh-svc-text);background:var(--dsh-svc-content-bg);transition:border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease,background var(--dsh-svc-dur-fast,120ms) ease,transform var(--dsh-svc-dur-fast,120ms) ease}',
         '[data-dshsvc-root] :is(button,summary,a,select,input):focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsh-svc-brand));outline-offset:2px}',
         '@media(pointer:coarse){[role=dialog] .dshsvc-btn:not([role=switch]),[data-dshsvc-root] :is(.dshsvc-btn,button[data-testid^=nav-order-],button[data-testid^=usage-model-scope-],button[data-testid=sessions-overview-toggle]):not([role=switch]){min-block-size:44px;min-inline-size:44px}}',
         '.dshsvc-btn:disabled{cursor:not-allowed;opacity:.45}',
+        // 触感按压：只动 transform（硬件合成），减少动态效果时由全局规则把过渡时长归零。
+        '.dshsvc-btn:active:not(:disabled){transform:translateY(1px)}',
+        // 文字链：行内低强调动作（查看/导出）——透明底、次级文字色，悬停才浮出底色与品牌色；--accent 标出每行的主动作。
+        '.dshsvc-btn--link{background:transparent;border-color:transparent;color:var(--dsw-alias-label-secondary);padding-inline:8px}',
+        '.dshsvc-btn--link:hover:not(:disabled){color:var(--dsh-svc-brand);background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
+        '.dshsvc-btn--link:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active,var(--dsh-svc-page-bg))}',
+        // 图标危险动作（删除 / 清除）：红色线稿，悬停才浮出淡红底；不在菜单里藏成文字项。
+        // 注意不能复用 --danger（那是危险实底 / 最终确认语义），否则会把图标按钮涂成红块。
+        '.dshsvc-btn--dangerLink{color:var(--dsh-svc-danger)}',
+        '.dshsvc-btn--dangerLink:hover:not(:disabled){background:rgba(220,38,38,.12);background:color-mix(in srgb,var(--dsh-svc-danger) 12%,transparent);color:var(--dsh-svc-danger)}',
+        '.dshsvc-btn--accent{color:var(--dsh-svc-brand);font-weight:600}',
+        // 展开态的图标钮（行内「更多」）：aria-expanded=true 时保留浮起底色，替代原先写死的内联背景。
+        '.dshsvc-btn--quiet[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg));color:var(--dsw-alias-label-primary)}',
+        // 分段控件（单选语义）：轨道 = 内容底 + 描边；选中段沿用子标签的品牌色调语言；焦点环内缩不越出轨道。
+        '.dshsvc-seg{display:inline-flex;align-items:stretch;gap:2px;padding:3px;border:1px solid var(--dsh-svc-border-strong);border-radius:var(--dsh-svc-radius-control,8px);background:var(--dsh-svc-content-bg);box-sizing:border-box}',
+        '.dshsvc-seg>.dshsvc-btn{min-height:28px;padding:3px 12px;border-color:transparent;border-radius:6px;background:transparent;color:var(--dsh-svc-text-muted);font-weight:500}',
+        '.dshsvc-seg>.dshsvc-btn:hover:not(:disabled):not([aria-checked="true"]){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg));color:var(--dsh-svc-text)}',
+        '.dshsvc-seg>.dshsvc-btn[aria-checked="true"]{background:color-mix(in srgb,var(--dsh-svc-brand) 14%,transparent);color:var(--dsh-svc-brand);font-weight:650}',
+        '.dshsvc-seg>.dshsvc-btn:focus-visible{outline-offset:-2px}',
         '.dshsvc-btn--sm{min-height:28px;padding:4px 10px;font-size:12px;line-height:18px}',
         '.dshsvc-btn--xs{min-height:22px;padding:1px 8px;font-size:11px;line-height:16px;gap:4px}',
         '.dshsvc-btn--primary{background:var(--dsh-svc-brand);border-color:var(--dsh-svc-brand);color:var(--dsh-svc-brand-text)}',

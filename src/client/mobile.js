@@ -207,32 +207,32 @@ html[data-dshsvc-mobile] [data-testid^="backup-row-"] > div:first-child > div:la
   justify-content: center !important;
 }
 html[data-dshsvc-mobile] [data-testid^="backup-row-version-"] { white-space: normal !important; overflow-wrap: anywhere; }
-/* 会话管理（维护 → 会话管理）条目行：一行放「标题 + 标签 + 操作钮」，meta 独占
-   下一行整行。此前左右两栏并排会把信息列压到 126px（已归档行 4 个钮），长 cwd 溢出
-   到按钮底下；改成通栏等宽大按钮又太重。做法：行改 2×2 栅格（title|actions /
-   meta 跨两列），信息列 display:contents 把标题行与 meta 提升为栅格项；操作组紧凑
-   （11.5px / 26px 高）贴右上角；标题单行省略、标签不缩；meta 任意断点整行展示。
-   工具栏 6 列栅格：筛选三枚各占 2 列（等于分段控件），排序 + 刷新 + 批量选择一行；
-   批量按钮缺席（详情/搜索态）时排序与刷新按 4:2 铺满，不留下空格。 */
+/* 会话管理（维护 → 会话管理）条目行：桌面是四列栅格（名称 | 体积 | 时间 | 操作，带列头），
+   手机上折成三行：「标题 + 操作」「路径」「体积 · 时间」。信息列与数据列 display:contents
+   把标题行、路径提升为栅格项；体积/时间外层本来也是 display:contents，这里显式定位到第三行。
+   操作组紧凑（11.5px / 26px 高）贴右上角；标题单行省略、标签不缩；路径任意断点换行。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-row] {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto !important;
-  grid-template-areas: "title actions" "meta meta" !important;
-  column-gap: 8px !important;
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  grid-template-rows: auto auto auto !important;
+  column-gap: 0 !important;
   row-gap: 2px !important;
   align-items: center !important;
   padding: 9px 8px !important;
 }
-/* 批量态：行首勾选框独占一列（跨两行），标题/meta 让到右侧；操作组不存在。 */
-html[data-dshsvc-mobile] [data-dshsvc-session-row]:has([data-testid^="sessions-select-"]) {
-  grid-template-columns: auto minmax(0, 1fr) !important;
-  grid-template-areas: "check title" "check meta" !important;
-}
 html[data-dshsvc-mobile] [data-dshsvc-session-info] { display: contents !important; }
 html[data-dshsvc-mobile] [data-dshsvc-session-info] > div { display: contents !important; }
-/* 标题行（标题 + 标签）：单行、标题可省略、标签保持原宽。 */
+/* 批量态：行首勾选框独占第一列（跨三行），与右侧内容留 8px。 */
+html[data-dshsvc-mobile] [data-dshsvc-session-info] > [data-testid^="sessions-select-"] {
+  grid-column: 1 !important;
+  grid-row: 1 / span 3 !important;
+  align-self: center !important;
+  margin-right: 8px !important;
+}
+/* 标题行（标题 + 标签）：第一行第二列；单行、标题可省略、标签保持原宽。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-info] > div > div:first-child {
-  grid-area: title !important;
+  grid-column: 2 !important;
+  grid-row: 1 !important;
   flex-wrap: nowrap !important;
   min-width: 0 !important;
 }
@@ -246,8 +246,10 @@ html[data-dshsvc-mobile] [data-testid^="sessions-title-"] {
   text-overflow: ellipsis !important;
   line-height: 1.35 !important;
 }
+/* 路径：第二行，从第二列起通栏。 */
 html[data-dshsvc-mobile] [data-testid^="sessions-meta-"] {
-  grid-area: meta !important;
+  grid-column: 2 / -1 !important;
+  grid-row: 2 !important;
   margin-top: 0 !important;
   overflow-wrap: anywhere !important;
   word-break: break-word !important;
@@ -255,9 +257,21 @@ html[data-dshsvc-mobile] [data-testid^="sessions-meta-"] {
   line-height: 1.5 !important;
   max-width: 100% !important;
 }
-/* 操作组：紧凑小钮、贴右上角（栅格第一行右列），不拉通栏。 */
+/* 体积 · 时间：第三行，体积靠左、时间靠右（与操作钮右缘对齐）。 */
+html[data-dshsvc-mobile] [data-testid^="sessions-size-"] {
+  grid-column: 2 !important;
+  grid-row: 3 !important;
+  text-align: start !important;
+}
+html[data-dshsvc-mobile] [data-testid^="sessions-time-"] {
+  grid-column: 3 !important;
+  grid-row: 3 !important;
+  text-align: end !important;
+}
+/* 操作组：第一行右列，紧凑图标钮（最多四枚：查看 / 下载 / 恢复 / 删除或归档；不再需要 ≤360px 的 2×2 折叠）。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-actions] {
-  grid-area: actions !important;
+  grid-column: 3 !important;
+  grid-row: 1 !important;
   flex: 0 0 auto !important;
   width: auto !important;
   flex-wrap: nowrap !important;
@@ -269,46 +283,34 @@ html[data-dshsvc-mobile] [data-dshsvc-session-actions] > button {
   flex: 0 0 auto !important;
   min-width: 0 !important;
   min-height: 26px !important;
-  padding: 2px 8px !important;
+  padding: 2px 6px !important;
   font-size: 11.5px !important;
   line-height: 1.2 !important;
   justify-content: center !important;
   white-space: nowrap !important;
 }
-html[data-dshsvc-mobile] [data-dshsvc-session-info] > [data-testid^="sessions-select-"] {
-  grid-area: check !important;
-  align-self: center !important;
-}
-/* ≤360px：四个钮并排会把标题挤到 2 字；操作组改成 2 列小网格（2×2 / 2+1），
-   宽度固定为两钮宽，把剩余宽度留给标题与标签。 */
-@media (max-width: 360px) {
-  html[data-dshsvc-mobile] [data-dshsvc-session-actions] {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, auto)) !important;
-    flex-wrap: nowrap !important;
-  }
-  /* 操作组两行时行内改顶部对齐：标题/标签与第一行按钮同顶，不被居中到两行之间。 */
-  html[data-dshsvc-mobile] [data-dshsvc-session-row] { align-items: start !important; }
-}
+/* 列头在手机上没有列可标（行已折成三行），隐藏。 */
+html[data-dshsvc-mobile] .dshsvc-session-thead { display: none !important; }
+/* 工具栏 6 列栅格：分段控件整行（三段等分、触屏 44px）；排序 + 刷新 + 批量选择一行；
+   批量按钮缺席（详情/搜索态）时排序与刷新按 4:2 铺满，不留下空格。刷新是图标钮
+   （与概览/额度同款），单列 ~41px 也放得下，不再有文字折行问题。 */
 html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] {
   display: grid !important;
   grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
   gap: 8px !important;
   align-items: center !important;
 }
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > button[data-testid^="sessions-filter-"] { grid-column: span 2 !important; }
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > select { grid-column: span 3 !important; width: 100% !important; min-width: 0 !important; }
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > button[data-testid="sessions-refresh"] { grid-column: span 1 !important; }
-/* 320px 档栅格单列只剩 ~41px，刷新钮默认左右 10px 内边距会把「刷新」挤成两行
-   （真机截图确认），收紧内边距并禁折行。 */
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > button[data-testid="sessions-refresh"] {
-  padding-left: 6px !important;
-  padding-right: 6px !important;
-  white-space: nowrap !important;
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > [data-testid="sessions-scope-seg"] {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  width: 100% !important;
 }
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > button[data-testid="sessions-batch-toggle"] { grid-column: span 2 !important; }
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > [data-testid="sessions-scope-seg"] > button { flex: 1 1 0 !important; }
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > select { grid-column: span 3 !important; width: 100% !important; min-width: 0 !important; min-height: 44px !important; }
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > [data-testid="sessions-refresh"] { grid-column: span 1 !important; min-width: 44px !important; min-height: 44px !important; }
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"] > [data-testid="sessions-batch-toggle"] { grid-column: span 2 !important; }
 html[data-dshsvc-mobile] [data-testid="sessions-toolbar"]:not(:has(> [data-testid="sessions-batch-toggle"])) > select { grid-column: span 4 !important; }
-html[data-dshsvc-mobile] [data-testid="sessions-toolbar"]:not(:has(> [data-testid="sessions-batch-toggle"])) > button[data-testid="sessions-refresh"] { grid-column: span 2 !important; }
+html[data-dshsvc-mobile] [data-testid="sessions-toolbar"]:not(:has(> [data-testid="sessions-batch-toggle"])) > [data-testid="sessions-refresh"] { grid-column: span 2 !important; }
 html[data-dshsvc-mobile] [data-testid="sessions-search-row"] > div[data-testid="sessions-search-field"] {
   flex: 1 1 200px !important;
   min-width: 0 !important;

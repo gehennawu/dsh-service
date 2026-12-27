@@ -54,10 +54,12 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
     // 该页已在滚动口上方留位，通用移动样式不必再把每个页标题推向右侧。
     'html[data-dshsvc-mobile] [data-dshsvc-center] ' + MAIN_PANEL_SELECTOR + ' .dshsvc-page-header{padding-left:0!important}',
     // 比公用桌面导航样式多一个页壳限定，避免后声明的 flex-wrap/overflow 盖掉窄屏规则。
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:4px}',
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs::-webkit-scrollbar{display:none}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:0}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs::-webkit-scrollbar,' + MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-subtabs::-webkit-scrollbar{display:none}',
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs > .dshsvc-tab{flex:none;white-space:nowrap;min-height:44px}',
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs > .dshsvc-tab:focus-visible{outline:2px solid var(--dsh-svc-brand,currentColor);outline-offset:-2px}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-tabs > .dshsvc-tab:focus-visible,' + MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-subtabs > .dshsvc-subtab:focus-visible{outline:2px solid var(--dsh-svc-brand,currentColor);outline-offset:-2px}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-subtabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] .dshsvc-subtabs > .dshsvc-subtab{flex:none;white-space:nowrap;min-height:36px}',
     '}',
     // 与旧版悬浮侧栏按钮的启用范围一致；改用 html 状态属性，避免全局祖先伪类重排。
     '@media (max-width:1023px){',

@@ -34,18 +34,21 @@ test('the card-look neutralisation is scoped to the page shell, never the existi
   assert.deepEqual(bareRootRule, [], 'no bare [data-dshsvc-root] rule may be introduced by this fragment')
 })
 
-test('desktop width and grouped navigation use the actual service container', async () => {
+test('desktop width and narrow scrollable tabs use the actual service container', async () => {
   const shell = await read('src/client/main-panel.js')
   const source = await read('src/client/apply.js')
   assert.match(shell, /max-width:1320px;margin-inline:auto;padding:0 clamp\(24px,3vw,40px\)/)
   assert.match(source, /--dsh-svc-content-max:1240px/)
   assert.match(source, /\[data-dshsvc-root\]\.dshsvc-page\{[^}]*max-width:var\(--dsh-svc-content-max\)/)
   assert.match(source, /@container dshsvc-nav \(max-width:767px\)/)
-  assert.match(source, /\.dshsvc-navigation \.dshsvc-nav-picker\{display:block;[^}]*min-height:44px/)
+  assert.doesNotMatch(source, /dshsvc-nav-picker|service-nav-picker/)
+  assert.match(source, /\.dshsvc-navigation \.dshsvc-tab\{[^}]*min-height:44px/)
+  assert.match(source, /\.dshsvc-navigation \.dshsvc-subtabs\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto/)
+  assert.match(source, /\[data-scroll-right="true"\]:not\(\[data-scroll-left="true"\]\)\{[^}]*mask-image:linear-gradient/)
   assert.match(source, /\.dshsvc-tab\[aria-selected="true"\]\{color:var\(--dsh-svc-brand\);border-bottom-color:currentColor/)
 })
 
-test('the narrow standalone page reserves safe areas and keeps the fallback navigation swipeable', async () => {
+test('the narrow standalone page reserves safe areas and keeps the scrollable navigation swipeable', async () => {
   const source = await read('src/client/main-panel.js')
   const narrow = source.slice(source.indexOf("'@media (max-width:640px){'"), source.indexOf("  ].join('')"))
   assert.ok(narrow.length > 0)
@@ -55,9 +58,11 @@ test('the narrow standalone page reserves safe areas and keeps the fallback navi
   assert.match(source, /'\[data-sidebar-drawer\] \[data-global-panel\] ' \+ MAIN_PANEL_SELECTOR.*48px - var\(--dsh-frame-top-clearance/)
   assert.match(source, /'@media \(max-width:1023px\)\{',\s*'[^']*\[data-dshsvc-has-fab\]:not\(\[data-dshsvc-native-opener\]\)[^']*' \+ MAIN_PANEL_SELECTOR.* - var\(--dshsvc-panel-drawer-offset,0px\)/)
   assert.match(narrow, /\.dshsvc-tabs\{[^}]*scrollbar-width:none/)
-  assert.match(narrow, /\.dshsvc-tabs::-webkit-scrollbar\{display:none\}/)
+  assert.match(narrow, /\.dshsvc-tabs::-webkit-scrollbar,[^}]*\.dshsvc-subtabs::-webkit-scrollbar\{display:none\}/)
   assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\] \.dshsvc-tabs\{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden/)
   assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\] \.dshsvc-tabs > \.dshsvc-tab\{[^}]*min-height:44px/)
+  assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\] \.dshsvc-subtabs\{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden/)
+  assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\] \.dshsvc-subtabs > \.dshsvc-subtab\{flex:none;white-space:nowrap/)
   assert.match(narrow, /MAIN_PANEL_SELECTOR \+ ' \.dshsvc-page-header\{padding-left:0!important\}/)
 })
 

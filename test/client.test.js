@@ -4,6 +4,14 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { MODEL_WRITE_SCOPES } from '../model-workbench-settings.js'
 
+// 旧默认布局夹具：只验证卡片交互机制的用例显式沿用旧布局，避免与默认组合耦合。
+const LEGACY_OVERVIEW_LAYOUT = {
+  order: ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions'],
+  enabled: { status: true, version: true, runtime: true, errors: true, usage: false, usageTrend: false, storage: false, gitActivity: false, quota: true, actions: true },
+  spans: { status: 2, version: 2, runtime: 1, errors: 1, usage: 1, usageTrend: 1, storage: 1, gitActivity: 2, quota: 1, actions: 1 },
+}
+const legacyOverviewStorage = () => ({ 'dsh-service-overview-widgets': JSON.stringify(LEGACY_OVERVIEW_LAYOUT) })
+
 // 与真实宿主 createRpcDispatcher 的 strict envelope 同形：{code:'internal', message, details:{}}。
 // 客户端 rpcCall 会经 normalizeRpcResult 把 message 拍平成字符串再交给消费方。
 const rpcError = (message) => ({ ok: false, error: { code: 'internal', message, details: {} } })
@@ -245,7 +253,7 @@ test('plugin configuration card saves feature switches and disabled features dis
   await renderer.flush()
   assert.equal(renderer.featureSettings().modelUsage, true)
   assert.match(renderer.text('settings.section'), /模型统计/)
-  assert.equal(calls.includes('usage'), false, 'enabling usage on the overview must not load full statistics')
+  assert.equal(calls.includes('usage'), true, 'enabling model usage reveals the default overview usage card and loads its data')
   assert.equal(calls.includes('usage-errors'), true, 'the overview only reads the lightweight errors summary')
 
   await renderer.setFeature('backupMaintenance', true)
@@ -559,7 +567,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
     if (endpoint === 'usage') { usageReads += 1; return { ok: true, value: usage } }
     if (endpoint === 'usage-refresh') { refreshes += 1; return { ok: true, value: usage } }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  })
+  }, { initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   assert.equal(usageReads, 0, 'opening the panel does not read the usage snapshot')
@@ -569,7 +577,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   const primaryLabels = nodeText(renderer.findByTestId('service-tab-list'))
   assert.match(primaryLabels, /概览.*模型统计.*额度查询.*模型配置.*维护.*配置/)
   assert.doesNotMatch(primaryLabels, /健康诊断/)
-  assert.match(nodeText(renderer.findByTestId('service-nav-picker')), /维护 \/ 健康诊断/)
+  assert.equal(renderer.hasTest('service-nav-picker'), false, 'narrow navigation uses scrollable tabs instead of a native select dropdown')
   assert.doesNotMatch(overviewText, /服务控制提醒/)
   assert.match(overviewText, /版本信息.*进程与运行环境.*内存 RSS.*运行时间.*实时负载.*存活会话.*平台.*Node 版本/)
   assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card is hidden by default until enabled by user')
@@ -762,7 +770,7 @@ test('overview errors merge identical kinds across projects in the all-projects 
     if (endpoint === 'usage-errors') return { ok: true, value: usageErrors }
     if (endpoint === 'usage' || endpoint === 'usage-refresh') return { ok: true, value: usage }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  })
+  }, { initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   await renderer.flush()
@@ -1378,15 +1386,15 @@ test('usage hover reuses daily buckets and a replacement snapshot invalidates ev
 
 // 热力日历：覆盖宿主索引内**全部**日期（不止主图的 7 天），列按 ISO 周一对齐、强度四档、
 // 随项目筛选联动，并渲染在统计卡最下方（模型列表之后）。
-test('usage heatmap calendar covers every indexed day, aligns columns to Monday, and follows the project filter', async () => {
-  // 相对今天构造日期，避免测试与固定日历日期耦合（跨月/跨年由用例自身覆盖）。
-  const dayKey = (offset) => {
-    const date = new Date()
-    date.setHours(0, 0, 0, 0)
-    date.setDate(date.getDate() - offset)
-    const digits = (value) => String(value).padStart(2, '0')
-    return `${date.getFullYear()}-${digits(date.getMonth() + 1)}-${digits(date.getDate())}`
-  }
+// 日用量热力日历：按自然年展示，列对齐周一，支持年份切换；小时打卡图保持原样。
+test('usage heatmap calendar covers the full calendar year, switches years, and follows the project filter', async () => {
+  const pad = (value) => String(value).padStart(2, '0')
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayKey = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const currentYear = today.getFullYear()
+  const previousYear = currentYear - 1
+  const prevKey = (month, day) => `${previousYear}-${pad(month)}-${pad(day)}`
   const totals = (tokens, steps) => ({
     steps,
     inputTokens: tokens,
@@ -1395,22 +1403,27 @@ test('usage heatmap calendar covers every indexed day, aligns columns to Monday,
     cacheWriteTokens: 0,
     cacheHitRate: 0.5,
   })
-  // 40 天前（窗口外）+ 第 20 天 + 今天：主图只画近 7 天，日历必须全都看到。
-  // 峰值 400 落在今天，用来验证四档阈值的分位边界。
   const projectModels = (models) => [{ id: 'project-1', title: 'Project One', path: '/workspace/project', totals: totals(0, 0), models }]
   const usage = {
     updatedAt: Date.now(),
     indexedSessions: 1,
     totals: {},
-    projects: [{ id: 'project-1', title: 'Project One', path: '/workspace/project' }],
+    projects: [
+      { id: 'project-1', title: 'Project One', path: '/workspace/project' },
+      { id: 'project-2', title: 'Project Two', path: '/workspace/project-two' },
+    ],
     errors: { models: [], tools: [] },
     days: {
-      [dayKey(40)]: { totals: totals(100, 1), projects: projectModels([]) },
-      [dayKey(35)]: { totals: totals(40, 1), projects: projectModels([]) },
-      [dayKey(30)]: { totals: totals(200, 1), projects: projectModels([]) },
-      [dayKey(25)]: { totals: totals(201, 1), projects: projectModels([]) },
-      [dayKey(20)]: { totals: totals(50, 2), projects: projectModels([]) },
-      [dayKey(0)]: { totals: totals(400, 8), projects: projectModels([]) },
+      [prevKey(1, 1)]: { totals: totals(100, 1), projects: projectModels([]) },
+      [prevKey(1, 15)]: { totals: totals(40, 1), projects: projectModels([]) },
+      [prevKey(2, 1)]: { totals: totals(200, 1), projects: projectModels([]) },
+      [prevKey(3, 1)]: { totals: totals(201, 1), projects: projectModels([]) },
+      [prevKey(4, 1)]: {
+        totals: totals(50, 2),
+        projects: [...projectModels([]), { id: 'project-2', title: 'Project Two', path: '/workspace/project-two', totals: totals(900, 5), models: [] }],
+      },
+      [prevKey(12, 31)]: { totals: totals(400, 8), projects: projectModels([]) },
+      [todayKey]: { totals: totals(400, 8), projects: projectModels([]) },
     },
   }
   const renderer = createRenderer(async (channel, endpoint) => {
@@ -1428,63 +1441,108 @@ test('usage heatmap calendar covers every indexed day, aligns columns to Monday,
   await renderer.findButton('模型统计').props.onClick()
   await renderer.flush()
 
+  const expectedColumns = (year) => {
+    const start = new Date(year, 0, 1)
+    const end = new Date(year, 11, 31)
+    const gridStart = new Date(start)
+    gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7))
+    let count = 0
+    for (const cursor = new Date(gridStart); cursor.getTime() <= end.getTime(); cursor.setDate(cursor.getDate() + 7)) count += 1
+    return count
+  }
+  const daysInYear = (year) => (new Date(year, 1, 29).getMonth() === 1 ? 366 : 365)
+  const currentYearDayCount = Math.round((Date.UTC(currentYear, today.getMonth(), today.getDate()) - Date.UTC(currentYear, 0, 1)) / 86400000) + 1
+
   const heatmap = renderer.findByTestId('usage-heatmap')
   assert.match(heatmap.props.style.border, /solid/)
   assert.equal(renderer.findByTestId('usage-heatmap-title').children[0], '每日用量日历')
   // 热力块头不含汇总提示行，仅保留标题与维度切换。
   assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap-summary').length, 0)
 
+  // 默认显示当前年：从 1 月 1 日到今天，未来日期不渲染。
+  const currentCells = renderer.findAllByTestIdPrefix('usage-heatmap-cell-')
+  const currentKeys = currentCells.map((cell) => cell.props['data-testid'].replace('usage-heatmap-cell-', ''))
+  assert.equal(currentKeys[0], `${currentYear}-01-01`)
+  assert.equal(currentKeys.at(-1), todayKey, 'current-year grid must end on today')
+  assert.equal(currentKeys.length, currentYearDayCount)
+  assert.equal(currentCells.filter((cell) => cell.props.tabIndex === 0).length, 1, 'exactly one cell is the tab stop')
+  const currentColumns = renderer.findByTestId('usage-heatmap-grid').children[0]
+  assert.equal(currentColumns.length, expectedColumns(currentYear))
+  for (const column of currentColumns) assert.equal(column.children[0].length, 7)
+  assert.equal(renderer.findByTestId('usage-heatmap-scroll').props.style.overflowX, 'auto')
+  assert.match(currentCells[0].props.style.width, /^20px$/)
+  assert.match(currentCells[0].props.style.height, /^20px$/)
+  const currentStats = nodeText(renderer.findByTestId('usage-calendar-stats'))
+  assert.match(currentStats, new RegExp(`^${currentYear}`))
+  assert.match(currentStats, /活跃 1 天/)
+  assert.match(currentStats, new RegExp(`峰值日 ${todayKey}`))
+  const yearButtons = renderer.findByTestId('usage-heatmap-years')
+  assert.equal(yearButtons.props.role, 'group')
+  assert.equal(renderer.findByTestId(`usage-heatmap-year-${currentYear}`).props['aria-pressed'], true)
+  assert.equal(renderer.findByTestId(`usage-heatmap-year-${previousYear}`).props['aria-pressed'], false)
+
+  // 切到上一年：展示完整自然年（1/1–12/31），年外日期不渲染（仅隐藏占位）。
+  await renderer.findByTestId(`usage-heatmap-year-${previousYear}`).props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId(`usage-heatmap-year-${previousYear}`).props['aria-pressed'], true)
   const cells = renderer.findAllByTestIdPrefix('usage-heatmap-cell-')
-  // 覆盖范围必须包含 40 天前那格（主图 7 天窗口完全看不到它）。
   const cellKeys = cells.map((cell) => cell.props['data-testid'].replace('usage-heatmap-cell-', ''))
-  assert.equal(cellKeys.includes(dayKey(40)), true, 'heatmap must include days outside the 7-day chart window')
-  assert.equal(cellKeys.includes(dayKey(20)), true)
-  assert.equal(cellKeys.includes(dayKey(0)), true)
-  // 起点对齐到周一：首格必须是周一（getDay()===1）；末格是今天——最后一周允许不满（与 GitHub 一致，
-  // 网格随「今天」截断，而不是补到周日）。
-  const firstKey = cellKeys[0]
-  const [fy, fm, fd] = firstKey.split('-').map(Number)
-  assert.equal(new Date(fy, fm - 1, fd).getDay(), 1, 'grid must start on a Monday')
-  assert.equal(cellKeys.at(-1), dayKey(0), 'grid must end on today')
-  // 7 的整数倍减最后一周的截断：格数应为 7×列数，且除最后一列外每列 7 格。
-  assert.equal(cells.length >= 7, true)
-  assert.equal(Math.ceil(cells.length / 7) * 7 - cells.length < 7, true)
-  // 峰值 400，10%、25%、50% 边界归入较浅一档。
+  assert.equal(cellKeys.length, daysInYear(previousYear))
+  assert.equal(cellKeys[0], `${previousYear}-01-01`)
+  assert.equal(cellKeys.at(-1), `${previousYear}-12-31`)
+  assert.equal(renderer.hasTest(`usage-heatmap-cell-${previousYear - 1}-12-31`), false)
+  assert.equal(renderer.hasTest(`usage-heatmap-cell-${previousYear + 1}-01-01`), false)
+  const columns = renderer.findByTestId('usage-heatmap-grid').children[0]
+  assert.equal(columns.length, expectedColumns(previousYear))
+  for (const column of columns) assert.equal(column.children[0].length, 7)
+  const statsText = nodeText(renderer.findByTestId('usage-calendar-stats'))
+  assert.match(statsText, new RegExp(`^${previousYear}`))
+  assert.match(statsText, /活跃 6 天/)
+  assert.match(statsText, new RegExp(`峰值日 ${prevKey(12, 31)}`))
+
+  // 峰值 400，10%、25%、50% 边界归入对应强度档。
   const cellByKey = new Map(cells.map((cell) => [cell.props['data-testid'].replace('usage-heatmap-cell-', ''), cell]))
-  for (const [daysAgo, level] of [[1, 0], [35, 1], [20, 2], [40, 2], [30, 3], [25, 4], [0, 4]]) {
-    const cell = cellByKey.get(dayKey(daysAgo)).props
+  for (const [key, level] of [[prevKey(1, 1), 2], [prevKey(1, 15), 1], [prevKey(2, 1), 3], [prevKey(3, 1), 4], [prevKey(4, 1), 2], [prevKey(12, 31), 4], [prevKey(1, 2), 0]]) {
+    const cell = cellByKey.get(key).props
     assert.equal(cell['data-level'], level)
     assert.ok(cell.style.background.startsWith(`var(--dsh-svc-git-${level},`))
     assert.equal(cell.style.background, renderer.findByTestId(`usage-heatmap-legend-${level}`).props.style.background)
   }
-  assert.equal(Number(cellByKey.get(dayKey(0)).props['data-value']), 400)
+  assert.equal(Number(cellByKey.get(prevKey(12, 31)).props['data-value']), 400)
   // 无记录日：level 0，且 aria 仍给出可读日期（屏幕阅读器不应遇到空白格）。
-  const emptyCell = cells.find((cell) => cell.props['data-level'] === 0)
-  assert.ok(emptyCell, 'expected at least one no-usage day inside the grid')
+  const emptyCell = cellByKey.get(prevKey(1, 2))
   assert.match(emptyCell.props['aria-label'], /：0 token · 0 次模型步骤$/)
   assert.equal(Number(emptyCell.props['data-value']), 0)
   // 图例五档（0..4）齐全。
   assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap-legend-').length, 5)
 
   // 悬浮提示：fixed 跟随指针，内容为当日明细。
-  cellByKey.get(dayKey(0)).props.onMouseEnter({ clientX: 300, clientY: 400 })
+  cellByKey.get(prevKey(12, 31)).props.onMouseEnter({ clientX: 300, clientY: 400 })
   await renderer.flush()
   const tooltip = renderer.findByTestId('usage-heatmap-tooltip')
   assert.equal(tooltip.props.style.position, 'fixed')
   assert.equal(tooltip.props.style.left, '312px')
   assert.equal(tooltip.props.style.top, '412px')
   const heatTipText = chartTooltipText(tooltip)
-  assert.match(heatTipText, new RegExp(`^${dayKey(0)}\nToken 用量 400 token\n模型步骤 8 次$`))
+  assert.match(heatTipText, new RegExp(`^${prevKey(12, 31)}\nToken 用量 400 token\n模型步骤 8 次$`))
   // 指针微移：更新坐标且不变 id 时平滑跟随
-  cellByKey.get(dayKey(0)).props.onMouseMove({ clientX: 305, clientY: 415 })
+  cellByKey.get(prevKey(12, 31)).props.onMouseMove({ clientX: 305, clientY: 415 })
   await renderer.flush()
   const movedTooltip = renderer.findByTestId('usage-heatmap-tooltip')
   assert.equal(movedTooltip.props.style.left, '317px')
   assert.equal(movedTooltip.props.style.top, '427px')
-  cellByKey.get(dayKey(0)).props.onMouseLeave()
+  cellByKey.get(prevKey(12, 31)).props.onMouseLeave()
   await renderer.flush()
   assert.equal(renderer.findByTestId('usage-heatmap-grid').props.role, 'group', 'the group must expose its individually labelled days')
-  assert.equal(cellByKey.get(dayKey(0)).props.role, 'img')
+  assert.equal(cellByKey.get(prevKey(12, 31)).props.role, 'img')
+
+  // 项目筛选联动：切到 project-2 后只统计该项目的用量。
+  await renderer.findByTestId('usage-project-tab-project-2').props.onClick()
+  await renderer.flush()
+  const filteredStats = nodeText(renderer.findByTestId('usage-calendar-stats'))
+  assert.match(filteredStats, /活跃 1 天/)
+  assert.match(filteredStats, new RegExp(`峰值日 ${prevKey(4, 1)}`))
+  assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap-cell-').filter((cell) => Number(cell.props['data-value']) > 0).length, 1)
 
   // 位置：必须排在模型列表之后（统计卡最下方）。
   const located = renderer.findNode((node) => node.props?.['data-testid'] === 'usage-card')
@@ -1498,6 +1556,102 @@ test('usage heatmap calendar covers every indexed day, aligns columns to Monday,
   walk(located.node)
   assert.ok(order.includes('usage-model-list'), 'model list must be rendered')
   assert.ok(order.indexOf('usage-model-list') < order.indexOf('usage-heatmap'), 'heatmap must come after the model list')
+})
+
+// 整年视图：固定 20px 格、横向滚动；不再按 20 周封顶。
+test('usage heatmap renders the full selected calendar year with 20px cells and horizontal scrolling', async () => {
+  const pad = (value) => String(value).padStart(2, '0')
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const currentYear = today.getFullYear()
+  const previousYear = currentYear - 1
+  const previousYearDays = new Date(previousYear, 1, 29).getMonth() === 1 ? 366 : 365
+  const days = {}
+  for (let offset = 0; offset < previousYearDays; offset += 1) {
+    const date = new Date(previousYear, 0, 1 + offset)
+    const key = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    const total = { steps: 1, inputTokens: 100 + offset, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 1, cacheHitRate: 0.3 }
+    days[key] = { totals: total, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: total, models: [] }] }
+  }
+  const todayKey = `${currentYear}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+  const todayTotal = { steps: 1, inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
+  days[todayKey] = { totals: todayTotal, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: todayTotal, models: [] }] }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    assert.equal(channel, '/dsh-service')
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 2, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: {}, projects: [{ id: 'p1', title: 'P1', path: '/p1' }], days, errors: { models: [], tools: [] } } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+
+  const currentYearDayCount = Math.round((Date.UTC(currentYear, today.getMonth(), today.getDate()) - Date.UTC(currentYear, 0, 1)) / 86400000) + 1
+  assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap-cell-').length, currentYearDayCount)
+  await renderer.findByTestId(`usage-heatmap-year-${previousYear}`).props.onClick()
+  await renderer.flush()
+  const cells = renderer.findAllByTestIdPrefix('usage-heatmap-cell-')
+  assert.equal(cells.length, previousYearDays)
+  assert.equal(cells.length > 140, true, 'full-year grid must not be capped at 20 weeks')
+  const columns = renderer.findByTestId('usage-heatmap-grid').children[0]
+  const start = new Date(previousYear, 0, 1)
+  const end = new Date(previousYear, 11, 31)
+  const gridStart = new Date(start)
+  gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7))
+  let expectedColumns = 0
+  for (const cursor = new Date(gridStart); cursor.getTime() <= end.getTime(); cursor.setDate(cursor.getDate() + 7)) expectedColumns += 1
+  assert.equal(columns.length, expectedColumns)
+  for (const column of columns) assert.equal(column.children[0].length, 7)
+  assert.match(cells[0].props.style.width, /^20px$/)
+  assert.match(cells[0].props.style.height, /^20px$/)
+  const scroll = renderer.findByTestId('usage-heatmap-scroll')
+  assert.equal(scroll.props.style.overflowX, 'auto')
+  assert.match(nodeText(renderer.findByTestId('usage-calendar-stats')), new RegExp(`活跃 ${previousYearDays} 天`))
+})
+
+test('usage heatmap year grid columns always follow the calendar year layout', async () => {
+  const pad = (value) => String(value).padStart(2, '0')
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const currentYear = today.getFullYear()
+  const previousYears = [currentYear - 1, currentYear - 2, currentYear - 3]
+  const days = {}
+  const totals = { steps: 1, inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
+  for (const year of previousYears) {
+    days[`${year}-01-01`] = { totals, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals, models: [] }] }
+  }
+  days[`${currentYear}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`] = { totals, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals, models: [] }] }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'test-inst' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 1, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: {}, projects: [{ id: 'p1', title: 'P1', path: '/p1' }], days, errors: { models: [], tools: [] } } }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('模型统计').props.onClick()
+  await renderer.flush()
+  for (const year of previousYears) {
+    await renderer.findByTestId(`usage-heatmap-year-${year}`).props.onClick()
+    await renderer.flush()
+    const start = new Date(year, 0, 1)
+    const end = new Date(year, 11, 31)
+    const gridStart = new Date(start)
+    gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7))
+    let expectedColumns = 0
+    for (const cursor = new Date(gridStart); cursor.getTime() <= end.getTime(); cursor.setDate(cursor.getDate() + 7)) expectedColumns += 1
+    const columns = renderer.findByTestId('usage-heatmap-grid').children[0]
+    assert.equal(columns.length, expectedColumns, `${year} must use its own full-year week layout`)
+    for (const column of columns) assert.equal(column.children[0].length, 7)
+    const daysInYear = new Date(year, 1, 29).getMonth() === 1 ? 366 : 365
+    assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap-cell-').length, daysInYear)
+  }
 })
 
 // 无任何日期键时（空索引）不渲染热力日历块，也不抛错。
@@ -1887,94 +2041,6 @@ test('usage heatmap is omitted when the index carries no days', async () => {
   assert.equal(renderer.findAllByTestIdPrefix('usage-heatmap').length, 0)
 })
 
-// 上限与格尺寸：格 20px、间距 4px、最多 20 周——满编宽 20×20+19×4 = 476px，必须仍进统计区内容宽。
-// 这条守住两个最容易踩的回归：① 把格子调大而上限没跟着收；② 热力图挪出统计区后宽度预算变了却没复算。
-test('usage heatmap caps its history at 20 weeks and sizes cells at 20px so full capacity fits', async () => {
-  const pad = (value) => String(value).padStart(2, '0')
-  const dayKey = (offset) => {
-    const date = new Date()
-    date.setHours(0, 0, 0, 0)
-    date.setDate(date.getDate() - offset)
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  }
-  // 连续 200 天（远超 20 周上限），确保触发封顶分支。
-  const days = {}
-  for (let offset = 0; offset < 200; offset += 1) {
-    const total = { steps: 1, inputTokens: 100 + offset, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 1, cacheHitRate: 0.3 }
-    days[dayKey(offset)] = { totals: total, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: total, models: [] }] }
-  }
-  const renderer = createRenderer(async (channel, endpoint) => {
-    assert.equal(channel, '/dsh-service')
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
-    if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
-    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, liveSessions: 1, persistedSessions: 2, activeAgents: 0, activeJobs: 0 } }
-    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
-    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
-    if (endpoint === 'usage') return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: {}, projects: [{ id: 'p1', title: 'P1', path: '/p1' }], days, errors: { models: [], tools: [] } } }
-    throw new Error(`unexpected endpoint ${endpoint}`)
-  })
-  await renderer.load()
-  await renderer.findButton('模型统计').props.onClick()
-  await renderer.flush()
-
-  const cells = renderer.findAllByTestIdPrefix('usage-heatmap-cell-')
-  const columns = renderer.findByTestId('usage-heatmap-grid').children[0]
-  // 封顶 20 周 → 严格最多 20 列（起点对齐到本周周一往前 19 周），绝不溢出到 21 列。
-  assert.equal(columns.length, 20, `expected exactly 20 columns, got ${columns.length}`)
-  assert.equal(cells.length <= 20 * 7, true)
-  // 每列都是整周（除最后一列截断）：第一列必须 7 格。
-  assert.equal(columns[0].children[0].length, 7)
-  const firstCell = cells[0]
-  assert.match(firstCell.props.style.width, /^20px$/)
-  assert.match(firstCell.props.style.height, /^20px$/)
-  // 满编宽度（20 周 × 20px + 19 个 4px 间距 = 476）不得超统计区内容宽（实测 484px）。
-  const fullCapacity = 20 * 20 + 19 * 4
-  assert.equal(fullCapacity <= 484, true, 'full-capacity grid must fit the statistics-region content width')
-})
-
-test('usage heatmap caps at exactly 20 columns regardless of which day of the week today is', async () => {
-  const pad = (value) => String(value).padStart(2, '0')
-  const baseDate = new Date(2026, 8, 20) // 2026-09-20 is Sunday
-  const realNow = Date.now
-  try {
-    for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
-      const mockToday = new Date(baseDate)
-      mockToday.setDate(mockToday.getDate() + dayOffset)
-      mockToday.setHours(12, 0, 0, 0)
-      Date.now = () => mockToday.getTime()
-
-      const days = {}
-      for (let offset = 0; offset < 200; offset += 1) {
-        const d = new Date(mockToday)
-        d.setHours(0, 0, 0, 0)
-        d.setDate(d.getDate() - offset)
-        const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-        const total = { steps: 1, inputTokens: 50, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 }
-        days[k] = { totals: total, projects: [{ id: 'p1', title: 'P1', path: '/p1', totals: total, models: [] }] }
-      }
-
-      const renderer = createRenderer(async (channel, endpoint) => {
-        if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'test-inst' } }
-        if (endpoint === 'check-update') return { ok: true, value: { current: '0.1.0-rc.7', latest: '0.1.0-rc.7', upToDate: true } }
-        if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 1, persistedSessions: 1, activeAgents: 0, activeJobs: 0 } }
-        if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
-        if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
-        if (endpoint === 'usage') return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: {}, projects: [{ id: 'p1', title: 'P1', path: '/p1' }], days, errors: { models: [], tools: [] } } }
-        throw new Error(`unexpected endpoint ${endpoint}`)
-      })
-
-      await renderer.load()
-      await renderer.findButton('模型统计').props.onClick()
-      await renderer.flush()
-
-      const columns = renderer.findByTestId('usage-heatmap-grid').children[0]
-      assert.equal(columns.length, 20, `Day ${mockToday.toDateString()} (day-of-week ${mockToday.getDay()}) must have exactly 20 columns, got ${columns.length}`)
-    }
-  } finally {
-    Date.now = realNow
-  }
-})
-
 // 嵌套一致性：热力图必须与图表/模型列表同属 `usage-statistics-region` 的子块。
 // 挂到 `usage-card` 上（跳过 region）会让它比上方各块宽 13px/侧、左右边缘对不齐——真机上肉眼可见的「脱节」。
 test('usage heatmap is nested inside the statistics region alongside the chart and model list', async () => {
@@ -2094,16 +2160,55 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   const panel = renderer.findByTestId('tab-panel')
   const overviewSurface = renderer.findByTestId('health-display')
   const activeOverviewTab = renderer.findButton('概览')
-  // 宽屏标签与窄栏选择器由相同的当前页驱动，主题和选中外观交给 CSS。
+  // 宽屏与窄屏统一使用横向可滚标签，不再渲染原生下拉选择器；主题、边缘渐隐和选中外观交给 CSS。
   assert.equal(tabs.props.className, 'dshsvc-tabs')
   assert.equal(tabs.props.role, 'tablist')
   assert.equal(activeOverviewTab.props.style, undefined)
-  const picker = renderer.findByTestId('service-nav-picker')
-  assert.equal(picker.props.value, 'overview')
-  picker.props.onChange({ target: { value: 'maintenance:invalid' } })
-  await renderer.flush()
-  assert.equal(renderer.findByTestId('service-nav-picker').props.value, 'overview')
+  assert.equal(renderer.hasTest('service-nav-picker'), false)
   assert.equal(activeOverviewTab.props['aria-selected'], 'true')
+  // 模拟横向溢出容器：onScroll 仅在对应方向有余量时挂出渐隐属性，切换激活项时自动水平滚入视野。
+  const scrollAttrs = new Map()
+  const scrollCalls = []
+  const tabBoxes = {
+    overview: { left: 0, width: 90 },
+    usage: { left: 94, width: 100 },
+    quota: { left: 198, width: 100 },
+    models: { left: 302, width: 100 },
+    maintenance: { left: 406, width: 90 },
+    configuration: { left: 500, width: 90 },
+  }
+  let currentTabId = 'overview'
+  const fakeTabList = {
+    scrollWidth: 590,
+    clientWidth: 320,
+    scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, width: 320 }),
+    querySelector: (selector) => {
+      if (selector !== '[role="tab"][aria-selected="true"]') return null
+      const box = tabBoxes[currentTabId]
+      return box ? { getBoundingClientRect: () => ({ left: box.left - fakeTabList.scrollLeft, width: box.width }) } : null
+    },
+    setAttribute: (name, value) => scrollAttrs.set(name, value),
+    removeAttribute: (name) => scrollAttrs.delete(name),
+    scrollTo: (opts) => {
+      scrollCalls.push(opts)
+      if (typeof opts?.left === 'number') fakeTabList.scrollLeft = opts.left
+    },
+  }
+  tabs.props.ref.current = fakeTabList
+  tabs.props.onScroll({ currentTarget: fakeTabList })
+  assert.equal(scrollAttrs.get('data-scroll-left'), undefined)
+  assert.equal(scrollAttrs.get('data-scroll-right'), 'true')
+  fakeTabList.scrollLeft = 120
+  tabs.props.onScroll({ currentTarget: fakeTabList })
+  assert.equal(scrollAttrs.get('data-scroll-left'), 'true')
+  assert.equal(scrollAttrs.get('data-scroll-right'), 'true')
+  fakeTabList.scrollLeft = 270
+  tabs.props.onScroll({ currentTarget: fakeTabList })
+  assert.equal(scrollAttrs.get('data-scroll-left'), 'true')
+  assert.equal(scrollAttrs.get('data-scroll-right'), undefined)
+  fakeTabList.scrollLeft = 0
+  tabs.props.onScroll({ currentTarget: fakeTabList })
   let focused = -1
   const buttons = [0, 1].map(index => ({ focus: () => { focused = index } }))
   buttons[0].parentElement = { querySelectorAll: () => buttons }
@@ -2149,11 +2254,15 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   assert.equal(restart.props['data-variant'], 'dangerGhost')
   assert.match(restart.props.className, /dshsvc-btn--dangerGhost/)
   assert.equal(restart.props.style, undefined)
-  assert.equal(renderer.findByTestId('service-nav-picker').props.value, 'maintenance:restart')
-  renderer.findByTestId('service-nav-picker').props.onChange({ target: { value: 'configuration:features' } })
+  // 切到远端主标签「配置」：滚动条应自动水平滚向该项且贴合右边界，同时子标签栏直接可见可切换。
+  currentTabId = 'configuration'
+  await renderer.findButton('配置').props.onClick()
   await renderer.flush()
-  assert.equal(renderer.findByTestId('service-nav-picker').props.value, 'configuration:features')
   assert.equal(renderer.findByTestId('config-tab-features').props['aria-selected'], 'true')
+  assert.equal(renderer.findByTestId('config-tab-list').props.className, 'dshsvc-subtabs')
+  assert.equal(fakeTabList.scrollLeft, 270, 'switching to an offscreen tab scrolls it horizontally into view')
+  assert.equal(scrollAttrs.get('data-scroll-left'), 'true')
+  assert.equal(scrollAttrs.get('data-scroll-right'), undefined)
 })
 
 test('tab and top alerts identify health and backup failures without treating an empty backup list as failure', async () => {
@@ -7503,7 +7612,7 @@ test('overview grid tier follows measured width and no container query wraps fix
     assert.equal(renderer.hasTest('overview-widget-up-status'), false)
     assert.match(renderer.findByTestId('overview-card-grip-status').props['aria-label'], /^拖动排序：状态总览与提醒$/)
     assert.equal(renderer.findByTestId('overview-card-span-2-version').props['aria-pressed'], true)
-    assert.equal(renderer.findByTestId('overview-card-span-1-runtime').props['aria-pressed'], true)
+    assert.equal(renderer.findByTestId('overview-card-span-2-runtime').props['aria-pressed'], true)
     renderer.disposeFactory()
   }
 })
@@ -7617,6 +7726,7 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
     return { ok: false }
   }, {
     wireRefs: true,
+    initialStorage: legacyOverviewStorage(),
     refElement: (node) => node.props?.['data-testid'] === 'overview-widgets-container'
       ? { getBoundingClientRect: () => ({ width: 1200 }) } : {},
   })
@@ -7782,33 +7892,34 @@ test('overview quick actions card renders icons for every subpage and lets users
   await settle(renderer)
 
   const shortcutIds = () => renderer.findAllByTestIdPrefix('overview-shortcut-').map((node) => node.props['data-testid'].slice('overview-shortcut-'.length))
-  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup'])
+  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart'])
   // 每个默认快捷按钮都带 SVG 图标（含此前缺失图标的「健康诊断」以及区分于模型的「子代理路由」）。
   for (const id of shortcutIds()) {
     const btn = renderer.findByTestId(`overview-shortcut-${id}`)
     assert.equal(btn.children[0]?.type, 'svg', `shortcut ${id} must render an SVG icon`)
   }
 
-  // 点右上角 ⋯ 展开自定义面板：添加配置类（告警规则）和维护类（空间清理），移除 backup，调整顺序。
+  // 点右上角 ⋯ 展开自定义面板：添加诊断与备份、移除备份，并调整顺序。
   renderer.findByTestId('overview-actions-menu').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-actions-popover'), true)
-  renderer.findByTestId('overview-actions-toggle-alerts').props.onClick()
-  await renderer.flush()
-  renderer.findByTestId('overview-actions-toggle-cleanup').props.onClick()
+  renderer.findByTestId('overview-actions-toggle-diagnostics').props.onClick()
   await renderer.flush()
   renderer.findByTestId('overview-actions-toggle-backup').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'alerts', 'cleanup'])
-  assert.equal(renderer.findByTestId('overview-shortcut-alerts').children[0]?.type, 'svg')
-  assert.equal(renderer.findByTestId('overview-shortcut-cleanup').children[0]?.type, 'svg')
-
-  // 上移 alerts 到 skills 之前，并持久化到 localStorage 与后端。
-  renderer.findByTestId('overview-actions-up-alerts').props.onClick()
+  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart', 'diagnostics', 'backup'])
+  assert.equal(renderer.findByTestId('overview-shortcut-diagnostics').children[0]?.type, 'svg')
+  assert.equal(renderer.findByTestId('overview-shortcut-backup').children[0]?.type, 'svg')
+  renderer.findByTestId('overview-actions-toggle-backup').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
-  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
-  assert.deepEqual(writes.at(-1)?.shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
+  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart', 'diagnostics'])
+
+  // 上移 diagnostics 到 restart 之前，并持久化到 localStorage 与后端。
+  renderer.findByTestId('overview-actions-up-diagnostics').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
+  assert.deepEqual(writes.at(-1)?.shortcuts, ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
 
   renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
@@ -7817,7 +7928,6 @@ test('overview quick actions card renders icons for every subpage and lets users
     assert.equal(shortcut.disabled, true)
     assert.equal(shortcut.onClick, undefined)
   }
-  assert.equal(renderer.findByTestId('overview-open-quota').props.disabled, true)
   renderer.findByTestId('overview-customize-done').props.onClick()
   await renderer.flush()
   assert.ok(!renderer.findByTestId('overview-shortcut-alerts').props.disabled)
@@ -7834,7 +7944,7 @@ test('overview quick actions card renders icons for every subpage and lets users
   await renderer.flush()
   renderer.findByTestId('overview-actions-reset').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup'])
+  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart'])
   assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, undefined)
   renderer.disposeFactory()
 })
@@ -7957,7 +8067,7 @@ test('overview quota aligns currency with balance and refreshes visible provider
       { provider: 'deepseek', adapted: true, windows: [{ id: 'balance-cny', kindKey: 'balance', label: 'CNY', text: reads === 1 ? '¥7.13' : '¥6.20' }] },
       { provider: 'paused', adapted: true, enabled: false },
     ] } }
-  }, { mountOnly: ['settings.section'] })
+  }, { mountOnly: ['settings.section'], initialStorage: legacyOverviewStorage() })
   await renderer.load()
   await settle(renderer)
   const button = () => renderer.findByTestId('overview-refresh-quota').props
@@ -7994,7 +8104,7 @@ test('overview quota groups account windows and keeps the shared snapshot while 
   const renderer = createRenderer(async (_, endpoint, payload) => {
     if (endpoint !== 'quota') return { ok: false }
     return new Promise(resolve => requests.push({ resolve, scope: payload.scope }))
-  }, { mountOnly: ['settings.section'] })
+  }, { mountOnly: ['settings.section'], initialStorage: legacyOverviewStorage() })
   await renderer.load()
   await settle(renderer)
   assert.deepEqual(requests.map(r => r.scope), ['all'])
@@ -8004,8 +8114,12 @@ test('overview quota groups account windows and keeps the shared snapshot while 
   assert.match(summary(), /Codex.*5h已用 28%.*每周已用 4%.*本月已用 17%.*Claude.*每周已用 11%.*Codex.*每周已用 32%/)
   assert.match(summary(), /zai-coding-cn5h已用 0%每周已用 85%MCP已用 3%/)
   assert.doesNotMatch(summary(), /account A|account B|other@example\.com/)
-  const width = () => renderer.findByTestId('overview-quota-bar-gateway-week').children[0].props.style.width
+  const bar = () => renderer.findByTestId('overview-quota-bar-gateway-week')
+  const width = () => bar().children[0].props.style.width
   assert.equal(width(), '4%')
+  assert.equal(bar().props.style.height, '4px')
+  const list = renderer.findByTestId('overview-quota-snapshot').children.flat(Infinity).find(node => node?.props?.className === 'dshsvc-oq-list')
+  assert.equal(list?.props?.['data-cols'], '2')
   renderer.findByTestId('overview-open-quota').props.onClick()
   await settle(renderer)
   const quotaWidth = () => renderer.findByTestId('quota-card-bar-gateway-week').children[0].props.style.width
@@ -8042,7 +8156,7 @@ test('quota grid shares cached data with overview and coalesces explicit refresh
       return payload.provider === 'p1' ? { ok: false, error: 'refresh-cooldown', nextAllowedAt: Date.now() + 5000 } : { ok: true }
     }
     return { ok: false, error: 'unavailable' }
-  })
+  }, { initialStorage: legacyOverviewStorage() })
   await renderer.load()
   await settle(renderer)
   assert.equal(reads, 1, 'overview reads one shared snapshot')
@@ -8183,7 +8297,12 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
     { provider: 'kimi-row', displayName: 'Kimi', adapted: true, kind: 'kimi', refreshing: false, status: 'ok', windows: [{ id: 'balance', text: '¥12.34' }], fetchedAt: Date.now() },
     { provider: 'sf-row', displayName: '硅基流动', adapted: true, kind: 'siliconflow', refreshing: false, status: 'ok', windows: [{ id: 'balance', text: '¥8.00' }], fetchedAt: Date.now() },
   ]
-  let measuredWidth = 1200
+  let measuredWidth = 1440
+  // 栅格上限固定在两列：超宽容器也不得再切出第三列，卡片跨列只用 full / half。
+  const applySource = await readFile(new URL('../src/client/apply.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(applySource, /\[data-quota-cols="3"\]/, 'no three-column quota grid rule')
+  assert.doesNotMatch(applySource, /\[data-span="2"\]/, 'quota cards only use full / half spans')
+  assert.match(applySource, /\[data-quota-cols="2"\] \.dshsvc-quota-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/)
   const renderer = createRenderer(async (channel, endpoint, payload) => {
     if (endpoint === 'quota') return { ok: true, value: { serverTime: Date.now(), providers } }
     if (endpoint === 'config-set' && payload?.section === 'quotaCards') {
@@ -8207,34 +8326,40 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   const cardOf = (id) => renderer.findByTestId(`quota-provider-card-${id}`)
   const gridIds = () => renderer.findByTestId('quota-card-list').children.flat(Infinity).map((child) => child.props['data-quota-provider'])
 
-  // 1. 宽屏 3 列默认全部 1 格并排（data-quota-cols="3"）。
-  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '3')
+  // 1. 超宽屏仍只有两列（data-quota-cols="2"）：前两张 1 格卡并排，落单的第三张自动补满整行。
+  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '2')
   assert.equal(cardOf('zai-row').props['data-span'], 'half')
   assert.equal(cardOf('kimi-row').props['data-span'], 'half')
-  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span-pref'], '1')
+  assert.equal(cardOf('sf-row').props['data-span'], 'full')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], 'true')
 
-  // 2. 打开自定义卡片，把 zai-row 设为 2 格：在 3 列下 zai-row 占 2 格（与 kimi-row 组成 2+1），
-  //    下一行的孤卡 sf-row 自动补满整行（保留 1 格偏好）。
+  // 2. 打开自定义卡片，把 zai-row 设为 2 格：两列下它独占整行，kimi-row 与 sf-row 在下一行并排。
   renderer.findByTestId('quota-reorder-toggle').props.onClick()
   await renderer.flush()
   renderer.findByTestId('quota-card-span-2-zai-row').props.onClick()
   await renderer.flush()
   assert.equal(cardOf('zai-row').props['data-span-pref'], '2')
-  assert.equal(cardOf('zai-row').props['data-span'], '2')
+  assert.equal(cardOf('zai-row').props['data-span'], 'full')
+  assert.equal(cardOf('zai-row').props['data-span-auto'], undefined)
   assert.equal(cardOf('kimi-row').props['data-span'], 'half')
+  assert.equal(cardOf('kimi-row').props['data-span-auto'], undefined)
   assert.equal(cardOf('sf-row').props['data-span-pref'], '1')
-  assert.equal(cardOf('sf-row').props['data-span'], 'full')
-  assert.equal(cardOf('sf-row').props['data-span-auto'], 'true')
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], undefined)
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-spans')), { 'zai-row': 2 })
   assert.deepEqual(writes.at(-1)?.spans, { 'zai-row': 2 })
 
-  // 3. 把 kimi-row 也设为 2 格：zai-row 独占第一行自动补满整行，kimi-row（2 格）与 sf-row（1 格）拼满第二行。
+  // 3. 把 kimi-row 也设为 2 格：两张 2 格卡各自独占整行，孤卡 sf-row 自动补满整行并保留 1 格偏好。
   renderer.findByTestId('quota-card-span-2-kimi-row').props.onClick()
   await renderer.flush()
   assert.equal(cardOf('zai-row').props['data-span'], 'full')
-  assert.equal(cardOf('zai-row').props['data-span-auto'], 'true')
-  assert.equal(cardOf('kimi-row').props['data-span'], '2')
-  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  assert.equal(cardOf('zai-row').props['data-span-auto'], undefined)
+  assert.equal(cardOf('kimi-row').props['data-span'], 'full')
+  assert.equal(cardOf('kimi-row').props['data-span-auto'], undefined)
+  assert.equal(cardOf('sf-row').props['data-span-pref'], '1')
+  assert.equal(cardOf('sf-row').props['data-span'], 'full')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], 'true')
 
   // 4. 键盘方向键（↑↓←→）移动手柄后保持回焦。
   renderer.findByTestId('quota-card-grip-kimi-row').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} })
@@ -8350,6 +8475,60 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   await renderer.flush()
   await renderer.flush()
   assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '1')
+  renderer.disposeFactory()
+})
+
+test('quota card used values share one label start and right-aligned percent slot', async () => {
+  const providers = [
+    {
+      provider: 'align-row', displayName: '对齐', adapted: true, kind: 'kimi', refreshing: false, status: 'ok',
+      windows: [
+        { id: 'rolling', percent: 72 },
+        { id: 'weekly', percent: 100 },
+        { id: 'monthly', percent: 3 },
+        { id: 'remaining', percent: 21, remaining: true },
+      ],
+      fetchedAt: Date.now(),
+    },
+  ]
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'quota') return { ok: true, value: { serverTime: Date.now(), providers } }
+    return testSettingsNavRpc(channel, endpoint)
+  })
+  await renderer.load()
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  const collectSpans = (node, out = []) => {
+    if (!node || typeof node !== 'object') return out
+    if (node.type === 'span') out.push(node)
+    for (const child of node.children || []) collectSpans(child, out)
+    return out
+  }
+  for (const [id, basis, percent] of [
+    ['rolling', '已用', '72%'],
+    ['weekly', '已用', '100%'],
+    ['monthly', '已用', '3%'],
+    ['remaining', '剩余', '21%'],
+  ]) {
+    const row = renderer.findByTestId(`quota-card-window-align-row-${id}`)
+    const spans = collectSpans(row)
+    const wrapper = spans.find((span) => span.props?.style?.display === 'inline-flex')
+    assert.ok(wrapper, `${id}: value wrapper lays out basis and value side by side`)
+    assert.equal(wrapper.props.style.alignItems, 'baseline')
+    assert.equal(wrapper.props.style.whiteSpace, 'normal')
+    const basisNode = spans.find((span) => span.props?.style?.whiteSpace === 'pre')
+    assert.ok(basisNode, `${id}: basis label keeps its trailing space`)
+    assert.equal(nodeText(basisNode), `${basis} `)
+    const slot = spans.find((span) => span.props?.style?.minWidth === '5.5ch')
+    assert.ok(slot, `${id}: percent shares the fixed-width slot`)
+    assert.equal(slot.props.style.display, 'inline-block')
+    assert.equal(slot.props.style.textAlign, 'end')
+    assert.equal(slot.props.style.fontVariantNumeric, 'tabular-nums')
+    assert.equal(nodeText(slot), percent)
+    assert.ok(nodeText(row).endsWith(`${basis} ${percent}`), `${id}: visible text keeps the basis and value`)
+  }
   renderer.disposeFactory()
 })
 
@@ -9195,6 +9374,8 @@ test('skills tab renders three groups with badges, filters, and double-confirm t
 
   assert.equal(renderer.hasTest('skills-section'), true)
   const skillsRefresh = renderer.findByTestId('skills-refresh')
+  assert.match(skillsRefresh.props.className, /dshsvc-refresh-btn/)
+  assert.doesNotMatch(skillsRefresh.props.className, /dshsvc-btn--neutral/)
   assert.equal(skillsRefresh.props['aria-label'], '刷新技能列表')
   assert.equal(skillsRefresh.props.title, '刷新技能列表')
   assert.ok(skillsRefresh.children.some((child) => child?.type === 'svg'), 'skills refresh uses an SVG glyph')
@@ -12162,26 +12343,31 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child \{[^}]*flex-wrap: wrap !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child > div:last-child > button \{[^}]*flex: 1 1 0 !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-version-"\] \{ white-space: normal !important; overflow-wrap: anywhere; \}/)
-    // 移动端会话管理：一行放「标题 + 标签 + 操作钮」，meta 独占下一行整行。
-    // 行改 2×2 栅格，信息列 display:contents 把标题行与 meta 提升为栅格项；操作组
-    // 紧凑小钮贴右上角（不再拉通栏大条），标题单行省略、标签不缩、meta 任意断点。
+    // 移动端会话管理：桌面四列栅格（名称 | 体积 | 时间 | 操作，带列头）折成三行——
+    // 「标题 + 操作」「路径」「体积 · 时间」。信息列/数据列 display:contents 把标题行、
+    // 路径提升为栅格项；操作组紧凑小钮贴右上角，标题单行省略、标签不缩、路径任意断点；
+    // 列头无列可标，隐藏；批量态勾选框独占第一列跨三行。
     assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*display: grid !important/s)
-    assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*grid-template-areas: "title actions" "meta meta" !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*grid-template-rows: auto auto auto !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] > \[data-testid\^="sessions-select-"\] \{[^}]*grid-row: 1 \/ span 3 !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] \{ display: contents !important; \}/)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] > div \{ display: contents !important; \}/)
     assert.match(styleTag.textContent, /\[data-testid\^="sessions-title-"\] \{[^}]*text-overflow: ellipsis !important/s)
-    assert.match(styleTag.textContent, /\[data-testid\^="sessions-meta-"\] \{[^}]*grid-area: meta !important/s)
+    assert.match(styleTag.textContent, /\[data-testid\^="sessions-meta-"\] \{[^}]*grid-row: 2 !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="sessions-meta-"\] \{[^}]*overflow-wrap: anywhere !important/s)
-    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] \{[^}]*grid-area: actions !important/s)
+    assert.match(styleTag.textContent, /\[data-testid\^="sessions-size-"\] \{[^}]*grid-row: 3 !important[^}]*text-align: start !important/s)
+    assert.match(styleTag.textContent, /\[data-testid\^="sessions-time-"\] \{[^}]*grid-row: 3 !important[^}]*text-align: end !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] \{[^}]*grid-row: 1 !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*flex: 0 0 auto !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*min-height: 26px !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*font-size: 11.5px !important/s)
-    // ≤360px 操作组折成 2 列小网格（4 钮并排会把标题挤到 2 字）。
-    assert.match(styleTag.textContent, /@media \(max-width: 360px\) \{[^}]*\[data-dshsvc-session-actions\] \{[^}]*display: grid !important/s)
+    assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\] \.dshsvc-session-thead \{ display: none !important; \}/)
     assert.match(styleTag.textContent, /\[data-testid="sessions-toolbar"\] \{[^}]*grid-template-columns: repeat\(6, minmax\(0, 1fr\)\) !important/s)
+    // 分段控件整行等分（三档范围不再各占 2 列）；排序 / 刷新 / 批量选择落在第二行。
+    assert.match(styleTag.textContent, /\[data-testid="sessions-toolbar"\] > \[data-testid="sessions-scope-seg"\] \{[^}]*grid-column: 1 \/ -1 !important/s)
     assert.match(styleTag.textContent, /\[data-testid="sessions-toolbar"\] > select \{[^}]*grid-column: span 3 !important/s)
-    // 320px 档单列 ~41px：刷新钮默认左右 10px 内边距把「刷新」挤成两行，收紧后单行。
-    assert.match(styleTag.textContent, /button\[data-testid="sessions-refresh"\] \{[^}]*padding-left: 6px !important/s)
+    // 刷新改成图标钮（与概览/额度同款），触屏热区 44px，不再有文字折行问题。
+    assert.match(styleTag.textContent, /\[data-testid="sessions-toolbar"\] > \[data-testid="sessions-refresh"\] \{[^}]*min-height: 44px !important/s)
     assert.match(styleTag.textContent, /\[data-testid="sessions-search-row"\]:has\(> label:nth-of-type\(2\)\) > div\[data-testid="sessions-search-field"\] \{[^}]*flex: 1 1 100% !important/s)
     // 设置页头行给右上角关闭钮留位（真机「打开配置文件」曾被 X 压住）。
     assert.match(styleTag.textContent, /\[class\*="VOzbGW_header"\] \{\s*padding-right: 48px !important;\s*\}/)
@@ -12814,16 +13000,8 @@ function createSessionRpcMock({ onCall, ...overrides } = {}) {
   }
 }
 
-// 会话行低频动作收进「更多」菜单。测试先点开对应行的菜单，再取菜单项。
-async function openSessionRowMenu(renderer, id) {
-  const trigger = renderer.findByTestId('sessions-row-more-' + id)
-  trigger.props.onClick({ stopPropagation() {} })
-  await renderer.flush()
-  return trigger
-}
-
-async function clickSessionRowMenuAction(renderer, id, action) {
-  await openSessionRowMenu(renderer, id)
+// 会话行动作全部直出为图标（查看 / 下载 / 归档或恢复 / 删除或清除），不再有「更多」菜单。
+async function clickSessionRowAction(renderer, id, action) {
   const item = renderer.findByTestId('sessions-row-' + action + '-' + id)
   const result = item.props.onClick({ stopPropagation() {} })
   if (result !== null && result !== undefined && typeof result.then === 'function') await result
@@ -14081,16 +14259,17 @@ test('session manager tab lists sessions with archive marks, size info, and dele
   assert.equal(renderer.hasTest('sessions-row-session-cold'), false, 'default archived view hides cold sessions')
   assert.equal(renderer.hasTest('sessions-row-session-archived'), true)
   assert.equal(renderer.hasTest('sessions-tag-archived-session-archived'), true, 'archived session shows archived tag')
-  // 归档行的低频动作收进「更多」菜单——不再显示归档按钮，但支持恢复时显示恢复按钮；删除入口保留并在全部视图继续验证。
-  await openSessionRowMenu(renderer, 'session-archived')
-  assert.equal(renderer.hasTest('sessions-row-archive-session-archived'), false, 'archived session has no archive button')
-  assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), true, 'archived session has unarchive button')
+  // 归档行：第三枚图标是「恢复」（不再是归档）；删除仍在「更多」菜单里。
+  assert.equal(renderer.hasTest('sessions-row-archive-session-archived'), false, 'archived session has no archive icon')
+  assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), true, 'archived session shows the unarchive icon directly')
+  assert.equal(renderer.findByTestId('sessions-row-unarchive-session-archived').props['aria-label'], '恢复')
+  assert.equal(renderer.hasTest('sessions-row-delete-session-archived'), true, 'archived cold session keeps delete in the more menu')
   // v0.36：体积懒加载——打开即请求可见行体积；行内显示大小、无「—」占位。
   assert.ok(calls.includes('sessions-bytes'), 'lazy bytes RPC fires for visible rows')
-  const archivedMeta = renderer.findByTestId('sessions-meta-session-archived')
-  const archivedMetaText = nodeText(archivedMeta)
-  assert.equal(archivedMetaText.includes('—'), false, 'no dash placeholder for sizes')
-  assert.ok(archivedMetaText.includes('1.0 KB'), 'lazy-loaded size appears after the bytes RPC resolves')
+  // 体积独立成列（sessions-size-*）：列头「体积」之下、数字右对齐；未返回前不占位（无「—」）。
+  const archivedSize = nodeText(renderer.findByTestId('sessions-size-session-archived'))
+  assert.equal(archivedSize.includes('—'), false, 'no dash placeholder for sizes')
+  assert.ok(archivedSize.includes('1.0 KB'), 'lazy-loaded size appears after the bytes RPC resolves')
   // 移动端布局钩子：手机断点把行改成「信息整行 + 操作整行」，靠这三个属性定位；
   // 工具栏/搜索行同时是移动端栅格规则的锚点（没有 testid 时只能按结构猜，升降级易漂）。
   assert.equal(renderer.findByTestId('sessions-toolbar').props['data-testid'], 'sessions-toolbar')
@@ -14106,20 +14285,24 @@ test('session manager tab lists sessions with archive marks, size info, and dele
   assert.equal(renderer.hasTest('sessions-row-session-live'), true)
   assert.equal(renderer.hasTest('sessions-row-session-cold'), true)
   assert.equal(renderer.hasTest('sessions-tag-live-session-live'), true, 'live session shows running tag')
-  // 删除按钮只对已归档、非 live 会话出现（在「更多」菜单内按原可用性出现）。
+  // 归档图标常驻行内：运行中 → 灰色禁用占位；冷会话 → 可点归档；两者都不再有「更多」菜单（无低频项）。
   assert.equal(renderer.hasTest('sessions-row-more-session-live'), false, 'live row has no low-frequency actions to put in a menu')
+  const liveArchive = renderer.findByTestId('sessions-row-archive-session-live')
+  assert.equal(liveArchive.props.disabled, true, 'running session archive icon is a disabled placeholder')
+  assert.equal(liveArchive.props.title, '运行中的会话无法归档')
+  assert.match(liveArchive.props.className, /dshsvc-btn--quiet/)
+  assert.equal(renderer.hasTest('sessions-row-more-session-live'), false)
   assert.equal(renderer.hasTest('sessions-row-delete-session-live'), false, 'live session has no delete button')
-  await openSessionRowMenu(renderer, 'session-cold')
+  const coldArchive = renderer.findByTestId('sessions-row-archive-session-cold')
+  assert.equal(coldArchive.props.disabled, false, 'cold session archive icon is enabled')
+  assert.equal(renderer.hasTest('sessions-row-more-session-cold'), false, 'cold row archive moved out of the more menu')
   assert.equal(renderer.hasTest('sessions-row-delete-session-cold'), false, 'unarchived cold session has no delete button')
-  assert.equal(renderer.hasTest('sessions-row-archive-session-cold'), true)
-  await openSessionRowMenu(renderer, 'session-archived')
   assert.equal(renderer.hasTest('sessions-row-delete-session-archived'), true, 'archived cold session stays deletable')
 
   // 已删除筛选（scope=deleted）
   await renderer.findByTestId('sessions-filter-deleted').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-row-session-gone'), true, 'deleted record shown in deleted filter')
-  await openSessionRowMenu(renderer, 'session-gone')
   assert.equal(renderer.hasTest('sessions-row-delete-session-gone'), false, 'deleted record is read-only')
   assert.equal(renderer.hasTest('sessions-row-clear-session-gone'), true, 'deleted record only offers clearing')
 })
@@ -14139,7 +14322,6 @@ test('session manager row unarchive restores archived session and updates list',
   await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
   await renderer.flush()
 
-  await openSessionRowMenu(renderer, 'session-archived')
   assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), true)
   await renderer.findByTestId('sessions-row-unarchive-session-archived').props.onClick()
   await renderer.flush()
@@ -14165,7 +14347,6 @@ test('session manager unarchive follows the current filter after an in-flight sc
       await renderer.findByTestId('sessions-filter-all').props.onClick()
       await renderer.flush()
     }
-    await openSessionRowMenu(renderer, 'session-archived')
     renderer.findByTestId('sessions-row-unarchive-session-archived').props.onClick()
     await renderer.flush()
     const target = start === 'archived' ? 'all' : 'archived'
@@ -14196,7 +14377,8 @@ test('session manager restores live archived sessions individually and in batche
     await renderer.flush()
     await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
     await renderer.flush()
-    await openSessionRowMenu(renderer, 'session-archived')
+    // 运行中的已归档会话：恢复图标直出、没有删除入口（也没有「更多」菜单可开）。
+    assert.equal(renderer.hasTest('sessions-row-more-session-archived'), false)
     assert.equal(renderer.hasTest('sessions-row-delete-session-archived'), false)
     if (batch) {
       await renderer.findByTestId('sessions-batch-toggle').props.onClick()
@@ -14238,8 +14420,11 @@ test('session manager row unarchive is hidden on legacy host lacking unarchive c
   await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
   await renderer.flush()
 
-  await openSessionRowMenu(renderer, 'session-archived')
-  assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), false, 'legacy host hides unarchive button')
+  assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), false, 'legacy host hides the unarchive icon')
+  // 归档槽回退为灰色占位（已归档、不可恢复）。
+  const legacyPlaceholder = renderer.findByTestId('sessions-row-archive-session-archived')
+  assert.equal(legacyPlaceholder.props.disabled, true)
+  assert.equal(legacyPlaceholder.props.title, '已归档')
   assert.equal(renderer.hasTest('sessions-row-delete-session-archived'), true, 'legacy host still offers the archival delete action')
 })
 
@@ -15150,7 +15335,6 @@ test('session manager deleted records support single clear, multi-select clear, 
   assert.equal(renderer.hasTest('sessions-row-del-alpha'), true)
   assert.equal(renderer.hasTest('sessions-row-del-beta'), true)
   assert.equal(renderer.hasTest('sessions-row-del-gamma'), true)
-  await openSessionRowMenu(renderer, 'del-alpha')
   assert.equal(renderer.hasTest('sessions-row-clear-del-alpha'), true)
   assert.equal(renderer.hasTest('sessions-row-delete-del-alpha'), false)
 
@@ -15164,7 +15348,6 @@ test('session manager deleted records support single clear, multi-select clear, 
   assert.equal(renderer.hasTest('sessions-row-del-alpha'), true)
 
   // 再次点击清除 -> 确认清除 -> 调用 RPC 并从视图移除 del-alpha
-  await openSessionRowMenu(renderer, 'del-alpha')
   await renderer.findByTestId('sessions-row-clear-del-alpha').props.onClick()
   await renderer.flush()
   await renderer.findByTestId('sessions-clear-confirm').props.onClick()
@@ -15256,7 +15439,6 @@ test('session manager clear error path renders message text instead of crashing 
   await renderer.flush()
 
   // 单条清除失败：模态保持打开、错误以可读文本呈现、面板其余部分照常渲染（无白屏）
-  await openSessionRowMenu(renderer, 'del-alpha')
   await renderer.findByTestId('sessions-row-clear-del-alpha').props.onClick()
   await renderer.flush()
   await renderer.findByTestId('sessions-clear-confirm').props.onClick()
@@ -15794,13 +15976,12 @@ test('session manager delete is two-phase with consequences and rejects live ses
   await renderer.flush()
   await renderer.findByTestId('maintenance-tab-sessions').props.onClick()
   await renderer.flush()
-  // 全部视图：冷会话没有删除入口，归档会话可删除。
+  // 全部视图：冷会话没有删除入口、归档图标直出；归档会话可删除。
   await renderer.findByTestId('sessions-filter-all').props.onClick()
   await renderer.flush()
-  await openSessionRowMenu(renderer, 'session-cold')
   assert.equal(renderer.hasTest('sessions-row-delete-session-cold'), false)
   assert.equal(renderer.hasTest('sessions-row-archive-session-cold'), true)
-  await openSessionRowMenu(renderer, 'session-archived')
+  assert.equal(renderer.hasTest('sessions-row-more-session-cold'), false)
   await renderer.findByTestId('sessions-row-delete-session-archived').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-delete-modal'), true)
@@ -15809,7 +15990,6 @@ test('session manager delete is two-phase with consequences and rejects live ses
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-delete-modal'), false)
   // 再次发起 → 确认
-  await openSessionRowMenu(renderer, 'session-archived')
   await renderer.findByTestId('sessions-row-delete-session-archived').props.onClick()
   await renderer.flush()
   await renderer.findByTestId('sessions-delete-confirm').props.onClick()
@@ -15850,17 +16030,15 @@ test('session manager fills row sizes lazily and shows no dash placeholder befor
   // 列表已落地但体积仍在途：请求已发出，行内没有任何「—」占位，也没有体积。
   assert.ok(calls.includes('sessions-bytes'), 'bytes request issued lazily after the list lands')
   assert.ok(calls.includes('sessions-list:archived'), 'default view still requests the archived scope only')
-  const meta = renderer.findByTestId('sessions-meta-session-archived')
-  const metaText = nodeText(meta)
-  assert.equal(metaText.includes('—'), false, 'no dash placeholder while size is pending')
-  assert.equal(metaText.includes('KB'), false, 'size not shown until the bytes RPC resolves')
+  const sizeCell = nodeText(renderer.findByTestId('sessions-size-session-archived'))
+  assert.equal(sizeCell.includes('—'), false, 'no dash placeholder while size is pending')
+  assert.equal(sizeCell.includes('KB'), false, 'size not shown until the bytes RPC resolves')
   // 放行体积响应 → 行内出现大小。
   resolveBytes()
   await renderer.flush()
   await renderer.flush()
-  const metaAfter = renderer.findByTestId('sessions-meta-session-archived')
-  const metaAfterText = nodeText(metaAfter)
-  assert.ok(metaAfterText.includes('1.0 KB'), 'size appears after the lazy bytes RPC resolves')
+  const sizeAfter = nodeText(renderer.findByTestId('sessions-size-session-archived'))
+  assert.ok(sizeAfter.includes('1.0 KB'), 'size appears after the lazy bytes RPC resolves')
 })
 
 test('session manager reuses loaded scope caches when switching filters, refresh forces refetch', async () => {
@@ -17474,6 +17652,10 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
     if (endpoint === 'usage' || endpoint === 'usage-refresh') {
       return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: dayTotals, projects: [], days: { [todayKey]: { totals: dayTotals, projects: [] } } } }
     }
+    if (endpoint === 'cleanup-history') return { ok: true, value: { latest: null, history: [] } }
+    if (endpoint === 'git-activity') {
+      return { ok: true, value: { generatedAt: Date.now(), available: false, year: new Date().getFullYear(), years: [], repos: [], days: {} } }
+    }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }
   const syncRpc = async (channel, endpoint, payload) => {
@@ -17497,8 +17679,8 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await renderer.flush()
   assert.ok(rpcCalls.some((c) => c.endpoint === 'config-get' && c.payload?.section === 'overviewWidgets'))
   assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
-  const defaultSpans = { status: 2, version: 2, runtime: 1, errors: 1, usage: 1, usageTrend: 1, storage: 1, gitActivity: 2, quota: 1, actions: 1 }
-  const upgraded = layout => ({ order: [...layout.order, 'quota', 'actions'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
+  const defaultSpans = { status: 2, version: 2, runtime: 2, errors: 1, usage: 1, usageTrend: 1, storage: 1, gitActivity: 2, quota: 1, actions: 2 }
+  const upgraded = layout => ({ order: [...layout.order, 'actions', 'quota'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
   assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), upgraded(remoteLayout))
   assert.equal(renderer.hasTest('overview-quota-snapshot'), false, 'legacy layouts must not silently gain new cards')
 
@@ -17523,9 +17705,13 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   renderer.unmount('settings.section')
   renderer.mount('settings.section')
   await renderer.flush()
-  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.gitActivity, false)
+  const resetLocal = JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets'))
+  assert.equal(resetLocal.enabled.gitActivity, true)
+  assert.equal(resetLocal.enabled.usage, true)
+  assert.equal(resetLocal.enabled.errors, false)
+  assert.equal(resetLocal.spans.runtime, 2)
   assert.equal(rpcCalls.some(c => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false)
-  assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), false)
+  assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), true)
   renderer.disposeFactory()
 
   // 2.5 兼容旧宿主（远端返回不含 spans 字段）时保留本地自定义宽度，不被重置为默认。
@@ -17586,12 +17772,12 @@ test('overview layout ignores stale reads after edits and retries a failed reset
   await renderer.flush()
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
-  await renderer.findByTestId('overview-widget-toggle-usage').props.onClick({ stopPropagation() {} })
+  await renderer.findByTestId('overview-widget-toggle-usageTrend').props.onClick({ stopPropagation() {} })
   await renderer.flush()
-  resolveRead({ ok: true, value: { order: [], enabled: { usage: false } } })
+  resolveRead({ ok: true, value: { order: [], enabled: { usageTrend: false } } })
   await renderer.flush()
-  assert.equal(writes[0].enabled.usage, true)
-  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usage, true)
+  assert.equal(writes[0].enabled.usageTrend, true)
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usageTrend, true)
   fail = true
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
@@ -19772,7 +19958,11 @@ test('models page surfaces a failed snapshot and recovers on refresh', async () 
   assert.equal(renderer.findAllByTestIdPrefix('model-route-open-').length, 0)
   assert.match(nodeText(renderer.findByTestId('model-config-error')), /unknown-endpoint/, 'the failure code is surfaced, not swallowed')
   fail = false
-  renderer.findByTestId('model-routes-refresh').props.onClick()
+  const routesRefresh = renderer.findByTestId('model-routes-refresh')
+  assert.match(routesRefresh.props.className, /dshsvc-refresh-btn/)
+  assert.doesNotMatch(routesRefresh.props.className, /dshsvc-btn--neutral/)
+  assert.ok(routesRefresh.children.some((child) => child?.type === 'svg'), 'model routes refresh uses an SVG glyph')
+  routesRefresh.props.onClick()
   await settle(renderer)
   assert.equal(models3Calls(calls, 'models3-snapshot').length, 2)
   assert.equal(renderer.findAllByTestIdPrefix('model-route-open-').length, 2, 'a successful refresh repopulates the list')
@@ -21872,7 +22062,7 @@ test('risky worktree archive previews consequences, cancels safely, and never sh
     'sessions-archive-plan': payload => ({ ok: true, value: { planId: 'archive:' + payload.ids.join(','), expiresAt: Date.now() + 300000, requiresConfirmation: true, sessions: payload.ids.map(id => ({ id, cwd: '/workspace', worktree: 'candidate', worktreeCandidate: { path: '/candidate-checkout', branch: 'topic' } })) } }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), true)
   assert.match(renderer.text('settings.section'), /不是已确认的清理目录/)
@@ -21883,7 +22073,7 @@ test('risky worktree archive previews consequences, cancels safely, and never sh
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), false)
   assert.equal(calls.filter(call => call.endpoint === 'sessions-archive').length, 0)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   await renderer.findByTestId('sessions-archive-confirm').props.onClick()
   await renderer.flush()
@@ -21902,7 +22092,7 @@ test('verified hiding-only archive executes in one click and only syncs the list
     'sessions-archive-plan': payload => ({ ok: true, value: { planId: 'archive:' + payload.ids.join(','), expiresAt: Date.now() + 300000, requiresConfirmation: false, sessions: payload.ids.map(id => ({ id, title: 'Cold session', cwd: '/workspace/projects', worktree: 'none-recorded' })) } }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), false, 'hiding-only archive must not ask for a second confirmation')
   assert.deepEqual(calls.filter(call => call.endpoint === 'sessions-archive').map(call => call.payload), [{ planId: 'archive:session-cold', withoutConfirmation: true }])
@@ -21921,7 +22111,7 @@ test('legacy archive plans without requiresConfirmation keep the confirmation mo
     'sessions-archive-plan': payload => ({ ok: true, value: { planId: 'archive:' + payload.ids.join(','), expiresAt: Date.now() + 300000, sessions: payload.ids.map(id => ({ id, cwd: '/workspace', worktree: 'unknown' })) } }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), true)
   assert.equal(calls.filter(call => call.endpoint === 'sessions-archive').length, 0)
@@ -21935,7 +22125,7 @@ test('one-click archive surfaces a Host rejection and never retries the write', 
     'sessions-archive': () => ({ ok: false, error: 'archive-confirmation-required' }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), false)
   assert.deepEqual(calls.filter(call => call.endpoint === 'sessions-archive').map(call => call.payload), [{ planId: 'archive:session-cold', withoutConfirmation: true }])
@@ -21962,7 +22152,7 @@ test('session archive never falls back to direct execution when preview is unsup
   await renderer.flush()
   await renderer.findByTestId('sessions-filter-all').props.onClick()
   await renderer.flush()
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-archive-modal'), false)
   assert.match(renderer.text('settings.section'), /不回退直接归档/)
@@ -21979,7 +22169,7 @@ test('ambiguous one-click outcome is reconciled once by status and only syncs th
     'sessions-archive-status': payload => ({ ok: true, value: { items: payload.ids.map(id => ({ id, archived: true })) } }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-tag-archived-session-cold'), true, 'read-only status confirms the archived state')
   assert.equal(renderer.hasTest('sessions-archive-results'), false, 'success only syncs the list')
@@ -21998,7 +22188,7 @@ test('ambiguous one-click outcome stays actionable when status reconciliation fa
     'sessions-archive-status': () => ({ ok: false, error: 'offline' }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-tag-archived-session-cold'), false)
   assert.equal(renderer.hasTest('sessions-archive-results'), false)
@@ -22018,7 +22208,7 @@ test('malformed archive submission is reconciled by status like a transport fail
     'sessions-archive-status': payload => ({ ok: true, value: { items: payload.ids.map(id => ({ id, archived: true })) } }),
   }))
   await openSessionManagerList(renderer)
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assert.equal(renderer.hasTest('sessions-tag-archived-session-cold'), true)
   assert.equal(calls.filter(call => call.endpoint === 'sessions-archive').length, 1)
@@ -22076,7 +22266,7 @@ test('changing scope invalidates an in-flight archive preview', async () => {
   await renderer.flush()
   await renderer.findByTestId('sessions-filter-all').props.onClick()
   await renderer.flush()
-  await openSessionRowMenu(renderer, 'session-cold')
+  // 归档图标已直出在行内：直接点它（不再经「更多」菜单）。
   const pending = renderer.findByTestId('sessions-row-archive-session-cold').props.onClick()
   await renderer.findByTestId('sessions-filter-archived').props.onClick()
   release()
@@ -22416,7 +22606,7 @@ test('main model fallback settings edit global policy without reading or writing
   let defaults = { available: true, enabled: false }
   let local
   let paused = false
-  const models = [{ id: 'alt', name: 'Alt' }, { id: 'other', name: 'Other' }]
+  const models = [{ id: 'alt', name: 'Alt', reasoning: { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }], defaultEffort: 'low' } }, { id: 'other', name: 'Other' }]
   const groups = [{ id: 'provA', models }]
   const view = () => ({ ...defaults, ...local, enabled: !paused && (defaults.enabled || local?.enabled === true),
     paused, globalEnabled: defaults.enabled, inherited: !local, localEnabled: local?.enabled === true,
@@ -22450,16 +22640,26 @@ test('main model fallback settings edit global policy without reading or writing
   const fallbackSettings = renderer.findByTestId('main-model-fallback-settings')
   assert.equal(fallbackSettings.props.style.background, undefined)
   assert.equal(fallbackSettings.props.style.border, undefined)
+  assert.equal(fallbackSettings.props['aria-label'], '主模型限额回退')
   const enableGroup = fallbackSettings.children.flat(Infinity).find((node) => node?.props?.['data-dshsvc-main-model-fallback-pane'] !== undefined)
     ?.children.flat(Infinity).find((node) => node?.children?.some((child) => child?.props?.id === 'dshsvc-main-model-fallback-enable-desc-global'))
   assert.ok(enableGroup, 'the global switch description belongs to the enable group')
   assert.equal(enableGroup.props.style.background, 'var(--dsh-svc-card-bg)')
-  assert.equal(renderer.findByTestId('global-backup-selection').props.style.border, enableGroup.props.style.border)
+  const selectionGroup = renderer.findByTestId('global-backup-selection')
+  assert.equal(selectionGroup.props.style.background, undefined)
+  assert.equal(selectionGroup.props.style.border, undefined)
+  const summaryCard = renderer.findByTestId('main-model-fallback-model-summary')
+  assert.equal(summaryCard.props.style.background, 'var(--dsw-alias-bg-layer-2)')
+  assert.equal(summaryCard.props.style.border, enableGroup.props.style.border)
   assert.equal(renderer.hasTest('main-model-fallback-master-switch'), false)
   renderer.findByTestId('main-model-fallback-model-summary').props.onClick()
   await settle(renderer)
   renderer.findAllByTestIdPrefix('main-model-fallback-model-option')[0].props.onClick()
   await settle(renderer)
+  const effortSection = renderer.findByTestId('main-model-fallback-effort-section')
+  assert.equal(effortSection.props.style.background, 'var(--dsw-alias-bg-layer-2)')
+  assert.equal(effortSection.props.style.border, '1px solid var(--dsh-svc-border)')
+  assert.equal(renderer.findByTestId('main-model-fallback-effort-toggle').props.style.background, 'transparent')
   renderer.findByTestId('main-model-fallback-switch').props.onClick()
   await settle(renderer)
   assert.equal(defaults.enabled, true)
@@ -23245,11 +23445,17 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tabs\{[^}]*flex-wrap:nowrap/)
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tab\{[^}]*white-space:nowrap/)
 
-    // 额度页：按钮改矩形类驱动（不再 999px 胶囊），外层包 displaySurface，供应商卡走 raised-bg 与用量统计同构
+    // 额度页：批量刷新复用旋转图标按钮，自定义卡片复用概览页样式；外层包 displaySurface，供应商卡走 raised-bg 与用量统计同构
     await renderer.findButton('额度查询').props.onClick()
     await settle(renderer, 3)
+    const batchRefreshBtn = renderer.findByTestId('quota-refresh-visible')
+    assert.match(batchRefreshBtn.props.className, /dshsvc-refresh-btn/)
+    assert.equal(batchRefreshBtn.props['aria-label'], '刷新全部')
+    assert.equal(batchRefreshBtn.props['data-refresh-phase'], 'idle')
+    assert.equal(batchRefreshBtn.children[0].type, 'svg')
     const reorderBtn = renderer.findByTestId('quota-reorder-toggle')
-    assert.match(reorderBtn.props.className, /dshsvc-btn--ghost/)
+    assert.match(reorderBtn.props.className, /dshsvc-overview-customize-btn/)
+    assert.equal(reorderBtn.children[0].type, 'svg')
     assert.equal(reorderBtn.props.style?.borderRadius, undefined)
     const advBtn = renderer.findByTestId('quota-actions-prov-a')
     assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
@@ -23329,14 +23535,13 @@ test('P2 modals: sessions clear, archive, and delete confirmation dialogs share 
   }
 
   // 1. Archive modal
-  await clickSessionRowMenuAction(renderer, 'session-cold', 'archive')
+  await clickSessionRowAction(renderer, 'session-cold', 'archive')
   await renderer.flush()
   assertConfirmDialog('sessions-archive-modal', 'sessions-archive-cancel', 'sessions-archive-confirm')
   await renderer.findByTestId('sessions-archive-cancel').props.onClick()
   await renderer.flush()
 
   // 2. Delete modal (on archived session)
-  await openSessionRowMenu(renderer, 'session-archived')
   await renderer.findByTestId('sessions-row-delete-session-archived').props.onClick()
   await settle(renderer, 2)
   assertConfirmDialog('sessions-delete-modal', 'sessions-delete-cancel', 'sessions-delete-confirm')
@@ -23346,7 +23551,6 @@ test('P2 modals: sessions clear, archive, and delete confirmation dialogs share 
   // 3. Clear modal (on deleted session)
   await renderer.findByTestId('sessions-filter-deleted').props.onClick()
   await settle(renderer, 2)
-  await openSessionRowMenu(renderer, 'session-deleted-1')
   const clearTrigger = renderer.findAllByTestIdPrefix('sessions-row-clear-')[0]
   assert.ok(clearTrigger, 'deleted list exposes a clear button')
   await clearTrigger.props.onClick()
@@ -23418,7 +23622,7 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
     if (endpoint === 'usage-errors') return { ok: true, value: usageErrors }
     if (endpoint === 'sessions-list') return { ok: true, value: { items: [] } }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  })
+  }, { initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   await renderer.flush()
@@ -23609,12 +23813,18 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.load()
   await renderer.flush()
 
-  // 默认态：所有自选卡均关闭且不发对应 RPC；可点击的「有新版本」无边框。
-  for (const testId of ['overview-backup-card', 'overview-usage-card', 'overview-usage-trend-card', 'overview-storage-card', 'overview-subagent-card', 'overview-diagnostics-card', 'overview-git-card']) {
+  // 默认态：今日用量、空间占用与仓库提交活跃度随默认布局开启；近 7 天走势等默认关闭。可点击的「有新版本」无边框。
+  for (const testId of ['overview-backup-card', 'overview-usage-trend-card', 'overview-subagent-card', 'overview-diagnostics-card']) {
     assert.equal(renderer.hasTest(testId), false, `${testId} should be hidden by default`)
   }
-  for (const ep of ['usage', 'usage-refresh', 'cleanup-history', 'skills-list', 'subagent-route', 'diagnostics', 'git-activity']) {
+  for (const testId of ['overview-usage-card', 'overview-storage-card', 'overview-git-card']) {
+    assert.equal(renderer.hasTest(testId), true, `${testId} should be visible by default`)
+  }
+  for (const ep of ['skills-list', 'subagent-route', 'diagnostics']) {
     assert.equal(calls.includes(ep), false, `default overview must not call ${ep}`)
+  }
+  for (const ep of ['usage', 'usage-refresh', 'cleanup-history', 'git-activity']) {
+    assert.equal(calls.includes(ep), true, `default overview must call ${ep}`)
   }
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
   assert.equal(clickableUpdatePill.props.style.border, 0, 'clickable update status stays borderless')
@@ -23622,7 +23832,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-status-meter'), false)
   assert.match(nodeText(renderer.findByTestId('overview-actionables')), /检测到新版本可用/)
 
-  // 打开自定义面板，逐一开启 4 张自选卡；排序直接拖网格里的卡片，把「版本信息」与「进程与运行环境」互换。
+  // 打开自定义面板，开启默认关闭的近 7 天走势卡；排序直接拖网格里的卡片，把「版本信息」与「进程与运行环境」互换。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
   const savedOrder = () => JSON.parse(localStorage.getItem('dsh-service-overview-widgets'))?.order.slice(0, 3)
@@ -23672,7 +23882,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-subagent'), false, 'subagent overview widget has been removed')
-  for (const id of ['usage', 'usageTrend', 'storage', 'gitActivity']) {
+  for (const id of ['usageTrend']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   // 键盘等价：聚焦手柄后 ↑ 按顺序移动一位；手柄只在自定义模式下存在，完成后面板与手柄一并消失。
@@ -23800,7 +24010,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${curYear - 1} 年共 57 次提交 · 1 个仓库`))
   const gitLevel = (day) => renderer.findByTestId(`overview-git-cell-${curYear - 1}-06-${day}`).props['data-level']
   assert.deepEqual([10, 11, 12, 13, 14, 15, 16, 17].map(gitLevel), [1, 2, 2, 3, 3, 4, 4, 0])
-  const colors = ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329']
+  const colors = ['#eff2f5', '#cdf4d6', '#aceebb', '#4ac26b', '#2da44e']
   for (const [level, day] of [17, 10, 11, 13, 15].entries()) {
     const cell = renderer.findByTestId(`overview-git-cell-${curYear - 1}-06-${day}`).props.style
     const legend = renderer.findByTestId(`overview-git-legend-${level}`).props.style
@@ -23832,7 +24042,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.ok(reorderedGridText.indexOf('版本信息') > reorderedGridText.indexOf('进程与运行环境'), 'reordered runtime card precedes version card')
 
   // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
-  for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions']) {
+  for (const id of ['status', 'version', 'runtime', 'usage', 'usageTrend', 'storage', 'gitActivity', 'actions']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.flush()
@@ -23842,9 +24052,10 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-widgets-empty'), false)
   assert.equal(renderer.hasTest('version-card'), true)
-  assert.equal(renderer.hasTest('overview-usage-card'), false)
+  assert.equal(renderer.hasTest('overview-usage-card'), true)
   assert.equal(renderer.hasTest('overview-usage-trend-card'), false)
-  assert.equal(renderer.hasTest('overview-storage-card'), false)
+  assert.equal(renderer.hasTest('overview-storage-card'), true)
+  assert.equal(renderer.hasTest('overview-git-card'), true)
   assert.equal(renderer.hasTest('overview-subagent-card'), false)
   assert.equal(renderer.hasTest('overview-diagnostics-card'), false)
   assert.equal(renderer.hasTest('overview-backup-card'), false)
@@ -25068,6 +25279,197 @@ test('session rows keep status beside the title and show distinguishable directo
   assert.equal(metaText('f20-gone').includes('已归档'), false)
 })
 
+test('session list renders a column header that tracks the rows and adapts per view', async () => {
+  const renderer = sessionManagerRenderer(createSessionRpcMock())
+  await openSessionManagerList(renderer)
+  // 列头与行共用同一套栅格类；全部视图四列依次是 会话 / 体积 / 时间 / 操作。
+  const head = renderer.findByTestId('sessions-list-head')
+  assert.equal(head.props.className, 'dshsvc-session-thead')
+  assert.equal(head.props['data-cols'], undefined)
+  assert.deepEqual(head.children.map((child) => nodeText(child)), ['会话', '体积', '时间', '操作'])
+  // 行：体积与时间各自独立成格（数字列右对齐），meta 只剩路径，不再混入体积 / 时间 / 状态。
+  assert.equal(nodeText(renderer.findByTestId('sessions-size-session-cold')), '4.0 KB')
+  assert.equal(nodeText(renderer.findByTestId('sessions-size-session-archived')), '1.0 KB')
+  assert.equal(nodeText(renderer.findByTestId('sessions-meta-session-cold')).includes('KB'), false, 'size lives in its own column, not in the path line')
+  assert.equal(renderer.hasTest('sessions-time-session-cold'), true)
+  // 行操作：查看 / 下载 / 归档三枚纯图标按钮（查看为品牌色，每行主动作），冷会话没有「更多」菜单。
+  const viewBtn = renderer.findByTestId('sessions-row-view-session-cold')
+  const exportBtn = renderer.findByTestId('sessions-row-export-session-cold')
+  const archiveBtn = renderer.findByTestId('sessions-row-archive-session-cold')
+  assert.equal(viewBtn.props.className, 'dshsvc-btn dshsvc-btn--link dshsvc-btn--sm dshsvc-btn--accent')
+  assert.equal(exportBtn.props.className, 'dshsvc-btn dshsvc-btn--link dshsvc-btn--sm')
+  assert.equal(archiveBtn.props.className, 'dshsvc-btn dshsvc-btn--link dshsvc-btn--sm')
+  for (const [button, label] of [[viewBtn, '查看'], [exportBtn, '导出'], [archiveBtn, '归档']]) {
+    assert.equal(button.children.length, 1, label + ' renders an icon only (no text label)')
+    assert.equal(button.children[0].type, 'svg')
+    assert.equal(button.children[0].props['aria-hidden'], true)
+    assert.equal(button.props['aria-label'], label)
+    assert.equal(button.props.title, label)
+  }
+  assert.equal(renderer.hasTest('sessions-row-more-session-cold'), false)
+  // 运行中：归档图标灰色禁用占位；已归档：第三枚变恢复图标，删除仍在「更多」。
+  const liveArchive = renderer.findByTestId('sessions-row-archive-session-live')
+  assert.equal(liveArchive.props.disabled, true)
+  assert.match(liveArchive.props.className, /dshsvc-btn--quiet/)
+  assert.equal(liveArchive.props.title, '运行中的会话无法归档')
+  const archivedRowActions = renderer.findByTestId('sessions-row-session-archived').children.flat(Infinity)
+    .find((node) => node?.props?.['data-dshsvc-session-actions'] === 'true')
+  assert.deepEqual(archivedRowActions.children.map((node) => node.props['data-testid'].replace(/^sessions-row-|-session-archived$/g, '')), ['view', 'export', 'unarchive', 'delete'])
+  // 已删除视图：没有体积列——列头三格、行 data-cols="time"、不渲染体积格。
+  await renderer.findByTestId('sessions-filter-deleted').props.onClick()
+  await renderer.flush()
+  const deletedHead = renderer.findByTestId('sessions-list-head')
+  assert.equal(deletedHead.props['data-cols'], 'time')
+  assert.deepEqual(deletedHead.children.map((child) => nodeText(child)), ['会话', '时间', '操作'])
+  assert.equal(renderer.findByTestId('sessions-row-session-gone').props['data-cols'], 'time')
+  assert.equal(renderer.hasTest('sessions-size-session-gone'), false)
+  // 批量态：行内没有操作区，列头末列留空、其余标签不动。
+  await renderer.findByTestId('sessions-batch-toggle').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(renderer.findByTestId('sessions-list-head').children.map((child) => nodeText(child)), ['会话', '时间', ''])
+  // 按项目分区视图：列头仍在最前，分区头排在其后。
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('sessions-sort').props.onChange({ target: { value: 'project' } })
+  await renderer.flush()
+  const sectionChildren = renderer.findByTestId('sessions-section').children.flat(Infinity)
+  const headIndex = sectionChildren.findIndex((node) => node?.props?.['data-testid'] === 'sessions-list-head')
+  const groupIndex = sectionChildren.findIndex((node) => node?.props?.['data-testid'] === 'sessions-project-group-0')
+  assert.ok(headIndex >= 0 && groupIndex > headIndex, 'column header precedes project groups')
+})
+
+test('session scope switch is a radio segmented control with roving focus and arrow keys; batch toggle is brand ghost → primary', async () => {
+  const renderer = sessionManagerRenderer(createSessionRpcMock())
+  await openSessionManagerList(renderer)
+  const seg = renderer.findByTestId('sessions-scope-seg')
+  assert.equal(seg.props.role, 'radiogroup')
+  assert.equal(seg.props['aria-label'], '会话范围')
+  assert.equal(seg.props.className, 'dshsvc-seg')
+  const keys = ['all', 'archived', 'deleted']
+  // 分段项由 map 产出，渲染器里是一个嵌套数组子节点，需要展平再逐项断言。
+  const segItems = seg.children.flat(Infinity)
+  assert.deepEqual(segItems.map((child) => child.props['data-testid']), keys.map((key) => 'sessions-filter-' + key))
+  for (const key of keys) {
+    const item = renderer.findByTestId('sessions-filter-' + key)
+    assert.equal(item.props.role, 'radio')
+    assert.equal(item.props['aria-checked'], String(key === 'all'))
+    assert.equal(item.props.tabIndex, key === 'all' ? 0 : -1, 'only the checked segment is in the tab order')
+  }
+  // →：焦点漫游到下一段并同时选中（单选分段控件语义，不必先 Tab 再 Enter）。
+  const focused = []
+  const fakeItems = keys.map((key) => ({ focus: () => focused.push(key) }))
+  const fireKey = (key, from) => renderer.findByTestId('sessions-scope-seg').props.onKeyDown({ key, target: fakeItems[from], currentTarget: { querySelectorAll: () => fakeItems }, preventDefault() {} })
+  fireKey('ArrowRight', 0)
+  await renderer.flush()
+  assert.deepEqual(focused, ['archived'])
+  assert.equal(renderer.findByTestId('sessions-filter-archived').props['aria-checked'], 'true')
+  assert.equal(renderer.findByTestId('sessions-filter-archived').props.tabIndex, 0)
+  assert.equal(renderer.findByTestId('sessions-filter-all').props.tabIndex, -1)
+  // End 直达末段；← 逐段回退；← 从首段环绕到末段（radiogroup 默认首尾环绕）。
+  fireKey('End', 1)
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-filter-deleted').props['aria-checked'], 'true')
+  fireKey('ArrowLeft', 2)
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-filter-archived').props['aria-checked'], 'true')
+  fireKey('ArrowLeft', 0)
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-filter-deleted').props['aria-checked'], 'true')
+  assert.deepEqual(focused, ['archived', 'deleted', 'archived', 'deleted'])
+  // 非方向键不拦截、不切换。
+  fireKey('a', 2)
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('sessions-filter-deleted').props['aria-checked'], 'true')
+  // 批量选择：关 = 低饱和品牌描边（非破坏主操作），开 = 品牌实底；aria-pressed 同步、文案仍是首子节点。
+  await renderer.findByTestId('sessions-filter-all').props.onClick()
+  await renderer.flush()
+  const toggle = renderer.findByTestId('sessions-batch-toggle')
+  assert.equal(toggle.props.className, 'dshsvc-btn dshsvc-btn--brandGhost')
+  assert.equal(toggle.props['aria-pressed'], 'false')
+  assert.equal(toggle.children[0], '批量选择')
+  toggle.props.onClick()
+  await renderer.flush()
+  const on = renderer.findByTestId('sessions-batch-toggle')
+  assert.equal(on.props.className, 'dshsvc-btn dshsvc-btn--primary')
+  assert.equal(on.props['aria-pressed'], 'true')
+  assert.equal(on.children[0], '退出批量')
+})
+
+test('session refresh shows an in-flight state, ignores re-entry, and keeps the loaded rows visible', async () => {
+  const base = createSessionRpcMock()
+  let resolveList
+  const gate = new Promise((resolve) => { resolveList = resolve })
+  let listCalls = 0
+  const renderer = sessionManagerRenderer(async (channel, endpoint, payload) => {
+    if (endpoint !== 'sessions-list') return base(channel, endpoint, payload)
+    listCalls += 1
+    if (listCalls > 2) await gate
+    return base(channel, endpoint, payload)
+  })
+  await openSessionManagerList(renderer)
+  assert.equal(listCalls, 2, 'initial silent load + switching to the full scope')
+  const idle = renderer.findByTestId('sessions-refresh')
+  assert.equal(idle.props['data-refresh-busy'], 'false')
+  assert.equal(idle.props['aria-busy'], 'false')
+  assert.equal(idle.props['aria-disabled'], 'false')
+  idle.props.onClick()
+  await renderer.flush()
+  const busy = renderer.findByTestId('sessions-refresh')
+  assert.equal(busy.props['data-refresh-busy'], 'true', 'icon spins while the refresh is in flight')
+  assert.equal(busy.props['aria-busy'], 'true')
+  assert.equal(busy.props['aria-disabled'], 'true')
+  assert.equal(busy.props.disabled, false, 'busy state keeps native disabled off so focus is not dropped')
+  assert.equal(renderer.hasTest('sessions-row-session-cold'), true, 'refresh keeps the loaded rows on screen')
+  busy.props.onClick()
+  await renderer.flush()
+  assert.equal(listCalls, 3, 'clicking again while refreshing does not issue another request')
+  resolveList()
+  await renderer.flush()
+  await renderer.flush()
+  const settled = renderer.findByTestId('sessions-refresh')
+  assert.equal(settled.props['data-refresh-busy'], 'false')
+  assert.equal(settled.props['aria-disabled'], 'false')
+  assert.equal(listCalls, 3)
+  assert.equal(renderer.hasTest('sessions-row-session-cold'), true)
+})
+
+test('session toolbar sits below the untouched overview; press, segment and link primitives ship in the stylesheet', async () => {
+  const styleTexts = []
+  const savedDocument = globalThis.document
+  globalThis.document = {
+    head: { appendChild() {} },
+    body: undefined,
+    createElement(tag) { const el = { tag, dataset: {}, textContent: '' }; styleTexts.push(el); return el },
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  try {
+    const renderer = sessionManagerRenderer(createSessionRpcMock())
+    await openSessionManagerList(renderer)
+    const order = renderer.findByTestId('sessions-section').children.map((child) => child?.props?.['data-testid']).filter(Boolean)
+    const overviewAt = order.indexOf('sessions-overview')
+    const toolbarAt = order.indexOf('sessions-toolbar')
+    assert.ok(overviewAt >= 0, 'overview renders in the full view')
+    assert.ok(toolbarAt > overviewAt, 'toolbar follows the overview')
+    assert.ok(order.indexOf('sessions-search-row') > toolbarAt, 'search row stays under the toolbar')
+    // 总览本身不动：折叠钮 / 指标 / 圆环 / 月份齐全。
+    for (const testId of ['sessions-overview-toggle', 'sessions-metrics', 'sessions-overview-donut', 'sessions-overview-months']) {
+      assert.equal(renderer.hasTest(testId), true, testId + ' still renders')
+    }
+    // 触感按压、分段控件、文字链与四列栅格进入样式表。
+    const css = styleTexts.map((el) => el.textContent).join('\n')
+    assert.match(css, /\.dshsvc-btn:active:not\(:disabled\)\{transform:translateY\(1px\)\}/)
+    assert.match(css, /\.dshsvc-seg>\.dshsvc-btn\[aria-checked="true"\]\{[^}]*var\(--dsh-svc-brand\)/)
+    assert.match(css, /\.dshsvc-btn--link:hover:not\(:disabled\)\{[^}]*var\(--dsh-svc-brand\)/)
+    assert.match(css, /\[data-dshsvc-root\] \.dshsvc-session-thead,\[data-dshsvc-root\] \.dshsvc-session-row\{display:grid;grid-template-columns:minmax\(0,1fr\) 84px 104px 136px/)
+    // 操作列定宽：列头只有两个字、行有三枚按钮，auto 会让列头与行的体积/时间列错位。
+    assert.match(css, /\[data-dshsvc-root\] \.dshsvc-session-thead\[data-cols="time"\],\[data-dshsvc-root\] \.dshsvc-session-row\[data-cols="time"\]\{grid-template-columns:minmax\(0,1fr\) 104px 136px\}/)
+  } finally {
+    if (savedDocument === undefined) delete globalThis.document
+    else globalThis.document = savedDocument
+  }
+})
+
 test('session titles expose full text and keyboard entry only when opening details is available', async () => {
   const longTitle = 'A very long session title ' + '中'.repeat(40) + ' ' + 'x'.repeat(60)
   const viewed = []
@@ -25136,218 +25538,88 @@ test('session titles expose full text and keyboard entry only when opening detai
   assert.equal(renderer.findByTestId('sessions-row-title-long').props['data-dshsvc-session-actions'], undefined)
 })
 
-test('session rows keep view and monochrome export, and move low-frequency actions into a more menu', async () => {
+test('session rows expose view / download / archive / unarchive / delete / clear as monochrome icons with even spacing', async () => {
   const renderer = sessionManagerRenderer(createSessionRpcMock())
   await openSessionManagerList(renderer)
-  const countRole = (node, role) => {
-    if (Array.isArray(node)) return node.reduce((total, child) => total + countRole(child, role), 0)
-    if (node === null || node === undefined || typeof node !== 'object') return 0
-    let total = node.props?.role === role ? 1 : 0
-    for (const child of node.children || []) total += countRole(child, role)
-    return total
+  const rowActions = (id) => renderer.findByTestId('sessions-row-' + id).children.flat(Infinity)
+    .find((node) => node?.props?.['data-dshsvc-session-actions'] === 'true')
+  const actionIds = (id) => rowActions(id).children.flat(Infinity)
+    .filter((node) => node?.props?.['data-testid'])
+    .map((node) => node.props['data-testid'].replace(/^sessions-row-/, '').replace(new RegExp('-' + id + '$'), ''))
+  // 全部视图：冷会话 = 查看/下载/归档；运行中 = 查看/下载 + 灰色归档占位（均无「更多」按钮）。
+  assert.deepEqual(actionIds('session-cold'), ['view', 'export', 'archive'])
+  assert.deepEqual(actionIds('session-live'), ['view', 'export', 'archive'])
+  // 三枚常驻图标都是单色线稿、跟随 currentColor、无文字子节点。
+  for (const [action, label] of [['view', '查看'], ['export', '导出'], ['archive', '归档']]) {
+    const button = renderer.findByTestId('sessions-row-' + action + '-session-cold')
+    assert.equal(button.props['aria-label'], label)
+    assert.equal(button.props.title, label)
+    assert.equal(button.children.length, 1, action + ' is icon-only')
+    const icon = button.children[0]
+    assert.equal(icon.type, 'svg')
+    assert.equal(icon.props.fill, 'none')
+    assert.equal(icon.props.stroke, 'currentColor')
+    assert.equal(icon.props['aria-hidden'], true)
   }
-  // 常驻查看 + 单色导出（图标跟随 currentColor）
-  assert.equal(renderer.hasTest('sessions-row-view-session-live'), true)
-  const exportButton = renderer.findByTestId('sessions-row-export-session-cold')
-  assert.equal(exportButton.props['aria-label'], '导出')
-  assert.equal(exportButton.props.title, '导出')
-  const exportIcon = exportButton.children[0]
-  assert.equal(exportIcon.type, 'svg')
-  assert.equal(exportIcon.props.fill, 'none')
-  assert.equal(exportIcon.props.stroke, 'currentColor')
-  const moreTrigger = renderer.findByTestId('sessions-row-more-session-cold')
-  const moreGlyph = moreTrigger.children.find((child) => child?.type === 'span' && child.props?.['aria-hidden'] === true)
-    ?.children?.find((child) => child?.type === 'svg')
-  assert.equal(moreGlyph?.props?.width, 16, 'the row more trigger uses a 16px SVG glyph')
-  assert.equal(moreGlyph?.props?.height, 16)
-  assert.equal(moreGlyph?.children?.length, 3, 'the more trigger draws three dots as SVG')
-  // 无低频动作（live 行）不渲染空的更多菜单。
-  assert.equal(renderer.hasTest('sessions-row-more-session-live'), false)
-  assert.equal(renderer.hasTest('sessions-row-menu-session-live'), false)
-  // 未打开菜单前，低频动作不常驻。
-  assert.equal(renderer.hasTest('sessions-row-archive-session-cold'), false)
-  await openSessionRowMenu(renderer, 'session-cold')
-  const coldMenu = renderer.findByTestId('sessions-row-menu-session-cold')
-  assert.equal(coldMenu.props.role, 'menu')
-  assert.equal(coldMenu.props['aria-label'], '更多操作')
-  assert.equal(renderer.hasTest('sessions-row-archive-session-cold'), true)
+  // 归档图标 = 盒盖 + 盒身 + 盒身横线（rect + path + path）。
+  const archiveIcon = renderer.findByTestId('sessions-row-archive-session-cold').children[0]
+  assert.equal(archiveIcon.children[0].type, 'rect')
+  assert.equal(archiveIcon.children.length, 3)
+  // 运行中：归档图标灰色禁用占位。
+  const liveArchive = renderer.findByTestId('sessions-row-archive-session-live')
+  assert.equal(liveArchive.props.disabled, true)
+  assert.equal(liveArchive.props.title, '运行中的会话无法归档')
+  assert.match(liveArchive.props.className, /dshsvc-btn--quiet/)
+  // 冷会话不展示删除/恢复。
   assert.equal(renderer.hasTest('sessions-row-delete-session-cold'), false)
   assert.equal(renderer.hasTest('sessions-row-unarchive-session-cold'), false)
-  assert.equal(countRole(coldMenu, 'menuitem'), 1)
-  assert.equal(countRole(coldMenu, 'separator'), 0)
-  assert.equal(renderer.findByTestId('sessions-row-more-session-cold').props['aria-expanded'], 'true')
-  // 归档行：恢复为普通项，删除为危险项，两者之间有分隔。
-  await openSessionRowMenu(renderer, 'session-archived')
-  const archivedMenu = renderer.findByTestId('sessions-row-menu-session-archived')
-  assert.equal(renderer.hasTest('sessions-row-unarchive-session-archived'), true)
-  const deleteItem = renderer.findByTestId('sessions-row-delete-session-archived')
-  assert.equal(deleteItem.props.role, 'menuitem')
-  assert.match(deleteItem.props.className, /dshsvc-btn--dangerGhost/)
-  assert.equal(renderer.findByTestId('sessions-row-unarchive-session-archived').props.role, 'menuitem')
-  assert.equal(countRole(archivedMenu, 'menuitem'), 2)
-  assert.equal(countRole(archivedMenu, 'separator'), 1)
-  // 已删除行：只保留清除，且没有空分隔。
+  // 任何行都不再有「更多」按钮。
+  for (const id of ['session-cold', 'session-live', 'session-archived']) {
+    assert.equal(renderer.hasTest('sessions-row-more-' + id), false, id + ' has no more button')
+  }
+  // 行的动作组：等距排布（不再用 2px 紧贴），最多 4 枚图标也落在固定操作列内。
+  assert.equal(rowActions('session-live').props.style.gap, '6px')
+  // 已删除视图：已删除记录只保留清除图标（同款垃圾桶、红色危险样式），不再藏在菜单里。
   await renderer.findByTestId('sessions-filter-deleted').props.onClick()
   await renderer.flush()
-  assert.equal(renderer.hasTest('sessions-row-view-session-gone'), false)
-  assert.equal(renderer.hasTest('sessions-row-export-session-gone'), false)
-  await openSessionRowMenu(renderer, 'session-gone')
-  const goneMenu = renderer.findByTestId('sessions-row-menu-session-gone')
-  assert.equal(renderer.hasTest('sessions-row-clear-session-gone'), true)
-  assert.equal(renderer.hasTest('sessions-row-delete-session-gone'), false)
-  assert.match(renderer.findByTestId('sessions-row-clear-session-gone').props.className, /dshsvc-btn--dangerGhost/)
-  assert.equal(countRole(goneMenu, 'menuitem'), 1)
-  assert.equal(countRole(goneMenu, 'separator'), 0)
+  for (const action of ['view', 'export', 'archive', 'unarchive']) {
+    assert.equal(renderer.hasTest('sessions-row-' + action + '-session-gone'), false, 'deleted rows have no ' + action + ' action')
+  }
+  const clearButton = renderer.findByTestId('sessions-row-clear-session-gone')
+  assert.equal(clearButton.props['aria-label'], '清除')
+  assert.equal(clearButton.children[0].type, 'svg')
+  assert.match(clearButton.props.className, /dshsvc-btn--dangerLink/)
 })
 
-test('session row menu closes on outside click and Escape with focus return, and flips inside the viewport', async () => {
-  const listeners = new Map()
-  const previousDocument = globalThis.document
-  const previousMutationObserver = globalThis.MutationObserver
-  let windowObject = globalThis.window
-  let previousWidth
-  let previousHeight
-  let previousWindowAdd
-  let previousWindowRemove
-  const windowListeners = new Map()
-  const focused = []
-  const firstItem = { focus() { focused.push('first') } }
-  const triggerFake = { focus() { focused.push('trigger') }, contains: () => false }
-  const panelFake = {
-    contains: () => false,
-    querySelector: (selector) => (typeof selector === 'string' && selector.includes('menuitem') ? firstItem : null),
-    getBoundingClientRect: () => ({ width: 132, height: 60 }),
-  }
-  globalThis.document = {
-    addEventListener(type, handler) {
-      const list = listeners.get(type) || []
-      list.push(handler)
-      listeners.set(type, list)
-    },
-    removeEventListener(type, handler) {
-      const list = listeners.get(type) || []
-      listeners.set(type, list.filter((entry) => entry !== handler))
-    },
-    body: {},
-    activeElement: null,
-    querySelector: () => null,
-    querySelectorAll: () => [],
-  }
-  globalThis.MutationObserver = class FakeMutationObserver {
-    observe() {}
-    disconnect() {}
-    takeRecords() { return [] }
-  }
-  const genericRef = () => ({
-    contains: () => false,
-    focus() {},
-    getBoundingClientRect: () => ({ width: 0, height: 0 }),
-    querySelector: () => null,
-    querySelectorAll: () => [],
-    style: {},
-  })
-  const renderer = sessionManagerRenderer(createSessionRpcMock(), {
-    featureSettings: { sessionManager: true, mobileAdaptation: false },
-    wireRefs: true,
-    refElement: (output) => {
-      const testId = output?.props?.['data-testid']
-      if (testId === 'sessions-row-more-session-archived') return triggerFake
-      if (typeof testId === 'string' && testId.startsWith('sessions-row-menu-')) return panelFake
-      return genericRef()
-    },
-  })
-  windowObject = globalThis.window
-  previousWidth = windowObject === undefined ? undefined : windowObject.innerWidth
-  previousHeight = windowObject === undefined ? undefined : windowObject.innerHeight
-  previousWindowAdd = windowObject === undefined ? undefined : windowObject.addEventListener
-  previousWindowRemove = windowObject === undefined ? undefined : windowObject.removeEventListener
-  if (windowObject !== undefined) {
-    windowObject.innerWidth = 1024
-    windowObject.innerHeight = 768
-  }
-  try {
-    await openSessionManagerList(renderer)
-    if (windowObject !== undefined) {
-      windowObject.addEventListener = (type, handler) => {
-        const list = windowListeners.get(type) || []
-        list.push(handler)
-        windowListeners.set(type, list)
-      }
-      windowObject.removeEventListener = (type, handler) => {
-        const list = windowListeners.get(type) || []
-        windowListeners.set(type, list.filter((entry) => entry !== handler))
-      }
-    }
-    const trigger = renderer.findByTestId('sessions-row-more-session-archived')
-    trigger.props.onClick({
-      stopPropagation() {},
-      currentTarget: {
-        getBoundingClientRect: () => ({ top: 730, right: 1020, bottom: 760, left: 950, width: 70, height: 30 }),
-      },
-    })
-    await renderer.flush()
-    const menu = renderer.findByTestId('sessions-row-menu-session-archived')
-    assert.equal(menu.props.style.position, 'fixed')
-    assert.equal(menu.props.style.left, '868px', 'menu aligns to the trigger but stays inside the viewport')
-    assert.equal(menu.props.style.top, '653px', 'menu flips above the trigger when there is no room below')
-    assert.ok(focused.includes('first'), 'opening the menu moves focus to its first item')
-    // 外点关闭，不把焦点抢回触发钮。
-    const pointerdown = (listeners.get('pointerdown') || []).slice(-1)[0]
-    assert.ok(pointerdown, 'opening the menu registers an outside-click listener')
-    pointerdown({ target: {} })
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), false)
-    // 重新打开后 Esc 关闭，并把焦点还给触发钮。
-    renderer.findByTestId('sessions-row-more-session-archived').props.onClick({ stopPropagation() {} })
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), true)
-    const keydown = (listeners.get('keydown') || []).slice(-1)[0]
-    assert.ok(keydown, 'opening the menu registers an Escape listener')
-    keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), false)
-    assert.ok(focused.includes('trigger'), 'Escape returns focus to the trigger button')
-    // 滚动、焦点离开、窗口缩放也收起菜单（Tab 离开走 focusin / blur）。
-    renderer.findByTestId('sessions-row-more-session-archived').props.onClick({ stopPropagation() {} })
-    await renderer.flush()
-    const scroll = (listeners.get('scroll') || []).slice(-1)[0]
-    assert.ok(scroll, 'opening the menu listens for scrolling')
-    scroll({ target: {} })
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), false, 'scroll closes the menu')
-    renderer.findByTestId('sessions-row-more-session-archived').props.onClick({ stopPropagation() {} })
-    await renderer.flush()
-    const focusin = (listeners.get('focusin') || []).slice(-1)[0]
-    assert.ok(focusin, 'opening the menu listens for focus leaving the menu')
-    focusin({ target: {} })
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), false, 'focus moving away closes the menu')
-    renderer.findByTestId('sessions-row-more-session-archived').props.onClick({ stopPropagation() {} })
-    await renderer.flush()
-    const resize = (windowListeners.get('resize') || []).slice(-1)[0]
-    assert.ok(resize, 'opening the menu listens for window resizing')
-    resize()
-    await renderer.flush()
-    assert.equal(renderer.hasTest('sessions-row-menu-session-archived'), false, 'resize closes the menu')
-  } finally {
-    renderer.disposeFactory()
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-    if (previousMutationObserver === undefined) delete globalThis.MutationObserver
-    else globalThis.MutationObserver = previousMutationObserver
-    if (windowObject !== undefined) {
-      if (previousWidth === undefined) delete windowObject.innerWidth
-      else windowObject.innerWidth = previousWidth
-      if (previousHeight === undefined) delete windowObject.innerHeight
-      else windowObject.innerHeight = previousHeight
-      if (previousWindowAdd === undefined) delete windowObject.addEventListener
-      else windowObject.addEventListener = previousWindowAdd
-      if (previousWindowRemove === undefined) delete windowObject.removeEventListener
-      else windowObject.removeEventListener = previousWindowRemove
-    }
-  }
+test('archived rows expose unarchive and delete as direct icons beside view and download', async () => {
+  const renderer = sessionManagerRenderer(createSessionRpcMock({
+    'sessions-delete-plan': () => ({ ok: true, value: { planId: 'plan-1', session: { id: 'session-archived', title: 'Archived one', cwd: '/workspace', bytes: 1024, archived: true }, consequences: ['deletes-session-log'] } }),
+  }))
+  await openSessionManagerList(renderer)
+  // 默认仅归档视图：查看 / 下载 / 恢复 / 删除 四枚，全部直出。
+  const rowActions = renderer.findByTestId('sessions-row-session-archived').children.flat(Infinity)
+    .find((node) => node?.props?.['data-dshsvc-session-actions'] === 'true')
+  const buttons = rowActions.children.flat(Infinity).filter((node) => node?.props?.['data-testid'])
+  assert.deepEqual(buttons.map((node) => node.props['data-testid'].replace(/^sessions-row-/, '').replace(/-session-archived$/, '')), ['view', 'export', 'unarchive', 'delete'])
+  assert.equal(rowActions.props.style.gap, '6px')
+  const unarchive = renderer.findByTestId('sessions-row-unarchive-session-archived')
+  assert.equal(unarchive.props['aria-label'], '恢复')
+  assert.equal(unarchive.props.title, '恢复')
+  assert.equal(unarchive.children[0].type, 'svg')
+  const remove = renderer.findByTestId('sessions-row-delete-session-archived')
+  assert.equal(remove.props['aria-label'], '删除')
+  assert.equal(remove.props.title, '删除')
+  assert.match(remove.props.className, /dshsvc-btn--dangerLink/)
+  assert.equal(remove.props.disabled, undefined)
+  assert.equal(remove.children[0].type, 'svg')
+  // 垃圾桶图标（删除 / 清除共用）：盖线 + 桶身 + 两条竖线。
+  assert.equal(remove.children[0].children.length, 5)
+  assert.equal(renderer.hasTest('sessions-row-more-session-archived'), false)
+  // 点击删除图标直接走既有两段式确认（与旧菜单项同一入口）。
+  await remove.props.onClick({ stopPropagation() {} })
+  await renderer.flush()
+  assert.equal(renderer.hasTest('sessions-delete-modal'), true)
 })
-
 
 
 test('added models expose declared capabilities and locally clear filters before Escape leaves', async () => {

@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver, useElementWidth }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver, useElementWidth, refreshGlyph }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal({ children, ...props }) {
@@ -1390,16 +1390,22 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [record, setRecord] = useState(null)
     const [forget, setForget] = useState(null)
     const [forgetBusy, setForgetBusy] = useState(false)
+    const [refreshing, setRefreshing] = useState(false)
     const [notice, setNotice] = useState('')
     const selection = useRef(0)
 
     const reload = async (refreshDetail = false) => {
-      const res = await rpcCall('models3-snapshot', {})
-      if (!res.ok) { setError(res.error); return }
-      setSnapshot(res.value); setError('')
-      if (refreshDetail) {
-        setSelected(current => res.value.routes?.find(row => row.route === current?.route) || null)
-        setVisit(value => value + 1)
+      if (refreshDetail) setRefreshing(true)
+      try {
+        const res = await rpcCall('models3-snapshot', {})
+        if (!res.ok) { setError(res.error); return }
+        setSnapshot(res.value); setError('')
+        if (refreshDetail) {
+          setSelected(current => res.value.routes?.find(row => row.route === current?.route) || null)
+          setVisit(value => value + 1)
+        }
+      } finally {
+        if (refreshDetail) setRefreshing(false)
       }
     }
     useEffect(() => { let alive = true; rpcCall('models3-snapshot', {}).then((res) => { if (!alive) return; if (!res.ok) setError(res.error); else { setSnapshot(res.value); setError('') } }); return () => { alive = false } }, [])
@@ -1499,7 +1505,19 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
         el('p', { style: { ...muted, margin: 0, fontSize: '13px' } }, tr('models.smart.homeDescription')),
         el('div', { style: actions },
-          el(Button, { id: 'model-routes-refresh', 'aria-label': tr('models.smart.refreshProviders'), title: tr('models.smart.refreshProviders'), onClick: () => { if (canLeave()) void reload(true) } }, '↻'),
+          el('button', {
+            type: 'button',
+            id: 'model-routes-refresh',
+            'data-testid': 'model-routes-refresh',
+            'aria-label': tr('models.smart.refreshProviders'),
+            title: tr('models.smart.refreshProviders'),
+            'aria-busy': refreshing ? 'true' : 'false',
+            'aria-disabled': refreshing ? 'true' : 'false',
+            'data-refresh-busy': refreshing ? 'true' : 'false',
+            className: 'dshsvc-refresh-btn',
+            style: { flexShrink: 0 },
+            onClick: () => { if (!refreshing && canLeave()) void reload(true) },
+          }, typeof refreshGlyph === 'function' ? refreshGlyph() : '↻'),
           el(Button, { id: 'model-route-create', variant: 'primary', disabled: !snapshotWritable, title: snapshotBlockedTitle, onClick: () => { if (!snapshotWritable) return; if (canLeave()) setCreating(true) } }, '＋ ' + tr('models.smart.createRoute'))
         )
       ),
