@@ -58,6 +58,17 @@ function createCleanupRenderer(overrides = {}) {
   return { renderer, calls }
 }
 
+test('共享缓存用普通提示，未知缓存仍用警告色', async () => {
+  const { renderer } = createCleanupRenderer({ scan: { ...scanValue(), items: [], warnings: [
+    { code: 'store-shared', profile: 'desktop, web' }, { code: 'store-unreadable', profile: 'other' },
+  ] } })
+  await openCleanupPage(renderer)
+  const info = renderer.findByTestId('cleanup-warning-store-shared')
+  assert.match(nodeText(info), /desktop, web.*共享.*未纳入清理/)
+  assert.notEqual(info.props.style.color, 'var(--dsh-svc-warning)')
+  assert.equal(renderer.findByTestId('cleanup-warning-store-unreadable').props.style.color, 'var(--dsh-svc-warning)')
+})
+
 test('自动扫描只在确认后保存，设置不会触发扫描、清理或模型调用', async () => {
   const settings = { enabled: false, intervalHours: 24, retentionMode: 'count', retentionValue: 100 }
   const { renderer, calls } = createCleanupRenderer({ history: { latest: null, history: [], settings } })

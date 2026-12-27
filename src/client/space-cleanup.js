@@ -200,6 +200,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.result.partial': '部分项目未完成，请重新扫描后再试。',
     'cleanup.warning.profile-busy': '“{profile}”环境正在安装或更新插件，本次跳过相关文件。',
     'cleanup.warning.store-unreadable': '无法确认“{profile}”环境的插件缓存位置或内容，本次已跳过。',
+    'cleanup.warning.store-shared': '{profile} 使用用户级共享 pnpm 缓存。为避免影响其他项目，该缓存未纳入清理范围。',
     'cleanup.error.item-changed': '目标已变化，请重新扫描。',
     'cleanup.error.cleanup-busy': '已有清理任务正在执行。',
     'cleanup.error.delete-failed': '删除未完成，请重新扫描。',
@@ -417,6 +418,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.result.partial': 'Some items were not fully cleaned. Rescan and try again.',
     'cleanup.warning.profile-busy': 'A plugin operation is running in “{profile}”. Related files were skipped.',
     'cleanup.warning.store-unreadable': 'Could not verify the plugin cache location or contents for “{profile}”. It was skipped.',
+    'cleanup.warning.store-shared': 'The shared pnpm store for {profile} is excluded from cleanup to protect other projects.',
     'cleanup.error.item-changed': 'Targets changed. Rescan before retrying.',
     'cleanup.error.cleanup-busy': 'Another cleanup is in progress.',
     'cleanup.error.delete-failed': 'Deletion incomplete. Rescan before retrying.',
@@ -1610,7 +1612,10 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
           translate('cleanup.newResult'),
           h('button', { type: 'button', 'data-testid': 'cleanup-load-latest', className: svcButtonClass('brandGhost', 'sm'), disabled: busy || !!plan || scanBusy, onClick: loadLatest }, translate('cleanup.loadLatest'))) : null,
         error !== null ? h('p', { role: 'alert', 'data-testid': 'cleanup-error', style: { ...hint, marginTop: '8px', color: 'var(--dsh-svc-danger)' } }, error) : null,
-        scan.status === 'ready' ? scan.warnings.map((warning, index) => h('p', { key: index, role: 'status', style: { ...hint, marginTop: '8px', color: 'var(--dsh-svc-warning)' }, 'data-testid': 'cleanup-warning-' + warning.code }, translate('cleanup.warning.' + warning.code, warning))) : null,
+        scan.status === 'ready' ? scan.warnings.map((warning, index) => h('p', {
+          key: index, role: 'status', 'data-testid': 'cleanup-warning-' + warning.code,
+          style: { ...hint, marginTop: '8px', color: warning.code === 'store-shared' ? hint.color : 'var(--dsh-svc-warning)' },
+        }, translate('cleanup.warning.' + warning.code, warning))) : null,
         resultsBlock,
         scan.status === 'idle' ? h('p', { 'data-testid': 'cleanup-idle-hint', role: 'status', style: { ...hint, marginTop: '12px' } }, translate(settings === null ? 'cleanup.introManual' : 'cleanup.intro')) : null,
         scan.status === 'ready' && scan.system
