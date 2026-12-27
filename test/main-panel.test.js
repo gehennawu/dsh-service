@@ -34,7 +34,18 @@ test('the card-look neutralisation is scoped to the page shell, never the existi
   assert.deepEqual(bareRootRule, [], 'no bare [data-dshsvc-root] rule may be introduced by this fragment')
 })
 
-test('the narrow standalone page reserves safe areas and keeps its primary navigation swipeable', async () => {
+test('desktop width and grouped navigation use the actual service container', async () => {
+  const shell = await read('src/client/main-panel.js')
+  const source = await read('src/client/apply.js')
+  assert.match(shell, /max-width:1320px;margin-inline:auto;padding:0 clamp\(24px,3vw,40px\)/)
+  assert.match(source, /--dsh-svc-content-max:1240px/)
+  assert.match(source, /\[data-dshsvc-root\]\.dshsvc-page\{[^}]*max-width:var\(--dsh-svc-content-max\)/)
+  assert.match(source, /@container dshsvc-nav \(max-width:767px\)/)
+  assert.match(source, /\.dshsvc-navigation \.dshsvc-nav-picker\{display:block;[^}]*min-height:44px/)
+  assert.match(source, /\.dshsvc-tab\[aria-selected="true"\]\{color:var\(--dsh-svc-brand\);border-bottom-color:currentColor/)
+})
+
+test('the narrow standalone page reserves safe areas and keeps the fallback navigation swipeable', async () => {
   const source = await read('src/client/main-panel.js')
   const narrow = source.slice(source.indexOf("'@media (max-width:640px){'"), source.indexOf("  ].join('')"))
   assert.ok(narrow.length > 0)

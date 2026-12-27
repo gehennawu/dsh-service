@@ -343,6 +343,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         displayName: providers[id]?.displayName ?? id,
         source: builtin(catalog, id) ? 'builtin' : 'custom',
         configured: has(providers, id) || access.inheritedRoute?.(id) === true,
+        // 仅索引可编辑的显式条目，目录默认模型不冒充已写入的配置。
+        modelIndex: Array.isArray(providers[id]?.models) ? providers[id].models
+          .filter((item) => typeof item?.id === 'string')
+          .map(({ id, name, api }) => ({ id, name: typeof name === 'string' ? name : '', api: typeof api === 'string' ? api : '' })) : [],
         modelCount: Array.isArray(providers[id]?.models) && providers[id].models.length ? providers[id].models.length : [...catalog.byModelId.values()].flat().filter((x) => x.channel === id).length,
         enabled: providerAvailability ? providerAvailability.enabled(id) : state.disabledProviders?.[id] !== true,
         runtimeLoaded: loaded.some((x) => x.id === id || x.provider === id),

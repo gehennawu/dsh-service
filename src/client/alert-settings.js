@@ -51,8 +51,14 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
   const button = (id, label, onClick) => h('button', { type: 'button', 'data-testid': id, onClick, className: svcButtonClass('ghost', 'sm') }, label)
   const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', padding: '10px 0', borderTop: '1px solid var(--dsh-svc-border)', fontSize: '13px' }
   const label = { flex: '1 1 155px', minWidth: 0, overflowWrap: 'anywhere' }
-  const panel = { ...surface, marginBottom: '12px', padding: '12px 16px' }
-  const section = (key, children) => h('section', { key, style: panel }, h('div', { style: heading }, t(key)), children)
+  const panel = { ...surface, minWidth: 0, padding: '16px', overflowWrap: 'anywhere' }
+  const section = (key, children) => {
+    const types = ALERT_GROUPS[key]
+    return h('section', { key, 'data-testid': `alerts-group-${key}`, style: panel },
+      h('div', { style: { ...heading, display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '16px' } },
+        t(key), types ? h('span', { style: { ...hint, fontVariantNumeric: 'tabular-nums' } },
+          `${types.filter(id => !policy.disabled.includes(id)).length} / ${types.length}`) : null), children)
+  }
   const limitInput = (type, [id, , max, unit]) => h('label', { key: id, style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
     h('input', { key: `${id}-${policy.limits[id]}`, type: 'number', min: 1, max, step: 1, defaultValue: policy.limits[id],
       'aria-label': `${t(type)} · ${t(unit)}`, 'data-testid': `alert-limit-${id}`,
@@ -64,7 +70,7 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
         if (value !== policy.limits[id]) save({ ...policy, limits: { ...policy.limits, [id]: value } })
       },
     }), t(unit))
-  return h('div', { 'data-testid': 'config-alerts-page' },
+  return h('div', { 'data-testid': 'config-alerts-page', style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: '16px' } },
     h('div', { style: { ...row, borderTop: 'none' } }, h('span', { style: { ...hint, ...label } }, t('note')),
       button('alerts-reset', t('reset'), () => save({ ...normalizeAlertPolicy(), muted: policy.muted }))),
     ['later', 'ignored'].map(group => {
@@ -74,11 +80,12 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
         item.until ? h('div', { style: hint }, t('until', { time: formatTime(item.until) })) : null),
         button(`alert-restore-${item.type}`, t('restore'), () => { const muted = { ...policy.muted }; delete muted[key]; save({ ...policy, muted }) }))))
     }),
+    h('div', { 'data-testid': 'alerts-rules-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,435px),1fr))', gap: '16px', alignItems: 'start' } },
     Object.entries(ALERT_GROUPS).map(([group, types]) => section(group, types.map(type => {
       const enabled = !policy.disabled.includes(type)
-      return h('div', { key: type, style: row },
+      return h('div', { key: type, style: { ...row, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto' } },
         h('div', { style: label }, t(type), ['large', 'disk'].includes(type) ? h('div', { style: hint }, t(`${type}Hint`)) : null),
-        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, (ALERT_RULES[type].limits || []).map(field => limitInput(type, field))),
+        ALERT_RULES[type].limits?.length ? h('div', { style: { gridColumn: '1/-1', gridRow: 2, display: 'flex', gap: '12px', flexWrap: 'wrap' } }, ALERT_RULES[type].limits.map(field => limitInput(type, field))) : null,
         h(SvcSwitch, { testId: `alert-toggle-${type}`, ariaLabel: t(type), checked: enabled, onClick: () => save({ ...policy, disabled: enabled ? [...policy.disabled, type] : policy.disabled.filter(id => id !== type) }) }))
-    }))))
+    })))))
 }

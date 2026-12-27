@@ -290,6 +290,9 @@ test('系统仪表盘：排除重复、不可用和目录外容量，保留双�
   assert.ok(renderer.findByTestId('cleanup-filesystem'))
   assert.ok(renderer.findByTestId('project-donut-svg'))
   assert.ok(renderer.findByTestId('project-treemap'))
+  assert.match(nodeText(renderer.findByTestId('system-right-panel')), /暂无历史扫描记录/)
+  assert.equal(hasTestId(renderer, 'cleanup-history-trend'), false)
+  assert.equal(renderer.findByTestId('cleanup-selected').props.role, 'status')
   assert.equal(renderer.findAllByTestIdPrefix('project-types-section').length, 0)
   assert.equal(renderer.findAllByTestIdPrefix('project-largest-section').length, 0)
   assert.equal(renderer.findAllByTestIdPrefix('cleanup-breakdown').length, 0)
@@ -472,7 +475,9 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   assert.match(nodeText(renderer.findByTestId('history-trend-xaxis')), /\d{2}-\d{2}.*\d{2}:\d{2}.*本次.*\d{2}:\d{2}/)
   const currentPoint = renderer.findByTestId('history-trend-current')
   assert.equal(currentPoint.props.onClick, undefined)
-  assert.equal(currentPoint.props.role, undefined)
+  // 「本次」点可聚焦查看明细，但不是按钮：以带标签的图形暴露给读屏。
+  assert.equal(currentPoint.props.role, 'img')
+  assert.ok(currentPoint.props['aria-label'])
   const olderPoint = renderer.findByTestId('history-trend-1')
   olderPoint.props.onMouseEnter()
   await renderer.flush()
@@ -1016,19 +1021,20 @@ test('回归修复：关闭定时扫描不卡过期时间、确认钮非危险�
   })
   await openCleanupPage(renderer, false)
 
-  // 1) 布局层级：先展示空间分布与方块图，紧接可清理项目，历史对比位于其后；且不渲染 AI 解读
+  // 1) 布局层级：分布与历史同排，其后是全宽方块图与清理项目；不渲染 AI 解读。
   assert.equal(renderer.findAllByTestIdPrefix('cleanup-ai').length, 0)
   const fullText = renderer.text('settings.section')
   assert.ok(fullText.indexOf('空间分布') < fullText.indexOf('空间占用方块图'))
   assert.ok(fullText.indexOf('空间占用方块图') < fullText.indexOf('可清理项目'))
-  assert.ok(fullText.indexOf('可清理项目') < fullText.indexOf('空间占用历史对比'))
+  assert.match(nodeText(renderer.findByTestId('system-right-panel')), /空间占用历史对比/)
+  assert.match(fullText, /空间分布.*空间占用历史对比.*空间占用方块图.*可清理项目/s)
   // 可清理项目卡片有明确边框与表面背景
   assert.ok(renderer.findByTestId('cleanup-list-card').props.style.border)
 
   // 2) 趋势图「本次」节点支持悬停/聚焦查看详情，且保持不可点击
   const currentDot = renderer.findByTestId('history-trend-current')
   assert.equal(currentDot.props.onClick, undefined)
-  assert.equal(currentDot.props.role, undefined)
+  assert.equal(currentDot.props.role, 'img')
   currentDot.props.onMouseEnter()
   await renderer.flush()
   assert.match(nodeText(renderer.findByTestId('cleanup-history-trend-detail')), /本次.*1\.95 KB/)

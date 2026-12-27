@@ -189,6 +189,38 @@
       // 页面级「区块卡」容器：统一纵向节奏与首块起点。
       const svcCardStyle = (extra) => Object.assign({ padding: '4px 0 14px', marginBottom: '12px', color: 'var(--dsw-alias-label-primary)' }, extra)
 
+      // 实测宽度钩子：container-type 会把节点变成 fixed 后代（图表提示框、帮助浮层）的包含块，
+      // 所以凡内部有 fixed 浮层的容器，宽窄切换一律由实测宽度驱动属性选择器，不声明容器查询。
+      // 回调 ref 在每次节点挂载时重新观测、卸载时断开：节点重建后观察器不会仍挂在旧节点上。
+      // 只用 useState / useEffect / useRef，与测试渲染器支持的 Hook 面一致。
+      function useElementWidth() {
+        const [width, setWidth] = React.useState(0)
+        const latest = React.useRef(0)
+        const observer = React.useRef(null)
+        const attach = React.useRef(null)
+        if (attach.current === null) {
+          attach.current = (node) => {
+            if (observer.current !== null) { observer.current.disconnect(); observer.current = null }
+            if (!node) return
+            const measure = () => {
+              const next = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().width : 0
+              if (next === latest.current) return
+              latest.current = next
+              setWidth(next)
+            }
+            measure()
+            if (typeof ResizeObserver === 'function' && typeof node.getBoundingClientRect === 'function') {
+              observer.current = new ResizeObserver(measure)
+              observer.current.observe(node)
+            }
+          }
+        }
+        React.useEffect(() => () => {
+          if (observer.current !== null) { observer.current.disconnect(); observer.current = null }
+        }, [])
+        return [attach.current, width]
+      }
+
       // ── 类驱动控件原语 CSS：矩形几何沿用插件令牌（8px 圆角 / 36·28·22 三档），交互态取自 DSH 语义令牌 ──
       // 类名全部带 dshsvc- 专属前缀，不限定在 [data-dshsvc-root] 内，保证官方 ShellModal portal 与全屏恢复层同样命中。
       const SVC_PRIMITIVE_CSS = [

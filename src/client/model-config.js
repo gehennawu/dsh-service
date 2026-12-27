@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver, useElementWidth }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal(props) {
@@ -12,7 +12,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   const inputStyle = { width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: 'var(--dsh-svc-control-h, 36px)', padding: '6px 10px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsh-svc-border-strong)', background: 'var(--dsh-svc-content-bg)', color: 'var(--dsh-svc-text)', font: 'inherit', fontSize: '13px', lineHeight: '20px' }
   const muted = { fontSize: '12px', color: 'var(--dsh-svc-text-muted)' }
   const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '4px' }
-  const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', marginBottom: '12px' }
+  const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '12px', marginBottom: '12px' }
   const actions = { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }
   const modelFields = ['name', 'contextWindow', 'maxTokens', 'input', 'reasoningEfforts', 'compat']
   const routeFields = ['displayName', 'api', 'baseURL']
@@ -173,11 +173,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     }, [])
   }
 
-  function modelFilter(tr, id, query, update, count, total) {
+  function modelFilter(tr, id, query, update, count, total, label = tr('models.smart.search')) {
     return el('div', { style: { ...actions, marginBottom: '8px' } },
       el('input', { type: 'text', role: 'searchbox', 'data-model-filter': id, 'data-testid': id,
-        style: { ...inputStyle, flex: '1 1 140px', minWidth: 0 }, 'aria-label': tr('models.smart.search'),
-        value: query, placeholder: tr('models.smart.search'), onChange: e => update(e.target.value),
+        style: { ...inputStyle, flex: '1 1 140px', minWidth: 0 }, 'aria-label': label,
+        value: query, placeholder: label, onChange: e => update(e.target.value),
         onKeyDown: e => {
           if (e.key !== 'Escape') return
           if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) { e.stopPropagation(); return }
@@ -563,9 +563,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       }, el('p', { style: muted }, tr('models.smart.fillConfirmPrompt')), el(SuggestionGroups, { groups: fillPlan, draft })) : null,
 
       // ── Section 1: 模型基础信息 (Identity Row - 2-Column Grid) ──
+      el('h4', null, tr('models.smart.identity'), ' · ', modelId, dirty ? ' · ' + tr('models.smart.unsaved') : ''),
       el('div', { style: grid2 },
         el('div', null,
-          el('label', { style: labelStyle }, tr('models.wb.edit.modelId') || '模型 ID'),
+          el('label', { style: labelStyle }, tr('models.wb.edit.modelId')),
           el('input', { style: inputStyle, value: modelId, readOnly: !currentWritable, placeholder: tr('models.wb.edit.modelIdPlaceholder'), 'aria-label': tr('models.smart.field.modelId'), 'data-testid': isNew ? 'model-new-id' : undefined, onChange: (e) => setModelId(e.target.value) })
         ),
         el('div', null,
@@ -606,9 +607,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       ) : null,
 
       // ── Section 2: 容量规格 (Capacity Row - 2-Column Grid Matching Screenshot) ──
+      el('h4', null, tr('models.smart.capacity')),
       el('div', { style: grid2 },
         el('div', null,
-          el('label', { style: labelStyle }, tr('models.wb.edit.context') || '上下文窗口'),
+          el('label', { style: labelStyle }, tr('models.wb.edit.context')),
           el('input', {
             style: inputStyle,
             'data-testid': 'model-field-contextWindow',
@@ -622,7 +624,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         ),
         el('div', null,
           el('label', { style: { ...labelStyle, display: 'inline-flex', alignItems: 'center', gap: '5px' } },
-            tr('models.wb.edit.maxTokens') || '最大输出 token',
+            tr('models.wb.edit.maxTokens'),
             // 说明收进带圈问号：默认不占版面，悬停或聚焦才展开。
             el('button', {
               type: 'button',
@@ -672,9 +674,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       ),
 
       el('section', { style: { margin: '18px 0' }, 'data-testid': 'model-advanced-options' },
+      el('h4', null, tr('models.smart.capabilities')),
       el('div', { 'data-testid': 'model-modalities-row', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: '8px', marginBottom: '18px' } },
         el('div', null,
-          el('label', { style: labelStyle }, tr('models.wb.edit.inputModalities') || '输入模态'),
+          el('label', { style: labelStyle }, tr('models.wb.edit.inputModalities')),
           // Hidden/Accessible select to honor test automation
           el('select', { style: { display: 'none' }, 'aria-label': tr('models.smart.field.input'), disabled: !currentWritable, value: currentInputModes().includes('image') ? 'image' : 'text', onChange: (e) => setDraft({ ...draft, input: e.target.value === 'image' ? ['text', 'image'] : ['text'] }) },
             el('option', { value: 'text' }, 'text'),
@@ -686,7 +689,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           )
         ),
         el('div', null,
-          el('label', { style: labelStyle }, tr('models.wb.edit.outputModalities') || '输出模态'),
+          el('label', { style: labelStyle }, tr('models.wb.edit.outputModalities')),
           el('div', { style: { display: 'flex', gap: '8px' } },
             el(ModalityButton, { text: tr('models.smart.modality.text'), title: tr('models.smart.modality.textOutput'), checked: true, disabled: true })
           )
@@ -695,7 +698,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
       // ── Section 4: 推理档位 (Reasoning Level Chips Matching Screenshot) ──
       el('div', { style: { marginBottom: '14px' } },
-        el('label', { style: labelStyle }, tr('models.wb.edit.reasoningLevels') || '推理档位'),
+        el('label', { style: labelStyle }, tr('models.wb.edit.reasoningLevels')),
         // 思考支持状态可见可选：继承/未声明、明确不支持、自定义 wire 映射。
         el('select', { style: { ...inputStyle, marginBottom: '6px' }, 'aria-label': tr('models.smart.field.reasoningEfforts'), 'data-testid': 'model-reasoning-mode', disabled: !currentWritable, value: isReasoningFalse ? 'false' : Object.keys(effortMap).length > 0 ? 'map' : 'inherit', onChange: (e) => setDraft({ ...draft, reasoningEfforts: e.target.value === 'false' ? false : e.target.value === 'map' ? {} : '' }) },
           el('option', { value: 'inherit' }, tr('models.smart.reasoning.inherit')),
@@ -799,7 +802,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         el('path', { d: 'M12 3 21 8v10l-9 5-9-5V8l9-5Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5' }))
   }
 
-  function RouteDetail({ row, onBack, reload, onModelsChanged, onScope }) {
+  function RouteDetail({ row, onBack, reload, onModelsChanged, onScope, target }) {
     const tr = useTranslation()
     const [opened, setOpened] = useState(null)
     const [draft, setDraft] = useState(null)
@@ -840,7 +843,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
     const load = async () => {
       const res = await rpcCall('models3-open', { route: row.route })
-      if (!res.ok) { setError(res.error); return }
+      if (!res.ok) { setError(res.error || 'operation-failed'); return }
       setOpened(res.value); setError(''); setCompatEdits({})
       setDraft(initialTexts(res.value.profile, routeFields))
     }
@@ -852,11 +855,26 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       report(error)
       return refreshWriteScope(error, updateScope, row.route)
     }
-    useEffect(() => { let alive = true; rpcCall('models3-open', { route: row.route }).then((res) => { if (!alive) return; if (!res.ok) { setError(res.error); return }; setOpened(res.value); setDraft(initialTexts(res.value.profile, routeFields)) }); return () => { alive = false } }, [row.route])
+    useEffect(() => { let alive = true; rpcCall('models3-open', { route: row.route }).then((res) => { if (!alive) return; if (!res.ok || !res.value) { setError(res?.error || 'operation-failed'); return }; setOpened(res.value); setDraft(initialTexts(res.value.profile, routeFields)) }); return () => { alive = false } }, [row.route])
+    const pendingTarget = useRef(target)
+    useEffect(() => {
+      if (!opened || !pendingTarget.current) return
+      const item = pendingTarget.current
+      pendingTarget.current = null
+      const match = opened.profile?.models?.find(entry => entry.id === item.id && (entry.api || '') === item.api)
+      if (match) setModel(match)
+      else setSearch(item.id)
+    }, [opened])
     const saved = () => { setModel(null); setDiscovered(null); setPicked([]); setManual(''); setKey(''); setError(''); void load(); reload() }
 
     if (model && opened) return el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope })
-    if (!opened || !draft) return el('div', { style: card }, el(ErrorText, { error }), tr('models.smart.loading'))
+    if (!opened || !draft) {
+      if (error && !opened) return el('div', { style: card, role: 'alert' }, el(ErrorText, { error }),
+        el('div', { style: actions },
+          el(Button, { id: 'model-route-retry', onClick: () => { setError(''); void load() } }, tr('editor.retry')),
+          el(Button, { onClick: onBack }, tr('models.smart.back'))))
+      return el('div', { style: card }, el('p', { role: 'status' }, tr('models.smart.loading')))
+    }
     const fields = routeFields
     const blockedTitle = writeScopeTitle(tr, opened)
     const prepare = async (endpoint, payload, kind) => {
@@ -1353,6 +1371,25 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const onScope = ({ writeScope, readOnly }) => setSnapshot((current) => ({ ...current, writeScope, readOnly }))
     const [error, setError] = useState('')
     const [selected, setSelected] = useState(null)
+    const [query, setQuery] = useState('')
+    const [target, setTarget] = useState(null)
+    const [visit, setVisit] = useState(0)
+    const origin = useRef(null)
+    const detail = useRef(null)
+    // 容器查询会让本节点成为 fixed 后代（模型页三处按视口坐标定位的帮助浮层）的包含块，
+    // 因此宽窄切换改由实测宽度驱动，不在任何祖先上声明 container-type。
+    const [workspaceRef, workspaceWidth] = useElementWidth()
+    const narrow = workspaceWidth > 0 && workspaceWidth <= 819
+    const narrowNow = useRef(false)
+    narrowNow.current = narrow
+    useEffect(() => {
+      // 窄栏里列表被隐藏，焦点必须随视图进入详情并在返回时回到原按钮；
+      // 宽屏两栏并列时焦点保持在用户当前操作的控件上。
+      if (narrowNow.current) {
+        if (selected) detail.current?.focus?.()
+        else origin.current?.focus?.({ preventScroll: true })
+      }
+    }, [visit])
     const [creating, setCreating] = useState(false)
     const [restore, setRestore] = useState(null)
     const [record, setRecord] = useState(null)
@@ -1406,18 +1443,38 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       } catch (_) { setForget(null); setError('operation-failed') } finally { setForgetBusy(false) }
     }
 
-    if (creating) return el(CreateRoute, { onBack: () => setCreating(false), onCreated: (route) => { setCreating(false); setSelected({ route, displayName: route }); void reload() }, templates: snapshot?.templates ?? [], protocols: snapshot?.protocols, snapshot, onScope })
+    if (creating) return el(CreateRoute, { onBack: () => setCreating(false), onCreated: (route) => { setCreating(false); setTarget(null); setSelected({ route, displayName: route }); void reload() }, templates: snapshot?.templates ?? [], protocols: snapshot?.protocols, snapshot, onScope })
     const routes = snapshot?.routes ?? []
     const snapshotWritable = snapshot !== null && writeAllowed(snapshot)
     const snapshotBlockedTitle = writeScopeTitle(tr, snapshot)
     const active = selected ? routes.find((row) => row.route === selected.route) ?? selected : null
-    const select = (row) => { if (canLeave()) setSelected(row.route === active?.route ? null : row) }
+    const select = (row, item, event) => {
+      if (!canLeave()) return
+      if (row) origin.current = event?.currentTarget
+      setTarget(item || null)
+      setSelected(row)
+      setVisit(value => value + 1)
+    }
+    const term = query.trim().toLowerCase()
+    const filtered = routes.flatMap(row => {
+      const all = [row.route, row.displayName].some(value => String(value).toLowerCase().includes(term))
+      const entries = (row.modelIndex || []).filter(item => all || `${item.id} ${item.name}`.toLowerCase().includes(term))
+      return all || entries.length ? [{ ...row, entries }] : []
+    })
 
     return el('section', { style: { minWidth: 0, padding: '4px 0 14px', marginBottom: '12px' }, 'data-testid': 'model-providers' },
       el('style', { 'data-plugin': '@gehennawu/dsh-service' }, `
-        .dsh-model-workspace { display:flex; flex-direction:column; gap:16px; min-width:0; }
-        .dsh-model-provider-card { min-width:0; border:1px solid var(--dsw-alias-border-l2); border-radius:12px; background:var(--dsw-alias-bg-layer-3); margin-bottom:8px; }
-        .dsh-model-content { min-width:0; padding:20px; border-top:1px solid var(--dsw-alias-border-l2); }
+        .dsh-model-workspace { display:grid; grid-template-columns:minmax(250px,28%) minmax(0,1fr); gap:16px; align-items:start; min-width:0; }
+        .dsh-model-tree,.dsh-model-content { min-width:0; padding:16px; background:var(--dsh-svc-card-bg); border:1px solid var(--dsh-svc-border); border-radius:12px; overflow-wrap:anywhere; }
+        .dsh-model-tree { padding:12px; max-height:70vh; max-height:70dvh; overflow:auto; position:sticky; top:8px; }
+        .dsh-model-provider-card { min-width:0; border-radius:10px; margin-bottom:6px; background:var(--dsh-svc-raised-bg); }
+        .dsh-model-provider[aria-expanded=true] { box-shadow:inset 3px 0 var(--dsw-alias-brand-primary); }
+        .dsh-model-content h4 { font-size:15px; margin:16px 0 10px; }
+        .dsh-model-workspace[data-narrow=true] { grid-template-columns:minmax(0,1fr); }
+        .dsh-model-workspace[data-narrow=true] .dsh-model-tree { position:static; }
+        .dsh-model-workspace[data-narrow=true][data-open=true] .dsh-model-tree,
+        .dsh-model-workspace[data-narrow=true][data-open=false] .dsh-model-content { display:none; }
+        .dsh-model-workspace[data-narrow=true] .dsh-model-content { padding:10px; }
         .dsh-model-provider:hover { background:var(--dsw-alias-interactive-bg-hover)!important; }
         .dsh-model-provider:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:2px; }
         .dsh-model-row-name { font-size:13px; overflow-wrap:anywhere; }
@@ -1444,27 +1501,45 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       snapshot === null && !error ? el('p', { style: muted }, tr('models.smart.loading')) : null,
       routes.length === 0 && snapshot !== null && !error ? el('p', { style: { ...muted, padding: '16px 0', textAlign: 'center' }, 'data-testid': 'models-empty-notice' }, tr('models.smart.noProviders')) : null,
 
-      routes.length ? el('div', { className: 'dsh-model-workspace', 'data-testid': 'model-workspace' },
-        el('div', { 'aria-label': tr('models.smart.providers'), 'data-testid': 'model-provider-list' },
+      routes.length ? el('div', {
+        className: 'dsh-model-workspace', 'data-open': !!active, 'data-narrow': narrow, 'data-testid': 'model-workspace',
+        ref: workspaceRef,
+      },
+        el('div', { className: 'dsh-model-tree', role: 'group', 'aria-label': tr('models.smart.providers'), 'data-testid': 'model-provider-list' },
+          modelFilter(tr, 'model-tree-search', query, setQuery, filtered.length, routes.length, tr('models.smart.treeSearch')),
+          !filtered.length ? el('p', { role: 'status', style: muted }, tr('models.smart.noSearchMatch')) : null,
           ...['builtin', 'custom'].map((source) => {
-            const group = routes.filter((row) => (row.source === 'builtin' ? 'builtin' : 'custom') === source)
+            const group = filtered.filter((row) => (row.source === 'builtin' ? 'builtin' : 'custom') === source)
             return group.length ? el('section', { key: source, style: { marginBottom: '18px' } },
               el('h4', { style: { ...muted, margin: '4px 10px 12px', fontWeight: 600 } }, tr(source === 'builtin' ? 'models.smart.builtin' : 'models.smart.customProviders')),
               ...group.map((row) => el('div', { key: row.route, className: 'dsh-model-provider-card' },
                 el('button', {
                   type: 'button', className: 'dsh-model-provider', 'data-testid': 'model-route-open-' + row.route,
-                  'aria-expanded': active?.route === row.route, onClick: () => select(row),
+                  'aria-expanded': active?.route === row.route,
+                  'aria-label': `${row.displayName} · ${tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited')}`,
+                  onClick: event => select(active?.route === row.route ? null : routes.find(entry => entry.route === row.route), null, event),
                   style: { display: 'flex', width: '100%', minWidth: 0, alignItems: 'center', gap: '10px', padding: '14px 16px', borderRadius: '11px', cursor: 'pointer', font: 'inherit', textAlign: 'left', color: 'var(--dsw-alias-label-primary)', border: 0, background: 'transparent' },
                 },
                   el(ProviderIcon, { row }),
                   el('span', { style: { flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: '14px', fontWeight: 600 } }, row.displayName),
-                  el('span', { title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), 'aria-label': tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', ...fullRound('50%'), flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
+                  el('span', { 'aria-hidden': 'true', title: tr(row.configured ? 'models.smart.configSaved' : 'models.smart.configInherited'), style: { width: '7px', height: '7px', ...fullRound('50%'), flexShrink: 0, background: row.enabled !== false && row.configured ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-idle-primary)' } }),
                   el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { flexShrink: 0, transition: 'transform 150ms', transform: active?.route === row.route ? 'rotate(180deg)' : 'none' } }, el('path', { d: 'm6 9 6 6 6-6' }))
                 ),
-                active?.route === row.route ? el('div', { className: 'dsh-model-content', 'data-testid': 'model-provider-content' }, el(RouteDetail, { key: row.route, row: active, onScope, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } })) : null
+                ...row.entries.map((item, index) => el('button', {
+                  key: index, type: 'button', className: 'dsh-model-provider', title: item.id,
+                  'data-testid': `model-tree-item-${row.route}-${index}`,
+                  style: { display: 'block', width: '100%', padding: '8px 12px 8px 36px', textAlign: 'start', color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer', overflowWrap: 'anywhere' },
+                  onClick: event => select(routes.find(entry => entry.route === row.route), item, event),
+                }, item.name || item.id, item.api ? el('small', { style: { ...muted, display: 'block' } }, item.api) : null))
               ))) : null
           })
-        )
+        ),
+        el('div', { className: 'dsh-model-content', ref: detail, tabIndex: -1, 'data-testid': active ? 'model-provider-content' : 'model-provider-placeholder' },
+          active ? el('div', { style: { ...actions, marginBottom: '12px' } },
+            el(Button, { id: 'model-tree-back', onClick: () => select(null) }, tr('models.smart.back')),
+            el('strong', null, active.displayName || active.route),
+            el('span', { style: muted }, tr(active.source === 'builtin' ? 'models.smart.builtin' : 'models.smart.customProviders'))) : null,
+          active ? el(RouteDetail, { key: `${active.route}:${visit}`, row: active, target, onScope, reload: () => void reload(), onModelsChanged: (current) => { setSelected(current); void reload() }, onBack: () => { setSelected(null); void reload() } }) : tr('models.smart.chooseRoute'))
       ) : null,
 
       // Removed routes section

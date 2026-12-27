@@ -3,17 +3,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../src/client/model-config.js', import.meta.url), 'utf8')
-test('model configuration homepage uses a vertical provider accordion with no default open row', () => {
+test('model configuration uses measured navigation with no default open row', () => {
   assert.match(source, /className: 'dsh-model-workspace'/)
   assert.match(source, /className: 'dsh-model-content'/)
-  assert.match(source, /display:flex; flex-direction:column/)
+  assert.match(source, /\.dsh-model-workspace\[data-narrow=true\]/)
+  // fixed 帮助浮层按视口坐标定位：其任何祖先都不能声明容器查询，否则包含块变成该祖先。
+  assert.doesNotMatch(source, /\[data-testid="model-providers"\]\s*\{[^}]*container/)
+  assert.match(source, /const \[workspaceRef, workspaceWidth\] = useElementWidth\(\)/)
+  assert.match(source, /const narrow = workspaceWidth > 0 && workspaceWidth <= 819/)
+  assert.match(source, /grid-template-columns:minmax\(250px,28%\) minmax\(0,1fr\)/)
   assert.match(source, /@media\(max-width:640px\)/)
   assert.match(source, /routes.find\(\(row\) => row.route === selected.route\)/)
   assert.match(source, /const active = selected \? .* : null/)
   assert.doesNotMatch(source, /if \(selected\) return el\(RouteDetail/)
 })
 test('provider selection guards drafts and reuses theme-aware channel icons', () => {
-  assert.match(source, /if \(canLeave\(\)\) setSelected\(row.route === active\?\.route \? null : row\)/)
+  assert.match(source, /const select = .*\{\s*if \(!canLeave\(\)\) return/)
   assert.match(source, /modelIconNode\(row.route, size/)
   assert.match(source, /features.modelProviderIcons !== false/)
   assert.match(source, /'aria-expanded': active\?\.route === row.route/)

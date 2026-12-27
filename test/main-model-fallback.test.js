@@ -46,8 +46,10 @@ test('the fallback keeps a visible standalone switch, reads official reasoning m
   assert.doesNotMatch(primitives, /--dsw-alias-switch-thumb/)
   // 状态不能只靠颜色：开关旁始终有开启/关闭文字。
   assert.match(source, /main-model-fallback-switch-state/)
-  // 官方菜单保留键盘拦截（Escape/Tab/方向键），插件不注册 keydown/Tab 处理。
-  assert.doesNotMatch(source, /onKeyDown/)
+  // 官方菜单保留键盘拦截（Escape/Tab/方向键）：宿主菜单路径不注册任何按键处理；
+  // 只有设置页内的全局选择器（global 为真）自己处理方向键与 Escape。
+  assert.equal(source.match(/onKeyDown/g)?.length, 1)
+  assert.match(source, /\.\.\.\(global \? \{\s*onKeyDown:/)
   // 选择后备模型只落配置，绝不调用官方 directory.select 改主模型。
   assert.doesNotMatch(source, /\.select\s*\(/)
   // 思考档来自目标模型目录的 reasoning.efforts/defaultEffort，不是客户端自建词表。

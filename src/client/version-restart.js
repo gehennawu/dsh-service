@@ -146,26 +146,30 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
       // 升级执行中标志放在 factory 作用域：闭包状态挡不住同一 tick 的重入，跨渲染的新闭包
       // 也各自持有独立的 false，只有插件级可变标志能同时覆盖两种情况。
       let upgradeInFlight = false
+      const validActivity = value => Array.isArray(value?.items) && value.hasActive === (value.items.length > 0)
+        && value.items.every(item => item && typeof item.type === 'string' && typeof item.label === 'string' && typeof item.status === 'string')
       const checkRestart = async () => {
+        if (restartFlow.busy || restartFlow.stage !== 0) return
         setRestartFlow({ ...restartFlow, busy: true, error: null })
         try {
           const res = await rpcCall('activity', {})
-          if (res && res.ok === false) {
-            console.error('dsh-service: activity check failed', res.error)
+          if (!res?.ok || !validActivity(res.value)) {
+            console.error('dsh-service: activity check failed', res?.error)
             throw new Error(t('error.activity'))
           }
-          const nextActivity = res && res.value ? res.value : { hasActive: false, items: [] }
+          const nextActivity = res.value
           setRestartFlow({ ...restartFlow, activity: nextActivity, stage: nextActivity.hasActive ? 3 : 1, busy: false, error: null })
         } catch (err) {
           setRestartFlow({ ...restartFlow, error: err && err.message ? String(err.message) : String(err), stage: 0, busy: false })
         }
       }
       const restartWeb = async (force) => {
+        if (restartFlow.busy || restartFlow.stage !== (force ? 3 : 1)) return
         setRestartFlow({ ...restartFlow, busy: true, error: null })
         try {
           const res = await rpcCall('web', { force: force === true })
           if (res && res.ok === false) {
-            if (res.error === 'active-work' && res.value) {
+            if (res.error === 'active-work' && validActivity(res.value) && res.value.hasActive) {
               setRestartFlow({ ...restartFlow, activity: res.value, stage: 3, busy: false, error: null })
               return
             }
@@ -377,7 +381,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         if (flow.stage === 2) {
           return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
             renderSectionHeader(),
-            React.createElement('p', { style: { margin: 0, fontSize: '13px' } }, translate('restart.sent')),
+            React.createElement('p', { role: 'status', style: { margin: 0, fontSize: '16px', fontWeight: 650 } }, translate('restart.sent')),
             React.createElement('p', { style: hint }, translate(desktopManaged ? 'restart.sentDesktopHint' : runtimeEnv !== null && runtimeEnv.manualStartLikely === true ? 'restart.sentManualHint' : 'restart.sentHint'))))
         }
 
@@ -394,7 +398,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
             ? React.createElement('p', { 'data-testid': 'restart-manual-warn', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)', margin: '6px 0 0' }) }, translate('restart.manualWarn'))
             : null
         const activityWarning = flow.stage === 3
-          ? React.createElement('div', { style: { marginTop: '12px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(211,51,51,0.1)', border: '1px solid rgba(211,51,51,0.35)' } },
+          ? React.createElement('div', { role: 'alert', 'data-testid': 'restart-activity-warning', style: { marginTop: '12px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(211,51,51,0.1)', border: '1px solid rgba(211,51,51,0.35)' } },
               React.createElement('p', { style: { margin: '0 0 8px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '13px', fontWeight: 600 } },
                 translate('activity.warning', { count: activityItems.length })),
               React.createElement('ul', { style: { margin: 0, paddingLeft: '20px', fontSize: '12px', lineHeight: 1.7 } },
@@ -410,11 +414,18 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         // 重启按钮区块
         return wrapStandalone(React.createElement('div', { 'data-testid': 'restart-card', style: card },
           renderSectionHeader(),
-          React.createElement('div', { 'data-testid': 'restart-region', style: displaySurface },
-            React.createElement('p', { style: { margin: 0, fontSize: '13px' } }, translate('restart.description')),
-            manualWarn,
-            activityWarning,
-            React.createElement('div', { style: row },
+          React.createElement('div', { 'data-testid': 'restart-region', style: { ...displaySurface, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,350px),1fr))', gap: '18px', overflowWrap: 'anywhere' } },
+            React.createElement('section', { 'data-testid': 'restart-impact', style: { minWidth: 0, padding: '8px' } },
+              React.createElement('h3', { style: sectionTitle }, translate('restart.impact')),
+              React.createElement('p', { style: { margin: 0, fontSize: '13px', lineHeight: 1.6 } }, translate('restart.description')),
+              manualWarn),
+            React.createElement('section', { 'data-testid': 'restart-check', 'aria-busy': flow.busy, style: { minWidth: 0, border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)', padding: '16px', borderRadius: '10px' } },
+              React.createElement('h3', { style: sectionTitle }, translate('restart.checkTitle')),
+              flow.stage === 0 ? React.createElement('p', { style: hint }, translate('restart.beforeCheck')) : null,
+              flow.stage === 1 ? React.createElement('p', { role: 'status', style: hint }, translate(manualWarn ? 'restart.idleManual' : 'restart.idleHint')) : null,
+              activityWarning,
+              flow.error ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, String(flow.error)) : null,
+              React.createElement('div', { style: row },
               flow.stage === 0
                 ? React.createElement('button', { className: dangerGhostClass, 'data-variant': 'dangerGhost', onClick: checkRestart, disabled: flow.busy }, translate(flow.busy ? 'update.checking' : 'restart.button'))
                 : flow.stage === 1
@@ -428,10 +439,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
                         React.createElement('button', { key: 'cancel', className: ghostClass, onClick: () => setRestartFlow({ ...restartFlow, activity: null, stage: 0, busy: false, error: null }), disabled: flow.busy }, translate('restart.cancel')),
                       ]
                     : null
-            ),
-            flow.stage === 1 ? React.createElement('p', { style: hint }, translate('restart.idleHint')) : null,
-            flow.error ? React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, String(flow.error)) : null)
-        ))
+              )))))
       }
   // 区域外读写 upgradeInFlight/runtimeEnvState 两个 let 的访问器：let 本体留在厂内单事实源，
   // ServicePanel 升级两段式与健康快照经此跨界（原裸赋值/裸读的等价替换）。

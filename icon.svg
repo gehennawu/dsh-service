@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#4778f5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="2" y="2" width="20" height="8" rx="2"/>
-  <rect x="2" y="14" width="20" height="8" rx="2"/>
-  <path d="M6 6h.01M6 18h.01"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linejoin="miter" stroke-linecap="butt">
+  <style>svg{color:#16191f}@media(prefers-color-scheme:dark){svg{color:#f2f4f8}}</style>
+  <path d="M30 10.5 18 3.6 5.5 10.8V15L16.5 19.7 M20 21.2 25.5 23.6 18 28 6 21.1"/>
+  <path transform="rotate(180 18 18)" d="M30 10.5 18 3.6 5.5 10.8V15L16.5 19.7 M20 21.2 25.5 23.6 18 28 6 21.1"/>
 </svg>

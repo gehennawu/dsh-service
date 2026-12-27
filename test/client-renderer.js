@@ -130,6 +130,8 @@ export function createRenderer(rpcCall, options = {}) {
       return () => featureListeners.delete(listener)
     },
     async set(field, value) {
+      // 可选门控：让用例控制宿主写入的时机或失败，用来断言「保存中」与失败反馈。
+      if (typeof options.featureSet === 'function') await options.featureSet(field, value)
       featureSettings = { ...featureSettings, [field]: value }
       for (const listener of featureListeners) listener()
     },

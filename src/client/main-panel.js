@@ -36,7 +36,8 @@ function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
   // 高度、滚动与顶部让位全部由这里给；左右留白用与官方入口页同源的算法。
   const MAIN_PANEL_CSS = [
     MAIN_PANEL_SELECTOR + '{box-sizing:border-box;display:block;flex:1 1 auto;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0;-webkit-overflow-scrolling:touch}',
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;width:100%;padding:0 max(max(16px,min(4vw,48px)),50% - 480px) 32px}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;width:100%;max-width:1320px;margin-inline:auto;padding:0 clamp(24px,3vw,40px) 32px}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-brand-row{display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:12px;border-bottom:1px solid var(--dsh-svc-border);font-size:17px;font-weight:650;color:var(--dsh-svc-text)}',
     // 根容器在设置卡里是「卡片」：底色 / 圆角 / 内边距在主面板里中和成平铺页面。
     // 选择器**限定在本页壳之内**，既有 [data-dshsvc-root] 规则一字不改。
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root]{background:transparent;border-radius:0;padding:0}',
@@ -144,39 +145,18 @@ function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
     }
   }
 
-  const FALLBACK_SERVER_ICON = [
-    ['rect', { width: '20', height: '8', x: '2', y: '2', rx: '2' }],
-    ['rect', { width: '20', height: '8', x: '2', y: '14', rx: '2' }],
-    ['line', { x1: '6', x2: '6.01', y1: '6', y2: '6' }],
-    ['line', { x1: '6', x2: '6.01', y1: '18', y2: '18' }],
-  ]
-
   // 侧栏行图标：尺寸随 owner.size、选中态随 owner.active；颜色走 currentColor，
-  // 无障碍名称由侧栏按钮拥有，故图标 aria-hidden。与设置入口/icon.svg 同源双层机架服务器。
+  // 无障碍名称由侧栏按钮拥有，与设置导航和版本区共用同一标识。
   function SidebarPanelIcon(ownerProps) {
     const props = ownerProps !== null && typeof ownerProps === 'object' ? ownerProps : {}
     const requested = Number(props.size)
     const size = Number.isFinite(requested) && requested > 0
       ? Math.min(ICON_MAX_PX, Math.max(ICON_MIN_PX, Math.round(requested)))
       : ICON_FALLBACK_PX
-    const elements = typeof SVG_ICONS !== 'undefined' && Array.isArray(SVG_ICONS.service)
-      ? SVG_ICONS.service
-      : FALLBACK_SERVER_ICON
-    return React.createElement('svg', {
-      xmlns: 'http://www.w3.org/2000/svg',
-      width: size,
-      height: size,
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 2,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-      focusable: 'false',
+    return serviceMark(size, {
       'data-dshsvc-panel-icon': '',
       style: { display: 'block', width: size, height: size, flex: 'none', color: 'currentColor', opacity: props.active === true ? 1 : 0.82 },
-    }, elements.map(([tag, attrs], index) => React.createElement(tag, Object.assign({ key: index }, attrs))))
+    })
   }
 
   // 主面板 = 页面壳 + 现有 ServicePanel。ServicePanel 零参数、不读 owner props。
@@ -188,7 +168,9 @@ function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
     }, React.createElement('div', {
       'data-dshsvc-main-panel-inner': '',
       className: 'dshsvc-main-panel-inner',
-    }, React.createElement(ServicePanel, null)))
+    },
+      React.createElement('div', { className: 'dshsvc-brand-row' }, serviceMark(30), t('nav.brand')),
+      React.createElement(ServicePanel, null)))
   }
 
   // 开关 / 能力门 → 注册状态的唯一收敛点。可见性真变化才动注册（无关开关的写入

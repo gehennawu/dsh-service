@@ -113,6 +113,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.history.eligible': '可清理变化',
     'cleanup.history.files': '文件数变化',
     'cleanup.history.same': '无变化',
+    'cleanup.history.empty': '暂无历史扫描记录。下次扫描后可对比空间变化。',
     'cleanup.history.noDiff': '与所选历史记录相比，空间占用无明显变化。',
     'cleanup.history.categories': '分类变化',
     'cleanup.history.folders': '一级目录变化',
@@ -329,6 +330,7 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.history.eligible': 'Cleanable size',
     'cleanup.history.files': 'File count',
     'cleanup.history.same': 'No change',
+    'cleanup.history.empty': 'No previous scan to compare. Run another scan later to track changes.',
     'cleanup.history.noDiff': 'No noticeable storage changes compared to the selected snapshot.',
     'cleanup.history.categories': 'Category changes',
     'cleanup.history.folders': 'Top-level folder changes',
@@ -537,7 +539,10 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       }
       return undefined
     }, [trendPointCount])
-    if (!system || !Array.isArray(history) || history.length === 0) return null
+    if (!system) return null
+    if (!Array.isArray(history) || history.length === 0) return h('section', {
+      'data-testid': 'cleanup-history-empty', style: { ...svcSurfaceStyle(), padding: '16px', flex: 1 },
+    }, h('strong', null, t('cleanup.history.title')), h('p', { style: hint }, t('cleanup.history.empty')))
     const safeIndex = baselineIndex >= 0 && baselineIndex < history.length ? baselineIndex : 0
     const baseline = history[safeIndex]
     if (!baseline) return null
@@ -676,7 +681,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     return h('section', { 'data-testid': 'cleanup-history-compare', style: { ...surface, padding: '12px 14px', minWidth: 0 } },
       h('div', { style: { ...lineStyle, marginBottom: 10 } },
         h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
-          h('strong', { style: { fontSize: 13 } }, t('cleanup.history.title')),
+          h('strong', { style: { fontSize: 16 } }, t('cleanup.history.title')),
           h('span', { style: { ...hint, margin: 0 } }, t('cleanup.history.count', { count: history.length }))),
         history.length === 1 ? h('span', { style: { ...hint, margin: 0 } },
           t('cleanup.history.prev', { time: shortTime(baseline.scannedAt), size: formatTrendSize(baseline.bytes) })) : h('select', {
@@ -687,7 +692,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
           style: { maxWidth: '100%', background: 'var(--dsh-svc-content-bg)', color: 'inherit', borderRadius: 7, padding: '4px 8px', border: '1px solid var(--dsh-svc-border)', fontSize: 12 },
         }, history.map((entry, idx) => h('option', { key: entry.scannedAt + '-' + idx, value: String(idx) },
           t(idx === 0 ? 'cleanup.history.prev' : 'cleanup.history.entry', { time: shortTime(entry.scannedAt), size: formatTrendSize(entry.bytes) }))))),
-      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 8 } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,160px),1fr))', gap: 8 } },
         h('div', { style: metricCell, 'data-testid': 'history-delta-bytes' },
           h('div', { style: { ...hint, margin: 0, fontSize: 11 } }, t('cleanup.history.total')),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
@@ -703,15 +708,6 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
             deltaBadge(t, filesDelta, formatSignedCount),
             h('span', { style: { fontSize: 11, color: 'var(--dsh-svc-text-muted)', fontVariantNumeric: 'tabular-nums' } }, formatCount(baseline.files), ' → ', formatCount(currentFiles))))),
-      categoryDiffs.length === 0 && folderDiffs.length === 0
-        ? h('p', { style: { ...hint, marginTop: 8, marginBottom: 0 } }, t('cleanup.history.noDiff'))
-        : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(240px,100%),1fr))', gap: 12, marginTop: 10 } },
-            categoryDiffs.length > 0 ? h('div', { style: { minWidth: 0 } },
-              h('div', { style: { fontSize: 11, fontWeight: 650, color: 'var(--dsh-svc-text-muted)', marginBottom: 4 } }, t('cleanup.history.categories')),
-              diffList(categoryDiffs, categoryLabel, 'history-cat-')) : null,
-            folderDiffs.length > 0 ? h('div', { style: { minWidth: 0 } },
-              h('div', { style: { fontSize: 11, fontWeight: 650, color: 'var(--dsh-svc-text-muted)', marginBottom: 4 } }, t('cleanup.history.folders')),
-              diffList(folderDiffs, name => name, 'history-folder-')) : null),
       showTrend ? h('div', { 'data-testid': 'cleanup-history-trend', style: { marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--dsh-svc-border)', minWidth: 0 } },
         h('div', { style: { ...lineStyle, alignItems: 'center', marginBottom: 5 } },
           h('strong', { style: { fontSize: 12, fontWeight: 650 } }, t('cleanup.history.trend')),
@@ -772,6 +768,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
                   transform: `translate(${px},${py})`,
                   tabIndex: 0,
                   focusable: 'true',
+                  role: 'img',
                   'data-testid': 'history-trend-current',
                   'aria-label': label,
                   onMouseEnter: () => setHoveredTrend(index),
@@ -809,7 +806,16 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
                 h('circle', { r: 14, style: { fill: 'transparent' } }),
                 isSelected || isHovered ? h('circle', { r: isSelected ? 9 : 7.5, style: { fill: 'none', stroke: 'var(--dsh-svc-brand)', strokeWidth: isSelected ? 1.5 : 1, opacity: isSelected ? 0.65 : 0.4 } }) : null,
                 h('circle', { r: isSelected ? 5 : 3.5, style: { fill: isSelected ? 'var(--dsh-svc-brand)' : 'var(--dsh-svc-content-bg)', stroke: 'var(--dsh-svc-brand)', strokeWidth: 2, pointerEvents: 'none' } }))
-            })))) : null)
+            })))) : null,
+      categoryDiffs.length === 0 && folderDiffs.length === 0
+        ? h('p', { style: { ...hint, marginTop: 8, marginBottom: 0 } }, t('cleanup.history.noDiff'))
+        : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(240px,100%),1fr))', gap: 12, marginTop: 10 } },
+            categoryDiffs.length > 0 ? h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 11, fontWeight: 650, color: 'var(--dsh-svc-text-muted)', marginBottom: 4 } }, t('cleanup.history.categories')),
+              diffList(categoryDiffs, categoryLabel, 'history-cat-')) : null,
+            folderDiffs.length > 0 ? h('div', { style: { minWidth: 0 } },
+              h('div', { style: { fontSize: 11, fontWeight: 650, color: 'var(--dsh-svc-text-muted)', marginBottom: 4 } }, t('cleanup.history.folders')),
+              diffList(folderDiffs, name => name, 'history-folder-')) : null))
   }
 
   function PluginRanking({ plugins, items, hint }) {
@@ -849,7 +855,6 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const t = useTranslation()
     if (!system) return null
     const inside = item => item.available !== false && item.group !== 'tmp' && !!item.folder
-    const candidates = items.filter(inside)
     const total = eligibleTotal
     const selected = sumBytes(selectedItems.filter(inside))
     const remaining = system.incomplete || selected > system.bytes ? null : system.bytes - selected
@@ -861,12 +866,12 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const usedPct = disk?.total ? Math.round(100 * used / disk.total) : 0
     const surface = svcSurfaceStyle()
     const statCard = { ...surface, padding: '10px 12px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4 }
-    const statValue = { display: 'block', fontSize: 18, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }
-    const subHint = { ...hint, margin: 0, fontSize: 11, fontVariantNumeric: 'tabular-nums' }
+    const statValue = { display: 'block', fontSize: 22, lineHeight: 1.25, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }
+    const subHint = { ...hint, margin: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums' }
 
-    const overviewCards = h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 10 } },
+    const overviewCards = h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,max(130px,23%)),1fr))', gap: 10, marginTop: 12 } },
       h('div', { 'data-testid': 'storage-stat-total', style: statCard },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 } },
           h('span', { style: subHint }, t('project.total')),
           prevDelta !== null ? deltaBadge(t, prevDelta) : null),
         h('strong', { style: statValue }, formatSize(system.bytes)),
@@ -895,11 +900,9 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       h(StorageReport, {
         report: { ...system, eligible: total },
         system: true,
-        rightPanel: null,
+        rightPanel: h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint }),
         overviewCards,
-        middleSlot: h('div', { style: { display: 'grid', gap: '10px' } },
-          actionSlot,
-          h(HistoryCompare, { system, scannedAt, eligibleTotal: total, history, baselineIndex, onBaselineChange, hint })),
+        middleSlot: actionSlot,
         extraDetails: plugins.length ? h(PluginRanking, { plugins, items, hint }) : null,
         viewStateRef,
       }),
@@ -1348,7 +1351,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
           borderTop: '1px solid var(--dsh-svc-border)',
           padding: '11px 14px',
           opacity: disabled ? 0.56 : 1,
-          background: checked ? 'rgba(81,141,237,0.10)' : undefined,
+          background: checked ? 'color-mix(in srgb,var(--dsh-svc-brand) 10%,transparent)' : undefined,
           boxShadow: checked ? 'inset 3px 0 0 var(--dsh-svc-brand)' : undefined,
         },
       },
@@ -1407,7 +1410,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       'data-testid': 'cleanup-action-bar',
       style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', padding: '12px 14px', borderTop: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' },
     },
-      h('span', { 'data-testid': 'cleanup-selected', style: { fontSize: '13px', fontWeight: selectedItems.length ? 650 : 450, color: selectedItems.length ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', fontVariantNumeric: 'tabular-nums' } },
+      h('span', { 'data-testid': 'cleanup-selected', role: 'status', style: { fontSize: '13px', fontWeight: selectedItems.length ? 650 : 450, color: selectedItems.length ? 'var(--dsh-svc-text)' : 'var(--dsh-svc-text-muted)', fontVariantNumeric: 'tabular-nums' } },
         selectedItems.length ? translate('cleanup.selected', { count: selectedItems.length, size: formatSize(selectedBytes) }) : translate('cleanup.list.emptyHint')),
       h('button', { type: 'button', className: svcButtonClass('dangerGhost', 'sm'), 'data-testid': 'cleanup-preview', disabled: busy || scanBusy || selectedItems.length === 0, onClick: preview },
         busy && plan === null

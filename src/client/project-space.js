@@ -182,7 +182,7 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
 
     const surface = svcSurfaceStyle()
     const hint = { color: 'var(--dsh-svc-text-muted)', fontSize: '12px', lineHeight: 1.5, margin: '4px 0 0', overflowWrap: 'anywhere' }
-    const sectionTitle = { fontSize: '13px', fontWeight: 650, margin: '0 0 2px', color: 'var(--dsh-svc-text)' }
+    const sectionTitle = { fontSize: '16px', fontWeight: 650, margin: '0 0 2px', color: 'var(--dsh-svc-text)' }
     const categoryText = (name) => {
       const key = 'project.category.' + name
       const text = t(key)
@@ -268,10 +268,28 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
     const rest = currentChildren.slice(15)
     if (rest.length) treemapRows.push({ name: t('project.other'), bytes: rest.reduce((sum, child) => sum + (Number(child.bytes) || 0), 0), node: null, synthetic: true, count: rest.length })
     const rects = layout(sortByBytes(treemapRows))
-    const treemapColorByName = new Map(rects.map((rect, index) => [rect.name, PALETTE[index % PALETTE.length]]))
+    // 顶层目录按占用最大的已知分类着色；相同大小按类别名决胜，避免排序改变颜色。
+    const dominant = new Map()
+    for (const category of categories) {
+      for (const folder of Array.isArray(category.folders) ? category.folders : []) {
+        if (!folder?.name || !(folder.bytes > 0)) continue
+        const prev = dominant.get(folder.name)
+        const bytes = Number(folder.bytes)
+        if (!prev || bytes > prev.bytes || (bytes === prev.bytes && category.name < prev.name)) {
+          dominant.set(folder.name, { bytes, name: category.name })
+        }
+      }
+    }
+    const folderColor = name => {
+      const category = dominant.get(path[0] || name)
+      if (category && CATEGORY_COLORS[category.name]) return CATEGORY_COLORS[category.name]
+      let hash = 0
+      for (const char of [...path, name].join('/')) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+      return PALETTE[hash % PALETTE.length]
+    }
     const treemap = !rects.length ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-treemap', style: { position: 'relative', boxSizing: 'border-box', width: '100%', height: 'clamp(250px, 32vw, 380px)', background: 'var(--dsh-svc-card-bg)', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--dsh-svc-border)' } },
       rects.map((rect, index) => {
-        const color = PALETTE[index % PALETTE.length]
+        const color = rect.node ? folderColor(rect.name) : CATEGORY_COLORS.other
         const label = rect.name + ' · ' + formatSize(rect.bytes)
         const showText = rect.w > 135 && rect.h > 60
         const canDrill = Boolean(rect.node && childrenOf(rect.node).length > 0)
@@ -293,11 +311,11 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
           : h('div', { key: rect.name + index, title: label, 'aria-label': label, 'data-testid': 'project-treemap-item-' + rect.name, style }, content)
       }))
     const rankingRows = currentChildren.slice(0, rankExpanded ? currentChildren.length : 12)
-    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { style: { display: 'grid', gap: '6px' } },
+    const ranking = currentChildren.length === 0 ? h('p', { style: hint }, t('project.emptyFolder')) : h('div', { 'data-testid': 'project-ranking-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,320px),1fr))', gap: '8px 20px' } },
       rankingRows.map((child) => {
         const drillable = childrenOf(child).length > 0
         const percent = Math.max(1, Math.min(100, ((Number(child.bytes) || 0) / ((Number(current.bytes) || 0) || 1)) * 100))
-        const barColor = treemapColorByName.get(child.name) || 'var(--dsh-svc-brand)'
+        const barColor = folderColor(child.name)
         const inner = h('span', { style: { display: 'grid', gap: '4px', width: '100%', minWidth: 0 } },
           h('span', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' } },
             h('span', { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px', minWidth: 0, textAlign: 'left' } },
@@ -315,15 +333,15 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
 
     const treeTrimmed = report.treeTrimmed === true
     const incomplete = typeof report.incomplete === 'boolean' ? report.incomplete : report.partial === true
-    const directoryBlock = h('section', { ref: treeSectionRef, 'data-testid': 'project-tree-section', style: { ...surface, padding: '14px' } },
-      h('div', { style: { display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-start' } },
-        h('div', { style: { flex: '2 1 420px', minWidth: 0 } },
+    const directoryBlock = h('section', { ref: treeSectionRef, 'data-testid': 'project-tree-section', style: { ...surface, minWidth: 0, padding: '16px' } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: '18px' } },
+        h('div', { style: { minWidth: 0 } },
           h('div', { style: sectionTitle }, t('project.tree')),
           treeTrimmed && incomplete ? h('p', { role: 'status', 'data-testid': 'project-tree-trimmed', style: { ...hint, marginBottom: '8px', marginTop: 0, color: 'var(--dsh-svc-text-muted)' } }, t('project.treeTrimmedIncomplete')) : null,
           pathCrumbs,
           treemap),
-        h('div', { style: { flex: '1 1 240px', minWidth: 0, maxWidth: '100%' } },
-          h('div', { style: { fontSize: '12px', fontWeight: 650, marginBottom: '4px' } }, t('project.ranking')),
+        h('div', { style: { minWidth: 0, maxWidth: '100%' } },
+          h('div', { style: sectionTitle }, t('project.ranking')),
           h('p', { style: { ...hint, marginBottom: '6px' } }, t('project.rankingHint')), ranking)))
 
     const meta = incomplete ? h('div', { role: 'status', 'data-testid': 'project-meta', style: { ...hint, marginTop: 6, color: 'var(--dsh-svc-warning)' } }, t('project.partialReport')) : null
@@ -341,7 +359,7 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
       ['dirs', t('project.dirs'), formatCount(report.dirs)],
       ['skipped', t('project.skipped'), formatCount(report.skipped)],
     ]
-    const overview = overviewCards || h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '8px', marginTop: '10px' } },
+    const overview = overviewCards || h('div', { 'data-testid': 'project-overview', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,140px),1fr))', gap: '8px', marginTop: '10px' } },
       statRows.map(([key, label, value]) => h('div', { key, 'data-testid': 'storage-stat-' + key, style: { ...surface, padding: '10px', minWidth: 0 } },
         h('div', { style: { ...hint, margin: 0 } }, label),
         h('strong', { style: { display: 'block', fontSize: '19px', marginTop: '2px', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' } }, value))))
@@ -353,7 +371,7 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
     const rightWrapProps = { style: { minWidth: 0, display: 'flex', flexDirection: 'column' } }
     if (system) rightWrapProps['data-testid'] = 'system-right-panel'
     const topGrid = rightPanel
-      ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))', gap: '10px', marginTop: '10px', alignItems: 'stretch' } },
+      ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(410px,100%),1fr))', gap: '16px', marginTop: '16px', alignItems: 'stretch' } },
           categoriesCard,
           h('div', { key: 'right-panel', ...rightWrapProps }, rightPanel))
       : h('div', { style: { marginTop: '10px' } }, categoriesCard)
@@ -362,7 +380,7 @@ function createProjectSpace({ serviceTimer, rpcCall, useTranslation, ctx }) {
     const moreDetails = extraList.length === 0 ? null : h('section', { 'data-testid': 'cleanup-more-details', style: { ...surface, padding: '4px 14px', minWidth: 0 } },
       extraList.map((node, index) => h('div', { key: index, style: index > 0 ? { borderTop: '1px solid var(--dsh-svc-border)' } : undefined }, node)))
 
-    const bottom = h('div', { style: { display: 'grid', gap: '10px', marginTop: '10px' } }, directoryBlock, middleSlot, moreDetails)
+    const bottom = h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: '16px', marginTop: '16px' } }, directoryBlock, middleSlot, moreDetails)
     return h('div', { 'data-testid': system ? 'system-storage-report' : 'project-report', className: 'dsh-storage-report' }, overview, meta, actionSlot ? h('div', { style: { marginTop: '10px' } }, actionSlot) : null, topGrid, bottom)
   }
 

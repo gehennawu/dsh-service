@@ -83,6 +83,8 @@ function createHarness({ snapshot, handlers = {}, locale = 'zh' }) {
   const { ModelsSection } = createModelConfig({
     useTranslation: () => translate,
     rpcCall,
+    // 隔离单测不测布局：不测量、按宽屏处理。
+    useElementWidth: () => [() => {}, 0],
     SvcTabs: () => null,
     useFeatures: () => ({ value: { modelCatalog: true, subagentRoute: false, modelProviderIcons: false } }),
     modelsNavToggle: undefined,

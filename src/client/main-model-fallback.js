@@ -689,7 +689,27 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       const catalogError = catalog.status === 'error' || catalog.status === 'unavailable'
       const catalogLoading = catalog.status === 'idle' || catalog.status === 'loading'
       const showEmpty = !catalogError && !catalogLoading && filteredGroups.length === 0
-      pickerView = h('div', { key: 'picker', [PANE_ATTR]: 'picker', 'data-testid': 'main-model-fallback-pane', className: 'dshsvc-fallback-picker' },
+      pickerView = h('div', { key: 'picker', [PANE_ATTR]: 'picker', 'data-testid': 'main-model-fallback-pane', className: 'dshsvc-fallback-picker',
+        ...(global ? {
+          onKeyDown: (event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault?.()
+              event.stopPropagation?.()
+              closePicker()
+              return
+            }
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+            const items = Array.from(resultsRef.current?.querySelectorAll?.('[role="menuitemradio"]:not(:disabled)') || [])
+            if (items.length === 0) return
+            event.preventDefault?.()
+            const current = items.indexOf(event.target)
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+              : event.key === 'ArrowDown' ? (current < 0 ? 0 : (current + 1) % items.length)
+                : (current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length)
+            items[next]?.focus?.()
+          },
+        } : {}),
+      },
         h('div', { className: 'dshsvc-fallback-search', 'data-query': query !== '' ? '' : undefined },
           h(ui.Input || 'input', {
             ref: searchRef, type: 'text', role: 'searchbox',
@@ -733,6 +753,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
 
     if (pickerView && !global) return pickerView
     const body = []
+    let selectionStart = -1
     if (loading === true) {
       body.push(React.createElement('p', { key: 'loading', style: hintStyle }, translate('mainModelFallback.loading')))
     } else if (loadFailed === true) {
@@ -747,7 +768,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       }, translate('mainModelFallback.retry')))
     } else {
       if (snapshot.error !== null && typeof snapshot.error === 'string' && snapshot.error !== '') {
-        body.push(React.createElement('p', { key: 'save-error', role: 'alert', 'data-testid': 'main-model-fallback-error', style: errorStyle },
+        body.push(React.createElement('p', { key: 'save-error', role: 'alert', 'data-testid': 'main-model-fallback-error', style: global ? { ...errorStyle, gridColumn: '1/-1' } : errorStyle },
           saveErrorText(translate, snapshot.error)))
       }
 
@@ -774,7 +795,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
           display: 'flex',
           flexDirection: 'column',
           gap: '6px',
-          ...(global ? { padding: '8px' } : {
+          ...(global ? { minWidth: 0, padding: '16px', background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)', borderRadius: '12px' } : {
             padding: '8px 10px',
             border: '1px solid var(--dsw-alias-border-l2,#d9dce1)',
             borderRadius: 'var(--dsw-radius-md,8px)',
@@ -811,12 +832,13 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
         : null
       ))
 
+      if (global) selectionStart = body.length
       const selectedGroup = groups.find((group) => group.id === snapshot.provider)
       const channelName = selectedGroup ? providerName(selectedGroup) : snapshot.provider
       const selectedName = selectedModel ? modelLabel(selectedModel) : snapshot.model
       const title = translate(global ? 'mainModelFallback.global.model' : 'mainModelFallback.model.label')
       body.push(h('button', {
-        key: 'model', ref: modelCellRef, type: 'button', role: 'menuitem', [ROW_ATTR]: '',
+        key: 'model', ref: modelCellRef, type: 'button', role: global ? undefined : 'menuitem', [ROW_ATTR]: '',
         'data-testid': 'main-model-fallback-model-summary', disabled: busy,
         onClick: () => { setQuery(''); setPicker(!global || !picker) },
         'aria-expanded': global ? picker : undefined,
@@ -863,12 +885,20 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       }
     }
 
+    if (selectionStart >= 0) {
+      const controls = body.splice(selectionStart)
+      body.push(h('div', { key: 'selection', 'data-testid': 'global-backup-selection', style: {
+        minWidth: 0, display: 'grid', gap: '12px', padding: '16px', borderRadius: '12px',
+        background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)',
+      } }, controls))
+    }
     return React.createElement('div', {
       [PANE_ATTR]: '',
       'data-testid': 'main-model-fallback-pane',
       role: 'group',
       'aria-label': translate('mainModelFallback.label'),
-      style: { display: 'flex', flexDirection: 'column', gap: global ? '14px' : '8px', minWidth: 0, minHeight: 0, padding: '2px 0 4px' },
+      style: global ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,360px),1fr))', gap: '16px', minWidth: 0, alignItems: 'start' }
+        : { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, minHeight: 0, padding: '2px 0 4px' },
     }, body)
   }
 

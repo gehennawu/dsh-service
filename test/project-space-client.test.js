@@ -391,6 +391,10 @@ test('shared StorageReport shows system cards, right panel, lazy sections and ca
   const text = harness.text
   assert.match(text, /总占用.*97\.7 KB.*实际分配.*117 KB.*可清理.*22\.9 KB.*文件.*158,295.*磁盘剩余.*50\.0 MB/)
   assert.ok(harness.findByTestId('right-cleanup-panel'))
+  const storeColor = harness.findByTestId('project-donut-segment-store').props.stroke
+  assert.equal(harness.findByTestId('project-treemap-item-.pnpm-store').props.style.background, storeColor + '6b')
+  assert.ok(JSON.stringify(harness.findByTestId('project-rank-.pnpm-store')).includes(storeColor))
+  assert.ok(harness.findByTestId('project-ranking-grid'))
   assert.ok(harness.findByTestId('project-donut-svg'))
   assert.equal(harness.findByTestId('project-donut-svg').props.width, 184)
   assert.equal(harness.findByTestId('project-types-section'), undefined)
@@ -411,6 +415,7 @@ test('shared StorageReport shows system cards, right panel, lazy sections and ca
   await harness.findByTestId('project-rank-.pnpm-store').props.onClick()
   await harness.flush()
   assert.ok(harness.findByTestId('project-treemap-item-files'))
+  assert.equal(harness.findByTestId('project-treemap-item-files').props.style.background, storeColor + '6b')
   const selectedBefore = harness.findByTestId('project-category-detail')
   assert.ok(selectedBefore)
   harness.setProps({ report: { ...report, eligible: 999 }, system: true, rightPanel })

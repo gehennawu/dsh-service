@@ -559,6 +559,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
 
     // BEGIN shared locale keys
     const zh = {
+      'nav.brand': 'DSH Service',
       'nav.label': '服务控制',
       'nav.restart': '重启',
       'settingsEntry.label': '设置',
@@ -575,6 +576,16 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'features.healthz': '/healthz 探活端点',
       'features.skillManager': '技能管理',
       'features.readOnly': '当前设置不可写。',
+      'features.saving': '正在保存「{name}」…',
+      'subagent.dock.saveFailed': '无法保存累计行展示设置，请重试。',
+      'features.instant': '更改即时生效',
+      'features.saveFailed': '无法保存「{name}」，请重试。',
+      'notification.requestFailed': '无法请求通知权限，请检查浏览器设置。',
+      'notification.permissionTitle': '通知权限',
+      'notification.needMaster': '请先开启通知总开关。',
+      'config.navOrder.preview': '可见标签预览',
+      'config.navOrder.count': '显示 {visible} / {total} 个标签',
+      'config.navOrder.instructions': '拖动或使用上下箭头排序。更改立即生效。',
       'tabs.skills': '技能',
       'tabs.subagent': '子代理',
       'tabs.sessions': '会话管理',
@@ -783,6 +794,11 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'mobile.debug.edge.reason.noTracker': '无追踪',
       'conversation.jump.previousReply': '上一条用户回复',
       'subagent.title': '子代理模型',
+      'subagent.history.title': '最近派发 · 全部会话',
+      'subagent.history.show': '查看最近 10 条',
+      'subagent.history.empty': '暂无派发记录',
+      'subagent.history.failed': '读取派发记录失败，请重试。',
+      'subagent.history.refresh': '刷新记录',
       'subagent.loading': '读取配置…',
       'subagent.hint': '控制未显式指定模型的子代理所用模型；显式指定的不受影响。切换模式不会清除已保存的自定义模型与候选路由，切回「自定义」即恢复。',
       'subagent.mode.label': '模式',
@@ -996,6 +1012,12 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'health.check': '立即健康检查',
       'health.checking': '检查中…',
       'health.overall.ok': '正常',
+      'health.overall.info': '提示',
+      'health.notRun': '尚未运行诊断。点击「诊断」检查当前宿主。',
+      'health.failed': '诊断失败，请重试。',
+      'health.stale': '诊断失败，仍显示上次报告。请重新诊断。',
+      'health.hostChecks': '宿主检查',
+      'sessions.sort.label': '会话排序',
       'health.overall.warning': '警告',
       'health.overall.error': '错误',
       'health.alert.title': '健康提醒',
@@ -1152,6 +1174,15 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'overview.customize.done': '完成',
       'overview.customize.empty': '当前未启用任何概览卡片，可点击下方按钮重新选择或恢复默认。',
       'overview.widget.status': '状态总览与提醒',
+      'overview.widget.quota': '渠道额度',
+      'overview.widget.quotaDesc': '只显示已有快照，不主动查询渠道',
+      'overview.widget.actions': '常用操作',
+      'overview.widget.actionsDesc': '前往已启用的模型和维护页面',
+      'overview.quota.empty': '暂无额度快照，请前往额度页查看。',
+      'quota.refreshAll': '刷新全部',
+      'quota.refreshAllHint': '刷新显示且已启用的渠道，包括需手动重试的渠道',
+      'quota.refreshAllFailed': '未能发起刷新：{names}',
+      'quota.refreshRequested': '刷新请求已提交',
       'overview.widget.statusDesc': '展示系统健康摘要与需要处理的提醒事项',
       'overview.widget.runtime': '进程与运行环境',
       'overview.widget.runtimeDesc': '展示平台、Node 版本及内存、会话、负载与运行时间',
@@ -1827,6 +1858,13 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'update.manualRestartBodyDesktop': '新版本已安装，但当前进程仍在运行旧版本。请在桌面端退出应用后重新打开。',
       'update.desktopManagedUpgrade': '桌面端的插件由应用自己安装：请在桌面端的插件管理页更新本插件（命令行升级在桌面端不可用）。',
       'restart.title': '服务重启',
+      'restart.impact': '重启影响',
+      'restart.checkTitle': '运行检查',
+      'restart.beforeCheck': '先检查运行中的工作，再决定是否重启。',
+      'restart.idleManual': '未检测到运行中的工作。确认后连接将断开。',
+      'backup.records': '备份记录',
+      'backup.showAll': '显示全部 {count} 份备份',
+      'backup.showFirst': '仅显示前 10 份',
       'restart.description': '重启 dsh web 进程。运行中的工作会中断，持久化会话可恢复。',
       'restart.button': '重启 dsh web',
       'restart.sending': '发送中…',
@@ -1915,6 +1953,12 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'usage.chartSummary.all': '索引内累计用量 {total} token',
       'usage.barDay': '{day} 总用量 {total} token',
       'usage.total': 'token 总量',
+      'usage.rank.title': '模型排名',
+      'usage.rank.identity': '模型 / 渠道',
+      'usage.rank.share': '占比',
+      'usage.rank.steps': '步骤',
+      'usage.rank.rate': '命中率',
+      'usage.rank.details': '明细',
       'usage.steps': '成功模型步骤',
       'usage.stepsValue': '{count} 次',
       'usage.showRaw': '切换为完整数字',
@@ -2300,6 +2344,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'editor.error.internal': '操作失败，请重试。',
     }
     const en = {
+      'nav.brand': 'DSH Service',
       'nav.label': 'Service Control',
       'nav.restart': 'Restart',
       'settingsEntry.label': 'Settings',
@@ -2316,6 +2361,16 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'features.healthz': '/healthz liveness endpoint',
       'features.skillManager': 'Skill manager',
       'features.readOnly': 'These settings are read-only.',
+      'features.saving': 'Saving {name}…',
+      'subagent.dock.saveFailed': 'Could not save the cumulative row setting. Try again.',
+      'features.instant': 'Changes take effect immediately',
+      'features.saveFailed': 'Could not save {name}. Try again.',
+      'notification.requestFailed': 'Could not request permission. Check browser settings.',
+      'notification.permissionTitle': 'Notification permission',
+      'notification.needMaster': 'Turn on notifications first.',
+      'config.navOrder.preview': 'Visible tabs preview',
+      'config.navOrder.count': 'Showing {visible} of {total} tabs',
+      'config.navOrder.instructions': 'Drag or use the arrow buttons to reorder. Changes take effect immediately.',
       'tabs.skills': 'Skills',
       'tabs.subagent': 'Subagents',
       'tabs.sessions': 'Sessions',
@@ -2522,6 +2577,11 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'mobile.debug.edge.reason.noTracker': 'no tracker',
       'conversation.jump.previousReply': 'Previous user message',
       'subagent.title': 'Subagent model',
+      'subagent.history.title': 'Recent dispatches · All sessions',
+      'subagent.history.show': 'Show latest 10',
+      'subagent.history.empty': 'No dispatches yet',
+      'subagent.history.failed': 'Could not load dispatches. Try again.',
+      'subagent.history.refresh': 'Refresh records',
       'subagent.loading': 'Reading configuration…',
       'subagent.hint': 'Controls the model used by subagents without an explicit model; explicitly specified ones are unaffected. Switching modes keeps the saved custom model and candidate routes; switch back to "Custom" to reuse them.',
       'subagent.mode.label': 'Mode',
@@ -2734,6 +2794,12 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'health.check': 'Run health check',
       'health.checking': 'Checking…',
       'health.overall.ok': 'Healthy',
+      'health.overall.info': 'Info',
+      'health.notRun': 'Run diagnostics to check this host.',
+      'health.failed': 'Diagnostics failed. Try again.',
+      'health.stale': 'Showing the last report because diagnostics failed. Run again to retry.',
+      'health.hostChecks': 'Host checks',
+      'sessions.sort.label': 'Sort sessions',
       'health.overall.warning': 'Warning',
       'health.overall.error': 'Error',
       'health.alert.title': 'Health alert',
@@ -2886,6 +2952,15 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'overview.customize.done': 'Done',
       'overview.customize.empty': 'No overview cards are enabled. Open Customize or restore defaults to add cards back.',
       'overview.widget.status': 'Status & alerts',
+      'overview.widget.quota': 'Provider quotas',
+      'overview.widget.quotaDesc': 'Show cached snapshots without querying providers',
+      'overview.widget.actions': 'Quick actions',
+      'overview.widget.actionsDesc': 'Open available model and maintenance pages',
+      'overview.quota.empty': 'No snapshot yet. Open Quota to load provider data.',
+      'quota.refreshAll': 'Refresh all',
+      'quota.refreshAllHint': 'Refresh visible enabled providers, including manual retries',
+      'quota.refreshAllFailed': 'Could not start refresh: {names}',
+      'quota.refreshRequested': 'Refresh requested',
       'overview.widget.statusDesc': 'Overall system health bar and actionable alerts',
       'overview.widget.runtime': 'Process & runtime',
       'overview.widget.runtimeDesc': 'Platform, Node version, memory trend, sessions, live load, and uptime',
@@ -3557,6 +3632,13 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'update.manualRestartBodyDesktop': 'The new version is installed, but the current process still runs the old one. Quit the desktop app and open it again.',
       'update.desktopManagedUpgrade': 'DSH Desktop installs its own plugins: update this plugin from the desktop app\'s plugin manager page (the CLI upgrade path is unavailable there).',
       'restart.title': 'Service restart',
+      'restart.impact': 'Restart impact',
+      'restart.checkTitle': 'Activity check',
+      'restart.beforeCheck': 'Check for running work before deciding whether to restart.',
+      'restart.idleManual': 'No active work detected. Confirming will disconnect this page.',
+      'backup.records': 'Backup records',
+      'backup.showAll': 'Show all {count} backups',
+      'backup.showFirst': 'Show first 10 only',
       'restart.description': 'Restarts the dsh web process. Running work is interrupted; persisted sessions recover.',
       'restart.button': 'Restart dsh web',
       'restart.sending': 'Sending…',
@@ -3645,6 +3727,12 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'usage.chartSummary.all': 'Total usage across the whole index: {total} tokens',
       'usage.barDay': '{day} total {total} tokens',
       'usage.total': 'Total tokens',
+      'usage.rank.title': 'Model ranking',
+      'usage.rank.identity': 'Model / provider',
+      'usage.rank.share': 'Share',
+      'usage.rank.steps': 'Steps',
+      'usage.rank.rate': 'Hit rate',
+      'usage.rank.details': 'Details',
       'usage.steps': 'Successful model steps',
       'usage.stepsValue': '{count} times',
       'usage.showRaw': 'Show full numbers',
@@ -4044,9 +4132,10 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
     // 线性图标单一事实源（v0.31 用户点名：顶部标签胶囊复用既有 SVG）：每枚 = [tag, attrs]
     // 元素清单，两处消费——① 顶栏胶囊内联 React SVG；② 左列导航 mask 的 data URI 序列化。
     // 换图标只改这一处，两处永远同步。风格统一 lucide：24 viewBox、stroke 2、圆角线帽。
+    // 02H-5 使用独立的 36 单位画布，两个半形绕中心旋转对称。
+    const SERVICE_MARK_PATH = 'M30 10.5 18 3.6 5.5 10.8V15L16.5 19.7 M20 21.2 25.5 23.6 18 28 6 21.1'
     const SVG_ICONS = {
-      // 服务控制（左列 mask 专用）= 机架服务器（lucide server）
-      service: [['rect', { width: '20', height: '8', x: '2', y: '2', rx: '2' }], ['rect', { width: '20', height: '8', x: '2', y: '14', rx: '2' }], ['line', { x1: '6', x2: '6.01', y1: '6', y2: '6' }], ['line', { x1: '6', x2: '6.01', y1: '18', y2: '18' }]],
+      service: [['path', { d: SERVICE_MARK_PATH }], ['path', { d: SERVICE_MARK_PATH, transform: 'rotate(180 18 18)' }]],
       // 概览 = 仪表盘四宫格
       overview: [['rect', { x: '3', y: '3', width: '7', height: '9', rx: '1' }], ['rect', { x: '14', y: '3', width: '7', height: '5', rx: '1' }], ['rect', { x: '14', y: '12', width: '7', height: '9', rx: '1' }], ['rect', { x: '3', y: '16', width: '7', height: '5', rx: '1' }]],
       // 模型配置 = 堆叠层（lucide layers）
@@ -4078,7 +4167,8 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
     // 输出 byte 级等于历史上手写的常量（属性分隔用原始空格），外观零漂移。
     const iconMaskBody = (icon) => icon.map(([tag, attrs]) =>
       '%3C' + tag + Object.entries(attrs).map(([k, v]) => ` ${k}=%27${v}%27`).join('') + '/%3E').join('')
-    const NAV_ICON_BODY_SERVICE = iconMaskBody(SVG_ICONS.service)
+    // 旧设置栏的遮罩外壳固定为 24×24，缩放路径组而非更改其他图标的坐标系。
+    const NAV_ICON_BODY_SERVICE = '%3Cg transform=%27scale(0.66666667)%27 stroke-width=%272.25%27 stroke-linecap=%27butt%27 stroke-linejoin=%27miter%27%3E' + iconMaskBody(SVG_ICONS.service) + '%3C/g%3E'
     const NAV_ICON_BODY_QUOTA = iconMaskBody(SVG_ICONS.quota)
     const NAV_ICON_BODY_MODELS = iconMaskBody(SVG_ICONS.models)
     const NAV_ICON_BODY_RESTART = iconMaskBody(SVG_ICONS.restart)
@@ -4095,12 +4185,20 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       ['dsh-service-restart', 'restart'],
       ['dsh-service-sessions', 'sessions'],
     ]
+    function serviceMark(size, props = {}) {
+      return React.createElement('svg', {
+        xmlns: 'http://www.w3.org/2000/svg', viewBox: '0 0 36 36', width: size, height: size,
+        fill: 'none', stroke: 'currentColor', strokeWidth: 2.25, strokeLinecap: 'butt', strokeLinejoin: 'miter',
+        'aria-hidden': 'true', focusable: 'false', ...props,
+      }, SVG_ICONS.service.map(([tag, attrs], key) => React.createElement(tag, { ...attrs, key })))
+    }
     /** 官方图标组件：与顶栏胶囊共用同一份 SVG 数据源，换图标只改 SVG_ICONS。 */
     function createSettingsNavIcon(name) {
       return function SettingsNavIcon(props) {
         const elements = SVG_ICONS[name]
         if (!Array.isArray(elements)) return null
         const size = props !== null && props !== undefined && Number.isFinite(props.size) ? props.size : 16
+        if (name === 'service') return serviceMark(size, { 'data-dshsvc-official-icon': name, style: { display: 'block' } })
         return React.createElement('svg', {
           viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
           strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
@@ -4134,12 +4232,6 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
         style: { flexShrink: 0, display: 'block' },
       }, elements.map(([tag, attrs], index) => React.createElement(tag, Object.assign({ key: index }, attrs))))
     }
-    // v0.34 顶栏分段条激活段实底色。v0.34.2 用户复核定稿——**按主题分流**：
-    // 浅色主题 = 品牌原色实底 + 白字（黑/深底白字，用户点名）；暗色主题 = 提亮品牌色块
-    // 激活块底色与文字色均由插件样式表的双主题变量决定（写死中性固定色，见 v0.34.2 注释）：
-    // 组件只引用变量，React 内联样式无需感知当前主题。不支持变量的极老内核回退到浅色深块白字。
-    const CHIP_ACTIVE_TEXT = 'var(--dsh-svc-tab-active-text)'
-
     let syncNavDom = () => {}
 
     function markSettingsNavRows(rows) {
