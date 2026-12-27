@@ -23158,6 +23158,11 @@ test('P1 switches: FeatureGroups, model-config, and main-model-fallback share un
     assert.equal(node.props.className, 'dshsvc-switch', `${label}: shared dshsvc-switch class`)
     assert.equal(node.props.style.width, '34px', `${label}: unified width`)
     assert.equal(node.props.style.height, '20px', `${label}: unified height`)
+    assert.equal(node.props.style.minWidth, 0, `${label}: guard minWidth against coarse-pointer rules`)
+    assert.equal(node.props.style.minHeight, 0, `${label}: guard minHeight against coarse-pointer rules`)
+    assert.equal(node.props.style.minInlineSize, 0, `${label}: guard minInlineSize against coarse-pointer rules`)
+    assert.equal(node.props.style.minBlockSize, 0, `${label}: guard minBlockSize against coarse-pointer rules`)
+    assert.equal(node.props.style.boxSizing, 'border-box', `${label}: border-box keeps thumb centered`)
     assert.equal(node.props.style.borderRadius, '999px', `${label}: full pill radius`)
     assert.equal(node.props.style.cornerShape, 'round', `${label}: round corner-shape`)
     assert.equal(node.children[0].props.style.cornerShape, 'round', `${label}: thumb round corner-shape`)
@@ -23167,6 +23172,11 @@ test('P1 switches: FeatureGroups, model-config, and main-model-fallback share un
   await renderer.findButton('配置').props.onClick()
   await settle(renderer)
   assertUnifiedSwitch(renderer.findByTestId('feature-switch-modelUsage'), 'feature-switch-modelUsage')
+
+  // 配置 → 设置栏排序：显隐开关也复用统一 34×20 胶囊开关
+  await renderer.findByTestId('config-tab-navOrder').props.onClick()
+  await settle(renderer)
+  assertUnifiedSwitch(renderer.findByTestId('nav-order-toggle-dsh-service'), 'nav-order-toggle-dsh-service')
 
   // 模型配置：快捷开关、渠道启用开关、模型启用开关、智能补全开关
   await openModelsRoute(renderer, 'cpa')
@@ -23229,6 +23239,8 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     assert.match(css, /\.dshsvc-btn--ghost:hover:not\(:disabled\)/)
     assert.match(css, /\.dshsvc-btn--dangerGhost:hover:not\(:disabled\)/)
     assert.match(css, /\.dshsvc-btn--segment\[aria-pressed="true"\]/)
+    // 移动端触控最小尺寸规则必须排除 role=switch，避免把 nav-order-toggle-* 等胶囊开关撑成 44x44 圆形
+    assert.match(css, /@media\(pointer:coarse\)\{[^}]*:is\([^)]*button\[data-testid\^=nav-order-\][^)]*\):not\(\[role=switch\]\)\{min-block-size:44px;min-inline-size:44px\}\}/)
     // P2: 顶层 6 标签单行横排不折行
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tabs\{[^}]*flex-wrap:nowrap/)
     assert.match(css, /\[data-dshsvc-root\] \.dshsvc-tab\{[^}]*white-space:nowrap/)

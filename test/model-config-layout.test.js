@@ -90,3 +90,7 @@ test('homepage copy is localized in both languages', () => {
 test('version snapshot check swallows rejections instead of leaking unhandled promises', () => {
   assert.match(source, /Promise\.resolve\(fetchVersionSnapshot\?\.\(\)\)\.then\([\s\S]*?\)\.catch\(\(\) => \{\}\)/)
 })
+test('coarse-pointer touch target rule excludes role=switch pill toggles in model rows', () => {
+  assert.match(source, /@media\(pointer:coarse\)\s*\{\s*\.dsh-model-provider,\s*\.dsh-model-row button:not\(\[role=switch\]\)\s*\{\s*min-height:44px;\s*min-width:44px;\s*\}\s*\}/)
+  assert.doesNotMatch(source, /\.dsh-model-row button\s*\{/)
+})

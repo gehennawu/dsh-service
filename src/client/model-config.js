@@ -236,7 +236,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       onFocus: props.onFocus,
       onBlur: props.onBlur,
       onKeyDown: props.onKeyDown,
-      style: { width: '34px', height: '20px', ...fullRound('999px'), padding: 0, flexShrink: 0, position: 'relative', border: '1px solid ' + (on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: props.disabled ? 'default' : 'pointer', opacity: props.disabled ? 0.5 : 1, lineHeight: 0 },
+      style: { width: '34px', height: '20px', minWidth: 0, minHeight: 0, minInlineSize: 0, minBlockSize: 0, boxSizing: 'border-box', ...fullRound('999px'), padding: 0, flexShrink: 0, position: 'relative', border: '1px solid ' + (on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l2)'), background: on ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-2)', cursor: props.disabled ? 'default' : 'pointer', opacity: props.disabled ? 0.5 : 1, lineHeight: 0 },
     }, el('span', { 'aria-hidden': 'true', style: { position: 'absolute', top: '1px', left: on ? '15px' : '1px', width: '16px', height: '16px', ...fullRound('50%'), background: on ? '#fff' : 'var(--dsw-alias-label-tertiary)' } }))
   }
   function RowIcon({ kind }) {
@@ -1494,7 +1494,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         .dsh-model-workspace[data-narrow=true][data-open=false] .dsh-model-content { display:none; }
         .dsh-model-workspace[data-narrow=true] .dsh-model-content { padding:14px; }
         .dsh-model-editor.dsh-model-editor { width:min(680px,94vw); max-width:94vw; }
-        @media(pointer:coarse) { .dsh-model-provider, .dsh-model-row button { min-height:44px; min-width:44px; } }
+        @media(pointer:coarse) { .dsh-model-provider, .dsh-model-row button:not([role=switch]) { min-height:44px; min-width:44px; } }
       `),
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
         el('p', { style: { ...muted, margin: 0, fontSize: '13px' } }, tr('models.smart.homeDescription')),
