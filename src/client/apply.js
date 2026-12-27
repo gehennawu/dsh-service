@@ -44,6 +44,59 @@
       } }
     }
 
+    // 桌面端（Electron 外壳）不能 spawn CLI：改走官方插件管理器自己的升级确认窗口。
+    // 官方没有公开「打开更新」的导航入口，更新动作挂在它注册到 main 槽位（key=plugins）
+    // 条目的 inject 面上；openUpdate 要求该包的版本列表已检查完成，否则静默不动。
+    const PLUGIN_PACKAGE = '@gehennawu/dsh-service'
+    const PLUGIN_MANAGER_MODULE = '@deepseek-ai/dsh-client-ui-plugin-manager'
+    function officialUpdateFace(ctx) {
+      try {
+        const slots = ctx.get('slots')
+        if (typeof slots?.entries !== 'function') return undefined
+        const entry = slots.entries('main').find((item) => item?.options?.key === 'plugins'
+          && (item.module === undefined || item.module === PLUGIN_MANAGER_MODULE)
+          && typeof item.inject === 'function')
+        if (!entry) return undefined
+        const face = entry.inject()
+        // 状态存储挂在面的 hooks 上（官方 index.ts 原样传递）；直接读 face.pluginManager 会得到 undefined。
+        const store = face?.hooks?.pluginManager ?? face?.pluginManager
+        if (typeof face?.openUpdate !== 'function' || typeof face?.ensureVersions !== 'function'
+          || typeof face?.checkVersions !== 'function' || typeof store?.getSnapshot !== 'function' || typeof store?.subscribe !== 'function') return undefined
+        return face
+      } catch (_) {
+        return undefined
+      }
+    }
+    function desktopUpdateMode(ctx) {
+      if (officialUpdateFace(ctx)) return 'dialog'
+      return typeof ctx.get('pluginNavigation')?.openBundle === 'function' ? 'navigate' : 'guide'
+    }
+    // 与官方 updateCandidate 同口径：最新可安装、未弃用、非预发布的版本。
+    function officialUpdateTarget(list) {
+      if (list?.status !== 'listed' || !Array.isArray(list.versions)) return undefined
+      return list.versions.find((version) => version?.bundle === true && version.incompatible === undefined
+        && version.deprecated === undefined && !version.prerelease)?.version
+    }
+    function waitForVersionList(serviceTimer, store, packageName, timeoutMs) {
+      return new Promise((resolve, reject) => {
+        const settled = () => {
+          const check = store.getSnapshot()?.versions?.[packageName]
+          return check?.phase === 'done' ? check : undefined
+        }
+        const current = settled()
+        if (current) { resolve(current); return }
+        let unsubscribe = () => {}
+        const finish = (settle, value) => { cancelTimer(); unsubscribe(); settle(value) }
+        const cancelTimer = serviceTimer.timeout(() => finish(reject, new Error('version-check-timeout')), timeoutMs)
+        unsubscribe = store.subscribe(() => {
+          const check = settled()
+          if (check) finish(resolve, check)
+        }) ?? (() => {})
+        const again = settled()
+        if (again) finish(resolve, again)
+      })
+    }
+
     function apply(ctx) {
       const serviceTimer = createServiceTimer(ctx)
       const { useState, useEffect, useRef } = React
@@ -5979,6 +6032,7 @@
         // 与「维护子页记忆」同法：先默认值，mount 后从 localStorage 读回，避免渲染期副作用。
         const [usageFailureDismissed, setUsageFailureDismissed] = useState(null)
         const [upgradeBusy, setUpgradeBusy] = useState(false)
+        const [desktopUpdateBusy, setDesktopUpdateBusy] = useState(false)
         const [upgradeError, setUpgradeError] = useState(null)
         // 疑似手动启动环境的升级两段式：确认后果 → 仍要升级；成功后不自动退出，改示指引。
         const [upgradeManualConfirm, setUpgradeManualConfirm] = useState(false)
@@ -7231,8 +7285,33 @@
           'adding-to-root': 'update.failAddingToRoot',
           'not-a-workspace': 'update.failNotWorkspace',
           'ignored-builds': 'update.failIgnoredBuilds',
-          // 桌面端升级端点直接短路（不 spawn CLI）：客户端按钮本已置灰，这里是兜底文案。
+          // 桌面端不走命令行升级：客户端优先弹官方确认窗口（见 openDesktopUpdate），这里是兜底文案。
           'desktop-managed-upgrade': 'update.desktopManagedUpgrade',
+        }
+        const openDesktopUpdate = async () => {
+          if (desktopUpdateBusy || isUpgradeInFlight()) return
+          setDesktopUpdateBusy(true)
+          try {
+            const face = officialUpdateFace(ctx)
+            // 确认窗口渲染在插件管理页内：先把本插件详情切到前台，也就是官方升级按钮所在页面。
+            ctx.get('pluginNavigation')?.openBundle?.(PLUGIN_PACKAGE)
+            if (!face) return
+            const store = face.hooks?.pluginManager ?? face.pluginManager
+            face.ensureVersions(PLUGIN_PACKAGE)
+            let check = await waitForVersionList(serviceTimer, store, PLUGIN_PACKAGE, 10000)
+            const isUpdate = (value) => value !== undefined && compareSemver(value, check.list.installed) === 1
+            if (!isUpdate(officialUpdateTarget(check.list))) {
+              face.checkVersions(PLUGIN_PACKAGE)
+              check = await waitForVersionList(serviceTimer, store, PLUGIN_PACKAGE, 10000)
+            }
+            const target = officialUpdateTarget(check.list)
+            if (isUpdate(target)) face.openUpdate(PLUGIN_PACKAGE, target)
+            // 没有可更新目标时停在详情页：不兼容、已最新或检查失败由官方页面说明并提供重试。
+          } catch (_) {
+            // 版本检查超时或失败：同样停在详情页，由官方页面展示原因。
+          } finally {
+            setDesktopUpdateBusy(false)
+          }
         }
         const upgradePlugin = async () => {
           if (isUpgradeInFlight()) return
@@ -9185,15 +9264,16 @@
           const pluginState = pluginRestartPending && installedVersion !== null
             ? Object.assign({}, updateInfo?.plugin, { current: installedVersion, restartPending: true })
             : updateInfo?.plugin
-          // 桌面端（DSH Desktop）：插件由应用自己安装，命令行升级在桌面端不可用 ⇒ 按钮保持可见
-          // 但置灰并给出同一指引，而不是让用户点下去才吃一个错误码（宿主端点另有短路兜底）。
+          // 桌面端（DSH Desktop）：插件由应用自己安装，命令行升级不可用 ⇒ 优先弹官方升级确认窗口；
+          // 宿主没有官方更新面时退回跳转插件详情页；两者都没有才置灰并给出指引（宿主端点另有短路兜底）。
           const desktopManaged = runtimeEnv !== null && runtimeEnv.electronShell === true
+          const desktopMode = desktopManaged ? desktopUpdateMode(ctx) : null
           // 确认后果或已装好待重启期间收起升级按钮，避免重复触发或撞 no-newer-version 守卫。
           const pluginAction = pluginUpdate && !pluginRestartPending && !upgradeManualConfirm
-            ? React.createElement('button', { className: svcButtonClass('brandGhost', 'xs'), disabled: upgradeBusy || desktopManaged, title: desktopManaged ? translate('update.desktopManagedUpgrade') : undefined, onClick: upgradePlugin }, translate(upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
+            ? React.createElement('button', { className: svcButtonClass('brandGhost', 'xs'), 'data-testid': 'upgrade-plugin', disabled: upgradeBusy || desktopUpdateBusy || desktopMode === 'guide', title: desktopMode === 'guide' ? translate('update.desktopManagedUpgrade') : undefined, onClick: desktopManaged ? openDesktopUpdate : upgradePlugin }, translate(desktopUpdateBusy ? 'update.openingDesktopUpdate' : upgradeBusy ? 'update.upgrading' : 'update.upgrade'))
             : null
-          // 桌面端升级指引：只在「有可升级版本」或「已装好待重启」时出现，无新版本时不占版面。
-          const desktopUpgradeNote = desktopManaged && (pluginUpdate || pluginRestartPending)
+          // 桌面端升级指引：仅在既无官方更新面也无法跳转时出现；有可升级版本或已装好待重启时才占版面。
+          const desktopUpgradeNote = desktopMode === 'guide' && (pluginUpdate || pluginRestartPending)
             ? React.createElement('p', { 'data-testid': 'upgrade-desktop-note', style: Object.assign({}, hint, { margin: '6px 0 0' }) }, translate('update.desktopManagedUpgrade'))
             : null
           // 手动重启指引：本次点击刚装好，或（事实层面）已装好待重启且当前是手动启动环境。

@@ -572,9 +572,11 @@ export function createRenderer(rpcCall, options = {}) {
             }
           },
           entries(key) {
+            // 其他插件的槽位条目（如官方插件管理器在 main 上的 plugins 面板）由用例按需提供。
+            const external = options.slotEntries?.[key] ?? []
             const map = slotComponents.get(key)
-            if (!map) return []
-            return Array.from(map.values())
+            if (!map) return [...external]
+            return [...external, ...Array.from(map.values())]
           },
           spec(key) {
             return slotSpecs.get(key)
@@ -613,6 +615,7 @@ export function createRenderer(rpcCall, options = {}) {
           return () => { if (typeof disposer === 'function') disposer() }
         },
         get(service) {
+          if (service === 'slots') return this.slots
           if (service === (options.legacyRuntime ? 'timer' : 'std:timer')) return options.timerUnavailable ? undefined : ctx.timer
           if (service === 'sessions') return this.sessions
           if (service === 'modelDirectories') return activeModelDirectories

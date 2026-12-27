@@ -5359,30 +5359,105 @@ test('manual-launch environment confirms before upgrade and shows hand-restart g
 
 // 桌面端（DSH Desktop，Electron）：宿主由应用托管，升级必须走应用自带的插件管理页，
 // 重启也不会自己回来（宿主端点不 exit(42)，返回 requiresManualRestart）。
-test('desktop runtime env greys the one-click upgrade and points at the desktop plugin manager', async () => {
-  let upgradeCalls = 0
-  const renderer = createRenderer(stubPanelRpc({
-    version: { runtimeEnv: { platform: 'win32', supervisorKind: null, manualStartLikely: false, electronShell: true } },
-    endpoints: {
-      upgrade: () => {
-        upgradeCalls += 1
-        return { ok: false, error: 'desktop-managed-upgrade' }
-      },
-    },
-  }))
+const DESKTOP_RUNTIME = { platform: 'darwin', supervisorKind: null, manualStartLikely: false, electronShell: true }
 
+// 官方插件管理器在 main 槽位上的 plugins 面板：inject 面暴露 openUpdate / ensureVersions 与状态存储。
+function officialManagerHarness(list) {
+  const calls = { openBundle: [], ensure: [], check: [], openUpdate: [] }
+  let snapshot = { versions: {} }
+  const listeners = new Set()
+  const publish = (packageName, check) => {
+    snapshot = { versions: { ...snapshot.versions, [packageName]: check } }
+    for (const listener of listeners) listener()
+  }
+  const face = {
+    ensureVersions: (name) => { calls.ensure.push(name); if (!snapshot.versions[name]) publish(name, { phase: 'checking' }) },
+    checkVersions: (name) => { calls.check.push(name); publish(name, { phase: 'checking' }) },
+    openUpdate: (...args) => calls.openUpdate.push(args),
+    pluginManager: { getSnapshot: () => snapshot, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) } },
+  }
+  return {
+    calls,
+    settle: () => { if (list) publish('@gehennawu/dsh-service', { phase: 'done', list, checkedAt: 1 }) },
+    services: { pluginNavigation: { openBundle: (name) => calls.openBundle.push(name) } },
+    slotEntries: { main: [{ options: { key: 'plugins' }, module: '@deepseek-ai/dsh-client-ui-plugin-manager', inject: () => face }] },
+  }
+}
+
+test('desktop upgrade opens the official update dialog once the version list is ready and never calls the CLI RPC', async () => {
+  let upgradeCalls = 0
+  const harness = officialManagerHarness({ status: 'listed', installed: '0.9.0', registry: 'npm', versions: [
+    { version: '0.11.0-rc.1', bundle: true, prerelease: true },
+    { version: '0.10.0', bundle: true },
+  ] })
+  const renderer = createRenderer(stubPanelRpc({
+    version: { runtimeEnv: DESKTOP_RUNTIME },
+    endpoints: { upgrade: () => { upgradeCalls += 1; return { ok: false, error: 'desktop-managed-upgrade' } } },
+  }), { services: harness.services, slotEntries: harness.slotEntries })
   await renderer.load()
   const button = renderer.findButton('升级插件')
-  assert.equal(button.props.disabled, true, '桌面端升级按钮必须置灰，而不是让用户点了才吃错误码')
-  assert.equal(renderer.hasTest('upgrade-desktop-note'), true)
-  assert.match(renderer.text('settings.section'), /请在桌面端的插件管理页更新本插件/)
+  assert.equal(button.props.disabled, false, '有官方更新面时按钮可点')
+  assert.equal(renderer.hasTest('upgrade-desktop-note'), false, '不再显示手动指引')
+  assert.doesNotMatch(renderer.text('settings.section'), /请在桌面端的插件管理页/)
 
-  // 绕过禁用态强行触发（旧客户端 / 竞态）：宿主短路码仍映射到同一句指引，不是裸错误码。
-  await button.props.onClick()
+  const opening = button.props.onClick()
   await renderer.flush()
-  assert.equal(upgradeCalls, 1)
-  assert.match(renderer.text('settings.section'), /命令行升级在桌面端不可用/)
-  assert.doesNotMatch(renderer.text('settings.section'), /desktop-managed-upgrade/)
+  assert.deepEqual(harness.calls.openBundle, ['@gehennawu/dsh-service'], '先把官方详情页切到前台（确认窗口挂在该页内）')
+  assert.deepEqual(harness.calls.ensure, ['@gehennawu/dsh-service'])
+  assert.equal(renderer.findButton('正在打开更新…').props.disabled, true, '等待版本检查期间禁止重复点击')
+  assert.deepEqual(harness.calls.openUpdate, [], '版本列表就绪前不弹窗')
+
+  harness.settle()
+  await opening
+  await renderer.flush()
+  assert.deepEqual(harness.calls.openUpdate, [['@gehennawu/dsh-service', '0.10.0']], '按官方口径跳过预发布版本')
+  assert.equal(harness.calls.check.length, 0, '列表已列出且目标更新时不重复检查')
+  assert.equal(renderer.findButton('升级插件').props.disabled, false)
+  assert.equal(upgradeCalls, 0, '桌面端不触发命令行升级')
+})
+
+test('desktop upgrade rechecks a stale or refused list once, then leaves the official page to explain', async () => {
+  for (const first of [{ status: 'refused', problem: 'unknown', reason: 'offline', attempts: [] }, { status: 'listed', installed: '0.10.0', registry: 'npm', versions: [{ version: '0.10.0', bundle: true }] }]) {
+    const harness = officialManagerHarness(first)
+    const renderer = createRenderer(stubPanelRpc({ version: { runtimeEnv: DESKTOP_RUNTIME } }), { services: harness.services, slotEntries: harness.slotEntries })
+    await renderer.load()
+    const opening = renderer.findButton('升级插件').props.onClick()
+    await renderer.flush()
+    await renderer.flush()
+    harness.settle()
+    await renderer.flush()
+    assert.deepEqual(harness.calls.check, ['@gehennawu/dsh-service'], `${first.status}: 重新检查一次`)
+    harness.settle()
+    await opening
+    assert.deepEqual(harness.calls.openUpdate, [], '没有比已装更新的目标就不弹窗')
+    assert.deepEqual(harness.calls.openBundle, ['@gehennawu/dsh-service'], '停在官方详情页')
+  }
+})
+
+test('desktop upgrade falls back to opening the official plugin page, and to the guide when neither exists', async () => {
+  let opened = []
+  const navigate = createRenderer(stubPanelRpc({ version: { runtimeEnv: DESKTOP_RUNTIME } }), { services: { pluginNavigation: { openBundle: (name) => opened.push(name) } } })
+  await navigate.load()
+  const button = navigate.findButton('升级插件')
+  assert.equal(button.props.disabled, false)
+  assert.equal(navigate.hasTest('upgrade-desktop-note'), false)
+  await button.props.onClick()
+  await navigate.flush()
+  assert.deepEqual(opened, ['@gehennawu/dsh-service'])
+
+  let upgradeCalls = 0
+  const guide = createRenderer(stubPanelRpc({
+    version: { runtimeEnv: DESKTOP_RUNTIME },
+    endpoints: { upgrade: () => { upgradeCalls += 1; return { ok: false, error: 'desktop-managed-upgrade' } } },
+  }))
+  await guide.load()
+  const greyed = guide.findButton('升级插件')
+  assert.equal(greyed.props.disabled, true, '没有官方入口时置灰，而不是让用户点了才吃错误码')
+  assert.equal(guide.hasTest('upgrade-desktop-note'), true)
+  assert.match(guide.text('settings.section'), /请在桌面端的插件管理页更新本插件/)
+  await greyed.props.onClick()
+  await guide.flush()
+  assert.equal(upgradeCalls, 0, '置灰态不触发命令行升级')
 })
 
 test('desktop restart is a read-only guidance card in both locales and makes no restart or activity calls', async () => {
