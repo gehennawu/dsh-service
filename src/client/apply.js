@@ -6275,6 +6275,16 @@
       }
 
       // 实时排序会移动卡片 DOM；捕获和后续事件必须留在不参与重排的网格上。
+      function releaseDragCapture(drag) {
+        const el = drag?.captureEl
+        if (!el || typeof el.releasePointerCapture !== 'function') return
+        try {
+          if (typeof el.hasPointerCapture !== 'function' || el.hasPointerCapture(drag.pointerId)) {
+            el.releasePointerCapture(drag.pointerId)
+          }
+        } catch (_) {}
+      }
+
       function gridDragProps(dragId, move, finish) {
         return {
           'data-card-drag-active': dragId !== null ? '' : undefined,
@@ -6285,24 +6295,35 @@
         }
       }
 
+      function readThemeScheme(theme) {
+        if (!theme || typeof theme.getTheme !== 'function') return null
+        try {
+          const scheme = theme.getTheme()?.active?.colorScheme
+          return scheme === 'dark' || scheme === 'light' ? scheme : null
+        } catch (_) {
+          return null
+        }
+      }
+
       function ThemeToggle() {
         const translate = useTranslation()
         const theme = ctx.get('theme')
-        const [scheme, setScheme] = React.useState(() => theme?.getTheme().active.colorScheme)
+        const canSwitch = Boolean(theme && typeof theme.getTheme === 'function' && typeof theme.setTheme === 'function')
+        const [scheme, setScheme] = React.useState(() => (canSwitch ? readThemeScheme(theme) : null))
         React.useEffect(() => {
-          if (!theme) return
-          const sync = () => setScheme(theme.getTheme().active.colorScheme)
-          const dispose = ctx.on('theme/change', sync)
+          if (!canSwitch) return undefined
+          const sync = () => setScheme(readThemeScheme(theme))
+          const dispose = typeof ctx.on === 'function' ? ctx.on('theme/change', sync) : undefined
           sync()
-          return dispose
-        }, [theme])
-        if (!theme) return null
+          return typeof dispose === 'function' ? dispose : undefined
+        }, [theme, canSwitch])
+        if (!canSwitch || !scheme) return null
         const target = scheme === 'dark' ? 'light' : 'dark'
         const label = translate(`overview.theme.${target}`)
         return React.createElement('button', {
           type: 'button', 'data-testid': 'overview-theme-toggle', title: label, 'aria-label': label,
           className: 'dshsvc-theme-btn',
-          onClick: () => theme.setTheme(target),
+          onClick: () => { try { theme.setTheme(target) } catch (_) {} },
         }, React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
           target === 'light' ? React.createElement('circle', { cx: 12, cy: 12, r: 4 }) : null,
           React.createElement('path', { d: target === 'light'
@@ -6734,6 +6755,9 @@
         useEffect(() => () => {
           if (cardsSavedTipTimer.current !== null) cardsSavedTipTimer.current()
           cardsSavedTipTimer.current = null
+          const activeDrag = quotaDrag.current
+          quotaDrag.current = null
+          releaseDragCapture(activeDrag)
         }, [])
         useEffect(() => {
           const id = quotaFocusGripId.current
@@ -6743,7 +6767,9 @@
         }, [cardOrder])
         useEffect(() => {
           if (!reorderMode) {
+            const activeDrag = quotaDrag.current
             quotaDrag.current = null
+            releaseDragCapture(activeDrag)
             setQuotaDragId(null)
             setQuotaDropId(null)
             setQuotaDragOrder(null)
@@ -6754,7 +6780,9 @@
           const onKeyDown = (e) => {
             if (e.key !== 'Escape' || !quotaDrag.current) return
             e.preventDefault()
+            const activeDrag = quotaDrag.current
             quotaDrag.current = null
+            releaseDragCapture(activeDrag)
             setQuotaDragId(null)
             setQuotaDropId(null)
             setQuotaDragOrder(null)
@@ -6922,12 +6950,17 @@
         }
         const startQuotaCardDrag = (id, e) => {
           if (e.button !== 0 || e.isPrimary === false || quotaDrag.current) return
-          e.currentTarget.closest('.dshsvc-quota-grid').setPointerCapture(e.pointerId)
+          const grid = typeof e.currentTarget?.closest === 'function' ? e.currentTarget.closest('.dshsvc-quota-grid') : null
+          if (!grid) return
+          if (typeof grid.setPointerCapture === 'function') {
+            try { grid.setPointerCapture(e.pointerId) } catch (_) {}
+          }
           e.preventDefault()
           const initialOrder = persistedOrderedNames.slice()
           quotaDrag.current = {
             id,
             pointerId: e.pointerId,
+            captureEl: grid,
             x: e.clientX,
             y: e.clientY,
             moved: false,
@@ -6963,6 +6996,7 @@
           const drag = quotaDrag.current
           if (!drag || drag.pointerId !== e.pointerId) return
           quotaDrag.current = null
+          releaseDragCapture(drag)
           setQuotaDragId(null)
           setQuotaDropId(null)
           setQuotaDragOrder(null)
@@ -8131,7 +8165,9 @@
           const onKeyDown = (e) => {
             if (e.key !== 'Escape' || !widgetDrag.current) return
             e.preventDefault()
+            const activeDrag = widgetDrag.current
             widgetDrag.current = null
+            releaseDragCapture(activeDrag)
             setWidgetDragId(null)
             setWidgetDropId(null)
             setWidgetDragOrder(null)
@@ -8236,12 +8272,19 @@
             setActionsMenuOpen(false)
           }
           if (!overviewCustomizeOpen || activeTab !== 'overview') {
+            const activeDrag = widgetDrag.current
             widgetDrag.current = null
+            releaseDragCapture(activeDrag)
             setWidgetDragId(null)
             setWidgetDropId(null)
             setWidgetDragOrder(null)
           }
         }, [activeTab, overviewCustomizeOpen])
+        useEffect(() => () => {
+          const activeDrag = widgetDrag.current
+          widgetDrag.current = null
+          releaseDragCapture(activeDrag)
+        }, [])
         // 维护子页状态提前声明，供按需数据加载判断当前是否仍在该子页。
         const [maintenanceTab, setMaintenanceTab] = useState('subagent')
         const panelMaintenancePage = activeTab === 'maintenance' ? normalizeMaintenanceTab(maintenanceTab, features) : null
@@ -12455,12 +12498,17 @@
           }
           const startCardDrag = (id, e) => {
             if (e.button !== 0 || e.isPrimary === false || widgetDrag.current) return
-            e.currentTarget.closest('.dshsvc-overview-grid').setPointerCapture(e.pointerId)
+            const grid = typeof e.currentTarget?.closest === 'function' ? e.currentTarget.closest('.dshsvc-overview-grid') : null
+            if (!grid) return
+            if (typeof grid.setPointerCapture === 'function') {
+              try { grid.setPointerCapture(e.pointerId) } catch (_) {}
+            }
             e.preventDefault()
             const initialOrder = overviewWidgets.order.slice()
             widgetDrag.current = {
               id,
               pointerId: e.pointerId,
+              captureEl: grid,
               x: e.clientX,
               y: e.clientY,
               moved: false,
@@ -12496,6 +12544,7 @@
             const drag = widgetDrag.current
             if (!drag || drag.pointerId !== e.pointerId) return
             widgetDrag.current = null
+            releaseDragCapture(drag)
             setWidgetDragId(null)
             setWidgetDropId(null)
             setWidgetDragOrder(null)

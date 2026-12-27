@@ -87,3 +87,6 @@ test('homepage copy is localized in both languages', () => {
     assert.equal((locale.match(new RegExp(`'models.smart.${key}':`, 'g')) ?? []).length, 2)
   }
 })
+test('version snapshot check swallows rejections instead of leaking unhandled promises', () => {
+  assert.match(source, /Promise\.resolve\(fetchVersionSnapshot\?\.\(\)\)\.then\([\s\S]*?\)\.catch\(\(\) => \{\}\)/)
+})

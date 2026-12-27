@@ -11484,6 +11484,14 @@ test('alpha.2 registry delete refuses linked sessions before confirmation and im
   records.pop()
   assert.equal((await handler('sessions-delete', { planId: (await preview()).value.planId })).ok, true)
   assert.deepEqual(removed, ['root'])
+
+  // sessionQuery 缺席时返回明确错误码，不抛出未捕获异常
+  const { handler: missingQueryHandler } = createHost({ env: { DSH_HOME: home }, services: {
+    workspaceRegistry: { archivedSessionIds: ['root'], async deleteSession(id) { return [id] } },
+    sessionPersistence: { capabilities: () => ({ delete: true }), locate: () => ({ path: join(home, 'root', 'session.jsonl') }) },
+    sessions: { get: () => undefined },
+  } })
+  assert.deepEqual(await missingQueryHandler('sessions-delete-plan', { id: 'root' }), { ok: false, error: 'delete-failed' })
 })
 
 test('session management 0.4 delete requires backend support and releases reservations on rejection or rollback', async (t) => {

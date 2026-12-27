@@ -7546,6 +7546,25 @@ test('sidebar main panel: brand row switches the effective DSH theme and follows
   renderer.disposeFactory()
 })
 
+test('main panel hides theme toggle cleanly when host theme shape is incompatible or throws', async () => {
+  for (const theme of [
+    { getTheme: () => ({}), setTheme() {} },
+    { getTheme: () => { throw new Error('legacy-theme') }, setTheme() {} },
+    { getTheme: () => ({ active: { colorScheme: 'dark' } }) },
+  ]) {
+    const renderer = createRenderer(mainPanelRpc, {
+      realisticInjection: true, mountOnly: ['main'],
+      services: { theme, layout: mainPanelLayout().layout },
+      slotSpecs: { 'sidebar.panellist': MAIN_PANEL_SLOT_SPEC },
+    })
+    await renderer.load()
+    await renderer.setFeature('sidebarPanel', true)
+    await settle(renderer)
+    assert.equal(renderer.hasTest('overview-theme-toggle'), false)
+    renderer.disposeFactory()
+  }
+})
+
 test('moving an overview card by keyboard keeps focus on its handle and leaves other keys alone', async () => {
   // 卡片节点随顺序重排会被移出再插回，焦点可能丢失：按 ↑↓←→ 移动后把手柄焦点带到新位置。
   const focused = []
@@ -7653,7 +7672,17 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   const cardSurfaceProps = (id) => cellOf(id).props
   const gridProps = () => renderer.findNode(n => n.props?.className === 'dshsvc-overview-grid').node.props
   let captured
+  const released = []
   grid.setPointerCapture = pid => { captured = pid }
+  grid.releasePointerCapture = pid => { released.push(pid) }
+  // 缺少网格祖先时静默忽略，不抛错也不启动拖拽
+  cardSurfaceProps('version').onPointerDown({
+    button: 0, pointerId: 10, clientX: 20, clientY: 20,
+    target: { closest: () => null },
+    currentTarget: { closest: () => null },
+    preventDefault() {},
+  })
+  assert.equal(captured, undefined)
   // 点卡片内部按钮或链接不启动拖拽
   cardSurfaceProps('version').onPointerDown({
     button: 0, pointerId: 11, clientX: 20, clientY: 20,
@@ -7677,11 +7706,37 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'dragging previews reordered grid before pointerup')
   assert.equal(savedWrites.length, writeCountBefore, 'live preview does not persist until drop')
-  // 取消拖动还原预览顺序且不持久化
+  // 取消拖动还原预览顺序、释放捕获且不持久化
   gridProps().onPointerCancel({ ...dragEvt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['version', 'status'], 'cancelled drag restores original visual order')
   assert.equal(savedWrites.length, writeCountBefore)
+  assert.deepEqual(released, [12])
+
+  // 按 Escape 取消拖拽同样还原顺序并释放网格指针捕获
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window')
+  const prevWindow = globalThis.window
+  const listeners = new Map()
+  const escWindow = {
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type) },
+  }
+  globalThis.window = escWindow
+  try {
+    const escEvt = { ...dragEvt, pointerId: 14, clientY: 20 }
+    cardSurfaceProps('version').onPointerDown(escEvt)
+    await renderer.flush()
+    gridProps().onPointerMove({ ...escEvt, currentTarget: grid, clientY: 80 })
+    await renderer.flush()
+    assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'])
+    listeners.get('keydown')?.({ key: 'Escape', preventDefault() {} })
+    await renderer.flush()
+    assert.deepEqual(gridCells().slice(0, 2), ['version', 'status'])
+    assert.deepEqual(released, [12, 14])
+  } finally {
+    if (hadWindow) globalThis.window = prevWindow
+    else delete globalThis.window
+  }
 
   // 向上拖时，实时重排会移走鼠标下原有的卡片；松开仍应提交起拖卡片。
   const mouse = { ...dragEvt, pointerId: 13, pointerType: 'mouse', clientY: 80 }
@@ -8200,7 +8255,17 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   const cardSurface = (id) => cardOf(id).props
   const quotaGrid = () => renderer.findByTestId('quota-card-list').props
   let captured
+  const released = []
   grid.setPointerCapture = pid => { captured = pid }
+  grid.releasePointerCapture = pid => { released.push(pid) }
+  // 缺少网格祖先时静默忽略
+  cardSurface('zai-row').onPointerDown({
+    button: 0, pointerId: 20, clientX: 20, clientY: 20,
+    target: { closest: () => null },
+    currentTarget: { closest: () => null },
+    preventDefault() {},
+  })
+  assert.equal(captured, undefined)
   cardSurface('zai-row').onPointerDown({
     button: 0, pointerId: 21, clientX: 20, clientY: 20,
     target: { closest: (sel) => (sel.includes('a') ? {} : null) },
@@ -8226,6 +8291,30 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   await renderer.flush()
   assert.deepEqual(gridIds(), ['zai-row', 'kimi-row', 'sf-row'], 'cancel restores original order')
   assert.equal(writes.length, writesBeforeDrag)
+
+  // Escape 取消额度卡片拖拽时还原顺序并释放捕获
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window')
+  const prevWindow = globalThis.window
+  const quotaListeners = new Map()
+  globalThis.window = {
+    addEventListener(type, fn) { quotaListeners.set(type, fn) },
+    removeEventListener(type, fn) { if (quotaListeners.get(type) === fn) quotaListeners.delete(type) },
+  }
+  try {
+    const escEvt = { ...evt, pointerId: 23, clientY: 20 }
+    cardSurface('zai-row').onPointerDown(escEvt)
+    await renderer.flush()
+    quotaGrid().onPointerMove({ ...escEvt, currentTarget: grid, clientY: 100 })
+    await renderer.flush()
+    assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'])
+    quotaListeners.get('keydown')?.({ key: 'Escape', preventDefault() {} })
+    await renderer.flush()
+    assert.deepEqual(gridIds(), ['zai-row', 'kimi-row', 'sf-row'])
+    assert.ok(released.includes(23))
+  } finally {
+    if (hadWindow) globalThis.window = prevWindow
+    else delete globalThis.window
+  }
 
   // 再次拖动并松手提交。
   evt.clientY = 20

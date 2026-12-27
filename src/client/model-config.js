@@ -398,10 +398,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [modernPressure, setModernPressure] = useState(false)
     useEffect(() => {
       let active = true
-      fetchVersionSnapshot?.().then(res => {
-        const running = res?.value?.current
-        if (active && typeof running === 'string') setModernPressure([0, 1].includes(compareSemver(running, '0.4.0-alpha.2')))
-      })
+      try {
+        Promise.resolve(fetchVersionSnapshot?.()).then(res => {
+          const running = res?.value?.current
+          if (active && typeof running === 'string') setModernPressure([0, 1].includes(compareSemver(running, '0.4.0-alpha.2')))
+        }).catch(() => {})
+      } catch (_) {}
       return () => { active = false }
     }, [])
     const hintContextWindow = capacityOr(draft.contextWindow, resolvedModel.contextWindow)

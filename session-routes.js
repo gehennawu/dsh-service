@@ -23,7 +23,10 @@ function deletionMode(ctx, persistence) {
 
 // alpha.2 会级联删除 subagent/side，插件确认框仅覆盖单项，不得隐式扩展。
 async function checkSingleDeletion(ctx, ids) {
-  const records = await ctx.get('sessionQuery').listSessions()
+  const query = ctx.get('sessionQuery')
+  if (typeof query?.listSessions !== 'function') return 'delete-failed'
+  const records = await query.listSessions()
+  if (!Array.isArray(records)) return 'delete-failed'
   const selected = new Set(ids)
   const seen = new Set()
   for (const { header, live } of records) {
