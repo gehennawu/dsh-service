@@ -648,6 +648,8 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(text, /展开其余 1 个模型/)
   // v0.31 用户点名：模型明细默认按「今日」口径排序（原近 7 天）。
   assert.match(text, /按今日 token 从多到少排列/)
+  assert.match(text, /模型 \/ 渠道\s*token 总量\s*占比\s*输入 token\s*输出 token\s*缓存 token/)
+  assert.match(text, /deepseek\/deepseek-chat\s*4\.3千\s*39\.6%\s*1千\s*200\s*3\.1千/)
   assert.equal(renderer.findByTestId('usage-model-sort-hint').children[0], '按今日 token 从多到少排列')
   assert.equal(renderer.findByTestId('usage-model-scope-today').props.style.color, 'var(--dsw-alias-brand-primary)')
   assert.notEqual(renderer.findByTestId('usage-model-scope-week').props.style.color, 'var(--dsw-alias-brand-primary)')
@@ -3583,9 +3585,9 @@ test('permission panel shows the host plan and requires explicit confirmation be
   const repairs = []
   const before = {
     supported: true,
+    canChown: false,
     planId: 'permission-plan-1',
     targetOwner: '1000:1000',
-    canChown: false,
     items: [
       { label: 'DSH_HOME', path: '/home/node/.dsh', owner: '0:0', mode: '0700', writable: true },
       { label: 'Project', path: '/workspace/project', owner: '0:0', mode: '0555', writable: false },
@@ -3641,9 +3643,9 @@ test('permission panel shows the host plan and requires explicit confirmation be
   await renderer.flush()
   assert.equal(repairs.length, 0)
   assert.match(renderer.text('settings.section'), /跳过 \.git.*补充 Agent 读写权限.*保留已有执行位/)
+  assert.match(renderer.text('settings.section'), /不会更改属主/)
 
   await renderer.findButton('确认修复').props.onClick()
-  assert.match(renderer.text('settings.section'), /不会更改属主/)
   await renderer.flush()
   assert.deepEqual(repairs, [{ planId: before.planId }])
   assert.match(renderer.text('settings.section'), /DSH_HOME.*1000:1000.*0700/)
@@ -9347,6 +9349,8 @@ test('settings nav rows get icon markers by localized label and follow text chan
     // 内容画布浅色 = 固定浅灰（用户点名：内容区灰色），深色 = 别名优先的暗底。
     assert.ok(sheet.includes('body{--dsh-svc-page-bg:#f4f5f7'), 'light theme tokens must anchor on body')
     assert.ok(sheet.includes('body[data-ds-dark-theme]{--dsh-svc-page-bg:var(--dsw-alias-bg-layer-1,#17181c)'), 'dark theme tokens must re-anchor on body')
+    // Both activity legends share a neutral empty cell and four increasingly dark greens.
+    assert.ok(sheet.includes('body[data-ds-dark-theme] [data-dshsvc-root]{--dsh-svc-git-0:#393d45;--dsh-svc-git-1:#9dd7ac;--dsh-svc-git-2:#6fc887;--dsh-svc-git-3:#41b963;--dsh-svc-git-4:#30914c}'), 'dark activity colors must run from light to dark')
     assert.ok(sheet.includes('body{--dsh-svc-surface-bg:var(--dsh-svc-card-bg)'), 'compat alias chain must anchor on body')
     assert.ok(sheet.includes('body{--dsh-svc-card-bg:#e6e9ef}') && sheet.includes('body[data-ds-dark-theme]{--dsh-svc-card-bg:#25272d}'), 'card tint must use distinct light gray in light theme and soft elevated charcoal gray in dark theme')
     assert.ok(sheet.includes('--dsh-svc-raised-bg:#eff1f5') && sheet.includes('--dsh-svc-raised-bg:#2e3138'), 'raised card surfaces must keep clear two-tier gray contrast in both themes')
@@ -20145,8 +20149,6 @@ test('models page flags an invalid provider ID as it is typed', async () => {
   assert.equal(models3Calls(calls, 'models3-create-preview').length, 0)
 })
 
-test('models page creates a custom provider through preview and commit, then opens it', async () => {
-  let created = false
 test('models page keeps the creation draft and reports the retained credential reference after a partial save', async () => {
   const { rpc } = models3Fixture({
     'models3-create-preview': () => ({ ok: true, value: { planId: 'new' } }),
@@ -20169,6 +20171,8 @@ test('models page keeps the creation draft and reports the retained credential r
   assert.match(renderer.text('settings.section'), /密钥已写入.*RELAY_KEY_123/)
 })
 
+test('models page creates a custom provider through preview and commit, then opens it', async () => {
+  let created = false
   const extra = { route: 'relay2', displayName: 'Relay Two', source: 'custom', configured: true, modelCount: 2, runtimeLoaded: true, lastValidation: null }
   const { calls, rpc } = models3Fixture({
     'models3-snapshot': () => ({ ok: true, value: { ...MODELS3_SNAPSHOT, routes: created ? [...MODELS3_SNAPSHOT.routes, extra] : MODELS3_SNAPSHOT.routes } }),
@@ -21624,8 +21628,6 @@ test('models page built-in providers support configuring models and connection p
   assert.equal(protocol.props.value, 'openai-completions')
 })
 
-test('models page warns before discarding a dirty draft on back navigation', async () => {
-  const { rpc } = models3Fixture()
 test('sidebar model drafts guard external panel navigation but not ordinary clicks', async t => {
   const renderer = createRenderer(models3Fixture().rpc)
   await renderer.load()
@@ -21752,6 +21754,8 @@ test('models footer uses visible settings navigation instead of the drawer or hi
   assert.equal(renderer.findByTestId('service-tab-quota').props['aria-selected'], 'true')
 })
 
+test('models page warns before discarding a dirty draft on back navigation', async () => {
+  const { rpc } = models3Fixture()
   const renderer = createRenderer(rpc)
   await renderer.load()
   await openModelsRoute(renderer, 'cpa')
@@ -22689,9 +22693,10 @@ async function mainPanelRpc(_channel, endpoint) {
   return { ok: false, error: 'fixture' }
 }
 
-test('sidebar main panel: off by default, neither main nor sidebar.panellist is registered', async () => {
+test('sidebar main panel: when explicitly disabled, neither main nor sidebar.panellist is registered', async () => {
   const gate = mainPanelLayout()
   const renderer = createRenderer(mainPanelRpc, {
+    featureSettings: { sidebarPanel: false },
     realisticInjection: true,
     mountOnly: [],
     services: { layout: gate.layout },
@@ -22705,7 +22710,7 @@ test('sidebar main panel: off by default, neither main nor sidebar.panellist is 
   assert.deepEqual(gate.calls, [], 'nothing selects a panel implicitly')
 })
 
-test('sidebar main panel: enabling it pairs main and sidebar.panellist with the documented options', async () => {
+test('sidebar main panel: defaults to paired main and sidebar.panellist with the documented options', async () => {
   const gate = mainPanelLayout()
   const renderer = createRenderer(mainPanelRpc, {
     realisticInjection: true,
@@ -22715,7 +22720,7 @@ test('sidebar main panel: enabling it pairs main and sidebar.panellist with the 
     slotProps: { 'sidebar.panellist': { size: 16, active: true } },
   })
   await renderer.load()
-  await renderer.setFeature('sidebarPanel', true)
+  assert.deepEqual(gate.calls, [], 'showing the entry must not select the panel')
 
   const regs = renderer.registrations()
   assert.deepEqual(regs.main.map((entry) => ({ name: entry.name, key: entry.key })), [{ name: 'main', key: 'dsh-service' }])
@@ -22825,7 +22830,7 @@ test('sidebar main panel: turning it off while unselected never calls selectPane
   assert.deepEqual(gate.calls, [], 'an inactive panel must not touch the selection')
 })
 
-test('sidebar main panel: the switch shows in the plugin config card, defaults off and is bilingual', async () => {
+test('sidebar main panel: the switch shows in the plugin config card, defaults on and is bilingual', async () => {
   const gate = mainPanelLayout()
   const renderer = createRenderer(mainPanelRpc, {
     services: { layout: gate.layout },
@@ -22834,8 +22839,8 @@ test('sidebar main panel: the switch shows in the plugin config card, defaults o
   })
   await renderer.load()
 
-  // 客户端默认表与宿主默认表一致：默认 false（面板不注册）。
-  assert.equal(renderer.featureSettings().sidebarPanel, false)
+  // 客户端默认表与宿主默认表一致：默认开启。
+  assert.equal(renderer.featureSettings().sidebarPanel, true)
   const dictionaries = renderer.dictionaries('dsh-service')
   assert.equal(dictionaries.zh['features.sidebarPanel'], '侧栏运维面板')
   assert.equal(dictionaries.en['features.sidebarPanel'], 'Sidebar ops panel')
@@ -22844,12 +22849,17 @@ test('sidebar main panel: the switch shows in the plugin config card, defaults o
   renderer.findByTestId('feature-card-toggle').props.onClick()
   await renderer.flush()
   const row = renderer.findByTestId('feature-switch-sidebarPanel')
-  assert.equal(row.props['aria-checked'], 'false', 'the switch defaults off')
+  assert.equal(row.props['aria-checked'], 'true', 'the switch defaults on')
   assert.match(renderer.text('settings.plugin.item'), /侧栏运维面板/)
   renderer.setLocale('en')
   assert.match(renderer.text('settings.plugin.item'), /Sidebar ops panel/)
 
-  // 从配置卡打开：三道门都在位时立即成对注册。
+  row.props.onClick()
+  await renderer.flush()
+  assert.equal((renderer.registrations().main ?? []).length, 0)
+  assert.equal((renderer.registrations()['sidebar.panellist'] ?? []).length, 0)
+
+  // 从配置卡重新打开：三道门都在位时立即成对注册。
   renderer.findByTestId('feature-switch-sidebarPanel').props.onClick()
   await renderer.flush()
   assert.equal((renderer.registrations().main ?? []).length, 1, 'flipping the switch registers the main panel')
@@ -24859,7 +24869,7 @@ test('configuration feature switches render summary bar and grouped responsive c
   assert.equal(renderer.hasTest('features-groups-grid'), true)
   assert.ok(renderer.findByTestId('feature-switch-modelUsage').props['aria-label'])
   assert.match(nodeText(renderer.findByTestId('features-write-mode')), /即时生效/)
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 14 \/ 17 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 17 项功能/)
   assert.match(nodeText(renderer.findByTestId('features-group-runtime')), /运行与观测.*3\/3/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*0\/1/)
   assert.match(nodeText(renderer.findByTestId('feature-card-gitActivity')), /仓库提交活跃度.*在概览统计工作区本地 Git 分支的每日提交活跃度/)
@@ -24874,7 +24884,7 @@ test('configuration feature switches render summary bar and grouped responsive c
 
   await renderer.findByTestId('feature-switch-healthz').props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 17 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 16 \/ 17 项功能/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*1\/1/)
   renderer.disposeFactory()
 })
@@ -25298,6 +25308,10 @@ test('backup share text keeps zero, sub-0.1, one-decimal rounding and a missing 
   noTotal.disposeFactory()
 })
 
+function modelRankTitle(renderer, id) {
+  return renderer.findNode(node => node.type === 'span' && nodeText(node) === id && node.props?.title)?.node.props.title
+}
+
 test('today ranking compares yesterday full candidate list and separates up, down, same and not-ranked', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const dayAt = (offset) => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date }
@@ -25326,17 +25340,9 @@ test('today ranking compares yesterday full candidate list and separates up, dow
   await renderer.load()
   await renderer.findByTestId('service-tab-usage').props.onClick()
   await renderer.flush()
-  const rowText = (id) => nodeText(renderer.findByTestId('usage-model-row-' + id))
-  assert.match(rowText('a/up'), /今日暂列第 1（今日尚未结束）.*昨日第 2.*上升 1 名/)
-  assert.match(rowText('b/down'), /今日暂列第 2（今日尚未结束）.*昨日第 1.*下降 1 名/)
-  assert.match(rowText('c/same'), /今日暂列第 3（今日尚未结束）.*昨日第 3.*持平/)
-  // 桌面悬停：模型名带完整两日名次与变化。
-  const hoverHint = renderer.findNode((node) => node.props?.className === 'dshsvc-number-hint'
-    && typeof node.props?.title === 'string' && node.props.title.startsWith('今日暂列第 1'))
-  assert.ok(hoverHint, 'model name carries the rank hint title')
-  assert.match(hoverHint.node.props.title, /昨日第 2.*上升 1 名/)
-  // 触屏：同样的提示有可见文本行。
-  assert.ok(renderer.findNode((node) => node.props?.className === 'dshsvc-rank-touch' && /今日暂列第 1/.test(nodeText(node))), 'touch hint renders as text')
+  assert.match(modelRankTitle(renderer, 'a/up'), /今日暂列第 1（今日尚未结束）.*昨日第 2.*上升 1 名/)
+  assert.match(modelRankTitle(renderer, 'b/down'), /今日暂列第 2（今日尚未结束）.*昨日第 1.*下降 1 名/)
+  assert.match(modelRankTitle(renderer, 'c/same'), /今日暂列第 3（今日尚未结束）.*昨日第 3.*持平/)
   // 昨日未上榜是独立状态，且按完整候选集比较后再截取展示行。
   const expandButton = renderer.findButton('展开其余 1 个模型')
   assert.equal(expandButton.props['aria-expanded'], 'false')
@@ -25346,12 +25352,17 @@ test('today ranking compares yesterday full candidate list and separates up, dow
   const collapseButton = renderer.findButton('收起模型列表')
   assert.equal(collapseButton.props['aria-expanded'], 'true')
   assert.ok(collapseButton.children.some((child) => child?.type === 'svg'), 'the expanded toggle keeps its SVG glyph')
-  assert.match(rowText('d/new'), /今日暂列第 4（今日尚未结束）.*昨日未上榜/)
+  assert.match(modelRankTitle(renderer, 'd/new'), /今日暂列第 4（今日尚未结束）.*昨日未上榜/)
+  window.matchMedia = () => ({ matches: false })
+  await collapseButton.props.onClick()
+  await renderer.flush()
+  assert.equal(modelRankTitle(renderer, 'a/up'), undefined)
+  assert.doesNotMatch(nodeText(renderer.findByTestId('usage-model-row-a/up')), /今日暂列|昨日第/)
+  delete window.matchMedia
   // 近 7 天/累计榜不附日变化。
   await renderer.findByTestId('usage-model-scope-week').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findNode((node) => typeof node.props?.title === 'string' && node.props.title.includes('今日暂列')), undefined)
-  assert.equal(renderer.findNode((node) => node.props?.className === 'dshsvc-rank-touch'), undefined)
   await renderer.findByTestId('usage-model-scope-all').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findNode((node) => typeof node.props?.title === 'string' && node.props.title.includes('今日暂列')), undefined)
@@ -25388,10 +25399,9 @@ test('today ranking reports missing yesterday data without inventing movement', 
   await renderer.load()
   await renderer.findByTestId('service-tab-usage').props.onClick()
   await renderer.flush()
-  const rowText = (id) => nodeText(renderer.findByTestId('usage-model-row-' + id))
-  assert.match(rowText('a/one'), /今日暂列第 1（今日尚未结束）.*昨日无数据/)
-  assert.match(rowText('b/two'), /今日暂列第 2（今日尚未结束）.*昨日无数据/)
-  assert.doesNotMatch(rowText('a/one'), /上升|下降|持平|昨日未上榜/)
+  assert.match(modelRankTitle(renderer, 'a/one'), /今日暂列第 1（今日尚未结束）.*昨日无数据/)
+  assert.match(modelRankTitle(renderer, 'b/two'), /今日暂列第 2（今日尚未结束）.*昨日无数据/)
+  assert.doesNotMatch(modelRankTitle(renderer, 'a/one'), /上升|下降|持平|昨日未上榜/)
   renderer.disposeFactory()
 })
 

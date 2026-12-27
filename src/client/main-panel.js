@@ -2,7 +2,7 @@
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；
 // 本段必须排在 apply.js 之前（工厂在 apply 内被调用，ServicePanel 由调用方按引用传入）。
 //
-// 形态：功能开关 sidebarPanel（默认关，宿主侧见 DEFAULT_FEATURE_SETTINGS）与两道能力门
+// 形态：功能开关 sidebarPanel（默认开，宿主侧见 DEFAULT_FEATURE_SETTINGS）与两道能力门
 // （layout 服务在位、宿主已声明 sidebar.panellist 槽）全部满足才**成对**注册：
 //   · main（key = dsh-service）：官方布局只挂载被选中的面板，离开即卸载；
 //   · sidebar.panellist（id = dsh-service）：侧栏全局面板行。按钮、无障碍名称与

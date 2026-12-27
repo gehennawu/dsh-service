@@ -255,13 +255,13 @@
           '[data-dshsvc-root] .dshsvc-compare [data-testid^="usage-summary-"]{flex-wrap:wrap;align-items:baseline;min-width:0;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-compare [data-testid^="usage-summary-"]>span:last-child{margin-inline-start:auto}',
           '[data-dshsvc-root] .dshsvc-model-ranking{container:dshsvc-ranking / inline-size}',
-          '[data-dshsvc-root] .dshsvc-rank-columns{display:grid;align-items:center;grid-template-columns:minmax(170px,2.4fr) repeat(4,minmax(0,1fr)) repeat(3,minmax(0,.8fr));gap:10px;font-size:13px;text-align:end;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-rank-columns{display:grid;align-items:center;grid-template-columns:minmax(170px,2.4fr) minmax(0,1fr) minmax(0,.8fr) repeat(3,minmax(0,1fr)) repeat(2,minmax(0,.8fr));gap:10px;font-size:13px;text-align:end;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-rank-columns>span:first-child{text-align:start}',
           '[data-dshsvc-root] .dshsvc-rank-head{color:var(--dsh-svc-text-muted);padding:12px 2px;border-bottom:1px solid var(--dsh-svc-border)}',
           '[data-dshsvc-root] .dshsvc-rank-compact{display:none}',
           '@container dshsvc-ranking (max-width:799px){',
           '[data-dshsvc-root] .dshsvc-rank-columns{grid-template-columns:minmax(0,1fr) minmax(0,.65fr)}',
-          '[data-dshsvc-root] .dshsvc-rank-columns>span:not(:first-child):not(:nth-child(5)){display:none}',
+          '[data-dshsvc-root] .dshsvc-rank-columns>span:nth-child(n+3){display:none}',
           '[data-dshsvc-root] .dshsvc-rank-compact{display:block;margin-top:4px;font-size:13px;color:var(--dsh-svc-text-muted);overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-rank-compact summary{cursor:pointer;min-height:36px;line-height:36px}',
           '}',
@@ -497,7 +497,6 @@
           '[data-dshsvc-root] .dshsvc-number-hint{cursor:default;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}',
           '[data-dshsvc-root] a[href]:is(:hover,:focus-visible){color:var(--dsh-svc-brand);text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] :is(a[href],[role=button],summary):focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
-          '@media (hover:hover) and (pointer:fine){[data-dshsvc-root] .dshsvc-rank-touch{display:none}}',
           '[data-dshsvc-root] .dshsvc-number-hint:hover{text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]{position:relative}',
@@ -544,7 +543,7 @@
           '[data-dshsvc-root] .dshsvc-git-grid{display:grid;column-gap:var(--git-gap);width:100%}',
           '[data-dshsvc-root] .dshsvc-git-col{display:flex;flex-direction:column;gap:var(--git-gap);min-width:0}',
           '[data-dshsvc-root] .dshsvc-git-cell{width:100%;aspect-ratio:1/1;border-radius:2px;box-sizing:border-box}',
-          'body[data-ds-dark-theme] [data-dshsvc-root]{--dsh-svc-git-0:#393d45;--dsh-svc-git-1:#30914c;--dsh-svc-git-2:#41b963;--dsh-svc-git-3:#6fc887;--dsh-svc-git-4:#9dd7ac}',
+          'body[data-ds-dark-theme] [data-dshsvc-root]{--dsh-svc-git-0:#393d45;--dsh-svc-git-1:#9dd7ac;--dsh-svc-git-2:#6fc887;--dsh-svc-git-3:#41b963;--dsh-svc-git-4:#30914c}',
           '[data-dshsvc-root] .dshsvc-git-repo-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(84px,40%);align-items:center;gap:12px;width:100%;padding:6px 8px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-git-repo-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '[data-dshsvc-root] .dshsvc-git-repo-row[aria-pressed="true"]{border-color:var(--dsh-svc-success);background:rgba(47,191,113,0.10);background:color-mix(in srgb,var(--dsh-svc-success) 10%,transparent)}',
@@ -719,7 +718,7 @@
         return number.toLocaleString()
       }
       // mobileAdaptation 默认关闭（v0.31 用户点名）：宿主与客户端默认值必须一致。
-      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarPanel: false }
+      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarPanel: true }
       // 特性设置门面：静态 inject 不带任何设置服务，运行时按能力探测接入
       // （configForms → settingsScope → 内存兜底；见 src/client/feature-settings.js）。
       // 0.1.7-alpha.1 移除了 settingsScope，静态依赖它会在该版本阻断整个客户端激活；
@@ -7768,8 +7767,9 @@
           const rankModels = buckets => [...buckets.values()].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a) || b.steps - a.steps || a.id.localeCompare(b.id))
           if (!data.rankings.has(modelScope)) data.rankings.set(modelScope, rankModels(scopedModelTotals))
           const sortedModels = data.rankings.get(modelScope)
+          const showRankHint = modelScope === 'today' && (window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true)
           const rankDetail = (id, rank) => {
-            if (modelScope !== 'today') return undefined
+            if (!showRankHint) return undefined
             if (!data.yesterdayRanks) data.yesterdayRanks = new Map(rankModels(data.yesterdayModels).map((m, i) => [m.id, i + 1]))
             const before = data.yesterdayRanks.get(id)
             const today = translate('usage.rank.today', { rank })
@@ -7781,7 +7781,7 @@
           const hiddenModelCount = Math.max(0, sortedModels.length - 3)
           // 条长和占比使用同一分母，展开更多行不会改变比例。
           const rankedTotal = sortedModels.reduce((sum, model) => sum + modelTotalTokens(model), 0)
-          const rankLabels = ['usage.rank.identity', 'usage.input', 'usage.output', 'usage.cache', 'usage.total', 'usage.rank.share', 'usage.rank.steps', 'usage.rank.rate']
+          const rankLabels = ['usage.rank.identity', 'usage.total', 'usage.rank.share', 'usage.input', 'usage.output', 'usage.cache', 'usage.rank.steps', 'usage.rank.rate']
 
           const usageFailures = Array.isArray(usage?.failedSessions) ? usage.failedSessions : []
           const usageSuccessfulSessions = Number.isFinite(Number(usage?.successfulSessions))
@@ -8283,11 +8283,11 @@
                           React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0, overflowWrap: 'anywhere' } },
                             features.modelProviderIcons === false ? null : modelIconNode(providerKey, 18, { flexShrink: 0 }, `usage-model-icon-${model.id}`),
                             React.createElement('span', { title: rankHint, className: rankHint ? 'dshsvc-number-hint' : undefined }, model.id)),
-                          ...[model.inputTokens, model.outputTokens, cache, total].map((value, idx) =>
-                            React.createElement('span', { key: rankLabels[idx + 1], style: { fontWeight: idx === 3 ? 650 : 500 } }, tokenValue(value))),
+                          React.createElement('span', { style: { fontWeight: 650 } }, tokenValue(total)),
                           React.createElement('span', { 'data-testid': `usage-model-share-${model.id}` }, share),
+                          ...[model.inputTokens, model.outputTokens, cache].map((value, idx) =>
+                            React.createElement('span', { key: rankLabels[idx + 3], style: { fontWeight: 500 } }, tokenValue(value))),
                           React.createElement('span', null, steps), React.createElement('span', null, hitRate)),
-                        rankHint ? React.createElement('div', { className: 'dshsvc-rank-touch', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, rankHint) : null,
                         React.createElement('div', { 'data-testid': `usage-model-bar-${model.id}`, 'data-value': total, 'aria-label': translate(`usage.modelBar.${modelScope}`, { model: model.id, total: formatTokenValue(total) }), style: { height: '8px', borderRadius: '4px', marginTop: '6px', overflow: 'hidden', background: 'var(--dsw-alias-border-l1)' } },
                           React.createElement('div', { style: { display: 'flex', height: '100%', width: fillWidth } },
                             usageSegments.map(([metricName, , color]) => {
@@ -11209,7 +11209,7 @@
         { name: 'plugins.bundle.config', key: '@gehennawu/dsh-service' },
         (props) => props?.view === 'page' ? React.createElement(FeatureSettingsCard, null) : null,
       ))
-      // ── 侧栏主面板（P1，功能开关 sidebarPanel 默认关）──────────────────
+      // ── 侧栏主面板（P1，功能开关 sidebarPanel 默认开）──────────────────
       // 三道门（功能开关 / layout 服务 / sidebar.panellist 槽）全过才成对注册
       // main 与 sidebar.panellist；声明、注销顺序与页面壳见 src/client/main-panel.js。
       // 构造失败只记告警：加载期异常会让活体用户的插件客户端半整体失效。

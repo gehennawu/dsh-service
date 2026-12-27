@@ -76,11 +76,11 @@ test('the factory guards construction, sync and dispose instead of throwing into
   assert.match(source, /try \{ panel\(\) \} catch \(_\) \{\}/)
 })
 
-test('both halves default the sidebarPanel feature to false and translate it', async () => {
+test('both halves default the sidebarPanel feature to true and translate it', async () => {
   const host = await read('index.js')
-  assert.match(host, /DEFAULT_FEATURE_SETTINGS = Object\.freeze\(\{[\s\S]*?sidebarPanel: false,/)
+  assert.match(host, /DEFAULT_FEATURE_SETTINGS = Object\.freeze\(\{[\s\S]*?sidebarPanel: true,/)
   const apply = await read('src/client/apply.js')
-  assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: false \}/)
+  assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: true \}/)
   assert.match(apply, /'fileEditor', 'sidebarPanel'\]/, 'the switch belongs to the interaction group')
 
   const dictionaries = await read('src/client.js')

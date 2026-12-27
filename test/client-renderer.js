@@ -117,8 +117,8 @@ export function createRenderer(rpcCall, options = {}) {
     modelProviderIcons: true,
     // v1.10：模型配置工作台默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
     modelCatalog: true,
-    // P1：侧栏运维面板默认关（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
-    sidebarPanel: false,
+    // P1：侧栏运维面板默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
+    sidebarPanel: true,
     ...(options.featureSettings || {}),
   }
   const featureScope = {

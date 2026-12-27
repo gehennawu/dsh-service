@@ -3063,7 +3063,7 @@ test('legacy settings section schema resolves to plain JSON booleans, never vola
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
 })
 
@@ -3148,7 +3148,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
   // schema 解析产物：0.1.7 语义下每个开关是 volatile 引用（get()），这里逐项解引用再比对
   // 默认值——与宿主 apply 的 readFeatureConfig 同一读法。
@@ -3173,7 +3173,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
