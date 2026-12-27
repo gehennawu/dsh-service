@@ -398,9 +398,12 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
     const sharedProfiles = []
     // 只匹配用户默认路径用于提示，不访问外部目录，也不加入可清理的 stores。
     const windowsHome = /^[A-Za-z]:[\\/]/.test(homeDir)
-    const sharedStore = windowsHome
-      ? win32.join(homeDir, 'AppData', 'Local', 'pnpm', 'store', 'v11').toLowerCase()
-      : join(homeDir, '.local', 'share', 'pnpm', 'store', 'v11')
+    const sharedStores = windowsHome
+      ? [win32.join(homeDir, 'AppData', 'Local', 'pnpm', 'store', 'v11').toLowerCase()]
+      : [
+          join(homeDir, '.local', 'share', 'pnpm', 'store', 'v11'),
+          join(homeDir, 'Library', 'pnpm', 'store', 'v11'),
+        ]
     for (const profile of await profileDirectories(control)) {
       const modulesFile = join(dshHome, 'profiles', profile, 'node_modules', '.modules.yaml')
       if (!await canonical(modulesFile, control) || !await readRegularFileInfo(modulesFile, control)) continue
@@ -412,7 +415,7 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
         continue
       }
       const configured = parsed?.storeDir
-      if (typeof configured === 'string' && (windowsHome ? configured.replaceAll('/', '\\').toLowerCase() : configured) === sharedStore) {
+      if (typeof configured === 'string' && sharedStores.includes(windowsHome ? configured.replaceAll('/', '\\').toLowerCase() : configured)) {
         sharedProfiles.push(profile)
         continue
       }
