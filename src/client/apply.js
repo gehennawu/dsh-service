@@ -394,7 +394,7 @@
           '[data-dshsvc-root] .dshsvc-overview-actions button{display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:start;min-height:42px;white-space:normal}',
           '[data-dshsvc-root] .dshsvc-overview-quota-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--dsh-svc-border);font-size:13px;font-variant-numeric:tabular-nums}',
           '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid,[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
-          '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:16px;align-items:stretch}',
+          '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:12px;align-items:start}',
           '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-quota-grid{grid-template-columns:minmax(0,1fr)}',
           '[data-dshsvc-root] [data-quota-cols="2"] .dshsvc-quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
           '[data-dshsvc-root] [data-quota-cols="3"] .dshsvc-quota-grid{grid-template-columns:repeat(3,minmax(0,1fr))}',
@@ -402,13 +402,18 @@
           '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="2"]{grid-column:span 2}',
           '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="full"]{grid-column:1/-1}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-expanded="true"]{grid-column:1/-1}',
+          '[data-dshsvc-root] .dshsvc-quota-windows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
+          '[data-dshsvc-root] .dshsvc-quota-accounts{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
+          '[data-dshsvc-root] .dshsvc-quota-families{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
+          // 占 2 格或整行宽的额度卡把多窗口与多账号自动排成 2 列，避免高卡纵向拉得过长。
+          '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card]:is([data-span="2"],[data-span="full"]) :is(.dshsvc-quota-windows--multi,.dshsvc-quota-accounts--multi){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;align-items:start}',
           '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-overview-span-group{opacity:.72}',
           '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]{cursor:grab;user-select:none;transition:border-color 120ms ease,box-shadow 120ms ease,outline-color 120ms ease,opacity 120ms ease}',
           '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]:hover:not([data-dragging="true"]){outline:1.5px dashed var(--dsh-svc-brand);outline:1.5px dashed color-mix(in srgb,var(--dsh-svc-brand) 72%,transparent);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"]{opacity:.72;border-color:var(--dsh-svc-brand);border-style:dashed;box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-svc-brand) 22%,transparent);cursor:grabbing}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"] .dshsvc-overview-card-bar,[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"] .dshsvc-overview-card-grip{cursor:grabbing}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-drop-target="true"]{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
-          '[data-dshsvc-root] .dshsvc-quota-grid .dshsvc-quota-updated{display:block;order:1;margin-top:auto;padding-top:10px;border-top:1px solid var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-quota-grid .dshsvc-quota-updated{display:block;order:1;margin-top:auto;padding-top:6px;border-top:1px solid var(--dsh-svc-border)}',
           '[data-dshsvc-root] .dshsvc-quota-grid [data-quota-card-menu]{min-width:32px!important;min-height:32px!important}',
           '[data-dshsvc-root] .dshsvc-overview-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
           '[data-dshsvc-root] .dshsvc-overview-trend-val span[title]{pointer-events:auto}',
@@ -476,11 +481,12 @@
           '[data-dshsvc-root] .dshsvc-overview-customize-bar{position:sticky;top:0;z-index:6;display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-surface-bg);box-shadow:0 4px 16px rgba(0,0,0,0.08)}',
           '[data-dshsvc-root] .dshsvc-overview-widget-chips{display:flex;flex-wrap:wrap;gap:6px}',
           '[data-dshsvc-root] .dshsvc-overview-widget-chip{display:inline-flex;min-width:0}',
-          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:550;line-height:1.2;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
-          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
-          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="true"]{border-color:color-mix(in srgb,var(--dsh-svc-brand) 48%,var(--dsw-alias-border-l1));background:rgba(79,140,255,0.12);background:color-mix(in srgb,var(--dsh-svc-brand) 12%,transparent);color:var(--dsh-svc-brand)}',
-          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="false"]{border-style:dashed;opacity:.78}',
-          '[data-dshsvc-root] .dshsvc-overview-widget-chip-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--dsh-svc-success,var(--dsw-alias-state-success-primary,#2fbf71))}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;font-weight:550;line-height:1.2;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease,opacity var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary);opacity:1}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="true"]{border-color:var(--dsw-alias-border-l2,var(--dsh-svc-border));border-color:color-mix(in srgb,var(--dsh-svc-brand) 46%,var(--dsw-alias-border-l1));background:var(--dsh-svc-raised-bg);background:color-mix(in srgb,var(--dsh-svc-brand) 13%,var(--dsh-svc-raised-bg));color:var(--dsw-alias-label-primary);opacity:1}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="false"]{border-style:dashed;opacity:.56}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="false"]:hover{opacity:.88}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="false"] .dshsvc-chip-icon{filter:grayscale(0.75);opacity:.65}',
           // 自定义模式下每张卡片顶部的排序与宽度条：整条可拖拽，右侧提供 1/2 格、前移/后移与快捷隐藏。
           '[data-dshsvc-root] .dshsvc-overview-card-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin:-16px -16px 12px;padding:5px 8px 5px 4px;border-bottom:1px dashed var(--dsh-svc-border);border-radius:calc(var(--dsh-svc-radius-card) - 1px) calc(var(--dsh-svc-radius-card) - 1px) 0 0;background:var(--dsh-svc-raised-bg);user-select:none;cursor:grab;touch-action:none}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"] .dshsvc-overview-card-bar{margin:-10px -16px 8px;padding:4px 8px 4px 4px}',
@@ -1140,26 +1146,26 @@
         const degraded = schedule.holidays === true && !quotaHolidayDataCovers(holidayDateKey.slice(0, 4))
         // pctOf 复用 /1440 归一：传入「权重占比 ×1440」得到百分比（保留 4 位小数）。
         const pctOf = (minute) => Math.round((minute / 1440) * 1000000) / 10000
-        return React.createElement('div', { 'data-testid': 'quota-peak-timeline', style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+        return React.createElement('div', { 'data-testid': 'quota-peak-timeline', style: { display: 'flex', flexDirection: 'column', gap: '3px' } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', minHeight: '16px' } },
             React.createElement('span', {
               'data-testid': 'quota-peak-state',
               'data-in-peak': String(inPeak),
               // nowrap + flexShrink:0：容器过窄时整块折行，绝不把文字挤成一列竖排（用户点名）。
-              style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', lineHeight: '16px', color: accentColor, whiteSpace: 'nowrap', flexShrink: 0 },
+              style: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', lineHeight: '15px', color: accentColor, whiteSpace: 'nowrap', flexShrink: 0 },
             },
-            React.createElement('span', { style: { width: '7px', height: '7px', ...fullRound('50%'), background: accentColor, flexShrink: 0 } }),
+            React.createElement('span', { style: { width: '6px', height: '6px', ...fullRound('50%'), background: accentColor, flexShrink: 0 } }),
             stateLabel),
             nextFlip !== null ? React.createElement('span', {
               'data-testid': 'quota-peak-next',
-              style: { marginLeft: 'auto', fontSize: '12px', lineHeight: '16px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' },
+              style: { marginLeft: 'auto', fontSize: '11.5px', lineHeight: '15px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' },
             }, translate(inPeak ? 'quota.peak.untilIdle' : 'quota.peak.untilPeak', {
               time: formatBeijingClockTime(nextFlip),
               dur: humanizeDuration(nextFlip - now, translate),
             })) : null),
           React.createElement('div', {
             'data-testid': 'quota-peak-bar',
-            style: { position: 'relative', height: '18px', ...fullRound(999), overflow: 'hidden', background: 'var(--dsw-alias-interactive-bg-hover)' },
+            style: { position: 'relative', height: '14px', ...fullRound(999), overflow: 'hidden', background: 'var(--dsw-alias-interactive-bg-hover)' },
           },
           // 两段式（用户点名）：第一段 = 当前时段剩余，第二段 = 下一个相反时段（可跨天），
           // 宽度按实际时长比例；段内只标「忙时/闲时」，过窄自动隐藏（精确时刻在倒计时与说明行）。
@@ -1175,16 +1181,16 @@
               'data-peak': String(segment.peak),
               style: { position: 'absolute', top: 0, bottom: 0, left: `${index === 0 ? 0 : pctOf(all[0].weight / totalWeight * 1440)}%`, width: `${widthPct}%`, background: segment.peak ? QUOTA_PEAK_COLOR : QUOTA_PEAK_IDLE_COLOR, overflow: 'hidden' },
             },
-            widthPct >= 11 ? React.createElement('span', { style: { position: 'absolute', inset: 0, textAlign: 'center', fontSize: '12px', lineHeight: '18px', fontWeight: 600, color: 'var(--dsh-svc-text)', background: 'color-mix(in srgb,var(--dsh-svc-card-bg) 72%, transparent)' } }, translate(segment.peak ? 'quota.peak.tag.peak' : 'quota.peak.tag.idle')) : null)
+            widthPct >= 11 ? React.createElement('span', { style: { position: 'absolute', inset: 0, textAlign: 'center', fontSize: '10.5px', lineHeight: '14px', fontWeight: 600, color: 'var(--dsh-svc-text)', background: 'color-mix(in srgb,var(--dsh-svc-card-bg) 72%, transparent)' } }, translate(segment.peak ? 'quota.peak.tag.peak' : 'quota.peak.tag.idle')) : null)
           }),
           // 左缘细标线即「当前」时刻（原移动圆点在 now 起点域下恒在左缘，退化为标线）。
           React.createElement('span', {
             'data-testid': 'quota-peak-now',
             style: { position: 'absolute', top: 0, bottom: 0, left: 0, width: '3px', borderRadius: '3px', background: 'var(--dsw-specific-menu)' },
           })),
-          showCaption === true ? React.createElement('details', { style: { marginTop: '4px', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } },
+          showCaption === true ? React.createElement('details', { style: { marginTop: '1px', fontSize: '11.5px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)' } },
             React.createElement('summary', { className: 'dshsvc-rate-summary', style: { cursor: 'pointer', alignContent: 'center' } }, translate('quota.peak.rules')),
-            React.createElement('div', { 'data-testid': 'quota-peak-caption', style: { marginTop: '4px' } }, translate(schedule.captionKey))) : null,
+            React.createElement('div', { 'data-testid': 'quota-peak-caption', style: { marginTop: '3px' } }, translate(schedule.captionKey))) : null,
           showCaption === true && degraded ? React.createElement('div', {
             'data-testid': 'quota-peak-caption-degraded',
             style: { fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary)', marginTop: '2px' },
@@ -1320,8 +1326,8 @@
         const inCard = provider !== null && provider !== undefined
         // 标签可能很长（cliproxy 是「账号 · 窗口名」两段式）：标签溢出省略，百分比整体不换行、不被挤压。
         const labelText = quotaWindowDisplayLabel(window, translate)
-        const labelStyle = inCard ? { minWidth: 0, fontSize: '14px', fontWeight: 600, overflowWrap: 'anywhere' } : { color: 'var(--dsw-alias-label-secondary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-        const valueStyle = { color: 'var(--dsw-alias-label-primary)', fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: inCard ? 'normal' : 'nowrap', flexShrink: inCard ? 1 : 0, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'end', fontSize: inCard ? '14px' : undefined }
+        const labelStyle = inCard ? { minWidth: 0, fontSize: '12.5px', fontWeight: 600, overflowWrap: 'anywhere' } : { color: 'var(--dsw-alias-label-secondary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+        const valueStyle = { color: 'var(--dsw-alias-label-primary)', fontWeight: 550, fontVariantNumeric: 'tabular-nums', whiteSpace: inCard ? 'normal' : 'nowrap', flexShrink: inCard ? 1 : 0, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'end', fontSize: inCard ? '12.5px' : undefined }
         // 重置倒计时（两种窗口共用）：文本窗也可能是周期性的（如订阅套餐的计费周期结束），
         // 早退会让 resetsAt 静默丢失，故与百分比窗走同一段渲染。
         let resetNode = null
@@ -1336,7 +1342,7 @@
             resetNode = React.createElement('div', {
               'data-testid': inCard ? `quota-card-reset-${provider}-${window.id}` : `quota-reset-${window.id}`,
               title: formatLocalDateTimeWithWeekday(at),
-              style: { fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-tertiary)' },
+              style: { fontSize: '11px', lineHeight: '14px', color: 'var(--dsw-alias-label-tertiary)' },
             }, countdown)
           }
         }
@@ -1345,9 +1351,9 @@
         if (typeof window.text === 'string' || partsText !== null) {
           return React.createElement('div', {
             key: window.id,
-            ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}` } : {}),
+            ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}`, style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } } : {}),
           },
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '12px', lineHeight: '18px' } },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '12px', lineHeight: '17px' } },
             React.createElement('span', { style: labelStyle, title: labelText }, labelText),
             React.createElement('span', {
               'data-testid': inCard ? `quota-card-text-${provider}-${window.id}` : `quota-text-${window.id}`,
@@ -1357,9 +1363,9 @@
         }
         return React.createElement('div', {
           key: window.id,
-          ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}` } : {}),
+          ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}`, style: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 } } : {}),
         },
-        React.createElement('div', { 'data-value': window.percent, style: { display: 'flex', flexWrap: inCard ? 'wrap' : 'nowrap', justifyContent: 'space-between', gap: '10px', fontSize: '12px', lineHeight: '18px' } },
+        React.createElement('div', { 'data-value': window.percent, style: { display: 'flex', flexWrap: inCard ? 'wrap' : 'nowrap', justifyContent: 'space-between', gap: '8px', fontSize: '12px', lineHeight: '17px' } },
           React.createElement('span', { style: labelStyle, title: labelText }, labelText),
           // stale（v1.3.1）：cliproxy 实时 api-call 失败时回退的 auth-files 快照窗口，宿主打标——
           // 没有徽标时缓存值与实时值在面板上不可区分，正是「额度一直停在昨天」观感的来源。
@@ -1372,7 +1378,7 @@
                   style: svcBadgeStyle('warning', { padding: '1px 7px', flexShrink: 0 }),
                 }, translate('quota.window.stale'))
               : null)),
-        quotaBar(inCard ? `quota-card-bar-${provider}-${window.id}` : `quota-window-bar-${window.id}`, window.percent, inCard ? '7px' : '4px', window.remaining === true),
+        quotaBar(inCard ? `quota-card-bar-${provider}-${window.id}` : `quota-window-bar-${window.id}`, window.percent, inCard ? '5px' : '4px', window.remaining === true),
         resetNode)
       }
 
@@ -6970,6 +6976,9 @@
                 className: 'dshsvc-overview-widget-chips',
               }, chipCardItems.map((item) => {
                 const isVisible = !hiddenCardSet.has(item.id)
+                const providerIcon = features.modelProviderIcons === false
+                  ? null
+                  : modelIconNode(item.id, 14, { flexShrink: 0 })
                 return React.createElement('div', {
                   key: item.id,
                   'data-testid': 'quota-card-order-item-' + item.id,
@@ -6986,9 +6995,8 @@
                     className: 'dshsvc-overview-widget-chip-btn',
                     onClick: (e) => { e?.stopPropagation?.(); toggleCardVisible(item.id) },
                   },
-                    isVisible
-                      ? React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' })
-                      : React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1 } }, '+'),
+                    React.createElement('span', { className: 'dshsvc-chip-icon', 'aria-hidden': 'true', style: { display: 'inline-flex', alignItems: 'center', flexShrink: 0 } },
+                      providerIcon || React.createElement(TabIcon, { name: 'quota' })),
                     React.createElement('span', null, item.label)))
               })))
             : null,
@@ -6998,13 +7006,13 @@
               ? React.createElement('p', { 'data-testid': 'quota-cards-all-hidden', style: hint }, translate('quota.order.allHidden'))
               : React.createElement('div', { 'data-testid': 'quota-card-list', className: 'dshsvc-quota-grid' },
                 visibleCardRows.map((row, index) => {
-                   const nameNode = React.createElement('span', { style: { fontWeight: 650, fontSize: '16px', minWidth: 0, overflowWrap: 'anywhere' } },
+                   const nameNode = React.createElement('span', { style: { fontWeight: 650, fontSize: '14.5px', lineHeight: '20px', minWidth: 0, overflowWrap: 'anywhere' } },
                     // 渠道名前的厂家小图标：与对话框同源解析（mono mask / 彩色 background），
                     // 未命中渠道返回 null 不渲染、不占位；inline-block 参与行内排版，长名照常折行。
                     // 与对话框同受 modelProviderIcons 开关管辖（关闭即全量摘除，卡片不留半截装饰）。
                     features.modelProviderIcons === false
                       ? null
-                      : modelIconNode(row.provider, 20, { verticalAlign: '-4px', marginRight: '8px' }, `quota-provider-icon-${row.provider}`),
+                      : modelIconNode(row.provider, 18, { verticalAlign: '-3px', marginRight: '7px' }, `quota-provider-icon-${row.provider}`),
                     // 官网用量页链接（用户点名）：宿主按 kind 下发 usageUrl 时，展示名本身即外链。
                     typeof row.usageUrl === 'string' && row.usageUrl !== ''
                       ? React.createElement('a', {
@@ -7122,10 +7130,10 @@
                   const renderAccountBlock = (account, slug, windowNodes) => React.createElement('div', {
                     key: account,
                     'data-testid': `quota-cpa-account-${row.provider}-${slug}`,
-                    style: { display: 'flex', flexDirection: 'column', gap: '10px' },
+                    style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 },
                   },
                   windowNodes.length > 0
-                    ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, windowNodes)
+                    ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, windowNodes)
                     : null,
                   ...accountResetCardNodes(account, slug, windowNodes.length === 0))
                   const inputStyle = { fontSize: '12px', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', width: '130px' }
@@ -7181,41 +7189,44 @@
                     if (cpaGroups && cpaGroups.length > 0) {
                       body = React.createElement('div', {
                         'data-testid': `quota-card-families-${row.provider}`,
-                        style: { display: 'flex', flexDirection: 'column', gap: '10px' },
+                        className: 'dshsvc-quota-families',
                       },
-                        cpaGroups.map((group, groupIndex) => React.createElement('div', {
-                          key: `family-${group.family}`,
-                          'data-testid': `quota-card-family-${row.provider}-${group.family}`,
-                          style: {
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '10px',
-                            marginTop: groupIndex === 0 ? '0' : '4px',
-                            paddingTop: groupIndex === 0 ? '0' : '10px',
-                            borderTop: groupIndex === 0 ? 'none' : '1px solid var(--dsw-alias-border-l1)',
-                          },
-                        },
-                          React.createElement('div', {
-                            'data-testid': `quota-card-family-title-${row.provider}-${group.family}`,
+                        cpaGroups.map((group, groupIndex) => {
+                          const accountBlocks = group.family === 'codex' ? accountBlockFor(group) : null
+                          return React.createElement('div', {
+                            key: `family-${group.family}`,
+                            'data-testid': `quota-card-family-${row.provider}-${group.family}`,
                             style: {
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              color: 'var(--dsw-alias-label-primary)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                              marginTop: groupIndex === 0 ? '0' : '2px',
+                              paddingTop: groupIndex === 0 ? '0' : '8px',
+                              borderTop: groupIndex === 0 ? 'none' : '1px solid var(--dsw-alias-border-l1)',
                             },
-                          }, translate('quota.family.' + group.family)),
-                          // codex：按账号切块（含账号级重置卡）；其余家族：原样窗口列表。
-                          group.family === 'codex'
-                            ? React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, accountBlockFor(group))
-                            : React.createElement('div', {
-                                style: { display: 'flex', flexDirection: 'column', gap: '14px' },
+                          },
+                            React.createElement('div', {
+                              'data-testid': `quota-card-family-title-${row.provider}-${group.family}`,
+                              style: {
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                color: 'var(--dsw-alias-label-secondary)',
                               },
-                                group.windows.map((window) => renderQuotaWindowRow(window, translate, row.provider, true))
-                              )
-                        ))
+                            }, translate('quota.family.' + group.family)),
+                            // codex：按账号切块（含账号级重置卡）；其余家族：原样窗口列表。2 格/整行宽卡下自动 2 列排布。
+                            group.family === 'codex'
+                              ? React.createElement('div', { className: `dshsvc-quota-accounts${accountBlocks.length > 1 ? ' dshsvc-quota-accounts--multi' : ''}` }, accountBlocks)
+                              : React.createElement('div', {
+                                  className: `dshsvc-quota-windows${group.windows.length > 1 ? ' dshsvc-quota-windows--multi' : ''}`,
+                                },
+                                  group.windows.map((window) => renderQuotaWindowRow(window, translate, row.provider, true))
+                                )
+                          )
+                        })
                       )
                     } else {
-                      // 窗口块之间的留白由列容器统一控制（14px），进度条吃满整行宽度。
-                      body = React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, windowBlocks)
+                      // 紧凑窗口网格：1 格卡纵排（8px 间距），2 格/整行宽卡且多窗口时自动 2 列并排大幅降低高度。
+                      body = React.createElement('div', { className: `dshsvc-quota-windows${windowBlocks.length > 1 ? ' dshsvc-quota-windows--multi' : ''}` }, windowBlocks)
                     }
                   } else {
                     body = React.createElement(React.Fragment, null,
@@ -7254,14 +7265,14 @@
                      'data-dragging': quotaDragId === row.provider ? 'true' : undefined,
                      'data-drop-target': quotaDropId === row.provider && quotaDragId !== row.provider ? 'true' : undefined,
                      'data-testid': `quota-provider-card-${row.provider}`,
-                     style: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', borderRadius: 'var(--dsh-svc-radius-card)', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' },
+                     style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: 'var(--dsh-svc-radius-card)', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' },
                    }, reorderMode && adaptedRows.length >= 2 ? quotaCardSurfaceDragProps(row.provider) : null),
                      ...(reorderMode && adaptedRows.length >= 2
                        ? [React.createElement('div', {
                            key: 'card-bar',
                            className: 'dshsvc-overview-card-bar',
                            'data-testid': `quota-card-bar-${row.provider}`,
-                           style: { marginBottom: '-2px' },
+                           style: { margin: '-12px -14px 0' },
                          },
                            React.createElement('button', Object.assign({
                              type: 'button',
@@ -7633,6 +7644,18 @@
         { id: 'actions', defaultEnabled: true, defaultSpan: 1, feature: null },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
+      const OVERVIEW_WIDGET_ICONS = {
+        status: 'health',
+        version: 'tag',
+        runtime: 'activity',
+        errors: 'alerts',
+        usage: 'usage',
+        usageTrend: 'trend',
+        storage: 'cleanup',
+        gitActivity: 'gitCommit',
+        quota: 'quota',
+        actions: 'zap',
+      }
       // 概览「常用操作」快捷入口白名单与默认集合（对应模型、维护、配置三个主标签下的全部二级子页）。
       const OVERVIEW_SHORTCUT_IDS = ['providers', 'subagent', 'fallback', 'diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart', 'features', 'notifications', 'alerts', 'navOrder']
       const DEFAULT_OVERVIEW_SHORTCUTS = ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup']
@@ -12466,9 +12489,8 @@
                     className: 'dshsvc-overview-widget-chip-btn',
                     onClick: () => toggleOverviewWidget(id),
                   },
-                    isOn
-                      ? React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' })
-                      : React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1 } }, '+'),
+                    React.createElement('span', { className: 'dshsvc-chip-icon', 'aria-hidden': 'true', style: { display: 'inline-flex', alignItems: 'center', flexShrink: 0 } },
+                      React.createElement(TabIcon, { name: OVERVIEW_WIDGET_ICONS[id] || 'overview' })),
                     React.createElement('span', null, label)))
               })))
 
@@ -12571,7 +12593,6 @@
                             className: 'dshsvc-actions-pop-toggle',
                             onClick: () => toggleOverviewShortcut(item.id),
                           },
-                            React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' }),
                             React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }),
                             React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)),
                           React.createElement('button', {
@@ -12608,8 +12629,8 @@
                             className: 'dshsvc-actions-pop-toggle',
                             onClick: () => toggleOverviewShortcut(item.id),
                           },
-                            React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1, width: '7px', textAlign: 'center', flex: 'none' } }, '+'),
-                            React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }),
+                            React.createElement('span', { 'aria-hidden': 'true', style: { display: 'inline-flex', alignItems: 'center', opacity: 0.65, flexShrink: 0 } },
+                              React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id })),
                             React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)))
                       })) : null) : null)),
               selectedShortcutItems.length > 0

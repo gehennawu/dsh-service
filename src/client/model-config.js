@@ -793,6 +793,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
   function ProviderIcon({ row, size = 18 }) {
     const { value: features } = useFeatures()
+    const [, setQuotaTick] = useState(0)
+    useEffect(() => {
+      if (features.modelProviderIcons === false || typeof quotaStore === 'undefined' || typeof quotaStore.subscribe !== 'function') return undefined
+      return quotaStore.subscribe(() => setQuotaTick((n) => n + 1))
+    }, [features.modelProviderIcons])
     return (features.modelProviderIcons !== false && (modelIconNode(row.route, size, { flexShrink: 0 }, 'model-provider-icon-' + row.route)
       || modelIconNode(row.displayName, size, { flexShrink: 0 }, 'model-provider-icon-' + row.route)))
       || el('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { flexShrink: 0 }, 'data-testid': 'model-provider-fallback-' + row.route },
@@ -900,11 +905,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       model ? el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
       el(WriteScopeNotice, { value: opened }),
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
-        el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
-          el(ProviderIcon, { row, size: 20 }),
-          el('strong', { style: { fontSize: '16px', fontWeight: 600 }, title: row.route }, draft.displayName || row.displayName || row.route),
-          (draft.displayName || row.displayName) && (draft.displayName || row.displayName) !== row.route ? el('code', { style: muted }, row.route) : null
-        ),
+        (() => {
+          const titleName = draft.displayName || row.displayName || row.route
+          const routeHint = String(titleName || '').toLowerCase() !== String(row.route || '').toLowerCase() ? row.route : undefined
+          return el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
+            el(ProviderIcon, { row, size: 20 }),
+            el('strong', { 'data-testid': 'model-route-title', style: { fontSize: '16px', fontWeight: 600 }, title: routeHint }, titleName))
+        })(),
         el('div', { style: { ...actions, position: 'relative' } },
           el(SwitchControl, {
             checked: row.enabled !== false,

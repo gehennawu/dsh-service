@@ -96,8 +96,42 @@ window.__ModuleLoader__.load({
     // 快照仓放在工厂作用域（而非 apply 内）：模型图标的「余额查询手动适配判定」
     // 与自动化测试直视都需要在 apply 之外读到它；订阅方（圆环/额度页/图标引擎）
     // 全部各自随 effect/Fiber 清理，仓本身无生命周期副作用。
+    const QUOTA_ICON_KINDS_KEY = 'dsh-service-quota-icon-kinds'
+    const readCachedQuotaIconKinds = () => {
+      try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(QUOTA_ICON_KINDS_KEY) : null
+        if (!raw) return {}
+        const parsed = JSON.parse(raw)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+        const clean = {}
+        for (const [key, kind] of Object.entries(parsed)) {
+          if (typeof key === 'string' && key !== '' && typeof kind === 'string' && Object.prototype.hasOwnProperty.call(MODEL_ICON_QUOTA_KINDS, kind)) {
+            clean[key] = kind
+          }
+        }
+        return clean
+      } catch (_) {
+        return {}
+      }
+    }
+    const writeCachedQuotaIconKinds = (rows) => {
+      try {
+        if (typeof localStorage === 'undefined' || !Array.isArray(rows)) return
+        const next = {}
+        for (const candidate of rows) {
+          const name = typeof candidate?.provider === 'string' ? candidate.provider.trim().toLowerCase() : ''
+          const kind = typeof candidate?.kind === 'string' ? candidate.kind : ''
+          if (name !== '' && candidate.adapted === true && (candidate.kindSource === undefined || candidate.kindSource === 'config') && Object.prototype.hasOwnProperty.call(MODEL_ICON_QUOTA_KINDS, kind)) {
+            next[name] = kind
+          }
+        }
+        if (Object.keys(next).length === 0) localStorage.removeItem(QUOTA_ICON_KINDS_KEY)
+        else localStorage.setItem(QUOTA_ICON_KINDS_KEY, JSON.stringify(next))
+      } catch (_) {}
+    }
     const quotaStore = {
       snapshot: { providers: [], serverTime: 0 },
+      published: false,
       listeners: new Set(),
       subscribe(listener) {
         this.listeners.add(listener)
@@ -108,6 +142,8 @@ window.__ModuleLoader__.load({
       },
       publish(next) {
         this.snapshot = next
+        this.published = true
+        writeCachedQuotaIconKinds(next?.providers)
         for (const listener of [...this.listeners]) {
           try { listener() } catch (_) {}
         }
@@ -150,6 +186,10 @@ window.__ModuleLoader__.load({
       const key = provider.trim().toLowerCase()
       try {
         if (typeof quotaStore !== 'object' || quotaStore === null || typeof quotaStore.getSnapshot !== 'function') return null
+        if (quotaStore.published !== true) {
+          const cached = readCachedQuotaIconKinds()[key]
+          return typeof cached === 'string' ? cached : null
+        }
         const snapshot = quotaStore.getSnapshot()
         const rows = Array.isArray(snapshot?.providers) ? snapshot.providers : []
         const row = rows.find((candidate) => {
@@ -4214,6 +4254,16 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       alerts: [['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z' }], ['path', { d: 'M12 9v4' }], ['path', { d: 'M12 17h.01' }]],
       // 设置栏标签 = 左侧栏面板（panel-left）
       navOrder: [['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }], ['path', { d: 'M9 3v18' }]],
+      // 版本信息 = 标签（tag）
+      tag: [['path', { d: 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z' }], ['circle', { cx: '7.5', cy: '7.5', r: '.5', fill: 'currentColor' }]],
+      // 进程与运行环境 = 实时脉搏折线（activity）
+      activity: [['path', { d: 'M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2' }]],
+      // 用量走势 = 趋势折线（trending-up）
+      trend: [['polyline', { points: '22 7 13.5 15.5 8.5 10.5 2 17' }], ['polyline', { points: '16 7 22 7 22 13' }]],
+      // 仓库提交活跃度 = 提交节点（git-commit-horizontal）
+      gitCommit: [['circle', { cx: '12', cy: '12', r: '3' }], ['line', { x1: '3', y1: '12', x2: '9', y2: '12' }], ['line', { x1: '15', y1: '12', x2: '21', y2: '12' }]],
+      // 常用操作 = 快捷闪电（zap）
+      zap: [['path', { d: 'M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' }]],
     }
     // 左列 mask 的 data URI 体序列化：`<tag attr='val'/>` → %3Ctag%20attr=%27val%27/%3E。
     // 输出 byte 级等于历史上手写的常量（属性分隔用原始空格），外观零漂移。

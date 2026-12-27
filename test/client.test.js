@@ -18171,6 +18171,57 @@ test('model provider icons: feature toggle off leaves the official icon untouche
   }
 })
 
+test('model provider icons: cached quota-adapted kind keeps CPA icon before opening quota page and obeys live snapshot once published', async () => {
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'models3-snapshot') {
+      return {
+        ok: true,
+        value: {
+          routes: [{ route: 'cpa', displayName: 'CPA', custom: true, configured: true, enabled: true, writable: true, models: [] }],
+          templates: [],
+          protocols: ['openai-completions'],
+          removed: [],
+        },
+      }
+    }
+    if (endpoint === 'models3-open-route') {
+      return {
+        ok: true,
+        value: {
+          sessionId: 's1',
+          route: 'cpa',
+          writable: true,
+          profile: { displayName: 'CPA', api: 'openai-completions', baseURL: 'https://example.com/v1', models: [] },
+        },
+      }
+    }
+    if (endpoint === 'quota') return { ok: true, value: { providers: [] } }
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', instanceId: 'cpa-icon' } }
+    return { ok: false }
+  }, {
+    initialStorage: { 'dsh-service-quota-icon-kinds': JSON.stringify({ cpa: 'cliproxy' }) },
+  })
+  await renderer.load()
+  await renderer.findButton('模型配置').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  // 未打开过额度页前，直接命中本地缓存的手动适配 kind，CPA 显示星芒图标而非立方体回退。
+  assert.equal(renderer.hasTest('model-provider-icon-cpa'), true)
+  assert.equal(renderer.hasTest('model-provider-fallback-cpa'), false)
+
+  // 一旦打开额度页收到不含 cpa 的实时快照，本地缓存清空，回到模型页即时回落立方体。
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(localStorage.getItem('dsh-service-quota-icon-kinds'), null)
+  await renderer.findButton('模型配置').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('model-provider-icon-cpa'), false)
+  assert.equal(renderer.hasTest('model-provider-fallback-cpa'), true)
+  renderer.disposeFactory()
+})
+
 test('model provider icons: CLIProxyAPI icon displays on composer seat only when adapted in quota, and responds hot to quota changes', async () => {
   const attrs = new Map()
   const styleProps = new Map()
@@ -22759,7 +22810,19 @@ test('P0 model config: provider page uses a description instead of duplicate hea
   }
   inspectDetail(routeDetail)
   assert.equal(oversizedH3, false, 'RouteDetail does not repeat a 20px provider h3')
-  assert.equal(foundRouteCode, true, 'RouteDetail compact header shows the route code')
+  assert.equal(foundRouteCode, false, 'RouteDetail header omits inline route ID code')
+  assert.equal(renderer.findByTestId('model-route-title').props.title, 'cpa', 'different displayName exposes route ID on hover')
+
+  // 仅大小写不同时（CPA vs cpa），悬停名称不重复提示路由 ID。
+  const sameCase = models3Fixture({
+    'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, profile: { ...MODELS3_OPEN_CPA.profile, displayName: 'CPA' } } },
+  })
+  const sameCaseRenderer = createRenderer(sameCase.rpc)
+  await sameCaseRenderer.load()
+  await openModelsRoute(sameCaseRenderer, 'cpa')
+  assert.equal(sameCaseRenderer.findByTestId('model-route-title').props.title, undefined)
+  sameCaseRenderer.disposeFactory()
+  renderer.disposeFactory()
 })
 
 test('P0 fixes: skill card uses --dsw-alias-border-l2 and backup count localizes in en', async () => {
