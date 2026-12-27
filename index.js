@@ -3334,12 +3334,42 @@ function hasPrunableUsageErrors(session, cutoff) {
 }
 
 // 模型/工具报错聚合单一实现：折叠路径就地修剪后再汇总，概览摘要只读过滤不修剪。
-function collectUsageErrors(index, recentCutoff, prune = false) {
+// 仅在统计视图中归并 cwd 回退项。注册表里尚无用量的工作区和索引中保留的
+// 历史工作区都参与歧义判断；不能用标题或父目录猜测会话归属。
+function usageProjectAliases(index, registry) {
+  const aliases = new Map()
+  if (registry?.environments == null) return aliases
+  const byPath = new Map()
+  try {
+    for (const workspace of registry.list()) {
+      const path = workspaceDirectory(registry, workspace)
+      if (!path || !workspace.id) continue
+      const id = String(workspace.id)
+      if (byPath.has(path) && byPath.get(path)?.id !== id) byPath.set(path, null)
+      else byPath.set(path, { id, title: String(workspace.title || id), path })
+    }
+  } catch { return aliases }
+  const fallbackPaths = new Set()
+  for (const { project } of Object.values(index.sessions ?? {})) {
+    const path = project?.path
+    const owner = byPath.get(path)
+    if (!owner) continue
+    if (project.id === `cwd:${path}`) fallbackPaths.add(path)
+    else if (project.id !== owner.id) byPath.set(path, null)
+  }
+  for (const path of fallbackPaths) {
+    const owner = byPath.get(path)
+    if (owner) aliases.set(`cwd:${path}`, owner)
+  }
+  return aliases
+}
+
+function collectUsageErrors(index, recentCutoff, aliases, prune = false) {
   const modelErrors = new Map()
   const toolErrors = new Map()
   for (const session of Object.values(index.sessions ?? {})) {
     if (prune) pruneSessionErrors(session, recentCutoff)
-    const project = session.project
+    const project = aliases.get(session.project.id) ?? session.project
     for (const error of Object.values(session.modelErrors || {})) {
       const times = Array.isArray(error.recentTimes) ? error.recentTimes : []
       const count = prune ? times.length : times.filter((time) => time >= recentCutoff).length
@@ -3371,10 +3401,10 @@ function collectUsageErrors(index, recentCutoff, prune = false) {
 }
 
 // 概览只读摘要：不展开全量用量桶，不改写错误桶，读取同一份 48 小时窗口口径。
-function usageErrorSummary(index, now = Date.now()) {
+function usageErrorSummary(index, registry, now = Date.now()) {
   return {
     updatedAt: index.updatedAt,
-    errors: collectUsageErrors(index, now - USAGE_ERROR_WINDOW_MS, false),
+    errors: collectUsageErrors(index, now - USAGE_ERROR_WINDOW_MS, usageProjectAliases(index, registry)),
   }
 }
 
@@ -3494,19 +3524,22 @@ function usageFailedSessions(index) {
 // 48 h 报错窗口自然滚出。WeakMap 不快照，索引换代后旧条目可回收。
 const PUBLIC_USAGE_CACHE_TTL_MS = 60 * 1000
 const publicUsageCache = new WeakMap()
-function cachedPublicUsage(index, timezoneOffsetMinutes = 0) {
+function cachedPublicUsage(index, timezoneOffsetMinutes = 0, registry) {
   const offset = Number.isFinite(timezoneOffsetMinutes) ? timezoneOffsetMinutes : 0
   // `projects[].missing` 来自磁盘存在性，不是索引内容；项目目录被删/恢复时索引可以零变化，
   // 所以缓存键必须带上各项目路径的存在位，否则会继续下发旧的 missing。
   const visibility = usageProjectVisibilityKey(index)
+  const aliases = usageProjectAliases(index, registry)
+  const aliasKey = JSON.stringify([...aliases])
   const cached = publicUsageCache.get(index)
   if (cached !== undefined
     && cached.updatedAt === index.updatedAt
     && cached.offset === offset
     && cached.visibility === visibility
+    && cached.aliasKey === aliasKey
     && Date.now() - cached.at < PUBLIC_USAGE_CACHE_TTL_MS) return cached.value
-  const value = publicUsage(index, offset)
-  publicUsageCache.set(index, { updatedAt: index.updatedAt, offset, visibility, at: Date.now(), value })
+  const value = publicUsage(index, offset, aliases)
+  publicUsageCache.set(index, { updatedAt: index.updatedAt, offset, visibility, aliasKey, at: Date.now(), value })
   return value
 }
 
@@ -3525,7 +3558,7 @@ function usageProjectVisibilityKey(index) {
   return key
 }
 
-function publicUsage(index, timezoneOffsetMinutes = 0) {
+function publicUsage(index, timezoneOffsetMinutes, aliases) {
   const failedSessions = usageFailedSessions(index)
   const allSessions = Object.values(index.sessions)
   // 保留条目仍计入总量与日期桶（它们就是历史用量），但在会话计数里单列，
@@ -3538,29 +3571,30 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
   const projectLastUsed = new Map()
   const recentCutoff = Date.now() - USAGE_ERROR_WINDOW_MS
   for (const session of allSessions) {
-    projects.set(session.project.id, session.project)
+    const project = aliases.get(session.project.id) ?? session.project
+    projects.set(project.id, project)
     // 项目文件夹被删只影响「按项目」筛选入口的可见性；用量本身照旧进总量与日期桶。
-    if (!projectVisibility.has(session.project.id)) projectVisibility.set(session.project.id, !usageProjectMissing(session.project))
+    if (!projectVisibility.has(project.id)) projectVisibility.set(project.id, !usageProjectMissing(project))
     for (const [hour, source] of Object.entries(session.hours || {})) {
       const hourTokens = (source?.totals?.inputTokens || 0) + (source?.totals?.outputTokens || 0) + (source?.totals?.cacheReadTokens || 0) + (source?.totals?.cacheWriteTokens || 0)
       if ((source?.totals?.steps || 0) > 0 || hourTokens > 0) {
         const hourTime = Date.parse(`${hour}:00:00.000Z`)
-        if (Number.isFinite(hourTime) && hourTime > (projectLastUsed.get(session.project.id) || 0)) {
-          projectLastUsed.set(session.project.id, hourTime)
+        if (Number.isFinite(hourTime) && hourTime > (projectLastUsed.get(project.id) || 0)) {
+          projectLastUsed.set(project.id, hourTime)
         }
       }
       const day = localDayForHour(hour, timezoneOffsetMinutes)
       const dayBucket = result.days[day] || (result.days[day] = { totals: emptyUsageTotals(), projects: new Map() })
       addUsageTotals(dayBucket.totals, source.totals)
       addUsageTotals(result.totals, source.totals)
-      const projectBucket = dayBucket.projects.get(session.project.id) || { ...session.project, totals: emptyUsageTotals(), models: new Map() }
+      const projectBucket = dayBucket.projects.get(project.id) || { ...project, totals: emptyUsageTotals(), models: new Map() }
       addUsageTotals(projectBucket.totals, source.totals)
       for (const model of Object.values(source.models)) {
         const modelBucket = projectBucket.models.get(model.id) || { id: model.id, provider: model.provider, model: model.model, totals: emptyUsageTotals() }
         addUsageTotals(modelBucket.totals, model.totals)
         projectBucket.models.set(model.id, modelBucket)
       }
-      dayBucket.projects.set(session.project.id, projectBucket)
+      dayBucket.projects.set(project.id, projectBucket)
       // 打卡图（星期 × 小时）：与 days 同为「已有原始数据的一次重排」，不新增持久化字段。
       // 只带 totals 与项目拆分（不带模型明细），实测体积约为带模型版本的 1/2。
       const slot = localWeekdayHourForHour(hour, timezoneOffsetMinutes)
@@ -3568,13 +3602,13 @@ function publicUsage(index, timezoneOffsetMinutes = 0) {
         const key = `${slot.weekday}-${slot.hour}`
         const hourBucket = result.hours[key] || (result.hours[key] = { weekday: slot.weekday, hour: slot.hour, totals: emptyUsageTotals(), projects: new Map() })
         addUsageTotals(hourBucket.totals, source.totals)
-        const hourProject = hourBucket.projects.get(session.project.id) || { id: session.project.id, title: session.project.title, totals: emptyUsageTotals() }
+        const hourProject = hourBucket.projects.get(project.id) || { id: project.id, title: project.title, totals: emptyUsageTotals() }
         addUsageTotals(hourProject.totals, source.totals)
-        hourBucket.projects.set(session.project.id, hourProject)
+        hourBucket.projects.set(project.id, hourProject)
       }
     }
   }
-  result.errors = collectUsageErrors(index, recentCutoff, true)
+  result.errors = collectUsageErrors(index, recentCutoff, aliases, true)
   const finishTotals = (totals) => ({ ...totals, cacheHitRate: cacheHitRate(totals) })
   result.totals = finishTotals(result.totals)
   // missing 只对「项目文件夹已不存在」的条目为真，客户端据此隐藏项目分页按钮；
@@ -7629,11 +7663,11 @@ function apply(ctx, featureConfig) {
 
     } },
     'usage': { feature: 'modelUsage', handle: async (payload, rpcEndpoint) => {
-      return { ok: true, value: cachedPublicUsage(await getUsageIndex(), payload?.timezoneOffsetMinutes) }
+      return { ok: true, value: cachedPublicUsage(await getUsageIndex(), payload?.timezoneOffsetMinutes, ctx.get('workspaceRegistry')) }
 
     } },
     'usage-errors': { feature: 'modelUsage', handle: async () => {
-      return { ok: true, value: usageErrorSummary(await getUsageIndex()) }
+      return { ok: true, value: usageErrorSummary(await getUsageIndex(), ctx.get('workspaceRegistry')) }
     } },
     'git-activity': { feature: 'gitActivity', handle: async (payload) => {
       const { now, offsetMinutes, year } = parseGitActivityQuery(payload)
@@ -7676,7 +7710,7 @@ function apply(ctx, featureConfig) {
           } catch (error) { attempt.fail(); throw error }
         }).finally(() => { usageRefreshPromise = undefined })
       }
-      return { ok: true, value: cachedPublicUsage(await usageRefreshPromise, payload?.timezoneOffsetMinutes) }
+      return { ok: true, value: cachedPublicUsage(await usageRefreshPromise, payload?.timezoneOffsetMinutes, ctx.get('workspaceRegistry')) }
 
     } },
     'permissions-plan': { feature: 'healthDiagnostics', audit: true, handle: async (payload, rpcEndpoint) => {

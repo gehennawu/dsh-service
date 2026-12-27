@@ -373,28 +373,46 @@
           '[data-dshsvc-root] .dshsvc-overview-cell{background:var(--dsh-svc-card-bg);border:1px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);padding:16px;--dsh-svc-surface-bg:var(--dsh-svc-raised-bg)}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"]{padding:10px 16px}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-span="full"]{grid-column:1/-1}',
-          // 进程与运行环境卡：标题与平台/Node 元信息收进同行；整行宽屏（2 格）下 4 列横排带细腻竖分割线，
-          // 四列内部按「顶栏 / 主数值 / 中段图形 / 沉底注脚」严格对齐，不再出现各列数值高低错落。
-          '[data-dshsvc-root] .dshsvc-runtime-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--dsh-svc-border)}',
-          '[data-dshsvc-root] .dshsvc-runtime-env{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}',
-          '[data-dshsvc-root] .dshsvc-runtime-env-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
-          '[data-dshsvc-root] .dshsvc-runtime-env-val{color:var(--dsw-alias-label-primary);font-weight:600;font-variant-numeric:tabular-nums}',
-          '[data-dshsvc-root] .dshsvc-runtime-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px 18px;align-items:stretch}',
-          '[data-dshsvc-root] .dshsvc-runtime-stat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:2px 0;color:var(--dsw-alias-label-primary)}',
-          '[data-dshsvc-root] .dshsvc-runtime-stat-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:22px}',
-          '[data-dshsvc-root] .dshsvc-runtime-stat-val{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;min-height:30px;font-size:22px;font-weight:700;line-height:1.2;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}',
-          '[data-dshsvc-root] .dshsvc-runtime-stat-foot{margin-top:auto;padding-top:2px;font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.4;font-variant-numeric:tabular-nums}',
-          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}',
-          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat{padding:2px 18px}',
-          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat:first-child{padding-left:2px}',
-          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat:last-child{padding-right:2px}',
-          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat+.dshsvc-runtime-stat{border-left:1px solid var(--dsh-svc-border)}',
+          // 依据卡片自身的可用宽度换行，不建立会改变固定定位提示框的容器查询上下文。
+          '[data-dshsvc-root] .dshsvc-runtime{--rss-color:#117f71;font-variant-numeric:tabular-nums;font-size:12px;line-height:1.45}',
+          '[data-dshsvc-root] .dshsvc-runtime-grid,[data-dshsvc-root] .dshsvc-runtime-env{color:var(--dsh-svc-text-muted)}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="runtime"],[data-dshsvc-root] .dshsvc-overview-cell[data-widget="runtime"]>div:not(.dshsvc-overview-card-bar),[data-dshsvc-root] .dshsvc-runtime{display:flex;flex-direction:column;flex:1;min-width:0}',
+          'body[data-ds-dark-theme] [data-dshsvc-root] .dshsvc-runtime{--rss-color:#60d6ba}',
+          '[data-dshsvc-root] .dshsvc-runtime-head,[data-dshsvc-root] .dshsvc-runtime-row,[data-dshsvc-root] .dshsvc-runtime-stat-foot{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}',
+          '[data-dshsvc-root] .dshsvc-runtime-state{display:inline-flex;align-items:center;gap:8px;color:var(--rss-color)}',
+          '[data-dshsvc-root] .dshsvc-runtime-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 12%,transparent)}',
+          '[data-dshsvc-root] .dshsvc-runtime-grid{display:flex;flex:1 0 auto;flex-wrap:wrap;align-items:center;align-content:center;gap:12px 36px;padding:18px 0}',
+          '[data-dshsvc-root] .dshsvc-runtime-memory{flex:1.25 1 320px;min-width:0;display:grid;gap:7px}',
+          '[data-dshsvc-root] .dshsvc-runtime-value{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}',
+          '[data-dshsvc-root] .dshsvc-runtime-value strong{font-size:32px;line-height:1.2;letter-spacing:-.6px;color:var(--dsh-svc-text);font-weight:650}',
+          '[data-dshsvc-root] .dshsvc-runtime-list{flex:1 1 256px;min-width:0}',
+          '[data-dshsvc-root] .dshsvc-runtime-row{padding:8px 0;min-height:56px;box-sizing:border-box}',
+          '[data-dshsvc-root] .dshsvc-runtime-row+.dshsvc-runtime-row{border-top:1px solid var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-runtime-label{display:flex;align-items:center;gap:7px;font-size:13px}',
+          '[data-dshsvc-root] .dshsvc-runtime-reading{margin-inline-start:auto;text-align:end}',
+          '[data-dshsvc-root] .dshsvc-runtime-primary{display:flex;align-items:baseline;justify-content:flex-end;gap:2px 5px;flex-wrap:wrap;font-size:17px;font-weight:620;color:var(--dsh-svc-text);line-height:1.35}',
+          '[data-dshsvc-root] .dshsvc-runtime-env{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;border-top:1px solid var(--dsh-svc-border);padding:10px 16px;margin:0 -16px -16px;border-radius:0 0 var(--dsh-svc-radius-card) var(--dsh-svc-radius-card);background:color-mix(in srgb,var(--dsh-svc-page-bg) 48%,var(--dsh-svc-card-bg))}',
+          '[data-dshsvc-root] .dshsvc-runtime-env>span+span{border-inline-start:1px solid var(--dsh-svc-border);padding-inline-start:12px}',
+          '[data-dshsvc-root] .dshsvc-runtime-env>time{margin-inline-start:auto}',
+          '[data-dshsvc-root] .dshsvc-runtime-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
           '[data-dshsvc-root] .dshsvc-quota-grid a[data-testid^="quota-usage-link-"]:not(:hover,:focus-visible){color:inherit;text-decoration:none}',
           '[data-dshsvc-root] .dshsvc-overview-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}',
           '[data-dshsvc-root] .dshsvc-overview-actions button{display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:start;min-height:42px;white-space:normal}',
-          '[data-dshsvc-root] .dshsvc-overview-quota-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--dsh-svc-border);font-size:13px;font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] .dshsvc-overview-quota-row{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding:13px 0;border-top:1px solid var(--dsh-svc-border);font-size:13px;font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] .dshsvc-overview-quota-row:last-child{padding-bottom:0}',
+          '[data-dshsvc-root] .dshsvc-oq-identity{display:flex;align-items:center;gap:9px;flex:1 1 130px;min-width:0;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-oq-identity strong{font-size:15px;font-weight:600}',
+          '[data-dshsvc-root] .dshsvc-oq-identity small{display:block;color:var(--dsh-svc-text-muted);font-size:12px}',
+          '[data-dshsvc-root] .dshsvc-oq-windows{flex:0 1 320px;min-width:min(100%,230px);max-width:100%;margin-inline-start:auto;display:grid;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-oq-window{display:grid;grid-template-columns:minmax(0,1fr) minmax(42px,1.5fr) var(--oq-value-width);align-items:center;gap:10px;line-height:1.45}',
+          '[data-dshsvc-root] .dshsvc-oq-window>span{color:var(--dsh-svc-text-muted);font-size:12px;overflow-wrap:anywhere;text-align:end;margin-inline-end:-4px}',
+          '[data-dshsvc-root] .dshsvc-oq-window b{font-weight:550;text-align:end;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-oq-window[data-pair] b{display:flex;justify-content:space-between;align-items:baseline;gap:4px}',
+          '[data-dshsvc-root] .dshsvc-oq-window[data-text] b{grid-column:2/-1}',
+          '[data-dshsvc-root] .dshsvc-oq-window[data-text][data-pair] b{grid-column:2/-1;justify-self:end;min-width:var(--oq-value-width);max-width:100%}',
+          '[data-dshsvc-root] .dshsvc-oq-window[data-text][data-pair] b>span{color:var(--dsh-svc-text-muted);font-size:12px}',
           '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid,[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
-          '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:12px;align-items:start}',
+          '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:12px;align-items:stretch}',
           '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-quota-grid{grid-template-columns:minmax(0,1fr)}',
           '[data-dshsvc-root] [data-quota-cols="2"] .dshsvc-quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
           '[data-dshsvc-root] [data-quota-cols="3"] .dshsvc-quota-grid{grid-template-columns:repeat(3,minmax(0,1fr))}',
@@ -402,11 +420,7 @@
           '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="2"]{grid-column:span 2}',
           '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="full"]{grid-column:1/-1}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-expanded="true"]{grid-column:1/-1}',
-          '[data-dshsvc-root] .dshsvc-quota-windows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
-          '[data-dshsvc-root] .dshsvc-quota-accounts{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
-          '[data-dshsvc-root] .dshsvc-quota-families{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}',
-          // 占 2 格或整行宽的额度卡把多窗口与多账号自动排成 2 列，避免高卡纵向拉得过长。
-          '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card]:is([data-span="2"],[data-span="full"]) :is(.dshsvc-quota-windows--multi,.dshsvc-quota-accounts--multi){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;align-items:start}',
+          '[data-dshsvc-root] :is(.dshsvc-quota-windows,.dshsvc-quota-accounts,.dshsvc-quota-families){display:grid;grid-template-columns:minmax(0,1fr);gap:6px}',
           '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-overview-span-group{opacity:.72}',
           '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]{cursor:grab;user-select:none;transition:border-color 120ms ease,box-shadow 120ms ease,outline-color 120ms ease,opacity 120ms ease}',
           '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]:hover:not([data-dragging="true"]){outline:1.5px dashed var(--dsh-svc-brand);outline:1.5px dashed color-mix(in srgb,var(--dsh-svc-brand) 72%,transparent);outline-offset:2px}',
@@ -506,6 +520,8 @@
           '[data-dshsvc-root] [data-arrange="true"] .dshsvc-overview-cell:hover:not([data-dragging="true"]){outline:1.5px dashed var(--dsh-svc-brand);outline:1.5px dashed color-mix(in srgb,var(--dsh-svc-brand) 72%,transparent);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-placeholder="true"]{border-style:dashed;opacity:.86}',
           '[data-dshsvc-root] .dshsvc-overview-placeholder{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary);padding:6px 2px}',
+          '[data-dshsvc-root] [data-arrange="true"] .dshsvc-overview-cell [data-nav-locked]{pointer-events:none;opacity:.6}',
+          '[data-dshsvc-root] [data-card-drag-active],[data-dshsvc-root] [data-card-drag-active] *{cursor:grabbing!important}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"]{opacity:.72;border-color:var(--dsh-svc-brand);border-style:dashed;box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-svc-brand) 22%,transparent);cursor:grabbing}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"] .dshsvc-overview-card-bar,[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"] .dshsvc-overview-card-grip{cursor:grabbing}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-drop-target="true"]{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
@@ -1363,13 +1379,14 @@
         }
         return React.createElement('div', {
           key: window.id,
-          ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}`, style: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 } } : {}),
+          ...(inCard ? { 'data-testid': `quota-card-window-${provider}-${window.id}`, style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } } : {}),
         },
-        React.createElement('div', { 'data-value': window.percent, style: { display: 'flex', flexWrap: inCard ? 'wrap' : 'nowrap', justifyContent: 'space-between', gap: '8px', fontSize: '12px', lineHeight: '17px' } },
+        React.createElement('div', { 'data-value': window.percent, style: { display: 'flex', flexWrap: inCard ? 'wrap' : 'nowrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '2px 8px', fontSize: '12px', lineHeight: '17px' } },
           React.createElement('span', { style: labelStyle, title: labelText }, labelText),
+          inCard ? resetNode : null,
           // stale（v1.3.1）：cliproxy 实时 api-call 失败时回退的 auth-files 快照窗口，宿主打标——
           // 没有徽标时缓存值与实时值在面板上不可区分，正是「额度一直停在昨天」观感的来源。
-          React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, maxWidth: '100%' } },
+          React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, maxWidth: '100%', marginInlineStart: inCard ? 'auto' : undefined } },
             React.createElement('span', { style: valueStyle }, showBasis ? `${translate(window.remaining ? 'quota.panel.remaining' : 'quota.panel.used')} ` : null, quotaWindowValueText(window)),
             window.stale === true
               ? React.createElement('span', {
@@ -1379,7 +1396,7 @@
                 }, translate('quota.window.stale'))
               : null)),
         quotaBar(inCard ? `quota-card-bar-${provider}-${window.id}` : `quota-window-bar-${window.id}`, window.percent, inCard ? '5px' : '4px', window.remaining === true),
-        resetNode)
+        inCard ? null : resetNode)
       }
 
       // v0.21.1 圆环弹窗窄视口居中：宿主事实（别再翻外壳源码）——composer 工具行容器带
@@ -3733,6 +3750,7 @@
 
       function QuotaSection() {
         const translate = useTranslation()
+        useQuotaPageRefresh('quota')
         const [quotaNav, setQuotaNav] = quotaNavToggle.useEnabled()
         const navSwitch = React.createElement(SvcShortcutToggle, {
           testId: 'quota-nav-switch',
@@ -6256,33 +6274,146 @@
         return sectionNode
       }
 
-      // 概览只订阅当前快照和已有排序，不获取轮询租约，不触发新 RPC。
-      function OverviewQuotaSnapshot({ translate, icons, open }) {
-        const [, redraw] = useState(0)
+      // 实时排序会移动卡片 DOM；捕获和后续事件必须留在不参与重排的网格上。
+      function gridDragProps(dragId, move, finish) {
+        return {
+          'data-card-drag-active': dragId !== null ? '' : undefined,
+          onPointerMove: move,
+          onPointerUp: (e) => finish(e, true),
+          onPointerCancel: (e) => finish(e, false),
+          onLostPointerCapture: (e) => { if (e.target === e.currentTarget) finish(e, false) },
+        }
+      }
+
+      function ThemeToggle() {
+        const translate = useTranslation()
+        const theme = ctx.get('theme')
+        const [scheme, setScheme] = React.useState(() => theme?.getTheme().active.colorScheme)
+        React.useEffect(() => {
+          if (!theme) return
+          const sync = () => setScheme(theme.getTheme().active.colorScheme)
+          const dispose = ctx.on('theme/change', sync)
+          sync()
+          return dispose
+        }, [theme])
+        if (!theme) return null
+        const target = scheme === 'dark' ? 'light' : 'dark'
+        const label = translate(`overview.theme.${target}`)
+        return React.createElement('button', {
+          type: 'button', 'data-testid': 'overview-theme-toggle', title: label, 'aria-label': label,
+          className: 'dshsvc-theme-btn',
+          onClick: () => theme.setTheme(target),
+        }, React.createElement('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+          target === 'light' ? React.createElement('circle', { cx: 12, cy: 12, r: 4 }) : null,
+          React.createElement('path', { d: target === 'light'
+            ? 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'
+            : 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z' })))
+      }
+
+      // 两个入口先读同一份快照；概览等布局同步完成后再拉取，避免隐藏卡片触发请求。
+      function useQuotaPageRefresh(page) {
         useEffect(() => {
-          const update = () => redraw(tick => tick + 1)
+          if (!page) return
+          ensureQuotaCardsSynced()
+          acquireQuotaLoop({ all: true })
+          return () => releaseQuotaLoop({ all: true })
+        }, [page])
+      }
+      function useQuotaPageSnapshot() {
+        const [quota, setQuota] = useState(() => quotaStore.getSnapshot())
+        useEffect(() => {
+          const update = () => setQuota(quotaStore.getSnapshot())
           const unsubscribe = quotaStore.subscribe(update)
-          const unsubscribeOrder = subscribeQuotaCards(update)
-          return () => { unsubscribe(); unsubscribeOrder() }
+          update()
+          return unsubscribe
         }, [])
+        return quota
+      }
+
+      async function refreshQuotaRows(rows, request, translate) {
+        const results = await Promise.all(rows.map(request))
+        const failed = rows.filter((_, i) => !results[i])
+        if (results.some(Boolean) && !await fetchQuotaSnapshot({ scope: 'all' })) return { ok: false, message: translate('quota.refresh.failed') }
+        return failed.length ? { ok: false, message: translate('quota.refreshAllFailed', { names: failed.map(row => row.displayName || row.provider).join(', ') }) } : { ok: true }
+      }
+
+      function OverviewQuotaSnapshot({ translate, icons, navigation }) {
+        const quota = useQuotaPageSnapshot()
+        const feedback = useRefreshFeedback()
+        const [, redraw] = useState(0)
+        useEffect(() => subscribeQuotaCards(() => redraw(tick => tick + 1)), [])
         const hidden = new Set(readQuotaCardHidden())
-        const adapted = (quotaStore.getSnapshot().providers || []).filter(row => row.adapted === true)
+        const adapted = (quota.providers || []).filter(row => row.adapted === true)
         const rows = applyQuotaCardOrder(adapted, readQuotaCardOrder()).filter(row => !hidden.has(row.provider))
-        return React.createElement('div', { 'data-testid': 'overview-quota-snapshot' },
+        const refreshId = 'overview-refresh-quota'
+        const busy = rows.some(row => row.enabled !== false && row.refreshing)
+        const refreshable = rows.filter(row => row.enabled !== false && !row.refreshing)
+        const refresh = () => feedback.run(refreshId, async () => {
+          if (!adapted.length) return fetchQuotaSnapshot({ scope: 'all' })
+          return refreshQuotaRows(refreshable, async row => {
+            try { return (await rpcCall('quota-refresh', { provider: row.provider }))?.ok === true } catch (_) { return false }
+          }, translate)
+        })
+        const currencyOf = w => typeof w.text === 'string' && /^[A-Z]{3}$/.test(w.label) && /balance/.test(w.kindKey || w.id) ? w.label : ''
+        const periodLabels = ['5h', translate('overview.quota.week'), translate('quota.window.monthly'), 'MCP']
+        const periodRank = w => {
+          const kind = w.kindKey || w.id
+          if (/^(rolling|five-hour|5h|(codex|claude|gemini)-5h|tokens-limit-u3-n5)$/.test(kind)) return 0
+          if (/^(weekly|week|(codex|claude|gemini)-week|tokens-limit-u6-n1)$/.test(kind)) return 1
+          if (/^(monthly|month|codex-month|credit-pool)$/.test(kind)) return 2
+          if (/^time-limit(?:-|$)/.test(kind)) return 3
+          return periodLabels.length
+        }
+        const renderWindow = (provider, w) => {
+          const label = periodLabels[periodRank(w)] ?? quotaWindowDisplayLabel({ ...w, label: '' }, translate)
+          const text = w.text ?? quotaWindowPartsText(w, translate)
+          const basis = translate(w.remaining ? 'quota.panel.remaining' : 'quota.panel.used')
+          const currency = currencyOf(w)
+          const prefix = text == null ? basis : currency && !text.includes(currency) ? currency : ''
+          return React.createElement('div', { key: w.id, className: 'dshsvc-oq-window', 'data-text': text != null ? '' : undefined, 'data-pair': prefix ? '' : undefined },
+            React.createElement('span', null, label, w.stale ? ` · ${translate('quota.window.stale')}` : null),
+            text == null ? quotaBar(`overview-quota-bar-${provider}-${w.id}`, w.percent, '5px', w.remaining === true) : null,
+            React.createElement('b', { title: text == null ? `${basis} ${quotaWindowValueText(w)}` : undefined },
+              prefix ? React.createElement('span', null, prefix) : null,
+              text == null ? ` ${w.percent}%` : text))
+        }
+        const renderProvider = row => {
+          const groups = new Map()
+          const name = row.displayName || row.provider
+          for (const w of Array.isArray(row.windows) ? row.windows : []) {
+            if (!w || (!Number.isFinite(w.percent) && typeof w.text !== 'string' && quotaWindowPartsText(w, translate) === null)) continue
+            const family = row.kind === 'cliproxy' ? windowFamily(w) : 'other'
+            const account = currencyOf(w) ? '' : quotaAccountName(w.label)
+            const key = JSON.stringify([row.provider, family, account])
+            // CPA 账号只用于区分分组，不在概览中展示。
+            if (!groups.has(key)) groups.set(key, { family, account: row.kind === 'cliproxy' ? '' : account, windows: [] })
+            groups.get(key).windows.push(w)
+          }
+          if (!groups.size) groups.set(row.provider, { family: 'other', account: '', windows: [] })
+          return Array.from(groups, ([key, { family, account, windows }]) => {
+            const title = family === 'other' ? name : translate(`quota.family.${family}`)
+            const icon = family === 'other' ? row.provider : family === 'codex' ? 'openai' : family
+            const note = [title !== name && name, account, row.refreshing && translate('quota.refreshing'),
+              row.errorCode && windows.length > 0 && translate('quota.window.stale')].filter(Boolean).join(' · ')
+            const empty = row.enabled === false ? 'quota.card.paused' : row.errorCode ? 'quota.refresh.failed' : 'quota.empty'
+            return React.createElement('div', { key, className: 'dshsvc-overview-quota-row' },
+              React.createElement('div', { className: 'dshsvc-oq-identity' },
+                icons ? modelIconNode(icon, 20, {}, `overview-quota-icon-${row.provider}`) : null,
+                React.createElement('div', null, React.createElement('strong', null, title), note ? React.createElement('small', null, note) : null)),
+              row.enabled === false || !windows.length ? React.createElement('span', null, translate(empty))
+                : React.createElement('div', { className: 'dshsvc-oq-windows' },
+                    windows.sort((a, b) => periodRank(a) - periodRank(b)).map(w => renderWindow(row.provider, w))))
+          })
+        }
+        return React.createElement('div', { 'data-testid': 'overview-quota-snapshot', style: { '--oq-value-width': currentUiLocale() === 'zh' ? '88px' : '120px' } },
           React.createElement(SvcSectionHeader, { title: translate('overview.widget.quota'), action:
-            React.createElement('button', { type: 'button', className: 'dshsvc-overview-link', onClick: open, 'data-testid': 'overview-open-quota' }, translate('overview.viewLink')) }),
+            React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+              refreshButtonNode({ testId: refreshId, title: translate('quota.refreshAllHint'), translate, busy,
+                disabled: navigation.disabled || (adapted.length > 0 && !refreshable.length && !busy),
+                phase: feedback.phaseOf(refreshId), failureMessage: feedback.messageOf(refreshId), onClick: refresh }),
+              React.createElement('button', { type: 'button', className: 'dshsvc-overview-link', ...navigation, 'data-testid': 'overview-open-quota' }, translate('overview.viewLink'))) }),
           !rows.length ? React.createElement('p', { style: { fontSize: '13px', color: 'var(--dsh-svc-text-muted)' } }, translate(adapted.length ? 'quota.order.allHidden' : 'overview.quota.empty')) : null,
-          rows.map(row => {
-            const windows = Array.isArray(row.windows) ? row.windows : []
-            const primary = windows.find(w => w && (Number.isFinite(w.percent) || typeof w.text === 'string' || quotaWindowPartsText(w, translate) !== null))
-            const stale = row.errorCode !== undefined || primary?.stale === true
-            const value = !primary ? translate(stale ? 'quota.refresh.failed' : 'quota.empty')
-              : primary.text ?? quotaWindowPartsText(primary, translate) ?? `${translate(primary.remaining ? 'quota.panel.remaining' : 'quota.panel.used')} ${quotaWindowValueText(primary)}`
-            return React.createElement('div', { key: row.provider, className: 'dshsvc-overview-quota-row' },
-              React.createElement('strong', null, icons ? modelIconNode(row.provider, 19, { verticalAlign: '-4px', marginRight: '7px' }, `overview-quota-icon-${row.provider}`) : null, row.displayName || row.provider),
-              React.createElement('span', { style: { minWidth: 0, textAlign: 'end' } }, row.enabled === false ? translate('quota.card.paused') :
-                [primary && quotaWindowDisplayLabel(primary, translate), value, primary && stale && translate('quota.window.stale'), row.refreshing && translate('quota.refreshing')].filter(Boolean).join(' · ')))
-          }))
+          rows.flatMap(renderProvider))
       }
 
       function RemoteQuotaCard({ embedded = false } = {}) {
@@ -6293,12 +6424,7 @@
         const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' }
         // 刷新反馈状态在卡片容器里按 provider 记账（每个按钮独立，共享同一份手动刷新语义）。
         const { run: runRefreshFeedback, phaseOf: refreshPhaseOf, messageOf: refreshMessageOf } = useRefreshFeedback()
-        const [quota, setQuota] = useState(quotaStore.getSnapshot())
-        useEffect(() => quotaStore.subscribe(() => setQuota(quotaStore.getSnapshot())), [])
-        useEffect(() => {
-          acquireQuotaLoop({ all: true })
-          return () => releaseQuotaLoop({ all: true })
-        }, [])
+        const quota = useQuotaPageSnapshot()
         // 重置卡分区的展开态（v1.9.1）：默认收起，每个账号只显示最近要到期的那张。
         // 按渠道和真实账号名定位，与圆环弹窗的展开态互不影响。
         const [expandedResetGroups, setExpandedResetGroups] = useState(new Set())
@@ -6311,7 +6437,6 @@
         // 排序、显隐与列宽的多端同步：进入额度页时拉一次后端权威值（拉取失败下次进入重试），
         // 并订阅本地/远端变更刷新管理列表。
         useEffect(() => {
-          ensureQuotaCardsSynced()
           const update = () => {
             setCardOrder(readQuotaCardOrder())
             setCardHidden(readQuotaCardHidden())
@@ -6692,11 +6817,8 @@
         const refreshable = visibleCardRows.filter(row => row.enabled !== false && !row.refreshing && refreshPhaseOf(`quota-refresh-${row.provider}`) !== 'spinning')
         const refreshVisible = () => runRefreshFeedback(batchId, async () => {
           setConfigError('')
-          const results = await Promise.all(refreshable.map(row => runRefreshFeedback(`quota-refresh-${row.provider}`,
-            () => refreshProvider(row.provider, true), { failureMessage: translate('quota.refresh.failed') })))
-          const failed = refreshable.filter((_, i) => !results[i])
-          if (results.some(Boolean) && !await fetchQuotaSnapshot({ scope: 'all' })) return { ok: false, message: translate('quota.refresh.failed') }
-          return failed.length ? { ok: false, message: translate('quota.refreshAllFailed', { names: failed.map(row => row.displayName || row.provider).join(', ') }) } : { ok: true }
+          return refreshQuotaRows(refreshable, row => runRefreshFeedback(`quota-refresh-${row.provider}`,
+            () => refreshProvider(row.provider, true), { failureMessage: translate('quota.refresh.failed') }), translate)
         }, { disabled: !refreshable.length || quotaCardPending !== null })
         const candidateRows = providers.filter((row) => row.adapted !== true)
         const quotaSelectStyle = { fontSize: '12px', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)' }
@@ -6773,7 +6895,7 @@
           return null
         }
         const quotaGridTarget = (e, scroll) => {
-          const grid = e.currentTarget.closest('.dshsvc-quota-grid')
+          const grid = e.currentTarget
           if (!grid || typeof grid.getBoundingClientRect !== 'function' || !grid.children) return null
           const bounds = grid.getBoundingClientRect()
           const { clientX: x, clientY: y } = e
@@ -6800,7 +6922,7 @@
         }
         const startQuotaCardDrag = (id, e) => {
           if (e.button !== 0 || e.isPrimary === false || quotaDrag.current) return
-          e.currentTarget.setPointerCapture?.(e.pointerId)
+          e.currentTarget.closest('.dshsvc-quota-grid').setPointerCapture(e.pointerId)
           e.preventDefault()
           const initialOrder = persistedOrderedNames.slice()
           quotaDrag.current = {
@@ -6862,20 +6984,12 @@
             if (e.target && typeof e.target.closest === 'function' && e.target.closest(QUOTA_DRAG_IGNORE_SELECTOR)) return
             startQuotaCardDrag(id, e)
           },
-          onPointerMove: moveQuotaCardDrag,
-          onPointerUp: (e) => finishQuotaCardDrag(e, true),
-          onPointerCancel: (e) => finishQuotaCardDrag(e, false),
-          onLostPointerCapture: (e) => finishQuotaCardDrag(e, false),
         })
         const quotaCardGripProps = (id) => ({
           onPointerDown: (e) => {
             e.stopPropagation?.()
             startQuotaCardDrag(id, e)
           },
-          onPointerMove: moveQuotaCardDrag,
-          onPointerUp: (e) => finishQuotaCardDrag(e, true),
-          onPointerCancel: (e) => finishQuotaCardDrag(e, false),
-          onLostPointerCapture: (e) => finishQuotaCardDrag(e, false),
           onKeyDown: (e) => {
             const delta = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1
               : (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : 0
@@ -7004,7 +7118,9 @@
             ? React.createElement('p', { style: hint }, translate('quota.noAdapted'))
             : visibleCardRows.length === 0
               ? React.createElement('p', { 'data-testid': 'quota-cards-all-hidden', style: hint }, translate('quota.order.allHidden'))
-              : React.createElement('div', { 'data-testid': 'quota-card-list', className: 'dshsvc-quota-grid' },
+              : React.createElement('div', { 'data-testid': 'quota-card-list', className: 'dshsvc-quota-grid',
+                  ...(reorderMode ? gridDragProps(quotaDragId, moveQuotaCardDrag, finishQuotaCardDrag) : {}),
+                },
                 visibleCardRows.map((row, index) => {
                    const nameNode = React.createElement('span', { style: { fontWeight: 650, fontSize: '14.5px', lineHeight: '20px', minWidth: 0, overflowWrap: 'anywhere' } },
                     // 渠道名前的厂家小图标：与对话框同源解析（mono mask / 彩色 background），
@@ -7014,7 +7130,7 @@
                       ? null
                       : modelIconNode(row.provider, 18, { verticalAlign: '-3px', marginRight: '7px' }, `quota-provider-icon-${row.provider}`),
                     // 官网用量页链接（用户点名）：宿主按 kind 下发 usageUrl 时，展示名本身即外链。
-                    typeof row.usageUrl === 'string' && row.usageUrl !== ''
+                    !reorderMode && typeof row.usageUrl === 'string' && row.usageUrl !== ''
                       ? React.createElement('a', {
                           'data-testid': `quota-usage-link-${row.provider}`,
                           href: row.usageUrl,
@@ -7213,11 +7329,11 @@
                                 color: 'var(--dsw-alias-label-secondary)',
                               },
                             }, translate('quota.family.' + group.family)),
-                            // codex：按账号切块（含账号级重置卡）；其余家族：原样窗口列表。2 格/整行宽卡下自动 2 列排布。
+                            // Codex 按账号切块，其余家族直接列出窗口；所有卡宽均纵排。
                             group.family === 'codex'
-                              ? React.createElement('div', { className: `dshsvc-quota-accounts${accountBlocks.length > 1 ? ' dshsvc-quota-accounts--multi' : ''}` }, accountBlocks)
+                              ? React.createElement('div', { className: 'dshsvc-quota-accounts' }, accountBlocks)
                               : React.createElement('div', {
-                                  className: `dshsvc-quota-windows${group.windows.length > 1 ? ' dshsvc-quota-windows--multi' : ''}`,
+                                  className: 'dshsvc-quota-windows',
                                 },
                                   group.windows.map((window) => renderQuotaWindowRow(window, translate, row.provider, true))
                                 )
@@ -7225,8 +7341,7 @@
                         })
                       )
                     } else {
-                      // 紧凑窗口网格：1 格卡纵排（8px 间距），2 格/整行宽卡且多窗口时自动 2 列并排大幅降低高度。
-                      body = React.createElement('div', { className: `dshsvc-quota-windows${windowBlocks.length > 1 ? ' dshsvc-quota-windows--multi' : ''}` }, windowBlocks)
+                      body = React.createElement('div', { className: 'dshsvc-quota-windows' }, windowBlocks)
                     }
                   } else {
                     body = React.createElement(React.Fragment, null,
@@ -8075,14 +8190,18 @@
         const [modelScope, setModelScope] = useState('today')
         // 主图窗口：'7'=近 7 天（默认，保持既有视图）/ '14' / '30' / 'all'=宿主索引内最早日期铺到今天（含中间空日）。
         // 纯客户端口径：usage.days 本就全量下发窗口外日期，切窗零 RPC 变化；与 modelScope（模型明细口径）互相独立。
-        const [rawTokens, setRawTokens] = useState(() => {
-          try { return localStorage.getItem(USAGE_FORMAT_KEY) === 'raw' } catch (_) { return false }
+        const [tokenUnits, setTokenUnits] = useState(() => {
+          try {
+            const saved = localStorage.getItem(USAGE_FORMAT_KEY)
+            if (saved === 'en' || saved === 'raw') return 'en'
+            if (saved === 'zh') return 'zh'
+          } catch (_) {}
+          return null
         })
-        const chineseUnits = currentUiLocale() === 'zh'
+        const chineseUnits = (tokenUnits ?? currentUiLocale()) === 'zh'
         const formatTokenValue = (value) => {
           const n = Number(value)
           if (!Number.isFinite(n)) return '0'
-          if (rawTokens) return n.toLocaleString('en-US')
           if (!chineseUnits) return formatCompactCount(n, { billions: true })
           if (n >= 1e8) return `${Math.round(n / 1e6) / 100}亿`
           if (n >= 1e4) return `${Math.round(n / 100) / 100}万`
@@ -8090,7 +8209,7 @@
           return String(n)
         }
         const tokenValue = (value, id, context = '') => {
-          const title = rawTokens ? context.trim() || undefined : context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
+          const title = context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
           return React.createElement('span', { className: title ? 'dshsvc-number-hint' : undefined, title, 'data-testid': id }, formatTokenValue(value))
         }
         function shareNumber(value, total) {
@@ -9754,7 +9873,7 @@
             const key = dateKey(date)
             const entry = heatTotalsByDay.get(key) || { total: 0, steps: 0 }
             const level = activityLevel(entry.total, heatMax)
-            const labelKey = `${rawTokens}:${key}`
+            const labelKey = `${chineseUnits}:${key}`
             if (!data.heatLabels.has(labelKey)) {
               const day = date.toLocaleDateString(heatLocale, { month: 'short', day: 'numeric' })
               data.heatLabels.set(labelKey, translate('usage.heatmap.cell', { date: day, total: formatTokenValue(entry.total), steps: Number(entry.steps || 0).toLocaleString() }))
@@ -9956,16 +10075,17 @@
               : topProjects
           }
           const hiddenUsageProjectCount = sortedUsageProjects.length - visibleUsageProjects.length
-          const formatHint = translate(rawTokens ? 'usage.showCompact' : 'usage.showRaw')
+          const formatHint = translate(chineseUnits ? 'usage.showEnglish' : 'usage.showChinese')
           const formatToggle = React.createElement('button', {
             type: 'button', className: 'dshsvc-token-format', 'data-testid': 'usage-token-format',
-            'data-compact': String(!rawTokens), title: formatHint, 'aria-label': `${formatTokenValue(10000)} · ${formatHint}`,
+            'data-compact': 'true', title: formatHint, 'aria-label': formatHint,
             onClick: () => {
-              setRawTokens(!rawTokens)
+              const next = chineseUnits ? 'en' : 'zh'
+              setTokenUnits(next)
               chartTip.hide()
-              try { localStorage.setItem(USAGE_FORMAT_KEY, rawTokens ? 'compact' : 'raw') } catch (_) {}
+              try { localStorage.setItem(USAGE_FORMAT_KEY, next) } catch (_) {}
             },
-          }, formatTokenValue(10000), React.createElement('span', { 'aria-hidden': true, style: { fontSize: '13px' } }, '⇄'))
+          }, chineseUnits ? 'M/B' : '万/亿', React.createElement('span', { 'aria-hidden': true, style: { fontSize: '13px' } }, '⇄'))
           const hasProjects = Array.isArray(usage?.projects) && usage.projects.length > 0
 
           return React.createElement('div', { key: 'usage-section', 'data-testid': 'usage-card', style: card },
@@ -10104,7 +10224,7 @@
                   React.createElement('div', { className: 'dshsvc-compare', 'data-testid': 'usage-compare' },
                     summaryBlock('today', 'usage.today', todayTotals),
                     summaryBlock('range', `usage.range.${usageRange}`, rangeTotals)),
-                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle, formatTokens: formatTokenValue, rawTokens }),
+                  React.createElement(UsageForecast, { usage, project: usageProject, cardStyle: usageCardStyle, formatTokens: formatTokenValue }),
                   React.createElement('div', { 'data-testid': 'usage-model-list', className: 'dshsvc-model-ranking', style: { marginTop: '16px', padding: '16px', borderRadius: '12px', background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' } },
                       React.createElement('div', null,
@@ -10718,6 +10838,10 @@
           const modelErrorHits = modelErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
           const toolErrorHits = toolErrors.reduce((sum, entry) => sum + Math.max(0, Number(entry.count) || 0), 0)
           const totalErrorHits = modelErrorHits + toolErrorHits
+          const navigationLocked = overviewCustomizeOpen || widgetDragId !== null
+          const navigationProps = (onClick) => navigationLocked
+            ? { disabled: true, 'data-nav-locked': '' }
+            : { onClick }
           const jumpToMaintenance = (subId) => {
             if (!canLeaveModelConfig()) return
             selectMaintenanceTab(subId)
@@ -10754,15 +10878,11 @@
             : '—'
           const nodeLabel = health && typeof health.nodeVersion === 'string' && health.nodeVersion ? health.nodeVersion : '—'
           const overviewBody = { minWidth: 0, color: 'var(--dsh-svc-text)' }
-          const statLabelStyle = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 }
           const statSubStyle = { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
 
           // ── 进程与运行环境（图形指标仪表盘）──
-          // 静态环境信息（平台、Node 版本）收成顶部紧凑标签行；动态运行数据以 2×2 图形卡呈现：
-          // 内存 RSS（10s 轮询趋势折线 + 采样定位） / 会话态势 / 实时负载 / 运行时间（分段文本）。
           const renderRuntimeCards = () => {
-            const chartColor = '#329e88'
-            const jobColor = '#f3a83b'
+            const chartColor = 'var(--rss-color)'
             const rssNum = Number(health.rssBytes)
             const rssValid = Number.isFinite(rssNum) && rssNum >= 0
             const rssPoints = overviewRssHistory.slice()
@@ -10788,7 +10908,7 @@
             const hoveredRssIndex = rssTip && rssTip.data ? rssPoints.findIndex((point) => point.at === rssTip.data.at) : -1
             const hoveredRssPoint = hoveredRssIndex >= 0 ? rssPoints[hoveredRssIndex] : null
             const rssSparkline = (() => {
-              const W = 180, H = 34, padX = 4, padY = 5
+              const W = 480, H = 68, padX = 4, padY = 7
               if (rssPoints.length === 0) {
                 return React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, translate('overview.rss.sampling'))
               }
@@ -10848,20 +10968,21 @@
               })
               const chart = React.createElement('div', {
                 'data-testid': 'overview-rss-chart',
-                style: { position: 'relative', height: '34px', touchAction: 'pan-y' },
+                style: { position: 'relative', height: `${H}px`, touchAction: 'pan-y' },
               },
-                React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: '34px', overflow: 'visible' } },
+                React.createElement('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': translate('overview.rss.sparklineAria'), 'data-testid': 'overview-rss-sparkline', style: { display: 'block', width: '100%', height: `${H}px`, overflow: 'visible' } },
+                  [padY, H / 2, H - padY].map(y => React.createElement('line', { key: y, x1: 0, x2: W, y1: y, y2: y, stroke: 'var(--dsh-svc-border)', strokeDasharray: '3 4', vectorEffect: 'non-scaling-stroke' })),
                   rssHasTrend
                     ? React.createElement(React.Fragment, null,
-                        React.createElement('path', { d: areaPath, fill: chartColor, fillOpacity: 0.11 }),
+                        React.createElement('path', { d: areaPath, fill: chartColor, fillOpacity: 0.12, style: { maskImage: 'linear-gradient(to bottom,black,transparent)' } }),
                         React.createElement('path', { d: linePath, fill: 'none', stroke: chartColor, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }))
-                    : React.createElement('line', { x1: padX, y1: H / 2, x2: W - padX, y2: H / 2, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 1.2, strokeDasharray: '3 3', vectorEffect: 'non-scaling-stroke' })),
+                    : null),
                 ...markers,
                 ...hitBands)
               const footer = rssHasTrend
-                ? React.createElement('div', { className: 'dshsvc-runtime-stat-foot', style: { display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-                    React.createElement('span', null, `${formatMemorySize(minBytes)} – ${formatMemorySize(maxBytes)}`),
-                    React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length })))
+                ? React.createElement('div', { className: 'dshsvc-runtime-stat-foot' },
+                    React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length })),
+                    React.createElement('span', null, translate('overview.rss.range', { min: formatMemorySize(minBytes), max: formatMemorySize(maxBytes) })))
                 : React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, translate('overview.rss.sampling'))
               const tipContent = rssTip && rssTip.data
                 ? React.createElement(React.Fragment, null,
@@ -10878,15 +10999,11 @@
             const liveCount = Number.isFinite(Number(health.liveSessions)) ? Math.max(0, Number(health.liveSessions)) : 0
             const persistedText = persistedSessions === null ? '—' : String(persistedSessions)
             const persistedValid = persistedSessions !== null && persistedSessions > 0
-            const sessionSharePct = persistedValid ? Math.min(100, liveCount / persistedSessions * 100) : 0
             const sessionShareText = persistedValid ? shareNumber(Math.min(liveCount, persistedSessions), persistedSessions) : null
-            const sessionFillPct = persistedValid ? (liveCount > 0 ? Math.max(4, sessionSharePct) : 0) : (liveCount > 0 ? 100 : 0)
 
             const activeAgents = Number.isFinite(Number(health.activeAgents)) ? Math.max(0, Number(health.activeAgents)) : 0
             const activeJobs = Number.isFinite(Number(health.activeJobs)) ? Math.max(0, Number(health.activeJobs)) : 0
             const activeTotal = activeAgents + activeJobs
-            const agentPct = activeTotal > 0 ? (activeAgents / activeTotal) * 100 : 0
-            const jobPct = activeTotal > 0 ? (activeJobs / activeTotal) * 100 : 0
 
             const uptimeSec = Number(health.uptimeSeconds)
             const uptimeValid = Number.isFinite(uptimeSec) && uptimeSec >= 0
@@ -10903,68 +11020,46 @@
                 })
               : undefined
 
-            return React.createElement('div', { 'data-testid': 'health-display', style: Object.assign({}, overviewBody) },
+            const metric = (id, path, label, value, detail) => React.createElement('div', { className: 'dshsvc-runtime-row', 'data-testid': `overview-card-${id}` },
+              React.createElement('span', { className: 'dshsvc-runtime-label' },
+                React.createElement('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.65, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: path })),
+                translate(label)),
+              React.createElement('div', { className: 'dshsvc-runtime-reading' },
+                React.createElement('div', { className: 'dshsvc-runtime-primary' }, value), detail))
+            const rssText = rssValid ? formatMemorySize(rssNum) : '—'
+            const unitAt = rssText.indexOf(' ')
+            const uptime = React.createElement('span', { 'data-testid': 'overview-uptime-value', className: 'dshsvc-runtime-primary dshsvc-number-hint', title: uptimeHint },
+              uptimeValid ? formatUptimeParts(uptimeSec).map(([unit, value]) => React.createElement('span', { key: unit }, String(value), React.createElement('span', { style: { marginInlineStart: '3px' } }, translate(`overview.uptime.unit.${unit}`)))) : '—')
+            const sessions = React.createElement(React.Fragment, null, String(liveCount),
+              React.createElement('span', { style: { fontSize: '14px', fontWeight: 500 } }, '/ ',
+                React.createElement('span', { className: 'dshsvc-runtime-sr' }, translate('health.persistedSessions')), persistedText))
+            return React.createElement('div', { 'data-testid': 'health-display', className: 'dshsvc-runtime', style: overviewBody },
+              React.createElement('div', { className: 'dshsvc-runtime-head' },
+                React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.container')),
+                React.createElement('span', { className: 'dshsvc-runtime-state' }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
               React.createElement('div', { className: 'dshsvc-runtime-grid' },
-                React.createElement('div', { 'data-testid': 'overview-card-memory', className: 'dshsvc-runtime-stat' },
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
-                    React.createElement('span', { style: statLabelStyle }, translate('health.rss')),
-                    rssDeltaBadge),
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' }, rssValid ? formatMemorySize(rssNum) : '—'),
+                React.createElement('div', { 'data-testid': 'overview-card-memory', className: 'dshsvc-runtime-memory' },
+                  React.createElement('span', { className: 'dshsvc-runtime-label' }, translate('health.rss')),
+                  React.createElement('div', { className: 'dshsvc-runtime-value' },
+                    React.createElement('span', null, React.createElement('strong', null, unitAt < 0 ? rssText : rssText.slice(0, unitAt)), unitAt < 0 ? null : rssText.slice(unitAt)), rssDeltaBadge),
                   rssSparkline),
-                React.createElement('div', { 'data-testid': 'overview-card-sessions', className: 'dshsvc-runtime-stat' },
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
-                    React.createElement('span', { style: statLabelStyle }, translate('health.liveSessions'))),
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' },
-                    React.createElement('span', null, String(liveCount)),
-                    React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 450, color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.3 } }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
-                  React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { marginTop: '6px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
-                    React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: chartColor, ...fullRound('999px'), transition: 'width 200ms ease' } })),
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionShareText }) : translate('overview.sessions.liveOnly'))),
-                React.createElement('div', { 'data-testid': 'overview-card-load', className: 'dshsvc-runtime-stat' },
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
-                    React.createElement('span', { style: statLabelStyle }, translate('overview.load.title')),
-                    React.createElement('span', { style: svcBadgeStyle(activeTotal > 0 ? 'success' : 'neutral') }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' }, String(activeTotal)),
-                  React.createElement('div', { 'data-testid': 'overview-load-bar', 'aria-hidden': 'true', style: { marginTop: '6px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: activeAgents > 0 && activeJobs > 0 ? '2px' : 0 } },
-                    activeAgents > 0 ? React.createElement('div', { style: { height: '100%', width: agentPct + '%', background: chartColor } }) : null,
-                    activeJobs > 0 ? React.createElement('div', { style: { height: '100%', width: jobPct + '%', background: jobColor } }) : null),
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-foot', style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
-                    React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
-                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: chartColor } }),
-                      `${translate('health.activeAgents')} ${activeAgents}`),
-                    React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
-                      React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: jobColor } }),
-                      `${translate('health.activeJobs')} ${activeJobs}`))),
-                React.createElement('div', { 'data-testid': 'overview-card-uptime', className: 'dshsvc-runtime-stat' },
-                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
-                    React.createElement('span', { style: statLabelStyle }, translate('health.uptime'))),
-                  React.createElement('div', {
-                    'data-testid': 'overview-uptime-value', className: 'dshsvc-runtime-stat-val dshsvc-number-hint', title: uptimeHint,
-                    style: { gap: '2px 8px' },
-                  }, uptimeValid
-                    ? formatUptimeParts(uptimeSec).map(([unit, value]) => React.createElement('span', { key: unit, style: { display: 'inline-flex', alignItems: 'baseline', gap: '3px' } },
-                        React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(value)),
-                        React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 500, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1 } }, translate(`overview.uptime.unit.${unit}`))))
-                    : '—'),
-                  React.createElement('div', { 'data-testid': 'overview-uptime-since', className: 'dshsvc-runtime-stat-foot', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined }, translate('overview.uptime.since', { time: startedText })))))
+                React.createElement('div', { className: 'dshsvc-runtime-list' },
+                  metric('uptime', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2', 'health.uptime', uptime,
+                    startedAt === null ? '—' : translate('overview.uptime.shortStart', { time: formatClockTime(startedAt) })),
+                  metric('load', 'M2 12h5l3-9 4 18 3-9h5', 'overview.load.title', String(activeTotal),
+                    `${translate('health.activeAgents')} ${activeAgents} · ${translate('health.activeJobs')} ${activeJobs}`),
+                  metric('sessions', 'M4 4h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1ZM8 9h8m-8 4h5', 'health.liveSessions', sessions,
+                    persistedValid ? translate('overview.sessions.activeShare', { pct: sessionShareText }) : translate('overview.sessions.liveOnly')))),
+              React.createElement('div', { 'data-testid': 'overview-env-bar', className: 'dshsvc-runtime-env' },
+                React.createElement('span', { 'data-testid': 'overview-env-platform' }, React.createElement('span', { className: 'dshsvc-runtime-sr' }, translate('health.platform')), platformLabel),
+                React.createElement('span', { 'data-testid': 'overview-env-node' }, translate('health.nodeVersion'), ' ', nodeLabel),
+                React.createElement('time', { 'data-testid': 'overview-uptime-since', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined }, translate('overview.uptime.since', { time: startedText }))))
           }
 
           const containerInfoBlock = React.createElement('div', { key: 'container-info', 'data-testid': 'overview-widget-runtime', style: card },
-            health
-              ? React.createElement('div', { className: 'dshsvc-runtime-head' },
-                  React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.container')),
-                  React.createElement('div', { 'data-testid': 'overview-env-bar', className: 'dshsvc-runtime-env' },
-                    React.createElement('span', { 'data-testid': 'overview-env-platform', className: 'dshsvc-runtime-env-item' },
-                      React.createElement('span', null, translate('health.platform')),
-                      React.createElement('span', { className: 'dshsvc-runtime-env-val' }, platformLabel)),
-                    React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-border-l2)' } }, '·'),
-                    React.createElement('span', { 'data-testid': 'overview-env-node', className: 'dshsvc-runtime-env-item' },
-                      React.createElement('span', null, translate('health.nodeVersion')),
-                      React.createElement('span', { className: 'dshsvc-runtime-env-val' }, nodeLabel))))
-              : React.createElement('div', { style: sectionTitle }, translate('overview.container')),
-            health
-              ? renderRuntimeCards()
-              : React.createElement('p', { style: hint }, healthError || translate('version.loading')))
+            health ? renderRuntimeCards() : React.createElement(React.Fragment, null,
+              React.createElement('div', { style: sectionTitle }, translate('overview.container')),
+              React.createElement('p', { style: hint }, healthError || translate('version.loading'))))
 
           const overviewErrorsBlock = React.createElement('div', { key: 'overview-errors', style: card },
             React.createElement('div', { 'data-testid': 'overview-errors-title', style: sectionTitle }, translate('overview.errors')),
@@ -11069,7 +11164,7 @@
             return React.createElement('div', { key: id, className: 'dshsvc-version-row', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px 16px', padding: '10px 6px', borderRadius: '8px', borderTop: topBorder ? '1px solid var(--dsw-alias-border-l1)' : 0 } },
               React.createElement('div', { className: 'dshsvc-version-identity', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
                 React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 650, whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' } }, versionIcon(id), `${label} `),
-                state?.url
+                !navigationLocked && state?.url
                   ? React.createElement('a', { 'data-testid': `version-${id}-link`, href: state.url, title: translate('version.github', { name: label }), target: '_blank', rel: 'noreferrer', style: versionBadgeStyle }, state.current || fallbackVersion || translate('version.loading'))
                   : React.createElement('code', { style: versionBadgeStyle }, state?.current || fallbackVersion || translate('version.loading')),
                 // 入口紧跟在当前版本号之后：读作「这一版改了什么」的注脚。
@@ -11199,7 +11294,7 @@
                       translate('update.notes.error.' + (typeof notesState.error === 'string' && notesState.error !== '' ? notesState.error : 'release-unavailable')))
                   : typeof meta?.notes === 'string' && meta.notes.trim() !== ''
                     ? React.createElement('div', { 'data-testid': testId('-body'), style: { fontSize: '12px', color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } },
-                        sessionMarkdownText !== null
+                        !navigationLocked && sessionMarkdownText !== null
                           ? React.createElement(sessionMarkdownText, { text: meta.notes, labels: sessionMarkdownLabels(translate) })
                           : React.createElement('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6 } }, meta.notes))
                     : React.createElement('p', { 'data-testid': testId('-empty'), style: { margin: 0, fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('update.notes.empty'))
@@ -11334,12 +11429,12 @@
             return React.createElement('button', {
               type: 'button', className: svcButtonClass('ghost', 'sm'), style: { flex: 'none' },
               'data-testid': 'overview-review-' + page,
-              onClick: () => {
+              ...navigationProps(() => {
                 if (!canLeaveModelConfig()) return
                 if (modelPage) setModelsTab(page)
                 else if (!primary) selectMaintenanceTab(page)
                 setActiveTab(modelPage ? 'models' : primary ? page : 'maintenance')
-              },
+              }),
             }, translate('overview.review', { page: translate(label) }))
           }
           const priority = { error: 0, warning: 1, info: 2 }
@@ -11435,11 +11530,11 @@
                           role: 'menuitem',
                           className: 'dshsvc-alert-menu-item',
                           'data-testid': `overview-alert-settings-${index}`,
-                          onClick: () => {
+                          ...navigationProps(() => {
                             setAlertMenuKey(null)
                             setConfigTab('alerts')
                             setActiveTab('configuration')
-                          },
+                          }),
                         }, translate('alerts.title'))) : null))
                 }),
                 activeAlerts.length > 3 ? React.createElement('button', {
@@ -11473,7 +11568,7 @@
                   },
                 })
               : null,
-            React.createElement('button', { type: 'button', 'data-testid': gotoTestId, className: 'dshsvc-overview-link', onClick: onGoto }, translate('overview.viewLink')))
+            React.createElement('button', { type: 'button', 'data-testid': gotoTestId, className: 'dshsvc-overview-link', ...navigationProps(onGoto) }, translate('overview.viewLink')))
           // ── 可选概览组件：今日模型用量（默认关，开启后进概览自动同步最新用量，聚焦今日构成与模型排行）──
           const usageSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usage !== true) ? null : (() => {
             const snap = usage
@@ -12333,7 +12428,7 @@
             return null
           }
           const gridTarget = (e, scroll) => {
-            const grid = e.currentTarget.closest('.dshsvc-overview-grid')
+            const grid = e.currentTarget
             if (!grid || typeof grid.getBoundingClientRect !== 'function' || !grid.children) return null
             const bounds = grid.getBoundingClientRect()
             const { clientX: x, clientY: y } = e
@@ -12360,7 +12455,7 @@
           }
           const startCardDrag = (id, e) => {
             if (e.button !== 0 || e.isPrimary === false || widgetDrag.current) return
-            e.currentTarget.setPointerCapture?.(e.pointerId)
+            e.currentTarget.closest('.dshsvc-overview-grid').setPointerCapture(e.pointerId)
             e.preventDefault()
             const initialOrder = overviewWidgets.order.slice()
             widgetDrag.current = {
@@ -12422,10 +12517,6 @@
               if (e.target && typeof e.target.closest === 'function' && e.target.closest(CARD_DRAG_IGNORE_SELECTOR)) return
               startCardDrag(id, e)
             },
-            onPointerMove: moveCardDrag,
-            onPointerUp: (e) => finishCardDrag(e, true),
-            onPointerCancel: (e) => finishCardDrag(e, false),
-            onLostPointerCapture: (e) => finishCardDrag(e, false),
           })
           // 手柄同时是键盘入口：聚焦后 ↑↓←→ 按顺序移动一位，焦点随卡片新位置恢复。
           const cardGripProps = (id) => ({
@@ -12433,10 +12524,6 @@
               e.stopPropagation?.()
               startCardDrag(id, e)
             },
-            onPointerMove: moveCardDrag,
-            onPointerUp: (e) => finishCardDrag(e, true),
-            onPointerCancel: (e) => finishCardDrag(e, false),
-            onLostPointerCapture: (e) => finishCardDrag(e, false),
             onKeyDown: (e) => {
               const delta = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1
                 : (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : 0
@@ -12540,7 +12627,7 @@
             usageTrend: usageTrendSummaryBlock,
             storage: storageSummaryBlock,
             gitActivity: gitActivitySummaryBlock,
-            quota: React.createElement(OverviewQuotaSnapshot, { translate, icons: features.modelProviderIcons !== false, open: () => setActiveTab('quota') }),
+            quota: React.createElement(OverviewQuotaSnapshot, { translate, icons: features.modelProviderIcons !== false, navigation: navigationProps(() => setActiveTab('quota')) }),
             actions: allShortcutItems.length ? React.createElement('div', { 'data-testid': 'overview-quick-actions' },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.actions')),
@@ -12636,7 +12723,7 @@
               selectedShortcutItems.length > 0
                 ? React.createElement('div', { className: 'dshsvc-overview-actions' }, selectedShortcutItems.map((item) => React.createElement('button', {
                     type: 'button', key: item.id, 'data-testid': `overview-shortcut-${item.id}`, className: svcButtonClass('neutral'),
-                    onClick: () => openShortcutItem(item),
+                    ...navigationProps(() => openShortcutItem(item)),
                   }, React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }), translate(item.labelKey))))
                 : React.createElement('div', { 'data-testid': 'overview-actions-empty', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
                     React.createElement('span', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.actions.empty')),
@@ -12754,7 +12841,9 @@
                   React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
                     React.createElement('button', { type: 'button', onClick: () => setOverviewCustomizeOpen(true), className: svcButtonClass('brandGhost', 'sm') }, translate('overview.customize.button')),
                     React.createElement('button', { type: 'button', onClick: resetOverviewWidgets, className: svcButtonClass('ghost', 'sm') }, translate('overview.customize.reset'))))
-              : React.createElement('div', { className: 'dshsvc-overview-grid' }, renderedWidgets))
+              : React.createElement('div', { className: 'dshsvc-overview-grid',
+                  ...(overviewCustomizeOpen ? gridDragProps(widgetDragId, moveCardDrag, finishCardDrag) : {}),
+                }, renderedWidgets))
         }
 
         const renderNotifications = () => {
@@ -12865,6 +12954,8 @@
         const visibleModelTabs = getVisibleModelTabs(features, Boolean(mainModelFallback.SettingsSection))
         const warningTabs = primaryTabs.filter((item) => item.warning).map((item) => translate(item.labelKey))
         const visiblePrimaryTab = primaryTabs.some((item) => item.id === activeTab) ? activeTab : 'overview'
+        const overviewNeedsQuota = visiblePrimaryTab === 'overview' && overviewLayoutReady && overviewWidgets.enabled.quota && features.quotaLookup !== false
+        useQuotaPageRefresh(visiblePrimaryTab === 'quota' || overviewNeedsQuota ? visiblePrimaryTab : null)
         const visibleMaintenanceTab = normalizeMaintenanceTab(maintenanceTab, features)
         const visibleModelsTab = visibleModelTabs.some((item) => item.id === modelsTab) ? modelsTab : (visibleModelTabs[0]?.id ?? null)
         const pageHeaderSecondary = visiblePrimaryTab === 'overview'
@@ -13072,7 +13163,7 @@
       // 构造失败只记告警：加载期异常会让活体用户的插件客户端半整体失效。
       let mainPanel = null
       try {
-        mainPanel = createMainPanel({ ctx, t, ServicePanel, featureEnabled })
+        mainPanel = createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled })
       } catch (error) {
         try { console.warn('[dsh-service] sidebar main panel unavailable', error) } catch (_) {}
       }

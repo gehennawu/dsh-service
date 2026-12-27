@@ -784,6 +784,9 @@ export function createRenderer(rpcCall, options = {}) {
     emitConnectionReset() {
       for (const handler of eventHandlers.get('connection/reset') || []) handler()
     },
+    emitThemeChange(snapshot) {
+      for (const handler of eventHandlers.get('theme/change') || []) handler(snapshot)
+    },
     notifications() {
       return sentNotifications.slice()
     },

@@ -6920,6 +6920,45 @@ test('0.4 workspace main directories drive Git, skills, permission plans and fol
   })
 })
 
+test('usage merges cwd fallback with a unique workspace only in the public view', async (t) => {
+  const { dshHome, workspace } = await createSkillFixture(t)
+  const now = Date.now()
+  const hour = '2026-12-01T12'
+  const session = (id, title, inputTokens) => {
+    const totals = { steps: 1, inputTokens }
+    return {
+      project: { id, title, path: workspace },
+      hours: { [hour]: { totals, models: { m: { id: 'm', totals } } } },
+      modelErrors: { e: { key: 'e', recentTimes: [now] } },
+      toolErrors: { t: { key: 't', recentTimes: [now] } },
+    }
+  }
+  const sessions = { a: session(`cwd:${workspace}`, 'directory', 3), b: session('one', 'Project', 7) }
+  const file = join(dshHome, 'dsh-service-usage-index.json')
+  const raw = JSON.stringify({ version: 7, updatedAt: now, sessions, failedSessions: [] })
+  await writeFile(file, raw)
+  const workspaces = [{ id: 'one', title: 'Project', defaultEnvironmentId: 'one' }]
+  const workspaceRegistry = { environments: { mainDirectory: () => workspace }, list: () => workspaces }
+  const { handler } = createHost({ services: { workspaceRegistry }, env: { DSH_HOME: dshHome } })
+  const usage = async () => (await handler('usage', {})).value
+  const value = await usage()
+  assert.deepEqual(value.projects.map(p => [p.id, p.title]), [['one', 'Project']])
+  assert.equal(value.totals.inputTokens, 10)
+  assert.equal(value.indexedSessions, 2)
+  const day = value.days['2026-12-01']
+  for (const bucket of [day, value.hours[0]]) {
+    assert.deepEqual(bucket.projects.map(p => [p.id, p.totals.inputTokens]), [['one', 10]])
+  }
+  assert.equal(day.projects[0].models[0].totals.inputTokens, 10)
+  for (const errors of [value.errors, (await handler('usage-errors', {})).value.errors]) {
+    for (const rows of [errors.models, errors.tools]) assert.deepEqual(rows.map(e => [e.projectId, e.count]), [['one', 2]])
+  }
+  // 第二个工作区即使尚无用量，也不能再推断目录归属；缓存必须同步失效。
+  workspaces.push({ id: 'two', title: 'Other', defaultEnvironmentId: 'two' })
+  assert.deepEqual((await usage()).projects.map(p => p.id).sort(), [`cwd:${workspace}`, 'one'])
+  assert.equal(await readFile(file, 'utf8'), raw)
+})
+
 test('0.4 usage follows session ownership even with unchanged revisions and shared directories', async (t) => {
   const { dshHome, workspace } = await createSkillFixture(t)
   let reads = 0

@@ -571,7 +571,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.doesNotMatch(primaryLabels, /健康诊断/)
   assert.match(nodeText(renderer.findByTestId('service-nav-picker')), /维护 \/ 健康诊断/)
   assert.doesNotMatch(overviewText, /服务控制提醒/)
-  assert.match(overviewText, /版本信息.*进程与运行环境.*平台.*Node 版本.*内存 RSS.*存活会话.*实时负载.*运行时间/)
+  assert.match(overviewText, /版本信息.*进程与运行环境.*内存 RSS.*运行时间.*实时负载.*存活会话.*平台.*Node 版本/)
   assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card is hidden by default until enabled by user')
   assert.match(overviewText, /报错信息.*最近 48 小时.*模型报错.*2 类.*工具报错.*2 类/)
   const overviewPanel = renderer.text(renderer.findByTestId('tab-panel'))
@@ -690,15 +690,16 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.match(renderer.text('settings.section'), /输入 tok.*缓存命中率.*73\.2%/)
   const beforeManualRefresh = refreshes
   const unit = () => renderer.findByTestId('usage-token-format')
-  assert.equal(unit().children[0], '1万')
+  assert.equal(unit().children[0], 'M/B')
   unit().props.onClick()
   await renderer.flush()
-  assert.equal(unit().children[0], '10,000')
+  assert.equal(unit().children[0], '万/亿')
+  assert.equal(localStorage.getItem('dsh-service-usage-token-format'), 'en')
   const todayTotal = renderer.findByTestId('usage-summary-today-0').children[1]
-  assert.equal(nodeText(todayTotal), '4,300')
-  assert.equal(todayTotal.children[0].props.title, undefined, 'raw values do not repeat the same number as a hover title')
-  assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4,300/)
-  assert.match(renderer.findAllByTestIdPrefix('usage-model-bar-')[0].props['aria-label'], /4,300/)
+  assert.equal(nodeText(todayTotal), '4.3K')
+  assert.match(todayTotal.children[0].props.title, /4,300/)
+  assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4\.3K/)
+  assert.match(renderer.findAllByTestIdPrefix('usage-model-bar-')[0].props['aria-label'], /4\.3K/)
   unit().props.onClick()
   await renderer.flush()
   assert.match(renderer.findByTestId(`usage-heatmap-cell-${day}`).props['aria-label'], /4\.3千/)
@@ -2908,6 +2909,14 @@ test('version card expands the release notes inline and renders them without an 
   assert.equal(body.children[0].props['data-testid'], 'md-markdown')
   assert.equal(body.children[0].children[0], notes)
   assert.equal(renderer.findByTestId('version-plugin-notes-toggle').props['aria-expanded'], 'true')
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  const preview = renderer.findByTestId('version-plugin-notes-current-body').children[0]
+  assert.equal(preview.type, 'div')
+  assert.equal(preview.children[0], notes)
+  renderer.findByTestId('overview-customize-done').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('version-plugin-notes-current-body').children[0].props['data-testid'], 'md-markdown')
 
   const chip = v => renderer.findByTestId(`version-plugin-release-${v}`)
   assert.equal(chip('1.9.4').props['aria-pressed'], true)
@@ -5497,7 +5506,7 @@ test('overview shows platform and node version metrics and diagnostics renders t
   })
 
   await renderer.load()
-  // 概览：进程与运行环境卡顶部出现平台与 Node 版本两个指标（win32 映射为 Windows）。
+  // 概览：运行环境卡底部展示平台与 Node 版本（win32 映射为 Windows）。
   assert.match(renderer.text('settings.section'), /平台/)
   assert.match(renderer.text('settings.section'), /Windows · x64/)
   assert.match(renderer.text('settings.section'), /Node 版本/)
@@ -5806,7 +5815,7 @@ test('quota ring follows the session provider, renders the tightest window, and 
   assert.equal(circles.length, 2)
   const circumference = 2 * Math.PI * 5.5
   assert.ok(String(circles[1].props.strokeDasharray).startsWith(String((circumference * 85) / 100)))
-  assert.deepEqual(quotaCalls, [{ providers: ['opencode-go'], timezoneOffsetMinutes: 0, timeZone: 'UTC' }], 'first ring request waits for and targets the resolved provider')
+  assert.deepEqual(quotaCalls.filter(p => p.scope !== 'all'), [{ providers: ['opencode-go'], timezoneOffsetMinutes: 0, timeZone: 'UTC' }], 'first ring request waits for and targets the resolved provider')
 
   // 点击：开面板 + 再发一次 quota RPC（宿主决定缓存还是上游）。
   const callsBeforeClick = quotaCalls.length
@@ -5993,7 +6002,7 @@ test('quota ring recovers when the first strict-session injection missed the dir
       }
     }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  }, modelDirectories, { strictSessionSlots: true, initialSessionId: 'session-1' })
+  }, modelDirectories, { strictSessionSlots: true, initialSessionId: 'session-1', mountOnly: ['conversation.input.right'] })
 
   await renderer.load()
   await renderer.flush()
@@ -7499,6 +7508,44 @@ test('overview grid tier follows measured width and no container query wraps fix
   }
 })
 
+test('sidebar main panel: brand row switches the effective DSH theme and follows external changes without writing back', async () => {
+  let snapshot = { preference: 'system', active: { colorScheme: 'dark' } }
+  const writes = []
+  const theme = {
+    getTheme: () => snapshot,
+    setTheme(id) {
+      writes.push(id)
+      snapshot = { preference: id, active: { colorScheme: id } }
+      renderer.emitThemeChange(snapshot)
+    },
+  }
+  const renderer = createRenderer(mainPanelRpc, {
+    realisticInjection: true, mountOnly: ['main'],
+    services: { theme, layout: mainPanelLayout().layout },
+    slotSpecs: { 'sidebar.panellist': MAIN_PANEL_SLOT_SPEC },
+  })
+  await renderer.load()
+  await renderer.setFeature('sidebarPanel', true)
+  await settle(renderer)
+  const brand = renderer.findNode(node => node.props?.className === 'dshsvc-brand-row').node
+  assert.equal(brand.children.flat().at(-1).props['data-testid'], 'overview-theme-toggle')
+  const button = () => renderer.findByTestId('overview-theme-toggle').props
+  const initial = button()['aria-label']
+  assert.match(initial, /浅色|light/)
+  button().onClick()
+  await renderer.flush()
+  assert.match(button().title, /深色|dark/)
+  button().onClick()
+  await renderer.flush()
+  assert.equal(button().title, initial)
+  snapshot = { preference: 'system', active: { colorScheme: 'light' } }
+  renderer.emitThemeChange(snapshot)
+  await renderer.flush()
+  assert.match(button()['aria-label'], /深色|dark/)
+  assert.deepEqual(writes, ['light', 'dark'])
+  renderer.disposeFactory()
+})
+
 test('moving an overview card by keyboard keeps focus on its handle and leaves other keys alone', async () => {
   // 卡片节点随顺序重排会被移出再插回，焦点可能丢失：按 ↑↓←→ 移动后把手柄焦点带到新位置。
   const focused = []
@@ -7604,6 +7651,9 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
     getBoundingClientRect: () => ({ top: 0, bottom: beforeDrag.length * 60, left: 0, right: 300 }),
   }
   const cardSurfaceProps = (id) => cellOf(id).props
+  const gridProps = () => renderer.findNode(n => n.props?.className === 'dshsvc-overview-grid').node.props
+  let captured
+  grid.setPointerCapture = pid => { captured = pid }
   // 点卡片内部按钮或链接不启动拖拽
   cardSurfaceProps('version').onPointerDown({
     button: 0, pointerId: 11, clientX: 20, clientY: 20,
@@ -7620,17 +7670,37 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
     preventDefault() {},
   }
   cardSurfaceProps('version').onPointerDown(dragEvt)
+  assert.equal(captured, 12)
   await renderer.flush()
   dragEvt.clientY = 80
-  cardSurfaceProps('version').onPointerMove(dragEvt)
+  gridProps().onPointerMove({ ...dragEvt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'dragging previews reordered grid before pointerup')
   assert.equal(savedWrites.length, writeCountBefore, 'live preview does not persist until drop')
   // 取消拖动还原预览顺序且不持久化
-  cardSurfaceProps('version').onPointerCancel(dragEvt)
+  gridProps().onPointerCancel({ ...dragEvt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['version', 'status'], 'cancelled drag restores original visual order')
   assert.equal(savedWrites.length, writeCountBefore)
+
+  // 向上拖时，实时重排会移走鼠标下原有的卡片；松开仍应提交起拖卡片。
+  const mouse = { ...dragEvt, pointerId: 13, pointerType: 'mouse', clientY: 80 }
+  cardSurfaceProps('status').onPointerDown(mouse)
+  assert.equal(captured, 13, 'the stable grid owns capture, not the reordered card')
+  mouse.currentTarget = grid
+  mouse.clientY = 20
+  gridProps().onPointerMove(mouse)
+  await renderer.flush()
+  assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'])
+  gridProps().onLostPointerCapture(mouse) // 子节点冒泡，不是网格失去捕获
+  await renderer.flush()
+  assert.equal(cellOf('status').props['data-dragging'], 'true')
+  assert.equal(renderer.findByTestId('overview-shortcut-providers').props.disabled, true)
+  assert.equal(renderer.findByTestId('overview-shortcut-providers').props.onClick, undefined)
+  gridProps().onPointerUp({ ...mouse, target: grid })
+  await renderer.flush()
+  assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'mouse drop keeps the dragged card in its new slot')
+  assert.equal(savedWrites.length, writeCountBefore + 1)
 
   // 退出编辑态后自动隐藏占位卡，且卡片不再挂拖拽监听
   renderer.findByTestId('overview-widget-toggle-errors').props.onClick()
@@ -7685,6 +7755,17 @@ test('overview quick actions card renders icons for every subpage and lets users
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
   assert.deepEqual(writes.at(-1)?.shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
 
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  for (const id of shortcutIds()) {
+    const shortcut = renderer.findByTestId(`overview-shortcut-${id}`).props
+    assert.equal(shortcut.disabled, true)
+    assert.equal(shortcut.onClick, undefined)
+  }
+  assert.equal(renderer.findByTestId('overview-open-quota').props.disabled, true)
+  renderer.findByTestId('overview-customize-done').props.onClick()
+  await renderer.flush()
+  assert.ok(!renderer.findByTestId('overview-shortcut-alerts').props.disabled)
   // 点击新增的「告警规则」快捷入口可直接跳转到配置 → 告警规则页。
   renderer.findByTestId('overview-shortcut-alerts').props.onClick()
   await renderer.flush()
@@ -7806,6 +7887,88 @@ test('the global backup picker in settings handles arrow keys and Escape without
   renderer.disposeFactory()
 })
 
+test('overview quota aligns currency with balance and refreshes visible providers once', async () => {
+  let release
+  const requested = []
+  let reads = 0
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    if (endpoint === 'quota-refresh') {
+      requested.push(payload.provider)
+      return new Promise(resolve => { release = resolve })
+    }
+    if (endpoint !== 'quota') return { ok: false }
+    reads++
+    return { ok: true, value: { providers: [
+      { provider: 'deepseek', adapted: true, windows: [{ id: 'balance-cny', kindKey: 'balance', label: 'CNY', text: reads === 1 ? '¥7.13' : '¥6.20' }] },
+      { provider: 'paused', adapted: true, enabled: false },
+    ] } }
+  }, { mountOnly: ['settings.section'] })
+  await renderer.load()
+  await settle(renderer)
+  const button = () => renderer.findByTestId('overview-refresh-quota').props
+  const summary = () => nodeText(renderer.findByTestId('overview-quota-snapshot'))
+  assert.match(summary(), /余额CNY¥7\.13/)
+  button().onClick()
+  button().onClick()
+  await renderer.flush()
+  assert.deepEqual(requested, ['deepseek'])
+  assert.equal(button()['data-refresh-busy'], 'true')
+  release({ ok: true })
+  await settle(renderer)
+  assert.equal(reads, 2)
+  assert.equal(button()['data-refresh-phase'], 'success')
+  assert.match(summary(), /余额CNY¥6\.20/)
+  renderer.disposeFactory()
+})
+
+test('overview quota groups account windows and keeps the shared snapshot while either page refreshes', async () => {
+  const requests = []
+  const snapshot = percent => ({ ok: true, value: { providers: [
+    { provider: 'gateway', kind: 'cliproxy', adapted: true, windows: [
+      { id: 'month', kindKey: 'codex-month', label: 'account A', percent: 17 },
+      { id: 'week', kindKey: 'codex-week', label: 'account A', percent },
+      { id: 'short', kindKey: 'codex-5h', label: 'account A', percent: 28 },
+      { id: 'claude', kindKey: 'claude-week', label: 'account B', percent: 11 },
+      { id: 'other-week', kindKey: 'codex-week', label: 'other@example.com', percent: 32 },
+    ] },
+    { provider: 'zai-coding-cn', adapted: true, windows: [
+      { id: 'time-limit-u5-n1', percent: 3 }, { id: 'tokens-limit-u6-n1', percent: 85 },
+      { id: 'tokens-limit-u3-n5', percent: 0 },
+    ] },
+  ] } })
+  const renderer = createRenderer(async (_, endpoint, payload) => {
+    if (endpoint !== 'quota') return { ok: false }
+    return new Promise(resolve => requests.push({ resolve, scope: payload.scope }))
+  }, { mountOnly: ['settings.section'] })
+  await renderer.load()
+  await settle(renderer)
+  assert.deepEqual(requests.map(r => r.scope), ['all'])
+  requests[0].resolve(snapshot(4))
+  await settle(renderer)
+  const summary = () => nodeText(renderer.findByTestId('overview-quota-snapshot'))
+  assert.match(summary(), /Codex.*5h已用 28%.*每周已用 4%.*本月已用 17%.*Claude.*每周已用 11%.*Codex.*每周已用 32%/)
+  assert.match(summary(), /zai-coding-cn5h已用 0%每周已用 85%MCP已用 3%/)
+  assert.doesNotMatch(summary(), /account A|account B|other@example\.com/)
+  const width = () => renderer.findByTestId('overview-quota-bar-gateway-week').children[0].props.style.width
+  assert.equal(width(), '4%')
+  renderer.findByTestId('overview-open-quota').props.onClick()
+  await settle(renderer)
+  const quotaWidth = () => renderer.findByTestId('quota-card-bar-gateway-week').children[0].props.style.width
+  assert.equal(quotaWidth(), '4%')
+  requests[1].resolve(snapshot(9))
+  await settle(renderer)
+  assert.equal(quotaWidth(), '9%')
+  renderer.findByTestId('service-tab-overview').props.onClick()
+  await settle(renderer)
+  assert.equal(width(), '9%')
+  requests[2].resolve(snapshot(12))
+  await settle(renderer)
+  assert.equal(width(), '12%')
+  assert.doesNotMatch(summary(), /account A|account B|other@example\.com/)
+  assert.deepEqual(requests.map(r => r.scope), ['all', 'all', 'all'])
+  renderer.disposeFactory()
+})
+
 test('quota grid shares cached data with overview and coalesces explicit refreshes', async () => {
   const providers = [
     ...[79, 80, 21, 20].map((percent, i) => ({ provider: `p${i}`, adapted: true, kind: 'kimi',
@@ -7827,10 +7990,11 @@ test('quota grid shares cached data with overview and coalesces explicit refresh
   })
   await renderer.load()
   await settle(renderer)
-  assert.equal(reads, 0)
+  assert.equal(reads, 1, 'overview reads one shared snapshot')
   assert.ok(renderer.hasTest('overview-quick-actions'))
   renderer.findByTestId('overview-open-quota').props.onClick()
   await settle(renderer)
+  assert.equal(reads, 2, 'quota page also refreshes once')
   assert.equal(renderer.findByTestId('quota-card-list').props.className, 'dshsvc-quota-grid')
   for (const i of [0, 1, 2, 3]) {
     const bar = renderer.findByTestId(`quota-card-bar-p${i}-rolling`)
@@ -7854,7 +8018,7 @@ test('quota grid shares cached data with overview and coalesces explicit refresh
   const summary = nodeText(renderer.findByTestId('overview-quota-snapshot'))
   assert.match(summary, /p0.*已用 79%.*p2.*剩余 21%.*¥0\.00/)
   assert.doesNotMatch(summary, /p3|unadapted/)
-  assert.equal(reads, before + 1, 'returning to overview never acquires a quota loop')
+  assert.equal(reads, before + 2, 'returning to overview reads one fresh snapshot')
   renderer.disposeFactory()
 })
 
@@ -8034,6 +8198,9 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
     getBoundingClientRect: () => ({ top: 0, bottom: 240, left: 0, right: 320 }),
   }
   const cardSurface = (id) => cardOf(id).props
+  const quotaGrid = () => renderer.findByTestId('quota-card-list').props
+  let captured
+  grid.setPointerCapture = pid => { captured = pid }
   cardSurface('zai-row').onPointerDown({
     button: 0, pointerId: 21, clientX: 20, clientY: 20,
     target: { closest: (sel) => (sel.includes('a') ? {} : null) },
@@ -8050,11 +8217,12 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   cardSurface('zai-row').onPointerDown(evt)
   await renderer.flush()
   evt.clientY = 100
-  cardSurface('zai-row').onPointerMove(evt)
+  assert.equal(captured, 22)
+  quotaGrid().onPointerMove({ ...evt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'], 'live preview reorders grid before drop')
   assert.equal(writes.length, writesBeforeDrag, 'preview does not persist before drop')
-  cardSurface('zai-row').onPointerCancel(evt)
+  quotaGrid().onLostPointerCapture({ ...evt, currentTarget: grid, target: grid })
   await renderer.flush()
   assert.deepEqual(gridIds(), ['zai-row', 'kimi-row', 'sf-row'], 'cancel restores original order')
   assert.equal(writes.length, writesBeforeDrag)
@@ -8064,9 +8232,9 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   cardSurface('zai-row').onPointerDown(evt)
   await renderer.flush()
   evt.clientY = 100
-  cardSurface('zai-row').onPointerMove(evt)
+  quotaGrid().onPointerMove({ ...evt, currentTarget: grid })
   await renderer.flush()
-  cardSurface('zai-row').onPointerUp(evt)
+  quotaGrid().onPointerUp({ ...evt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'])
   assert.equal(writes.length, writesBeforeDrag + 1)
@@ -10995,7 +11163,7 @@ test('subagent details: separate agents, shared provider quota, live refresh, te
       return { ok: true, value: { providers: [{ provider: 'test', adapted: true, windows: [{ id: 'bal', label: 'Balance', text: '$18.50' }] }] } }
     }
     throw new Error(endpoint)
-  })
+  }, { mountOnly: [slot] })
   await renderer.load()
   renderer.mount(slot)
   await renderer.flush()
@@ -18199,7 +18367,7 @@ test('model provider icons: cached quota-adapted kind keeps CPA icon before open
     if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', instanceId: 'cpa-icon' } }
     return { ok: false }
   }, {
-    initialStorage: { 'dsh-service-quota-icon-kinds': JSON.stringify({ cpa: 'cliproxy' }) },
+    initialStorage: { 'dsh-service-quota-icon-kinds': JSON.stringify({ cpa: 'cliproxy' }), 'dsh-service-overview-widgets': JSON.stringify({ enabled: { quota: false } }) },
   })
   await renderer.load()
   await renderer.findButton('模型配置').props.onClick()
@@ -23162,13 +23330,15 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.equal(nodeText(renderer.findByTestId('overview-status')), '所有系统运行正常')
   assert.equal(renderer.hasTest('overview-status-meter'), false)
 
-  // 静态环境标签行 + 4 张动态运行指标卡。
+  // 左侧内存趋势，右侧从运行时间到存活会话，环境信息沉底。
+  assert.match(nodeText(renderer.findByTestId('health-display')), /运行中.*内存 RSS.*运行时间.*实时负载.*存活会话.*Linux · x64.*始于 \d{4}-\d{2}-\d{2}/)
   assert.match(nodeText(renderer.findByTestId('overview-env-platform')), /Linux · x64/)
   assert.match(nodeText(renderer.findByTestId('overview-env-node')), /v24\.22\.3/)
   assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /100 MB.*每 10 秒采样走势/)
   assert.match(nodeText(renderer.findByTestId('overview-card-sessions')), /存活会话.*3.*持久化会话.*12.*活跃占持久化 25%/)
-  assert.match(nodeText(renderer.findByTestId('overview-card-load')), /实时负载.*运行中.*3.*活跃 Agent 2.*后台任务 1/)
-  assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /运行时间3天1小时1分钟.*始于 \d{4}-\d{2}-\d{2}/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-load')), /实时负载.*3.*活跃 Agent 2.*后台任务 1/)
+  assert.equal(renderer.hasTest('overview-load-bar'), false)
+  assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /运行时间3天1小时1分钟.*\d{2}:\d{2} 启动/)
 
   // 推进两次 10 秒健康轮询 → RSS 采样折线生长出趋势路径、范围与变化徽标。
   await renderer.advanceTimer(10000)
@@ -23223,7 +23393,7 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.equal(calls.includes('backup-create'), false, 'overview must never create a backup')
   assert.equal(calls.includes('cleanup-history'), false, 'overview must not fire unrequested space-cleanup RPCs')
   assert.equal(calls.includes('usage'), false, 'overview must stay on lightweight usage-errors when usage widget is off')
-  assert.equal(calls.includes('quota'), false, 'overview must not fire quota RPCs')
+  assert.equal(calls.filter(ep => ep === 'quota').length, 1, 'overview reads quota once')
 
   // 恢复默认清理持久化，避免影响同进程其它用例（面板仍处于展开态，直接点恢复默认）。
   await renderer.findByTestId('overview-customize-reset').props.onClick()
@@ -23345,7 +23515,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   for (const testId of ['overview-backup-card', 'overview-usage-card', 'overview-usage-trend-card', 'overview-storage-card', 'overview-subagent-card', 'overview-diagnostics-card', 'overview-git-card']) {
     assert.equal(renderer.hasTest(testId), false, `${testId} should be hidden by default`)
   }
-  for (const ep of ['usage', 'usage-refresh', 'quota', 'cleanup-history', 'skills-list', 'subagent-route', 'diagnostics', 'git-activity']) {
+  for (const ep of ['usage', 'usage-refresh', 'cleanup-history', 'skills-list', 'subagent-route', 'diagnostics', 'git-activity']) {
     assert.equal(calls.includes(ep), false, `default overview must not call ${ep}`)
   }
   const clickableUpdatePill = renderer.findButton('有新版本：0.3.0-rc.5')
@@ -23370,18 +23540,21 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
     let captured
     const grip = () => renderer.findByTestId(`overview-card-grip-${id}`).props
     const grid = gridOf()
+    grid.setPointerCapture = pid => { captured = pid }
+    const gridProps = () => renderer.findNode(n => n.props?.className === 'dshsvc-overview-grid').node.props
     const event = { pointerType: 'touch', pointerId: 7, button: 0, clientX: 23, clientY: currentOrder().indexOf(id) * 60 + 25,
-      currentTarget: { closest: selector => (selector === GRID ? grid : null), setPointerCapture: pid => { captured = pid } },
+      currentTarget: { closest: selector => (selector === GRID ? grid : null) },
       preventDefault() {}, stopPropagation() {} }
     grip().onPointerDown(event)
-    assert.equal(captured, 7, 'the grip captures the pointer on press')
+    assert.equal(captured, 7, 'the grid captures the pointer on grip press')
+    event.currentTarget = grid
     assert.equal(renderer.findByTestId(`overview-card-bar-${id}`).props.className, 'dshsvc-overview-card-bar')
     event.clientY = y
-    grip().onPointerMove(event)
+    gridProps().onPointerMove(event)
     await renderer.flush()
     if (afterMove) afterMove()
-    if (cancel) grip().onPointerCancel(event)
-    else grip().onPointerUp(event)
+    if (cancel) gridProps().onPointerCancel(event)
+    else gridProps().onPointerUp(event)
     await renderer.flush()
   }
   await dragCard('version', 150, { cancel: true })
@@ -23541,13 +23714,13 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   // 卡片内「查看 ▸」可直接跳至对应主/子页。
   await renderer.findByTestId('overview-goto-usage-trend').props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('usage-region-header')), /1万/)
+  assert.match(nodeText(renderer.findByTestId('usage-region-header')), /M\/B/)
   await renderer.findByTestId('usage-token-format').props.onClick()
   await renderer.flush()
   await renderer.findButton('概览').props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('overview-usage-card')), /今日模型用量.*5,000.*12.*75\.0%/)
-  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*15,000/)
+  assert.match(nodeText(renderer.findByTestId('overview-usage-card')), /今日模型用量.*5K.*12.*75\.0%/)
+  assert.match(nodeText(renderer.findByTestId('overview-usage-trend-card')), /近 7 天用量走势.*15K/)
   await renderer.findByTestId('overview-goto-storage').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('maintenance-tab-cleanup').props['aria-selected'], 'true')
@@ -24693,14 +24866,14 @@ test('cumulative usage chart follows the selected project earliest record and ne
   renderer.disposeFactory()
 })
 
-test('raw token mode shows grouped values without redundant exact-value hints in summary and forecast', async () => {
+test('English token units show M/B and retain exact-value hints in summary and forecast', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const dayAt = (offset) => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date }
   const dayKey = (offset) => { const date = dayAt(offset); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` }
   const tokenTotals = (input, output = 0) => ({ steps: 1, inputTokens: input, outputTokens: output, cacheReadTokens: 0, cacheWriteTokens: 0, cacheHitRate: 0 })
   const days = {}
   for (let offset = 1; offset <= 7; offset++) days[dayKey(offset)] = { totals: tokenTotals(1000), projects: [] }
-  days[dayKey(0)] = { totals: tokenTotals(1000, 234), projects: [] }
+  days[dayKey(0)] = { totals: tokenTotals(2406000000, 42120000), projects: [] }
   const usage = { updatedAt: Date.now(), indexedSessions: 8, totals: {}, projects: [], errors: { models: [], tools: [] }, days }
   const calls = []
   const renderer = createRenderer(async (channel, endpoint) => {
@@ -24726,21 +24899,18 @@ test('raw token mode shows grouped values without redundant exact-value hints in
   await renderer.findByTestId('usage-token-format').props.onClick()
   await renderer.flush()
   assert.equal(calls.length, callsBeforeToggle, 'switching display format never refetches usage')
-  // 原值模式：直接显示分组数字，不再重复纯数字悬停提示。
-  assert.equal(average().children[1].children[0], '1,000')
-  assert.equal(average().children[1].props.title, undefined)
-  assert.equal(average().children[1].props.className, undefined)
-  assert.equal(average().children[2].children[0], '合计 7,000')
-  assert.equal(average().children[2].props.title, undefined)
-  assert.equal(average().children[2].props.className, undefined)
+  assert.equal(average().children[1].children[0], '1K')
+  assert.equal(average().children[1].props.title, '1,000')
+  assert.equal(average().children[2].children[0], '合计 7K')
+  assert.equal(average().children[2].props.title, '7,000')
   const summaryToken = renderer.findByTestId('usage-summary-today-0').children[1].children[0]
-  assert.equal(summaryToken.children[0], '1,234')
-  assert.equal(summaryToken.props.title, undefined)
-  assert.equal(summaryToken.props.className, undefined)
+  assert.equal(summaryToken.children[0], '2.4B')
+  assert.match(summaryToken.props.title, /2,448,120,000/)
+  assert.match(nodeText(renderer.findByTestId('usage-summary-today-2')), /42\.1M/)
   // 非 token 的额外信息（成功步骤数）保留。
   assert.match(nodeText(renderer.findByTestId('usage-summary-today-4')), /成功模型步骤.*1/)
 
-  // 切回紧凑：提示恢复、数值回到紧凑格式，且加载后不遗留旧提示。
+  // 切回中文单位。
   await renderer.findByTestId('usage-token-format').props.onClick()
   await renderer.flush()
   assert.equal(average().children[1].children[0], '1千')
@@ -25134,7 +25304,7 @@ test(`overview session share: ${live}/${persisted} uses the raw ratio before rou
   const text = nodeText(renderer.findByTestId('overview-card-sessions'))
   if (expected === null) assert.doesNotMatch(text, /活跃占持久化/)
   else assert.ok(text.includes('活跃占持久化 ' + expected), text)
-  assert.equal(renderer.findByTestId('overview-sessions-bar').children[0].props.style.width, !live ? '0%' : persisted ? '4%' : '100%')
+  assert.equal(renderer.hasTest('overview-sessions-bar'), false)
   renderer.disposeFactory()
 })
 }

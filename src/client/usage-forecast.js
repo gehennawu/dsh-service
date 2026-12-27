@@ -92,7 +92,7 @@ function buildUsageForecast({ usage, project = 'all', now = Date.now(), metric =
 }
 
 function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
-  function UsageForecast({ usage, project = 'all', now, cardStyle, rawTokens = false, formatTokens = defaultFormat }) {
+  function UsageForecast({ usage, project = 'all', now, cardStyle, formatTokens = defaultFormat }) {
     const t = useTranslation()
     const [metric, setMetric] = React.useState(() => {
       try {
@@ -117,7 +117,7 @@ function createUsageForecast({ useTranslation, formatTokens: defaultFormat }) {
     const change = (n) => Math.round(n * 10) === 0 ? t('trend.same') : `${n > 0 ? '↑' : '↓'} ${percent(Math.abs(n))}`
     const text = (key, value) => t('trend.' + key, { value })
     const sub = { fontSize: '12px', lineHeight: '17px', color: 'var(--dsw-alias-label-secondary)' }
-    const hint = (value) => !rawTokens && Number.isFinite(value) ? { title: value.toLocaleString('en-US'), className: 'dshsvc-number-hint' } : {}
+    const hint = (value) => Number.isFinite(value) ? { title: value.toLocaleString('en-US'), className: 'dshsvc-number-hint' } : {}
     const card = (id, label, value, detail, amount, subAmount) => el('div', { 'data-testid': 'usage-trend-' + id, style: {
       ...cardStyle, boxSizing: 'border-box', flex: '1 1 145px', minWidth: 0, fontVariantNumeric: 'tabular-nums',
     } }, el('div', { style: { ...sub, minHeight: '20px' } }, label),

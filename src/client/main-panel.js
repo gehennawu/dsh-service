@@ -18,7 +18,7 @@
 // 失败姿态：开关默认关 ⇒ 零注册、零样式注入；构造与 sync 全程不向上抛
 // （加载期异常会让活体用户的客户端半整体失效），内部 try/catch 后静默降级。
 
-function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
+function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) {
   // 与设置节 id 同名；官方已占用 conversation / plugins / schedules / dsh-market。
   const PANEL_KEY = 'dsh-service'
   const MAIN_SLOT = 'main'
@@ -38,6 +38,9 @@ function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
     MAIN_PANEL_SELECTOR + '{box-sizing:border-box;display:block;flex:1 1 auto;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0;-webkit-overflow-scrolling:touch}',
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;width:100%;max-width:1320px;margin-inline:auto;padding:0 clamp(24px,3vw,40px) 32px}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-brand-row{display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:12px;border-bottom:1px solid var(--dsh-svc-border);font-size:17px;font-weight:650;color:var(--dsh-svc-text)}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{margin-inline-start:auto;display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+    '@media (pointer:coarse){' + MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{width:44px;height:44px}}',
     // 根容器在设置卡里是「卡片」：底色 / 圆角 / 内边距在主面板里中和成平铺页面。
     // 选择器**限定在本页壳之内**，既有 [data-dshsvc-root] 规则一字不改。
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root]{background:transparent;border-radius:0;padding:0}',
@@ -169,7 +172,7 @@ function createMainPanel({ ctx, t, ServicePanel, featureEnabled }) {
       'data-dshsvc-main-panel-inner': '',
       className: 'dshsvc-main-panel-inner',
     },
-      React.createElement('div', { className: 'dshsvc-brand-row' }, serviceMark(30), t('nav.brand')),
+      React.createElement('div', { className: 'dshsvc-brand-row' }, serviceMark(30), t('nav.brand'), React.createElement(ThemeToggle, null)),
       React.createElement(ServicePanel, null)))
   }
 
