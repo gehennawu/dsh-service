@@ -35,7 +35,15 @@
 
 A service-control and operations plugin for DSH Web: safe restart, version management and one-click upgrade, health diagnostics, model-usage statistics, quota lookup, backup management, task notifications, skills management, session management, and Linux file-permission maintenance.
 
+**[What's new in v2.4.0](https://github.com/gehennawu/dsh-service/releases/tag/v2.4.0)**
+
+- Reorder and resize overview and quota cards. Compare token usage, share and call counts in separate columns. Quota periods and reset times also line up across accounts.
+- Browse model usage by calendar year. View, download, archive or restore sessions directly from the list. On phones, session actions have their own row.
+- **Before upgrading to DSH 0.4**, upgrade the plugin to v2.4.0 first. Then stop writes and snapshot `DSH_HOME`, external storage and linked plugins. Plugin backups do not replace a full snapshot.
+
 ![Overview](./screenshots/overview_en.png)
+
+*Some screenshots show the previous layout. The workbench and navigation changed in v2.4.0.*
 
 ## 📑 Contents
 
