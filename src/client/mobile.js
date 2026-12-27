@@ -208,13 +208,11 @@ html[data-dshsvc-mobile] [data-testid^="backup-row-"] > div:first-child > div:la
 }
 html[data-dshsvc-mobile] [data-testid^="backup-row-version-"] { white-space: normal !important; overflow-wrap: anywhere; }
 /* 会话管理（维护 → 会话管理）条目行：桌面是四列栅格（名称 | 体积 | 时间 | 操作，带列头），
-   手机上折成三行：「标题 + 操作」「路径」「体积 · 时间」。信息列与数据列 display:contents
-   把标题行、路径提升为栅格项；体积/时间外层本来也是 display:contents，这里显式定位到第三行。
-   操作组紧凑（11.5px / 26px 高）贴右上角；标题单行省略、标签不缩；路径任意断点换行。 */
+   手机上标题、路径、体积与时间、操作分行展示，避免四个触控按钮挤掉标题。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-row] {
   display: grid !important;
   grid-template-columns: auto minmax(0, 1fr) auto !important;
-  grid-template-rows: auto auto auto !important;
+  grid-template-rows: auto auto auto auto !important;
   column-gap: 0 !important;
   row-gap: 2px !important;
   align-items: center !important;
@@ -229,9 +227,9 @@ html[data-dshsvc-mobile] [data-dshsvc-session-info] > [data-testid^="sessions-se
   align-self: center !important;
   margin-right: 8px !important;
 }
-/* 标题行（标题 + 标签）：第一行第二列；单行、标题可省略、标签保持原宽。 */
+/* 标题与标签占据勾选框右侧的整行。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-info] > div > div:first-child {
-  grid-column: 2 !important;
+  grid-column: 2 / -1 !important;
   grid-row: 1 !important;
   flex-wrap: nowrap !important;
   min-width: 0 !important;
@@ -268,28 +266,28 @@ html[data-dshsvc-mobile] [data-testid^="sessions-time-"] {
   grid-row: 3 !important;
   text-align: end !important;
 }
-/* 操作组：第一行右列，紧凑图标钮（最多四枚：查看 / 下载 / 恢复 / 删除或归档；不再需要 ≤360px 的 2×2 折叠）。 */
+/* 操作独占底行，包括勾选框下方；极窄容器允许换行，不缩小命中区。 */
 html[data-dshsvc-mobile] [data-dshsvc-session-actions] {
-  grid-column: 3 !important;
-  grid-row: 1 !important;
+  grid-column: 1 / -1 !important;
+  grid-row: 4 !important;
   flex: 0 0 auto !important;
   width: auto !important;
-  flex-wrap: nowrap !important;
+  flex-wrap: wrap !important;
   align-self: center !important;
   justify-content: flex-end !important;
   gap: 4px !important;
 }
 html[data-dshsvc-mobile] [data-dshsvc-session-actions] > button {
   flex: 0 0 auto !important;
-  min-width: 0 !important;
-  min-height: 26px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
   padding: 2px 6px !important;
   font-size: 11.5px !important;
   line-height: 1.2 !important;
   justify-content: center !important;
   white-space: nowrap !important;
 }
-/* 列头在手机上没有列可标（行已折成三行），隐藏。 */
+/* 手机布局不显示桌面列头。 */
 html[data-dshsvc-mobile] .dshsvc-session-thead { display: none !important; }
 /* 工具栏 6 列栅格：分段控件整行（三段等分、触屏 44px）；排序 + 刷新 + 批量选择一行；
    批量按钮缺席（详情/搜索态）时排序与刷新按 4:2 铺满，不留下空格。刷新是图标钮

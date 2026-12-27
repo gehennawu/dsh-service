@@ -46,6 +46,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client/editor-lines.js',
   'overview-policy.js',
   'src/client/alert-settings.js',
+  'src/client/sessions.js',
   'src/client/apply.js',
 ]
 

@@ -320,7 +320,7 @@ test('P2-2/P2-3: host compat checker flags CSS stem drift, missing slots, and up
 
 // ── P3: 新旧请求失败事件监听精简与去重 ───────────────────────────────────────
 
-test('P3: listenRequestFailure supports mode selection, deduplicates dual emissions, and prunes legacy on finish', () => {
+test('P3: listenRequestFailure deduplicates dual emissions, passes through normal finishes, and detaches both listeners', () => {
   assert.equal(detectPreferredRequestEventMode({ dshVersion: '0.4.0-rc.1' }), 'request-finish')
   assert.equal(detectPreferredRequestEventMode({ dshVersion: '0.3.0-rc.5' }), 'request-error')
   assert.equal(detectPreferredRequestEventMode({ ctx: { get: (k) => (k === 'std:timer' ? {} : undefined) } }), 'request-finish')
@@ -341,14 +341,7 @@ test('P3: listenRequestFailure supports mode selection, deduplicates dual emissi
     }
   }
 
-  // 1. finish-only 模式不挂 agent/request-error
-  const s1 = makeScope()
-  const stop1 = listenRequestFailure(s1, () => {}, null, { mode: 'request-finish' })
-  assert.equal(s1.map.get('agent/request-error')?.size ?? 0, 0)
-  assert.equal(s1.map.get('agent/request-finish')?.size, 1)
-  stop1()
-
-  // 2. dual 模式下同一 (agent, failure) 对象双触发仅回调一次
+  // 1. 同一 (agent, failure) 对象双触发仅回调一次
   const s2 = makeScope()
   let hits = 0
   const stop2 = listenRequestFailure(s2, () => { hits += 1 })
@@ -359,11 +352,21 @@ test('P3: listenRequestFailure supports mode selection, deduplicates dual emissi
   assert.equal(hits, 1)
   stop2()
 
-  // 3. pruneLegacyOnFinish=true 收到首个 finish 后自动卸载 legacy 监听器
-  const s3 = makeScope()
-  const stop3 = listenRequestFailure(s3, () => {}, null, { pruneLegacyOnFinish: true })
-  assert.equal(s3.map.get('agent/request-error')?.size, 1)
-  s3.fire('agent/request-finish', { agent: { id: 'a2' }, config: { provider: 'p', model: 'm' }, reason: { kind: 'stop' } })
-  assert.equal(s3.map.get('agent/request-error')?.size, 0)
-  stop3()
+  // 2. 正常完成继续原链，清理候选但仍保留两个监听，直到显式销毁
+  const s1 = makeScope()
+  const cleared = []
+  const stop1 = listenRequestFailure(s1, () => { assert.fail('正常完成不应触发失败处理') }, agent => cleared.push(agent))
+  const agent2 = { id: 'a2' }
+  let forwarded = 0
+  s1.map.get('agent/request-finish')?.forEach(fn => fn(
+    { agent: agent2, config: { provider: 'p', model: 'm' }, reason: { kind: 'stop' } },
+    () => { forwarded += 1 },
+  ))
+  assert.deepEqual(cleared, [agent2])
+  assert.equal(forwarded, 1)
+  assert.equal(s1.map.get('agent/request-error')?.size, 1)
+  stop1()
+  assert.equal(s1.map.get('agent/request-error')?.size, 0)
+  assert.equal(s1.map.get('agent/request-finish')?.size, 0)
+  assert.doesNotThrow(() => stop1())
 })

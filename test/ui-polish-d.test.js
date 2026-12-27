@@ -85,6 +85,7 @@ test('uptime splits days/hours/minutes, drops the day badge and bar, and keeps t
     assert.match(nodeText(card), /运行时间3天1小时1分钟/)
     assert.equal(renderer.hasTest('overview-uptime-bar'), false, 'the always-full day bar is removed')
     assert.doesNotMatch(nodeText(card), /已稳定/, 'the duplicate days badge is removed')
+    const uptimeText = nodeText(card)
     const value = renderer.findByTestId('overview-uptime-value')
     assert.match(value.props.title, /累计运行 73 小时 1 分钟/)
     assert.match(value.props.title, /启动于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
@@ -93,16 +94,13 @@ test('uptime splits days/hours/minutes, drops the day badge and bar, and keeps t
     const d = new Date(started)
     const expectedStart = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
     assert.ok(value.props.title.includes(expectedStart), `start time should derive from the sample instant: ${value.props.title}`)
-    const sinceBefore = nodeText(renderer.findByTestId('overview-uptime-since'))
-    assert.match(sinceBefore, /^始于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
-
     // 时间前进一小时但 health 未再采样：重渲染不得让启动时间漂移（不能读 Date.now）。
     clock.set(now + 3600 * 1000)
     await renderer.findByTestId('overview-customize-toggle').props.onClick()
     await renderer.flush()
     const valueAfter = renderer.findByTestId('overview-uptime-value')
     assert.equal(valueAfter.props.title, value.props.title)
-    assert.equal(nodeText(renderer.findByTestId('overview-uptime-since')), sinceBefore)
+    assert.equal(nodeText(renderer.findByTestId('overview-card-uptime')), uptimeText)
   } finally {
     clock.restore()
     renderer?.disposeFactory()

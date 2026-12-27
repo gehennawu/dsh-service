@@ -1,10 +1,6 @@
 // rc.5 仅派发失败（agent/request-error）；0.4 起每次尝试都派发 agent/request-finish，
 // 正常完成和取消必须原样放行。
-// 支持按宿主能力选择监听模式（request-finish / request-error / dual），并对同次
-// (agent, failure) 去重，避免定制宿主双触发造成重复记账或重复回退；可选在首次观测到
-// agent/request-finish 后自动卸载旧监听器。
-
-const VALID_MODES = new Set(['request-finish', 'request-error', 'dual'])
+// 同时监听两种事件，并对同次 (agent, failure) 去重，避免双触发造成重复记账或重复回退。
 
 export function detectPreferredRequestEventMode({ dshVersion, ctx } = {}) {
   if (typeof dshVersion === 'string') {
@@ -22,15 +18,7 @@ export function detectPreferredRequestEventMode({ dshVersion, ctx } = {}) {
   return 'dual'
 }
 
-export function resolveRequestFailureMode(options = {}) {
-  if (typeof options?.mode === 'string' && VALID_MODES.has(options.mode)) return options.mode
-  return 'dual'
-}
-
-export function listenRequestFailure(scope, onFailure, clearCandidate, options = {}) {
-  const mode = resolveRequestFailureMode(options)
-  const pruneLegacyOnFinish = options?.pruneLegacyOnFinish === true
-  const onObserve = typeof options?.onObserve === 'function' ? options.onObserve : null
+export function listenRequestFailure(scope, onFailure, clearCandidate) {
   const seenFailures = new WeakMap()
 
   const alreadyHandled = (agent, failure) => {
@@ -45,39 +33,26 @@ export function listenRequestFailure(scope, onFailure, clearCandidate, options =
     return false
   }
 
-  let stopLegacy = null
-  let stopFinish = null
-  const detachLegacy = () => {
-    const fn = stopLegacy
-    stopLegacy = null
-    fn?.()
-  }
+  const stopLegacy = scope.on('agent/request-error', (payload, next) => {
+    if (alreadyHandled(payload?.agent, payload?.failure)) return next?.()
+    return onFailure(payload, next)
+  }, { prepend: true })
 
-  if (mode === 'dual' || mode === 'request-error') {
-    stopLegacy = scope.on('agent/request-error', (payload, next) => {
-      onObserve?.('request-error')
-      if (alreadyHandled(payload?.agent, payload?.failure)) return next?.()
-      return onFailure(payload, next)
-    }, { prepend: true })
-  }
+  const stopFinish = scope.on('agent/request-finish', (payload, next) => {
+    const { agent, reason, config, signal } = payload
+    clearCandidate?.(agent)
+    if (reason?.kind !== 'error' || signal?.aborted || !reason.failure
+      || typeof config?.provider !== 'string' || !config.provider
+      || typeof config.model !== 'string' || !config.model) return next()
+    if (alreadyHandled(agent, reason.failure)) return next()
+    return onFailure({ ...payload, provider: config.provider, failure: reason.failure }, next, config)
+  }, { prepend: true })
 
-  if (mode === 'dual' || mode === 'request-finish') {
-    stopFinish = scope.on('agent/request-finish', (payload, next) => {
-      onObserve?.('request-finish')
-      if (pruneLegacyOnFinish) detachLegacy()
-      const { agent, reason, config, signal } = payload
-      clearCandidate?.(agent)
-      if (reason?.kind !== 'error' || signal?.aborted || !reason.failure
-        || typeof config?.provider !== 'string' || !config.provider
-        || typeof config.model !== 'string' || !config.model) return next()
-      if (alreadyHandled(agent, reason.failure)) return next()
-      return onFailure({ ...payload, provider: config.provider, failure: reason.failure }, next, config)
-    }, { prepend: true })
-  }
-
+  let disposed = false
   return () => {
+    if (disposed) return
+    disposed = true
+    stopLegacy?.()
     stopFinish?.()
-    stopFinish = null
-    detachLegacy()
   }
 }

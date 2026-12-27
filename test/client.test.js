@@ -434,7 +434,10 @@ test('health panel loads immediately, refreshes every thirty seconds, and stops 
       }
     }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  }, { initiallyUnmounted: ['settings.section'] })
+  }, {
+    initiallyUnmounted: ['settings.section'],
+    featureSettings: { modelUsage: false, spaceCleanup: false, quotaLookup: false, gitActivity: false },
+  })
 
   await renderer.load()
   assert.equal(healthCalls, 0)
@@ -480,7 +483,10 @@ test('health visibility edges keep a single-flight request and exactly one poll 
         })))
       }
       throw new Error(`unexpected endpoint ${endpoint}`)
-    }, { initiallyUnmounted: ['settings.section'] })
+    }, {
+      initiallyUnmounted: ['settings.section'],
+      featureSettings: { modelUsage: false, spaceCleanup: false, quotaLookup: false, gitActivity: false },
+    })
 
     await renderer.load()
     renderer.mount('settings.section')
@@ -579,7 +585,7 @@ test('service panel puts versions first and renders switchable provider-prefixed
   assert.doesNotMatch(primaryLabels, /健康诊断/)
   assert.equal(renderer.hasTest('service-nav-picker'), false, 'narrow navigation uses scrollable tabs instead of a native select dropdown')
   assert.doesNotMatch(overviewText, /服务控制提醒/)
-  assert.match(overviewText, /版本信息.*进程与运行环境.*内存 RSS.*运行时间.*实时负载.*存活会话.*平台.*Node 版本/)
+  assert.match(overviewText, /版本信息.*进程与运行环境.*平台.*Node 版本.*内存 RSS.*运行时间.*实时负载.*存活会话/)
   assert.equal(renderer.hasTest('overview-backup-card'), false, 'backup snapshot card is hidden by default until enabled by user')
   assert.match(overviewText, /报错信息.*最近 48 小时.*模型报错.*2 类.*工具报错.*2 类/)
   const overviewPanel = renderer.text(renderer.findByTestId('tab-panel'))
@@ -2237,10 +2243,10 @@ test('service panel uses distinct cards, display surfaces, and semantic action c
   await renderer.flush()
   await renderer.findButton('备份维护').props.onClick()
   await renderer.flush()
-  // v0.39：创建备份 = 非破坏主操作，低饱和品牌描边（brandGhost），不再是弱化中性钮。
+  // V4：创建备份是备份页唯一主操作，使用品牌实底；导入备份保持次要层级。
   const createBackup = renderer.findButton('创建备份')
-  assert.equal(createBackup.props['data-variant'], 'brandGhost')
-  assert.match(createBackup.props.className, /dshsvc-btn--brandGhost/)
+  assert.equal(createBackup.props['data-variant'], undefined)
+  assert.match(createBackup.props.className, /dshsvc-btn--primary/)
   await renderer.findButton('维护').props.onClick()
   await renderer.flush()
   await renderer.findButton('重启').props.onClick()
@@ -2465,8 +2471,12 @@ test('overview reviews stale backups only after loading and links to maintenance
     if (endpoint === 'version') return { ok: true, value: { current: '99.0.0', instanceId: 'host' } }
     if (endpoint === 'backup-list') return gate.promise
     if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 1 } }
+    if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'quota') return { ok: true, value: { providers: [] } }
     return { ok: false, error: 'offline' }
-  })
+  }, { initialStorage: legacyOverviewStorage() })
   await renderer.load()
   assert.doesNotMatch(renderer.text(), /还没有备份|超过 30 天/)
   // 高于已验证基线的宿主不再生成概览提示：该信息只留在 README 兼容声明里，不作为概览可行动项。
@@ -3830,7 +3840,7 @@ test('backup panel creates, lists, and requires a second click before deleting a
   await renderer.flush()
   await renderer.findButton('备份维护').props.onClick()
   await renderer.flush()
-  assert.match(renderer.text('settings.section'), /备份管理/)
+  assert.match(renderer.text('settings.section'), /备份与恢复/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /1\.5 KB/)
   assert.doesNotMatch(renderer.text('settings.section'), /总体积/, 'the summary no longer repeats the total volume copy')
   assert.match(renderer.text('settings.section'), /dsh-backup-20250819-120000\.tar\.gz/)
@@ -5316,7 +5326,7 @@ test('manual-launch environment confirms before upgrade and shows hand-restart g
         return { ok: true, value: { message: 'exiting', instanceId: 'old-instance' } }
       },
     },
-  }))
+  }), { initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   // 版本卡不再显示运行环境行（用户复核口径）；升级前仍需确认后果。
@@ -5475,7 +5485,7 @@ test('an upgrade that lands without a restart switches the card to the restart-p
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: { updatedAt: 0, indexedSessions: 0, totals: {}, projects: [], days: {}, errors: { models: [], tools: [] } } }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  })
+  }, { initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   assert.match(renderer.text('settings.section'), /有新版本：1\.5\.2/)
@@ -12343,12 +12353,10 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child \{[^}]*flex-wrap: wrap !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-"\] > div:first-child > div:last-child > button \{[^}]*flex: 1 1 0 !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="backup-row-version-"\] \{ white-space: normal !important; overflow-wrap: anywhere; \}/)
-    // 移动端会话管理：桌面四列栅格（名称 | 体积 | 时间 | 操作，带列头）折成三行——
-    // 「标题 + 操作」「路径」「体积 · 时间」。信息列/数据列 display:contents 把标题行、
-    // 路径提升为栅格项；操作组紧凑小钮贴右上角，标题单行省略、标签不缩、路径任意断点；
+    // 手机端会话操作独占底行，标题和路径不受触控按钮挤压；
     // 列头无列可标，隐藏；批量态勾选框独占第一列跨三行。
     assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*display: grid !important/s)
-    assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*grid-template-rows: auto auto auto !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-row\] \{[^}]*grid-template-rows: auto auto auto auto !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] > \[data-testid\^="sessions-select-"\] \{[^}]*grid-row: 1 \/ span 3 !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] \{ display: contents !important; \}/)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-info\] > div \{ display: contents !important; \}/)
@@ -12357,9 +12365,9 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[data-testid\^="sessions-meta-"\] \{[^}]*overflow-wrap: anywhere !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="sessions-size-"\] \{[^}]*grid-row: 3 !important[^}]*text-align: start !important/s)
     assert.match(styleTag.textContent, /\[data-testid\^="sessions-time-"\] \{[^}]*grid-row: 3 !important[^}]*text-align: end !important/s)
-    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] \{[^}]*grid-row: 1 !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] \{[^}]*grid-column: 1 \/ -1 !important[^}]*grid-row: 4 !important[^}]*flex-wrap: wrap !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*flex: 0 0 auto !important/s)
-    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*min-height: 26px !important/s)
+    assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*min-width: 44px !important[^}]*min-height: 44px !important/s)
     assert.match(styleTag.textContent, /\[data-dshsvc-session-actions\] > button \{[^}]*font-size: 11.5px !important/s)
     assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\] \.dshsvc-session-thead \{ display: none !important; \}/)
     assert.match(styleTag.textContent, /\[data-testid="sessions-toolbar"\] \{[^}]*grid-template-columns: repeat\(6, minmax\(0, 1fr\)\) !important/s)
@@ -19255,6 +19263,9 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
         return { ok: true, value: buildUsage() }
       }
       throw new Error(`unexpected endpoint ${endpoint}`)
+    }, {
+      initialStorage: legacyOverviewStorage(),
+      featureSettings: { quotaLookup: false },
     })
 
     await renderer.load()
@@ -19394,6 +19405,9 @@ test('usage paints the cached snapshot first on entering the usage page and fold
         return new Promise((resolve) => { releaseRefresh = () => resolve({ ok: true, value: freshUsage }) })
       }
       throw new Error(`unexpected endpoint ${endpoint}`)
+    }, {
+      initialStorage: legacyOverviewStorage(),
+      featureSettings: { quotaLookup: false },
     })
 
     await renderer.load()
@@ -19453,6 +19467,9 @@ test('leaving the usage page before the cached snapshot arrives cancels the queu
     }
     if (endpoint === 'usage-refresh') { refreshCalls += 1; return { ok: true, value: usage } }
     throw new Error(`unexpected endpoint ${endpoint}`)
+  }, {
+    initialStorage: legacyOverviewStorage(),
+    featureSettings: { quotaLookup: false },
   })
   await renderer.load()
   renderer.mount('settings.section')
@@ -23632,15 +23649,16 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   assert.equal(nodeText(renderer.findByTestId('overview-status')), '所有系统运行正常')
   assert.equal(renderer.hasTest('overview-status-meter'), false)
 
-  // 左侧内存趋势，右侧从运行时间到存活会话，环境信息沉底。
-  assert.match(nodeText(renderer.findByTestId('health-display')), /运行中.*内存 RSS.*运行时间.*实时负载.*存活会话.*Linux · x64.*始于 \d{4}-\d{2}-\d{2}/)
+  // V4：运行环境顶部先出平台、Node 与状态，主区左侧内存趋势，右侧为运行时间到存活会话。
+  assert.match(nodeText(renderer.findByTestId('health-display')), /进程与运行环境.*平台.*Node 版本.*运行中.*内存 RSS.*运行时间.*实时负载.*存活会话/)
   assert.match(nodeText(renderer.findByTestId('overview-env-platform')), /Linux · x64/)
   assert.match(nodeText(renderer.findByTestId('overview-env-node')), /v24\.22\.3/)
   assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /100 MB.*每 10 秒采样走势/)
   assert.match(nodeText(renderer.findByTestId('overview-card-sessions')), /存活会话.*3.*持久化会话.*12.*活跃占持久化 25%/)
   assert.match(nodeText(renderer.findByTestId('overview-card-load')), /实时负载.*3.*活跃 Agent 2.*后台任务 1/)
   assert.equal(renderer.hasTest('overview-load-bar'), false)
-  assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /运行时间3天1小时1分钟.*\d{2}:\d{2} 启动/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /运行时间3天1小时1分钟/)
+  assert.match(renderer.findByTestId('overview-uptime-value').props.title, /累计运行 73 小时 1 分钟 · 启动于 \d{4}-\d{2}-\d{2}/)
 
   // 推进两次 10 秒健康轮询 → RSS 采样折线生长出趋势路径、范围与变化徽标。
   await renderer.advanceTimer(10000)
@@ -24289,7 +24307,7 @@ test('overview hides backup snapshot card when backupMaintenance is disabled and
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: true, planId: 'p1', targetOwner: '1000:1000', items: [{ label: 'DSH_HOME', path: '/tmp', owner: '0:0', mode: '0555', writable: false }] } }
     if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  }, { featureSettings: { backupMaintenance: false, sessionManager: false } })
+  }, { featureSettings: { backupMaintenance: false, sessionManager: false }, initialStorage: legacyOverviewStorage() })
 
   await renderer.load()
   await renderer.flush()
@@ -24358,14 +24376,17 @@ test('backup page renders KPI overview, separated record rows, and graphical est
   await renderer.flush()
 
   assert.equal(renderer.hasTest('backup-overview-panel'), true)
-  assert.equal(renderer.findByTestId('backup-kpi-grid').props.className, 'dshsvc-backup-kpis')
   assert.equal(renderer.findByTestId('backup-toolbar-actions').props.className, 'dshsvc-backup-toolbar-actions')
+  assert.equal(renderer.findButton('创建备份').props['data-variant'], undefined)
+  assert.match(renderer.findButton('创建备份').props.className, /dshsvc-btn--primary/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /7 MB/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /3 份/)
+  assert.match(nodeText(renderer.findByTestId('backup-kpi-storage')), /2 个版本/)
+  assert.match(renderer.findByTestId('backup-kpi-storage').props.title, /0\.3\.0-rc\.4 × 2/)
   assert.match(nodeText(renderer.findByTestId('backup-kpi-freshness')), /今天/)
-  assert.match(nodeText(renderer.findByTestId('backup-kpi-freshness')), /7 天内已备份/)
-  assert.match(nodeText(renderer.findByTestId('backup-kpi-versions')), /2 个版本/)
-  assert.match(nodeText(renderer.findByTestId('backup-kpi-versions')), /0\.3\.0-rc\.4×2/)
+  assert.equal(renderer.hasTest('backup-kpi-grid'), false)
+  assert.equal(renderer.hasTest('backup-kpi-versions'), false)
+  assert.match(renderer.findByTestId('backup-kpi-freshness').props.title, /7 天内已备份/)
   assert.equal(renderer.hasTest('backup-size-chart'), false)
   assert.equal(renderer.hasTest('backup-row-latest-bk-new'), true)
   assert.equal(renderer.hasTest('backup-row-latest-bk-old'), false)

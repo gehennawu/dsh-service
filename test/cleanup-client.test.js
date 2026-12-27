@@ -459,9 +459,18 @@ test('默认展示最近扫描记录（不自动扫描），支持与历史记�
   const { renderer, calls } = createCleanupRenderer({
     history: { latest: savedLatest, history: historyList },
   })
-  await openCleanupPage(renderer, false)
-  // 打开页面只调 cleanup-history，不自动调用 cleanup-scan
+  await renderer.load()
+  await renderer.flush()
+  // 全新布局默认开启空间占用概览卡：只读一次已保存的历史，不触发扫描。
+  assert.ok(renderer.findByTestId('overview-storage-card'))
   assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 1)
+  assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('空间清理').props.onClick()
+  await renderer.flush()
+  // 进入清理页再读一次本地历史；与概览卡相互独立，不自动调用 cleanup-scan。
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
   assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
   assert.match(renderer.findByTestId('cleanup-scanned-at').children[0], /历史记录/)
   // 默认展示历史对比（对比上一次：1600 -> 1000，减少 600 B）
@@ -778,16 +787,24 @@ test('历史对比：当前分类不完整时忽略缺失分类，不把完整�
 test('后台扫描仅提示，点击加载最新结果不触发扫描', async () => {
   const history = { latest: scanValue(), history: [] }
   const { renderer, calls } = createCleanupRenderer({ history })
-  await openCleanupPage(renderer, false)
+  await renderer.load()
+  await renderer.flush()
+  assert.ok(renderer.findByTestId('overview-storage-card'))
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 1)
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('空间清理').props.onClick()
+  await renderer.flush()
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
   assert.equal(renderer.findAllByTestIdPrefix('cleanup-ai').length, 0)
   history.latest = { ...scanValue(), scanId: 'new', scannedAt: '2026-12-23T02:00:00Z' }
   await renderer.advanceTimer(60000)
   assert.ok(renderer.findByTestId('cleanup-load-latest'))
-  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 1)
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
   await renderer.findByTestId('cleanup-load-latest').props.onClick()
   await renderer.flush()
   assert.equal(hasTestId(renderer, 'cleanup-load-latest'), false)
-  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 2)
+  assert.equal(calls.filter(([e]) => e === 'cleanup-history').length, 3)
   assert.equal(calls.some(([e]) => e === 'cleanup-scan'), false)
   renderer.disposeFactory()
 })

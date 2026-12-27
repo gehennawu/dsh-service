@@ -87,6 +87,21 @@ function createProviderCardQuotaExtension({
     return `${prefix}${amount.toFixed(2)}`
   }
 
+  const renderServiceSectionLink = ({ section, testId, label, fontSize, padding }) => React.createElement('button', {
+    type: 'button',
+    'data-testid': testId,
+    onClick: () => navigateServiceSection?.(section),
+    style: {
+      border: 0,
+      padding,
+      background: 'transparent',
+      color: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary))',
+      fontSize,
+      fontWeight: 550,
+      cursor: 'pointer',
+    },
+  }, label)
+
   const ProviderCardQuotaSummary = (props) => {
     const translate = useTranslation()
     const [snapshot, setSnapshot] = useState(() => quotaStore.getSnapshot())
@@ -130,20 +145,13 @@ function createProviderCardQuotaExtension({
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', fontSize: '11.5px' } },
         React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } },
           refreshedText ? translate('modelsCard.quota.updated', { time: refreshedText }) : translate('modelsCard.quota.cached')),
-        React.createElement('button', {
-          type: 'button',
-          'data-testid': `provider-card-quota-link-${props.provider.provider}`,
-          onClick: () => navigateServiceSection?.('quota'),
-          style: {
-            border: 0,
-            padding: 0,
-            background: 'transparent',
-            color: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary))',
-            fontSize: '11.5px',
-            fontWeight: 550,
-            cursor: 'pointer',
-          },
-        }, translate('modelsCard.quota.details'))))
+        renderServiceSectionLink({
+          section: 'quota',
+          testId: `provider-card-quota-link-${props.provider.provider}`,
+          label: translate('modelsCard.quota.details'),
+          fontSize: '11.5px',
+          padding: 0,
+        })))
   }
 
   const ModelsFooterLinks = () => {
@@ -171,20 +179,22 @@ function createProviderCardQuotaExtension({
       React.createElement('span', null, translate('modelsCard.footer.hint')),
       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
         showQuota
-          ? React.createElement('button', {
-              type: 'button',
-              'data-testid': 'models-footer-quota-link',
-              onClick: () => navigateServiceSection?.('quota'),
-              style: { border: 0, padding: '2px 0', background: 'transparent', color: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary))', fontSize: '12px', fontWeight: 550, cursor: 'pointer' },
-            }, translate('modelsCard.footer.openQuota'))
+          ? renderServiceSectionLink({
+              section: 'quota',
+              testId: 'models-footer-quota-link',
+              label: translate('modelsCard.footer.openQuota'),
+              fontSize: '12px',
+              padding: '2px 0',
+            })
           : null,
         showModels
-          ? React.createElement('button', {
-              type: 'button',
-              'data-testid': 'models-footer-workbench-link',
-              onClick: () => navigateServiceSection?.('models'),
-              style: { border: 0, padding: '2px 0', background: 'transparent', color: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary))', fontSize: '12px', fontWeight: 550, cursor: 'pointer' },
-            }, translate('modelsCard.footer.openModels'))
+          ? renderServiceSectionLink({
+              section: 'models',
+              testId: 'models-footer-workbench-link',
+              label: translate('modelsCard.footer.openModels'),
+              fontSize: '12px',
+              padding: '2px 0',
+            })
           : null))
   }
 
