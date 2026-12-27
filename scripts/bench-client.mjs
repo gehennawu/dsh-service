@@ -347,7 +347,7 @@ function createFixture() {
     usage: i % 4 === 0 ? 'Use for benchmark coverage' : '', invocation: { model: i % 3 === 0, user: i % 3 !== 2 },
     source: i % 2 === 0 ? 'user-agents' : 'project-dsh', writable: true, shadowed: false, annotated: false,
   }))
-  const features = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
+  const features = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarPanel: false }
   return { now, usage, sessions, sessionHits, skills, features, rpcResponse }
 
   function rpcResponse(endpoint, payload) {

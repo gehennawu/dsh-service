@@ -129,11 +129,6 @@
           ...navIconStyleRules,
           // 侧栏底部常驻「设置」入口（账号按钮上方）：几何对齐账号按钮——24px 图标位让
           // 两行文字左缘同列（6px padding + 24px 图标位 + 8px gap）；折叠成图标条时 36px 居中。
-          '[data-dshsvc-settings-entry]{box-sizing:border-box;width:calc(100% + 4px);height:44px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;display:flex;align-items:center;gap:8px;padding:0 10px 0 6px;margin:0 -2px;cursor:pointer;overflow:hidden;flex:none;text-align:left}',
-          '[data-dshsvc-settings-entry]:hover{background:var(--dsw-alias-interactive-bg-hover)}',
-          '[data-dshsvc-settings-entry][data-collapsed="true"]{width:36px;height:36px;padding:0;margin:0;justify-content:center;gap:0}',
-          '[data-dshsvc-settings-entry-icon]{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;flex:none}',
-          '[data-dshsvc-settings-entry-label]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
           '.dshsvc-switch-row{transition:background var(--dsh-svc-dur-fast) ease}',
           '.dshsvc-switch-row:hover{background:var(--dsw-alias-interactive-bg-hover)}',
           // 窄面板主导航（v0.39）：≤640px 六页单行横滑——本插件自己的面板 UI，不挂 data-dshsvc-mobile。
@@ -352,6 +347,20 @@
           '[data-dshsvc-root] .dshsvc-cleanup-drill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
           '[data-dshsvc-root] .dshsvc-overview-link{border:0;background:transparent;color:var(--dsh-svc-brand);font:inherit;font-size:12px;font-weight:550;padding:2px 6px;border-radius:6px;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-overview-link:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08))}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-wrap{position:relative;flex:none}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:16px;line-height:1;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-trigger:hover,[data-dshsvc-root] .dshsvc-alert-menu-trigger:focus-visible,[data-dshsvc-root] .dshsvc-alert-menu-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.12));color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-popup{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:20;min-width:152px;padding:5px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,var(--dsh-svc-border));background:var(--dsw-alias-bg-overlay,var(--dsh-svc-raised-bg));box-shadow:0 8px 24px var(--dsw-alias-bg-mask-drop,rgba(0,0,0,0.24));display:flex;flex-direction:column;gap:2px}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-item{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:500;line-height:1.35;text-align:start;white-space:nowrap;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-item:hover,[data-dshsvc-root] .dshsvc-alert-menu-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.12))}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-sep{height:1px;margin:3px 6px;background:var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-actions-popover{position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:20;width:268px;max-width:min(280px,calc(100vw - 40px));max-height:360px;overflow-y:auto;padding:8px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,var(--dsh-svc-border));background:var(--dsw-alias-bg-overlay,var(--dsh-svc-raised-bg));box-shadow:0 8px 24px var(--dsw-alias-bg-mask-drop,rgba(0,0,0,0.24));display:flex;flex-direction:column;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;border-bottom:1px solid var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-section{font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);padding:2px 6px 0}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-row{display:flex;align-items:center;gap:4px;min-width:0}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-toggle{display:flex;align-items:center;gap:7px;flex:1 1 auto;min-width:0;min-height:30px;padding:4px 7px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:500;line-height:1.3;text-align:start;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-toggle:hover,[data-dshsvc-root] .dshsvc-actions-pop-toggle:focus-visible{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.12))}',
+          '[data-dshsvc-root] .dshsvc-actions-pop-toggle[aria-checked="false"]{color:var(--dsw-alias-label-secondary)}',
           '[data-dshsvc-root] .dshsvc-overview-customize-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:550;padding:4px 9px;border-radius:7px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
           '[data-dshsvc-root] .dshsvc-overview-customize-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
           '[data-dshsvc-root] .dshsvc-overview-customize-btn[aria-expanded="true"]{background:rgba(79,140,255,0.12);background:color-mix(in srgb,var(--dsh-svc-brand) 12%,transparent);color:var(--dsh-svc-brand)}',
@@ -364,17 +373,41 @@
           '[data-dshsvc-root] .dshsvc-overview-cell{background:var(--dsh-svc-card-bg);border:1px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);padding:16px;--dsh-svc-surface-bg:var(--dsh-svc-raised-bg)}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"]{padding:10px 16px}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-span="full"]{grid-column:1/-1}',
+          // 进程与运行环境卡：标题与平台/Node 元信息收进同行；整行宽屏（2 格）下 4 列横排带细腻竖分割线，
+          // 四列内部按「顶栏 / 主数值 / 中段图形 / 沉底注脚」严格对齐，不再出现各列数值高低错落。
+          '[data-dshsvc-root] .dshsvc-runtime-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-runtime-env{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}',
+          '[data-dshsvc-root] .dshsvc-runtime-env-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
+          '[data-dshsvc-root] .dshsvc-runtime-env-val{color:var(--dsw-alias-label-primary);font-weight:600;font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] .dshsvc-runtime-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px 18px;align-items:stretch}',
+          '[data-dshsvc-root] .dshsvc-runtime-stat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:2px 0;color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-runtime-stat-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:22px}',
+          '[data-dshsvc-root] .dshsvc-runtime-stat-val{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;min-height:30px;font-size:22px;font-weight:700;line-height:1.2;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] .dshsvc-runtime-stat-foot{margin-top:auto;padding-top:2px;font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.4;font-variant-numeric:tabular-nums}',
+          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}',
+          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat{padding:2px 18px}',
+          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat:first-child{padding-left:2px}',
+          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat:last-child{padding-right:2px}',
+          '[data-dshsvc-root] :is([data-tier="dual"],[data-tier="wide"]) .dshsvc-overview-cell[data-widget="runtime"][data-span="full"] .dshsvc-runtime-stat+.dshsvc-runtime-stat{border-left:1px solid var(--dsh-svc-border)}',
           '[data-dshsvc-root] .dshsvc-quota-grid a[data-testid^="quota-usage-link-"]:not(:hover,:focus-visible){color:inherit;text-decoration:none}',
-          // 版本卡整行铺满：它自带 480px 窄容器规则，落在双栏的一格会把每行版本条目折成两行。
-          '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"],[data-dshsvc-root] .dshsvc-overview-cell[data-widget="version"],[data-dshsvc-root] .dshsvc-overview-cell[data-widget="gitActivity"]{grid-column:1/-1}',
           '[data-dshsvc-root] .dshsvc-overview-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}',
           '[data-dshsvc-root] .dshsvc-overview-actions button{display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:start;min-height:42px;white-space:normal}',
           '[data-dshsvc-root] .dshsvc-overview-quota-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--dsh-svc-border);font-size:13px;font-variant-numeric:tabular-nums}',
-          '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
-          '[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:minmax(0,1.13fr) minmax(0,1fr)}',
+          '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid,[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
           '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:16px;align-items:stretch}',
+          '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-quota-grid{grid-template-columns:minmax(0,1fr)}',
+          '[data-dshsvc-root] [data-quota-cols="2"] .dshsvc-quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '[data-dshsvc-root] [data-quota-cols="3"] .dshsvc-quota-grid{grid-template-columns:repeat(3,minmax(0,1fr))}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card]{min-width:0;overflow-wrap:anywhere;--dsh-svc-raised-bg:var(--dsh-svc-card-bg)}',
+          '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="2"]{grid-column:span 2}',
+          '[data-dshsvc-root] :is([data-quota-cols="2"],[data-quota-cols="3"]) .dshsvc-quota-grid>[data-quota-card][data-span="full"]{grid-column:1/-1}',
           '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-expanded="true"]{grid-column:1/-1}',
+          '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-overview-span-group{opacity:.72}',
+          '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]{cursor:grab;user-select:none;transition:border-color 120ms ease,box-shadow 120ms ease,outline-color 120ms ease,opacity 120ms ease}',
+          '[data-dshsvc-root] [data-arrange="true"] .dshsvc-quota-grid>[data-quota-card]:hover:not([data-dragging="true"]){outline:1.5px dashed var(--dsh-svc-brand);outline:1.5px dashed color-mix(in srgb,var(--dsh-svc-brand) 72%,transparent);outline-offset:2px}',
+          '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"]{opacity:.72;border-color:var(--dsh-svc-brand);border-style:dashed;box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-svc-brand) 22%,transparent);cursor:grabbing}',
+          '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"] .dshsvc-overview-card-bar,[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-dragging="true"] .dshsvc-overview-card-grip{cursor:grabbing}',
+          '[data-dshsvc-root] .dshsvc-quota-grid>[data-quota-card][data-drop-target="true"]{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-quota-grid .dshsvc-quota-updated{display:block;order:1;margin-top:auto;padding-top:10px;border-top:1px solid var(--dsh-svc-border)}',
           '[data-dshsvc-root] .dshsvc-quota-grid [data-quota-card-menu]{min-width:32px!important;min-height:32px!important}',
           '[data-dshsvc-root] .dshsvc-overview-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}',
@@ -439,13 +472,36 @@
           '[data-dshsvc-root] .dshsvc-git-year-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
           '[data-dshsvc-root] .dshsvc-git-year-btn[aria-pressed="true"]{background:var(--dsh-svc-brand,#2563eb);color:var(--dsh-svc-brand-text,#fff)}',
           '[data-dshsvc-root] .dshsvc-overview-model-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;min-width:0}',
-          // 自定义模式下每张卡片顶部的排序条：手柄 + 卡片名。条铺到卡片内边距边缘，内容区不另留空。
-          '[data-dshsvc-root] .dshsvc-overview-card-bar{display:flex;align-items:center;gap:6px;margin:-16px -16px 12px;padding:4px 10px 4px 4px;border-bottom:1px dashed var(--dsh-svc-border);border-radius:calc(var(--dsh-svc-radius-card) - 1px) calc(var(--dsh-svc-radius-card) - 1px) 0 0;background:var(--dsh-svc-raised-bg);user-select:none}',
-          '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"] .dshsvc-overview-card-bar{margin:0 0 6px;padding:0;border:0;border-radius:0;background:transparent}',
+          // 自定义模式顶部紧凑工具条（芯片式显隐切换 + 重置/完成），避免把下方卡片挤出首屏。
+          '[data-dshsvc-root] .dshsvc-overview-customize-bar{position:sticky;top:0;z-index:6;display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-surface-bg);box-shadow:0 4px 16px rgba(0,0,0,0.08)}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chips{display:flex;flex-wrap:wrap;gap:6px}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip{display:inline-flex;min-width:0}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:550;line-height:1.2;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,border-color var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="true"]{border-color:color-mix(in srgb,var(--dsh-svc-brand) 48%,var(--dsw-alias-border-l1));background:rgba(79,140,255,0.12);background:color-mix(in srgb,var(--dsh-svc-brand) 12%,transparent);color:var(--dsh-svc-brand)}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn[aria-checked="false"]{border-style:dashed;opacity:.78}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--dsh-svc-success,var(--dsw-alias-state-success-primary,#2fbf71))}',
+          // 自定义模式下每张卡片顶部的排序与宽度条：整条可拖拽，右侧提供 1/2 格、前移/后移与快捷隐藏。
+          '[data-dshsvc-root] .dshsvc-overview-card-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin:-16px -16px 12px;padding:5px 8px 5px 4px;border-bottom:1px dashed var(--dsh-svc-border);border-radius:calc(var(--dsh-svc-radius-card) - 1px) calc(var(--dsh-svc-radius-card) - 1px) 0 0;background:var(--dsh-svc-raised-bg);user-select:none;cursor:grab;touch-action:none}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"] .dshsvc-overview-card-bar{margin:-10px -16px 8px;padding:4px 8px 4px 4px}',
+          '[data-dshsvc-root] .dshsvc-overview-card-title{min-width:0;flex:1 1 auto;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
           '[data-dshsvc-root] .dshsvc-overview-card-grip{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:14px;letter-spacing:-1px;line-height:1;cursor:grab;touch-action:none}',
           '[data-dshsvc-root] .dshsvc-overview-card-grip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.08));color:var(--dsw-alias-label-primary)}',
-          '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"]{opacity:.6}',
-          '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"] .dshsvc-overview-card-grip{cursor:grabbing}',
+          '[data-dshsvc-root] .dshsvc-overview-card-actions{display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex-shrink:0}',
+          '[data-dshsvc-root] .dshsvc-overview-span-group{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:6px;border:1px solid var(--dsh-svc-border);background:var(--dsh-svc-card-bg)}',
+          '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-span-group,[data-dshsvc-root] [data-tier="stack"] .dshsvc-overview-span-group{opacity:.72}',
+          '[data-dshsvc-root] .dshsvc-overview-span-btn{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 7px;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:550;line-height:1;cursor:pointer;white-space:nowrap;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-span-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-overview-span-btn[aria-pressed="true"]{background:rgba(79,140,255,0.16);background:color-mix(in srgb,var(--dsh-svc-brand) 16%,transparent);color:var(--dsh-svc-brand);font-weight:650}',
+          '[data-dshsvc-root] .dshsvc-overview-card-action{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-card-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,0.10));color:var(--dsw-alias-label-primary)}',
+          '[data-dshsvc-root] .dshsvc-overview-card-action:disabled{opacity:.35;cursor:default}',
+          '[data-dshsvc-root] [data-arrange="true"] .dshsvc-overview-cell{cursor:grab;user-select:none;transition:border-color 120ms ease,box-shadow 120ms ease,outline-color 120ms ease,opacity 120ms ease}',
+          '[data-dshsvc-root] [data-arrange="true"] .dshsvc-overview-cell:hover:not([data-dragging="true"]){outline:1.5px dashed var(--dsh-svc-brand);outline:1.5px dashed color-mix(in srgb,var(--dsh-svc-brand) 72%,transparent);outline-offset:2px}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-placeholder="true"]{border-style:dashed;opacity:.86}',
+          '[data-dshsvc-root] .dshsvc-overview-placeholder{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary);padding:6px 2px}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"]{opacity:.72;border-color:var(--dsh-svc-brand);border-style:dashed;box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-svc-brand) 22%,transparent);cursor:grabbing}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"] .dshsvc-overview-card-bar,[data-dshsvc-root] .dshsvc-overview-cell[data-dragging="true"] .dshsvc-overview-card-grip{cursor:grabbing}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-drop-target="true"]{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpis>:last-child:nth-child(odd){grid-column:1/-1}',
@@ -462,7 +518,12 @@
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-widget-row{gap:8px !important;padding:8px !important}',
           '@media (pointer:coarse){',
           '[data-dshsvc-root] .dshsvc-overview-customize-btn{min-block-size:44px;padding:5px 10px}',
-          '[data-dshsvc-root] .dshsvc-overview-card-grip{width:44px;height:44px}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-trigger{width:36px;height:36px}',
+          '[data-dshsvc-root] .dshsvc-alert-menu-item{min-height:38px}',
+          '[data-dshsvc-root] .dshsvc-overview-widget-chip-btn{min-height:36px;padding:6px 12px}',
+          '[data-dshsvc-root] .dshsvc-overview-card-grip{width:38px;height:38px}',
+          '[data-dshsvc-root] .dshsvc-overview-card-action{min-width:34px;min-height:34px}',
+          '[data-dshsvc-root] .dshsvc-overview-span-btn{min-height:30px;padding:0 8px}',
           '[data-dshsvc-root] .dshsvc-quota-grid [data-quota-card-menu],[data-dshsvc-root] button[data-testid^="quota-card-order-"],[data-dshsvc-root] .dshsvc-usage-project-tab,[data-dshsvc-root] .dshsvc-rate-summary{min-width:44px!important;min-height:44px!important}',
           '}',
           // 空间清理的工具栏与定时扫描卡（窄容器）：工具栏改成纵向——目标下拉整行、
@@ -540,7 +601,7 @@
         return number.toLocaleString()
       }
       // mobileAdaptation 默认关闭（v0.31 用户点名）：宿主与客户端默认值必须一致。
-      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarSettingsEntry: true, sidebarPanel: false }
+      const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarPanel: false }
       // 特性设置门面：静态 inject 不带任何设置服务，运行时按能力探测接入
       // （configForms → settingsScope → 内存兜底；见 src/client/feature-settings.js）。
       // 0.1.7-alpha.1 移除了 settingsScope，静态依赖它会在该版本阻断整个客户端激活；
@@ -779,7 +840,7 @@
 
       // ── 额度核心：已整段抽至 src/client/quota-core.js（工厂作用域分片，清单见
       // scripts/client-source.mjs）。返回值解构回原名供 RemoteQuotaCard/峰谷时段等消费。
-      const { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot } = createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount })
+      const { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, readQuotaCardSpans, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot } = createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelDirectories, sessionActivity, createSectionBackendSync, SETTINGS_NAV_MAX_ITEMS, formatCompactCount })
       createSessionActivityObserver({ ctx, sessionActivity, t, featureEnabled, featureScope, notifyState, fireNotification, NOTIFY_KIND_KEYS })
 
       // 完整本地日期时间（含秒）：额度更新时间与倒计时悬停提示共用。只把已经成功的时间戳
@@ -2109,7 +2170,7 @@
         ['features.group.runtime', ['modelUsage', 'quotaLookup', 'gitActivity']],
         ['features.group.models', ['modelCatalog', 'subagentRoute', 'mainModelFallback']],
         ['features.group.maintenance', ['healthDiagnostics', 'sessionManager', 'skillManager', 'backupMaintenance', 'spaceCleanup']],
-        ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarSettingsEntry', 'sidebarPanel']],
+        ['features.group.interaction', ['taskNotifications', 'mobileAdaptation', 'modelProviderIcons', 'fileEditor', 'sidebarPanel']],
         ['features.external', ['healthz']],
       ]
       const FEATURE_GROUP_ACCENT = {
@@ -6241,13 +6302,14 @@
           else next.add(key)
           return next
         })
-        // 排序与显隐的多端同步：进入额度页时拉一次后端权威值（拉取失败下次进入重试），
+        // 排序、显隐与列宽的多端同步：进入额度页时拉一次后端权威值（拉取失败下次进入重试），
         // 并订阅本地/远端变更刷新管理列表。
         useEffect(() => {
           ensureQuotaCardsSynced()
           const update = () => {
             setCardOrder(readQuotaCardOrder())
             setCardHidden(readQuotaCardHidden())
+            setCardSpans(readQuotaCardSpans())
           }
           return subscribeQuotaCards(update)
         }, [])
@@ -6523,23 +6585,101 @@
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
           }
         }
-        // 卡片排序与显隐：localStorage 名单驱动展示序，后端统一配置多端同步；
-        // 新供应商自然排末尾。管理界面照搬「设置栏标签」的列表形态（拖拽 + ↑↓ + 显隐开关）。
-        const [cardOrder, setCardOrder] = useState(readQuotaCardOrder())
-        const [cardHidden, setCardHidden] = useState(readQuotaCardHidden())
-        // 面板开合：平时不显示管理列表，点「调整排序」才展开，避免常驻占位。
+        // 卡片排序、显隐与 1/2 格列宽：localStorage 名单驱动展示序，后端统一配置多端同步；
+        // 新供应商自然排末尾。编辑模式与概览页同款：顶部紧凑芯片工具条 + 卡片顶栏拖拽/宽度/前后移/隐藏。
+        const [quotaRef, quotaWidth] = useElementWidth()
+        const [cardOrder, setCardOrder] = useState(readQuotaCardOrder)
+        const [cardHidden, setCardHidden] = useState(readQuotaCardHidden)
+        const [cardSpans, setCardSpans] = useState(readQuotaCardSpans)
         const [reorderMode, setReorderMode] = useState(false)
         const [cardsSavedTip, setCardsSavedTip] = useState(false)
-        const [cardDragIndex, setCardDragIndex] = useState(null)
+        const quotaDrag = useRef(null)
+        const [quotaDragId, setQuotaDragId] = useState(null)
+        const [quotaDropId, setQuotaDropId] = useState(null)
+        const [quotaDragOrder, setQuotaDragOrder] = useState(null)
+        const quotaGripRefs = useRef({})
+        const quotaFocusGripId = useRef(null)
         const cardsSavedTipTimer = useRef(null)
         useEffect(() => () => {
           if (cardsSavedTipTimer.current !== null) cardsSavedTipTimer.current()
           cardsSavedTipTimer.current = null
         }, [])
+        useEffect(() => {
+          const id = quotaFocusGripId.current
+          if (id === null) return
+          quotaFocusGripId.current = null
+          quotaGripRefs.current[id]?.focus?.()
+        }, [cardOrder])
+        useEffect(() => {
+          if (!reorderMode) {
+            quotaDrag.current = null
+            setQuotaDragId(null)
+            setQuotaDropId(null)
+            setQuotaDragOrder(null)
+          }
+        }, [reorderMode])
+        useEffect(() => {
+          if (quotaDragId === null || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+          const onKeyDown = (e) => {
+            if (e.key !== 'Escape' || !quotaDrag.current) return
+            e.preventDefault()
+            quotaDrag.current = null
+            setQuotaDragId(null)
+            setQuotaDropId(null)
+            setQuotaDragOrder(null)
+          }
+          window.addEventListener('keydown', onKeyDown)
+          return () => window.removeEventListener('keydown', onKeyDown)
+        }, [quotaDragId])
         // 已适配的暂停卡仍保留；未适配或已删除的卡收进底部「手动适配」行。
-        const adaptedRows = applyQuotaCardOrder(providers.filter((row) => row.adapted === true), cardOrder)
+        const rawAdaptedRows = providers.filter((row) => row.adapted === true)
+        const activeCardOrder = quotaDragOrder || cardOrder
+        const adaptedRows = applyQuotaCardOrder(rawAdaptedRows, activeCardOrder)
         const hiddenCardSet = new Set(cardHidden)
         const visibleCardRows = adaptedRows.filter((row) => !hiddenCardSet.has(row.provider))
+        const quotaMaxCols = quotaWidth >= 1094 ? 3 : quotaWidth >= 724 ? 2 : quotaWidth > 0 ? 1 : 0
+        const hasSpan2Visible = visibleCardRows.some((row) => cardSpans[row.provider] === 2)
+        const quotaGridCols = quotaMaxCols >= 2
+          ? (!hasSpan2Visible && visibleCardRows.length > 0 && visibleCardRows.length < quotaMaxCols ? visibleCardRows.length : quotaMaxCols)
+          : quotaMaxCols
+        const isQuotaMultiCol = quotaGridCols >= 2
+        // 逐行计算每张可见卡片的实际跨列：1 格占 1 列、2 格占 2 列（2 列屏即整行），
+        // 独占一行的孤卡自动补满整行（不改变用户保存的宽度偏好）；展开配置时始终整行铺满。
+        const quotaSpanMap = new Map()
+        const calcQuotaCols = quotaGridCols >= 2 ? quotaGridCols : 2
+        const quotaRowsPlan = []
+        let quotaCurrentRow = []
+        let quotaUsedCols = 0
+        const flushQuotaRow = () => {
+          if (quotaCurrentRow.length === 0) return
+          if (quotaCurrentRow.length === 1) quotaCurrentRow[0].autoFull = true
+          quotaRowsPlan.push(quotaCurrentRow)
+          quotaCurrentRow = []
+          quotaUsedCols = 0
+        }
+        for (const row of visibleCardRows) {
+          const pref = cardSpans[row.provider] === 2 ? 2 : 1
+          const expanded = advancedOpen === row.provider
+          if (expanded) {
+            flushQuotaRow()
+            quotaRowsPlan.push([{ id: row.provider, pref, expanded: true, autoFull: false }])
+            continue
+          }
+          const need = Math.min(pref, calcQuotaCols)
+          if (quotaUsedCols + need > calcQuotaCols) flushQuotaRow()
+          quotaCurrentRow.push({ id: row.provider, pref, expanded: false, autoFull: false })
+          quotaUsedCols += need
+          if (quotaUsedCols >= calcQuotaCols) flushQuotaRow()
+        }
+        flushQuotaRow()
+        for (const planRow of quotaRowsPlan) {
+          for (const item of planRow) {
+            const isFull = item.expanded || item.autoFull || (item.pref === 2 && calcQuotaCols === 2)
+            const isSpan2 = !isFull && item.pref === 2 && calcQuotaCols >= 3
+            const isAutoFilled = !item.expanded && item.autoFull && item.pref < calcQuotaCols
+            quotaSpanMap.set(item.id, { pref: item.pref, isFull, isSpan2, isAutoFilled })
+          }
+        }
         // 仅用户点击触发。复用单渠道防重入与冷却，全部受理后只补读一次快照。
         const batchId = 'quota-batch'
         const batchPhase = refreshPhaseOf(batchId)
@@ -6562,38 +6702,182 @@
             setCardsSavedTip(false)
           }, 2000)
         }
-        const commitCards = (order, hidden) => {
+        const commitCards = (order, hidden, spans = cardSpans) => {
+          const cleanSpans = {}
+          if (spans && typeof spans === 'object') {
+            for (const [key, val] of Object.entries(spans)) if (val === 2) cleanSpans[key] = 2
+          }
           setCardOrder(order)
           setCardHidden(hidden)
-          commitQuotaCards(order, hidden)
+          setCardSpans(cleanSpans)
+          commitQuotaCards(order, hidden, cleanSpans)
         }
-        // 管理列表的展示项：记忆序在前，快照里新出现的按快照相对顺序追加在后。
-        const managedCardItems = applyQuotaCardOrder(adaptedRows, cardOrder).map((row) => ({ id: row.provider, label: row.displayName || row.provider }))
-        // ↑↓ 换位：以当前管理列表交换相邻项并整体落盘（新见过的供应商一并入册）。
+        // 顶部芯片条保持快照原始顺序，下方拖拽卡片时芯片不跳动；排序操作基于完整记忆序。
+        const chipCardItems = rawAdaptedRows.map((row) => ({ id: row.provider, label: row.displayName || row.provider }))
+        const persistedOrderedNames = applyQuotaCardOrder(rawAdaptedRows, cardOrder).map((row) => row.provider)
+        const reorderQuotaOrderList = (orderList, fromId, toId) => {
+          if (!fromId || !toId || fromId === toId) return orderList
+          const next = orderList.slice()
+          const idxFrom = next.indexOf(fromId)
+          const idxTo = next.indexOf(toId)
+          if (idxFrom < 0 || idxTo < 0) return orderList
+          next.splice(idxFrom, 1)
+          next.splice(idxTo, 0, fromId)
+          return next
+        }
         const moveQuotaCard = (providerName, delta) => {
-          const names = managedCardItems.map((item) => item.id)
-          const from = names.indexOf(providerName)
-          const to = from + delta
-          if (from < 0 || to < 0 || to >= names.length || from === to) return
-          names.splice(to, 0, names.splice(from, 1)[0])
-          commitCards(names, cardHidden)
+          const visibleIds = visibleCardRows.map((row) => row.provider)
+          const idx = visibleIds.indexOf(providerName)
+          const targetId = visibleIds[idx + delta]
+          if (idx < 0 || !targetId || targetId === providerName) return false
+          const nextOrder = reorderQuotaOrderList(persistedOrderedNames, providerName, targetId)
+          if (nextOrder === persistedOrderedNames) return false
+          commitCards(nextOrder, cardHidden, cardSpans)
+          return true
+        }
+        const setQuotaCardSpan = (providerName, span) => {
+          if (span !== 1 && span !== 2) return
+          const current = cardSpans[providerName] === 2 ? 2 : 1
+          if (current === span) return
+          const nextSpans = Object.assign({}, cardSpans)
+          if (span === 2) nextSpans[providerName] = 2
+          else delete nextSpans[providerName]
+          commitCards(cardOrder, cardHidden, nextSpans)
         }
         const toggleCardVisible = (providerName) => {
           const next = new Set(cardHidden)
           if (next.has(providerName)) next.delete(providerName)
           else next.add(providerName)
-          commitCards(managedCardItems.map((item) => item.id), Array.from(next))
-        }
-        const saveCardsConfig = () => {
-          commitCards(managedCardItems.map((item) => item.id), cardHidden)
-          showCardsSavedTip()
+          commitCards(persistedOrderedNames, Array.from(next), cardSpans)
         }
         const resetCardsConfig = () => {
           setCardOrder([])
           setCardHidden([])
+          setCardSpans({})
           resetQuotaCards()
           showCardsSavedTip()
         }
+        // 额度卡片实时拖拽排序（与概览同款指针捕获 + 防抖冷却 + 边缘滚动 + 取消还原）。
+        const quotaScrollAncestor = (node) => {
+          for (let cur = node && node.parentElement; cur; cur = cur.parentElement) {
+            if (!(cur.scrollHeight > cur.clientHeight)) continue
+            const root = typeof document !== 'undefined' && cur === document.scrollingElement
+            if (root || (typeof getComputedStyle === 'function' && /auto|scroll/.test(getComputedStyle(cur).overflowY))) return cur
+          }
+          return null
+        }
+        const quotaGridTarget = (e, scroll) => {
+          const grid = e.currentTarget.closest('.dshsvc-quota-grid')
+          if (!grid || typeof grid.getBoundingClientRect !== 'function' || !grid.children) return null
+          const bounds = grid.getBoundingClientRect()
+          const { clientX: x, clientY: y } = e
+          if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null
+          if (scroll) {
+            const scroller = quotaScrollAncestor(grid)
+            const frame = scroller ? scroller.getBoundingClientRect() : null
+            if (frame && scroller.scrollHeight > scroller.clientHeight) {
+              if (y < frame.top + 48) scroller.scrollTop -= 14
+              else if (y > frame.bottom - 48) scroller.scrollTop += 14
+            }
+          }
+          let nearest = null
+          let distance = Number.POSITIVE_INFINITY
+          for (const cell of grid.children) {
+            const id = cell.dataset?.quotaProvider
+            if (!id) continue
+            const rect = cell.getBoundingClientRect()
+            const gap = Math.max(rect.left - x, x - rect.right, rect.top - y, y - rect.bottom, 0)
+            if (gap < distance) { nearest = id; distance = gap }
+            if (gap === 0) break
+          }
+          return nearest
+        }
+        const startQuotaCardDrag = (id, e) => {
+          if (e.button !== 0 || e.isPrimary === false || quotaDrag.current) return
+          e.currentTarget.setPointerCapture?.(e.pointerId)
+          e.preventDefault()
+          const initialOrder = persistedOrderedNames.slice()
+          quotaDrag.current = {
+            id,
+            pointerId: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            moved: false,
+            initialOrder,
+            previewOrder: initialOrder,
+            cooldown: null,
+          }
+          setQuotaDragId(id)
+        }
+        const moveQuotaCardDrag = (e) => {
+          const drag = quotaDrag.current
+          if (!drag || drag.pointerId !== e.pointerId) return
+          if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 4) return
+          drag.moved = true
+          e.preventDefault()
+          const target = quotaGridTarget(e, true)
+          setQuotaDropId(target)
+          if (!target || target === drag.id) {
+            if (target === null) drag.cooldown = null
+            return
+          }
+          if (drag.cooldown && drag.cooldown.id === target) {
+            if (Math.hypot(e.clientX - drag.cooldown.x, e.clientY - drag.cooldown.y) < 28) return
+          }
+          const nextOrder = reorderQuotaOrderList(drag.previewOrder, drag.id, target)
+          if (nextOrder !== drag.previewOrder) {
+            drag.previewOrder = nextOrder
+            drag.cooldown = { id: target, x: e.clientX, y: e.clientY }
+            setQuotaDragOrder(nextOrder)
+          }
+        }
+        const finishQuotaCardDrag = (e, commit) => {
+          const drag = quotaDrag.current
+          if (!drag || drag.pointerId !== e.pointerId) return
+          quotaDrag.current = null
+          setQuotaDragId(null)
+          setQuotaDropId(null)
+          setQuotaDragOrder(null)
+          if (!commit || !drag.moved) return
+          let finalOrder = drag.previewOrder
+          if (finalOrder === drag.initialOrder) {
+            const fallbackTarget = quotaGridTarget(e, false)
+            if (fallbackTarget && fallbackTarget !== drag.id) {
+              finalOrder = reorderQuotaOrderList(drag.initialOrder, drag.id, fallbackTarget)
+            }
+          }
+          if (finalOrder !== drag.initialOrder) {
+            commitCards(finalOrder, cardHidden, cardSpans)
+          }
+        }
+        const QUOTA_DRAG_IGNORE_SELECTOR = 'button,a,input,select,textarea,summary,[role="button"],[role="switch"]'
+        const quotaCardSurfaceDragProps = (id) => ({
+          onPointerDown: (e) => {
+            if (e.target && typeof e.target.closest === 'function' && e.target.closest(QUOTA_DRAG_IGNORE_SELECTOR)) return
+            startQuotaCardDrag(id, e)
+          },
+          onPointerMove: moveQuotaCardDrag,
+          onPointerUp: (e) => finishQuotaCardDrag(e, true),
+          onPointerCancel: (e) => finishQuotaCardDrag(e, false),
+          onLostPointerCapture: (e) => finishQuotaCardDrag(e, false),
+        })
+        const quotaCardGripProps = (id) => ({
+          onPointerDown: (e) => {
+            e.stopPropagation?.()
+            startQuotaCardDrag(id, e)
+          },
+          onPointerMove: moveQuotaCardDrag,
+          onPointerUp: (e) => finishQuotaCardDrag(e, true),
+          onPointerCancel: (e) => finishQuotaCardDrag(e, false),
+          onLostPointerCapture: (e) => finishQuotaCardDrag(e, false),
+          onKeyDown: (e) => {
+            const delta = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1
+              : (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : 0
+            if (delta === 0) return
+            e.preventDefault()
+            if (moveQuotaCard(id, delta)) quotaFocusGripId.current = id
+          },
+        })
 
         // 手动适配行（未适配/已停用的候选供应商）的选择状态；拆成两个独立 state 避免对象草稿接力更新。
         const [addProvider, setAddProvider] = useState('')
@@ -6628,8 +6912,14 @@
                 }),
               }),
           configError !== '' ? React.createElement('p', { 'data-testid': 'quota-config-error', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, configError) : null,
-          React.createElement('div', { 'data-testid': 'quota-surface-region', style: { background: 'transparent', padding: 0 } },
-            // 「调整排序」开关（形状照搬设置栏标签管理页：展开列表 + 拖拽/↑↓/显隐 + 恢复默认/保存）。
+          React.createElement('div', {
+            'data-testid': 'quota-surface-region',
+            ref: quotaRef,
+            'data-quota-cols': quotaGridCols > 0 ? String(quotaGridCols) : undefined,
+            'data-arrange': reorderMode && adaptedRows.length >= 2 ? 'true' : undefined,
+            style: { background: 'transparent', padding: 0 },
+          },
+            // 「自定义卡片」开关（≥2 张已适配卡才显示，打开后呈现紧凑芯片工具条与卡片顶栏控件）。
             ...(adaptedRows.length >= 2
               ? [React.createElement('div', { key: 'quota-reorder-row', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', justifyContent: 'flex-end', margin: '0 0 14px' } },
                 batchPhase === 'error' ? React.createElement('span', { role: 'alert', style: { color: 'var(--dsh-svc-danger)', overflowWrap: 'anywhere' } }, refreshMessageOf(batchId)) : null,
@@ -6650,13 +6940,15 @@
           reorderMode && adaptedRows.length >= 2
             ? React.createElement('div', {
                 'data-testid': 'quota-card-order-panel',
-                style: { display: 'flex', flexDirection: 'column', gap: '10px', margin: '0 0 12px', padding: '10px 12px 12px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)' },
+                className: 'dshsvc-overview-customize-bar',
               },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
-                React.createElement('div', { style: { minWidth: 0, flex: '1 1 240px' } },
-                  React.createElement('div', { 'data-testid': 'quota-card-order-title', style: { fontSize: '13px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('quota.order.title')),
-                  React.createElement('div', { style: { marginTop: '3px', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, translate('quota.order.hint'))),
-                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
+                React.createElement('div', { style: { minWidth: 0, flex: '1 1 220px' } },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                    React.createElement('span', { 'data-testid': 'quota-card-order-title', style: { fontSize: '13px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('quota.order.title')),
+                    React.createElement('span', { style: svcBadgeStyle('info') }, `${visibleCardRows.length} / ${chipCardItems.length}`)),
+                  React.createElement('div', { style: { marginTop: '2px', fontSize: '11.5px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)' } }, translate('quota.order.hint'))),
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                   cardsSavedTip ? React.createElement('span', {
                     'data-testid': 'quota-card-order-saved',
                     style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
@@ -6665,106 +6957,39 @@
                     type: 'button',
                     'data-testid': 'quota-card-order-reset',
                     onClick: resetCardsConfig,
-                    className: svcButtonClass('ghost'),
-                  }, translate('config.navOrder.reset')),
+                    className: svcButtonClass('ghost', 'sm'),
+                  }, translate('overview.customize.reset')),
                   React.createElement('button', {
                     type: 'button',
-                    'data-testid': 'quota-card-order-save',
-                    onClick: saveCardsConfig,
-                    className: svcButtonClass('primary'),
-                  }, translate('config.navOrder.save')))),
+                    'data-testid': 'quota-card-order-done',
+                    onClick: () => setReorderMode(false),
+                    className: svcButtonClass('primary', 'sm'),
+                  }, translate('overview.customize.done')))),
               React.createElement('div', {
                 'data-testid': 'quota-card-order-list',
-                style: { display: 'flex', flexDirection: 'column', gap: '8px' },
-              }, managedCardItems.map((item, index) => {
+                className: 'dshsvc-overview-widget-chips',
+              }, chipCardItems.map((item) => {
                 const isVisible = !hiddenCardSet.has(item.id)
-                const isDragging = cardDragIndex === index
                 return React.createElement('div', {
                   key: item.id,
                   'data-testid': 'quota-card-order-item-' + item.id,
-                  draggable: true,
-                  onDragStart: (e) => {
-                    try {
-                      e.dataTransfer.setData('text/plain', String(index))
-                      e.dataTransfer.effectAllowed = 'move'
-                    } catch (_) {}
-                    setCardDragIndex(index)
-                  },
-                  onDragOver: (e) => {
-                    e.preventDefault()
-                    try { e.dataTransfer.dropEffect = 'move' } catch (_) {}
-                  },
-                  onDrop: (e) => {
-                    e.preventDefault()
-                    let from = index
-                    try {
-                      const rawData = e.dataTransfer.getData('text/plain')
-                      from = Number.parseInt(rawData, 10)
-                    } catch (_) {}
-                    if (!Number.isNaN(from) && from !== index) {
-                      const names = managedCardItems.map((entry) => entry.id)
-                      const [moved] = names.splice(from, 1)
-                      names.splice(index, 0, moved)
-                      commitCards(names, cardHidden)
-                    }
-                    setCardDragIndex(null)
-                  },
-                  onDragEnd: () => setCardDragIndex(null),
-                  style: {
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-                    padding: '7px 10px', borderRadius: 'var(--dsh-svc-radius-control, 8px)',
-                    border: '1px solid ' + (isDragging ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l1)'),
-                    background: isDragging ? 'var(--dsw-alias-interactive-bg-hover)' : 'var(--dsh-svc-card-bg)',
-                    opacity: isVisible ? 1 : 0.5,
-                    transition: 'border-color 120ms, background 120ms, opacity 120ms',
-                    cursor: 'grab', userSelect: 'none',
-                  },
+                  className: 'dshsvc-overview-widget-chip',
+                  'data-enabled': isVisible ? 'true' : 'false',
                 },
-                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 } },
-                  React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px', letterSpacing: '-1px' }, 'aria-hidden': 'true' }, '⋮⋮'),
-                  React.createElement('span', { style: { fontSize: '13px', fontWeight: 550, color: 'var(--dsw-alias-label-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, item.label)),
-                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 } },
                   React.createElement('button', {
                     type: 'button',
-                    'data-testid': 'quota-card-order-up-' + item.id,
-                    'aria-label': (item.label || item.id) + ' · ' + translate('config.navOrder.moveUp'),
-                    title: translate('config.navOrder.moveUp'),
-                    disabled: index === 0,
-                    onClick: (e) => { e.stopPropagation(); moveQuotaCard(item.id, -1) },
-                    style: {
-                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      width: '24px', height: '24px', padding: 0, borderRadius: '6px',
-                      border: '1px solid var(--dsw-alias-border-l2)',
-                      background: 'var(--dsw-alias-bg-layer-2)',
-                      color: index === 0 ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-primary)',
-                      cursor: index === 0 ? 'default' : 'pointer',
-                      opacity: index === 0 ? 0.35 : 1, fontSize: '12px', lineHeight: '24px',
-                    },
-                  }, '↑'),
-                  React.createElement('button', {
-                    type: 'button',
-                    'data-testid': 'quota-card-order-down-' + item.id,
-                    'aria-label': (item.label || item.id) + ' · ' + translate('config.navOrder.moveDown'),
-                    title: translate('config.navOrder.moveDown'),
-                    disabled: index === managedCardItems.length - 1,
-                    onClick: (e) => { e.stopPropagation(); moveQuotaCard(item.id, 1) },
-                    style: {
-                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                      width: '24px', height: '24px', padding: 0, borderRadius: '6px',
-                      border: '1px solid var(--dsw-alias-border-l2)',
-                      background: 'var(--dsw-alias-bg-layer-2)',
-                      color: index === managedCardItems.length - 1 ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-primary)',
-                      cursor: index === managedCardItems.length - 1 ? 'default' : 'pointer',
-                      opacity: index === managedCardItems.length - 1 ? 0.35 : 1, fontSize: '12px', lineHeight: '24px',
-                    },
-                  }, '↓'),
-                  React.createElement(SvcSwitch, {
-                    testId: 'quota-card-order-toggle-' + item.id,
-                    checked: isVisible,
-                    ariaLabel: translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
+                    role: 'switch',
+                    'aria-checked': isVisible,
+                    'aria-label': item.label,
                     title: translate(isVisible ? 'config.navOrder.visible' : 'config.navOrder.hidden'),
-                    onClick: (e) => { e.stopPropagation(); toggleCardVisible(item.id) },
-                  })))
+                    'data-testid': 'quota-card-order-toggle-' + item.id,
+                    className: 'dshsvc-overview-widget-chip-btn',
+                    onClick: (e) => { e?.stopPropagation?.(); toggleCardVisible(item.id) },
+                  },
+                    isVisible
+                      ? React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' })
+                      : React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1 } }, '+'),
+                    React.createElement('span', null, item.label)))
               })))
             : null,
           adaptedRows.length === 0
@@ -7013,7 +7238,90 @@
                    const refreshDisabled = !enabled || quotaCardPending === row.provider || batchPhase === 'spinning'
                    const staleWindows = windows.some((window) => window && window.stale === true)
                    const persistentTime = row.errorCode !== undefined || staleWindows
-                   return React.createElement('div', { key: row.provider, 'data-quota-card': '', 'data-quota-expanded': String(isAdvanced), 'data-testid': `quota-provider-card-${row.provider}`, style: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', borderRadius: 'var(--dsh-svc-radius-card)', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' } },
+                   const spanInfo = quotaSpanMap.get(row.provider) || { pref: 1, isFull: false, isSpan2: false, isAutoFilled: false }
+                   const cardLabel = row.displayName || row.provider
+                   const stackNote = isQuotaMultiCol || quotaGridCols === 0 ? '' : translate('overview.card.spanStackNote')
+                   const span1Title = translate(spanInfo.isAutoFilled && isQuotaMultiCol ? 'overview.card.span1AutoTitle' : 'overview.card.span1Title') + stackNote
+                   const span2Title = translate(spanInfo.isAutoFilled && spanInfo.pref === 2 && isQuotaMultiCol ? 'quota.card.span2AutoTitle' : 'overview.card.span2Title') + stackNote
+                   return React.createElement('div', Object.assign({
+                     key: row.provider,
+                     'data-quota-card': '',
+                     'data-quota-provider': row.provider,
+                     'data-quota-expanded': String(isAdvanced),
+                     'data-span': spanInfo.isFull ? 'full' : spanInfo.isSpan2 ? '2' : 'half',
+                     'data-span-pref': String(spanInfo.pref),
+                     'data-span-auto': spanInfo.isAutoFilled ? 'true' : undefined,
+                     'data-dragging': quotaDragId === row.provider ? 'true' : undefined,
+                     'data-drop-target': quotaDropId === row.provider && quotaDragId !== row.provider ? 'true' : undefined,
+                     'data-testid': `quota-provider-card-${row.provider}`,
+                     style: { display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', borderRadius: 'var(--dsh-svc-radius-card)', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-raised-bg)' },
+                   }, reorderMode && adaptedRows.length >= 2 ? quotaCardSurfaceDragProps(row.provider) : null),
+                     ...(reorderMode && adaptedRows.length >= 2
+                       ? [React.createElement('div', {
+                           key: 'card-bar',
+                           className: 'dshsvc-overview-card-bar',
+                           'data-testid': `quota-card-bar-${row.provider}`,
+                           style: { marginBottom: '-2px' },
+                         },
+                           React.createElement('button', Object.assign({
+                             type: 'button',
+                             className: 'dshsvc-overview-card-grip',
+                             'data-testid': `quota-card-grip-${row.provider}`,
+                             'aria-label': translate('overview.card.grip', { name: cardLabel }),
+                             'aria-keyshortcuts': 'ArrowUp ArrowDown ArrowLeft ArrowRight',
+                             ref: (node) => { quotaGripRefs.current[row.provider] = node },
+                           }, quotaCardGripProps(row.provider)), '⋮⋮'),
+                           React.createElement('span', { className: 'dshsvc-overview-card-title' }, cardLabel),
+                           React.createElement('div', { className: 'dshsvc-overview-card-actions' },
+                             React.createElement('div', {
+                               className: 'dshsvc-overview-span-group',
+                               role: 'group',
+                               'aria-label': translate('overview.card.spanGroup', { name: cardLabel }),
+                               'data-testid': `quota-card-span-${row.provider}`,
+                             },
+                               React.createElement('button', {
+                                 type: 'button',
+                                 className: 'dshsvc-overview-span-btn',
+                                 'data-testid': `quota-card-span-1-${row.provider}`,
+                                 'aria-pressed': spanInfo.pref === 1,
+                                 title: span1Title,
+                                 onClick: () => setQuotaCardSpan(row.provider, 1),
+                               }, translate('overview.card.span1')),
+                               React.createElement('button', {
+                                 type: 'button',
+                                 className: 'dshsvc-overview-span-btn',
+                                 'data-testid': `quota-card-span-2-${row.provider}`,
+                                 'aria-pressed': spanInfo.pref === 2,
+                                 title: span2Title,
+                                 onClick: () => setQuotaCardSpan(row.provider, 2),
+                               }, translate('overview.card.span2'))),
+                             React.createElement('button', {
+                               type: 'button',
+                               className: 'dshsvc-overview-card-action',
+                               'data-testid': `quota-card-move-prev-${row.provider}`,
+                               'aria-label': translate('overview.card.movePrev', { name: cardLabel }),
+                               title: translate('overview.card.movePrev', { name: cardLabel }),
+                               disabled: index === 0,
+                               onClick: () => moveQuotaCard(row.provider, -1),
+                             }, '↑'),
+                             React.createElement('button', {
+                               type: 'button',
+                               className: 'dshsvc-overview-card-action',
+                               'data-testid': `quota-card-move-next-${row.provider}`,
+                               'aria-label': translate('overview.card.moveNext', { name: cardLabel }),
+                               title: translate('overview.card.moveNext', { name: cardLabel }),
+                               disabled: index === visibleCardRows.length - 1,
+                               onClick: () => moveQuotaCard(row.provider, 1),
+                             }, '↓'),
+                             React.createElement('button', {
+                               type: 'button',
+                               className: 'dshsvc-overview-card-action',
+                               'data-testid': `quota-card-hide-${row.provider}`,
+                               'aria-label': translate('overview.card.hide', { name: cardLabel }),
+                               title: translate('overview.card.hide', { name: cardLabel }),
+                               onClick: () => toggleCardVisible(row.provider),
+                             }, '×')))]
+                       : []),
                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' } },
                       nameNode,
                        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 } },
@@ -7305,25 +7613,57 @@
       // 越过零点后再等 1s 触发，避开「本地时钟刚好落在 0:00:00.000」时宿主仍按前一日
       // 分桶的边界竞态。
       const USAGE_MIDNIGHT_GRACE_MS = 1000
-      // 概览 RSS 内存趋势采样缓存（纯客户端内存态，最多保留最近 30 次 30s 轮询值；跨标签/面板重开保留，插件卸载清空）。
+      // 概览 RSS 内存趋势采样缓存（纯客户端内存态，最多保留最近 30 次 10s 轮询值；跨标签/面板重开保留，插件卸载清空）。
+      const OVERVIEW_HEALTH_POLL_MS = 10000
       const OVERVIEW_RSS_HISTORY_MAX = 30
       const overviewRssHistory = []
       ctx.effect(() => () => { overviewRssHistory.length = 0 }, 'dsh-service overview rss history')
-      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/仓库提交默认关）与 localStorage 持久化。
+      // 概览组件化卡片配置：白名单定义、默认显隐（用量/走势/空间/仓库提交默认关）、默认列宽（1=半宽/2=整行）与 localStorage 持久化。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
       const OVERVIEW_WIDGET_DEFS = [
-        { id: 'status', defaultEnabled: true, feature: null },
-        { id: 'version', defaultEnabled: true, feature: null },
-        { id: 'runtime', defaultEnabled: true, feature: null },
-        { id: 'errors', defaultEnabled: true, feature: 'modelUsage' },
-        { id: 'usage', defaultEnabled: false, feature: 'modelUsage' },
-        { id: 'usageTrend', defaultEnabled: false, feature: 'modelUsage' },
-        { id: 'storage', defaultEnabled: false, feature: 'spaceCleanup' },
-        { id: 'gitActivity', defaultEnabled: false, feature: 'gitActivity' },
-        { id: 'quota', defaultEnabled: true, feature: 'quotaLookup' },
-        { id: 'actions', defaultEnabled: true, feature: null },
+        { id: 'status', defaultEnabled: true, defaultSpan: 2, feature: null },
+        { id: 'version', defaultEnabled: true, defaultSpan: 2, feature: null },
+        { id: 'runtime', defaultEnabled: true, defaultSpan: 1, feature: null },
+        { id: 'errors', defaultEnabled: true, defaultSpan: 1, feature: 'modelUsage' },
+        { id: 'usage', defaultEnabled: false, defaultSpan: 1, feature: 'modelUsage' },
+        { id: 'usageTrend', defaultEnabled: false, defaultSpan: 1, feature: 'modelUsage' },
+        { id: 'storage', defaultEnabled: false, defaultSpan: 1, feature: 'spaceCleanup' },
+        { id: 'gitActivity', defaultEnabled: false, defaultSpan: 2, feature: 'gitActivity' },
+        { id: 'quota', defaultEnabled: true, defaultSpan: 1, feature: 'quotaLookup' },
+        { id: 'actions', defaultEnabled: true, defaultSpan: 1, feature: null },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
+      // 概览「常用操作」快捷入口白名单与默认集合（对应模型、维护、配置三个主标签下的全部二级子页）。
+      const OVERVIEW_SHORTCUT_IDS = ['providers', 'subagent', 'fallback', 'diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart', 'features', 'notifications', 'alerts', 'navOrder']
+      const DEFAULT_OVERVIEW_SHORTCUTS = ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup']
+      const OVERVIEW_SHORTCUT_ICONS = {
+        providers: 'models',
+        subagent: 'subagent',
+        fallback: 'fallback',
+        diagnostics: 'health',
+        sessions: 'sessions',
+        skills: 'skills',
+        backup: 'backup',
+        cleanup: 'cleanup',
+        restart: 'restart',
+        features: 'features',
+        notifications: 'notify',
+        alerts: 'alerts',
+        navOrder: 'navOrder',
+      }
+      const normalizeOverviewShortcuts = (raw) => {
+        if (!Array.isArray(raw)) return null
+        const valid = new Set(OVERVIEW_SHORTCUT_IDS)
+        const seen = new Set()
+        const list = []
+        for (const id of raw) {
+          if (typeof id === 'string' && valid.has(id) && !seen.has(id)) {
+            seen.add(id)
+            list.push(id)
+          }
+        }
+        return list
+      }
       // 「全部项目」视图把宿主的 项目×错误 分桶再合并成同类一行（计数相加、多项目时标注项目数）；
       // 选中具体项目时保持宿主原粒度，「跟随项目筛选」的口径不变。
       const selectOverviewErrors = (list, usageProject) => {
@@ -7374,6 +7714,7 @@
       const defaultOverviewWidgetLayout = () => ({
         order: OVERVIEW_WIDGET_IDS.slice(),
         enabled: Object.fromEntries(OVERVIEW_WIDGET_DEFS.map((item) => [item.id, item.defaultEnabled])),
+        spans: Object.fromEntries(OVERVIEW_WIDGET_DEFS.map((item) => [item.id, item.defaultSpan])),
       })
       const normalizeOverviewWidgetLayout = (raw) => {
         const fallback = defaultOverviewWidgetLayout()
@@ -7402,7 +7743,14 @@
             if (typeof raw.enabled[id] === 'boolean') enabled[id] = raw.enabled[id]
           }
         }
-        return { order, enabled }
+        const spans = Object.assign({}, fallback.spans)
+        if (raw.spans && typeof raw.spans === 'object' && !Array.isArray(raw.spans)) {
+          for (const id of OVERVIEW_WIDGET_IDS) {
+            if (raw.spans[id] === 1 || raw.spans[id] === 2) spans[id] = raw.spans[id]
+          }
+        }
+        const shortcuts = normalizeOverviewShortcuts(raw.shortcuts)
+        return shortcuts === null ? { order, enabled, spans } : { order, enabled, spans, shortcuts }
       }
       const readOverviewWidgetLayout = () => {
         try {
@@ -7421,13 +7769,16 @@
       const resetOverviewWidgetLayoutStorage = () => {
         try { localStorage.removeItem(OVERVIEW_WIDGETS_STORAGE_KEY) } catch (_) {}
       }
-      // 「本地视为未配置」判据：顺序与显隐都与默认一致时不做远端迁移，
+      // 「本地视为未配置」判据：顺序、显隐与列宽都与默认一致时不做远端迁移，
       // 避免从未自定义过的浏览器把默认布局写上后端。
       const isDefaultOverviewWidgetLayout = (layout) => {
         const fallback = defaultOverviewWidgetLayout()
         if (!layout || typeof layout !== 'object') return true
+        if (Array.isArray(layout.shortcuts)) return false
         if (JSON.stringify(layout.order) !== JSON.stringify(fallback.order)) return false
-        return OVERVIEW_WIDGET_IDS.every((id) => (layout.enabled?.[id] === true) === (fallback.enabled[id] === true))
+        return OVERVIEW_WIDGET_IDS.every((id) =>
+          (layout.enabled?.[id] === true) === (fallback.enabled[id] === true)
+          && (layout.spans?.[id] === 1 || layout.spans?.[id] === 2 ? layout.spans[id] : fallback.spans[id]) === fallback.spans[id])
       }
       // 概览组件布局的后端同步：沿用统一配置三步（远端权威覆盖本地、写后端失败挂 pending
       // 重推、远端为空且本地有自定义时首次迁移上后端）。writeLocal 经间接层落到当前面板
@@ -7438,12 +7789,34 @@
         refreshOnMount: true,
         readLocal: () => readOverviewWidgetLayout(),
         writeLocal: (value) => {
-          const normalized = normalizeOverviewWidgetLayout(value)
+          const isResetMarker = value !== null && typeof value === 'object'
+            && Array.isArray(value.order) && value.order.length === 0
+            && value.enabled !== null && typeof value.enabled === 'object' && Object.keys(value.enabled).length === 0
+            && (value.spans === undefined || value.spans === null || (typeof value.spans === 'object' && Object.keys(value.spans).length === 0))
+            && (value.shortcuts === undefined || value.shortcuts === null)
+          let merged = value
+          if (!isResetMarker && value !== null && typeof value === 'object') {
+            // 兼容未重启的旧宿主（会剥离 spans / shortcuts）：远端未下发对应字段时保留本地自定义。
+            const local = readOverviewWidgetLayout()
+            const fallback = defaultOverviewWidgetLayout()
+            const patch = {}
+            if (value.spans === undefined && OVERVIEW_WIDGET_IDS.some((id) => local.spans[id] !== fallback.spans[id])) {
+              patch.spans = local.spans
+            }
+            if (value.shortcuts === undefined && Array.isArray(local.shortcuts)) {
+              patch.shortcuts = local.shortcuts
+            }
+            if (Object.keys(patch).length > 0) merged = Object.assign({}, value, patch)
+          }
+          const normalized = normalizeOverviewWidgetLayout(merged)
           writeOverviewWidgetLayout(normalized)
           if (applyRemoteOverviewWidgetLayout !== null) applyRemoteOverviewWidgetLayout(normalized)
         },
         hasPayload: (value) => value !== null && typeof value === 'object'
-          && (Array.isArray(value.order) || (value.enabled !== null && typeof value.enabled === 'object')),
+          && (Array.isArray(value.order)
+            || (value.enabled !== null && typeof value.enabled === 'object')
+            || (value.spans !== null && typeof value.spans === 'object')
+            || Array.isArray(value.shortcuts)),
         isBlank: (value) => isDefaultOverviewWidgetLayout(value),
       })
       // ── 模型配置页（src/client/model-config.js）─────────────────
@@ -7472,6 +7845,16 @@
         const { value: features } = useFeatures()
         const [health, setHealth] = useState(null)
         const [alertsExpanded, setAlertsExpanded] = useState(false)
+        const [alertMenuKey, setAlertMenuKey] = useState(null)
+        const alertMenuRef = useRef(null)
+        useEffect(() => {
+          if (alertMenuKey === null || typeof document === 'undefined') return undefined
+          const closeOutside = (event) => {
+            if (!alertMenuRef.current?.contains(event.target)) setAlertMenuKey(null)
+          }
+          document.addEventListener('pointerdown', closeOutside, true)
+          return () => document.removeEventListener('pointerdown', closeOutside, true)
+        }, [alertMenuKey])
         const [alertPolicy, setAlertPolicy] = useState(readAlertPolicy)
         const { limits, muted, disabled: disabledAlerts } = alertPolicy
         const policyRef = useRef(alertPolicy)
@@ -7488,11 +7871,6 @@
           for (const key of keys) delete remaining[key]
           savePolicy({ ...current, muted: remaining })
         }
-        useEffect(() => {
-          const deadlines = Object.values(muted).map(item => item.until).filter(Number.isFinite)
-          if (!deadlines.length) return undefined
-          return serviceTimer.timeout(() => savePolicy(policyRef.current), Math.max(1, Math.min(...deadlines) - Date.now()))
-        }, [muted])
         const [syncFailures, setSyncFailures] = useState(configSyncFailures.getSnapshot())
         useEffect(() => {
           const refresh = () => setSyncFailures(configSyncFailures.getSnapshot())
@@ -7585,9 +7963,20 @@
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
         const [overviewLayoutReady, setOverviewLayoutReady] = useState(false)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
+        const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
+        const actionsMenuRef = useRef(null)
+        useEffect(() => {
+          if (!actionsMenuOpen || typeof document === 'undefined') return undefined
+          const closeOutside = (event) => {
+            if (!actionsMenuRef.current?.contains(event.target)) setActionsMenuOpen(false)
+          }
+          document.addEventListener('pointerdown', closeOutside, true)
+          return () => document.removeEventListener('pointerdown', closeOutside, true)
+        }, [actionsMenuOpen])
         const widgetDrag = useRef(null)
         const [widgetDropId, setWidgetDropId] = useState(null)
         const [widgetDragId, setWidgetDragId] = useState(null)
+        const [widgetDragOrder, setWidgetDragOrder] = useState(null)
         // 键盘移动卡片后把焦点带到手柄的新位置：卡片节点随顺序重排会被移出再插回，焦点可能丢失。
         // 待回焦的卡片记在 ref 里，由顺序变化后的那次 effect 一次性消费；远端回写再次改变顺序时已清空。
         const gripRefs = useRef({})
@@ -7598,6 +7987,20 @@
           focusGripId.current = null
           gripRefs.current[id]?.focus?.()
         }, [overviewWidgets.order])
+        // 拖拽期间按 Esc 立即取消并还原拖动前顺序。
+        useEffect(() => {
+          if (widgetDragId === null || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+          const onKeyDown = (e) => {
+            if (e.key !== 'Escape' || !widgetDrag.current) return
+            e.preventDefault()
+            widgetDrag.current = null
+            setWidgetDragId(null)
+            setWidgetDropId(null)
+            setWidgetDragOrder(null)
+          }
+          window.addEventListener('keydown', onKeyDown)
+          return () => window.removeEventListener('keydown', onKeyDown)
+        }, [widgetDragId])
         const [overviewStorage, setOverviewStorage] = useState(null)
         const [overviewStorageReady, setOverviewStorageReady] = useState(false)
         const [overviewStorageBusy, setOverviewStorageBusy] = useState(false)
@@ -7686,9 +8089,15 @@
         const rssChartTip = useChartTooltip(`overview-rss|${activeTab}`)
         const storageChartTip = useChartTooltip(`overview-storage|${activeTab}|${overviewStorage?.latest?.scannedAt || ''}`)
         useEffect(() => {
+          if (activeTab !== 'overview') {
+            setAlertMenuKey(null)
+            setActionsMenuOpen(false)
+          }
           if (!overviewCustomizeOpen || activeTab !== 'overview') {
             widgetDrag.current = null
+            setWidgetDragId(null)
             setWidgetDropId(null)
+            setWidgetDragOrder(null)
           }
         }, [activeTab, overviewCustomizeOpen])
         // 维护子页状态提前声明，供按需数据加载判断当前是否仍在该子页。
@@ -8160,7 +8569,7 @@
             cancelNext = serviceTimer.timeout(() => {
               cancelNext = null
               void poll()
-            }, 30000)
+            }, OVERVIEW_HEALTH_POLL_MS)
           }
           const poll = async () => {
             if (!active) return
@@ -10322,15 +10731,12 @@
             : '—'
           const nodeLabel = health && typeof health.nodeVersion === 'string' && health.nodeVersion ? health.nodeVersion : '—'
           const overviewBody = { minWidth: 0, color: 'var(--dsh-svc-text)' }
-          const overviewStatCard = { padding: '6px 0', color: 'var(--dsw-alias-label-primary)', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '6px' }
           const statLabelStyle = { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', fontWeight: 550 }
-          const statValueStyle = { fontSize: '20px', fontWeight: 700, lineHeight: 1.25, color: 'var(--dsw-alias-label-primary)', fontVariantNumeric: 'tabular-nums' }
           const statSubStyle = { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
-          const envChipStyle = { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '2px 12px 2px 0', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' }
 
           // ── 进程与运行环境（图形指标仪表盘）──
           // 静态环境信息（平台、Node 版本）收成顶部紧凑标签行；动态运行数据以 2×2 图形卡呈现：
-          // 内存 RSS（30s 轮询趋势折线 + 采样定位） / 会话态势 / 实时负载 / 运行时间（分段文本）。
+          // 内存 RSS（10s 轮询趋势折线 + 采样定位） / 会话态势 / 实时负载 / 运行时间（分段文本）。
           const renderRuntimeCards = () => {
             const chartColor = '#329e88'
             const jobColor = '#f3a83b'
@@ -10361,7 +10767,7 @@
             const rssSparkline = (() => {
               const W = 180, H = 34, padX = 4, padY = 5
               if (rssPoints.length === 0) {
-                return React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling'))
+                return React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, translate('overview.rss.sampling'))
               }
               const values = rssPoints.map((entry) => entry.bytes)
               const minBytes = values.length > 0 ? Math.min(...values) : 0
@@ -10430,10 +10836,10 @@
                 ...markers,
                 ...hitBands)
               const footer = rssHasTrend
-                ? React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '6px', ...statSubStyle } },
+                ? React.createElement('div', { className: 'dshsvc-runtime-stat-foot', style: { display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
                     React.createElement('span', null, `${formatMemorySize(minBytes)} – ${formatMemorySize(maxBytes)}`),
                     React.createElement('span', null, translate('overview.rss.samples', { count: rssPoints.length })))
-                : React.createElement('div', { style: statSubStyle }, translate('overview.rss.sampling'))
+                : React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, translate('overview.rss.sampling'))
               const tipContent = rssTip && rssTip.data
                 ? React.createElement(React.Fragment, null,
                     chartTooltipHeader(`${formatShortDate(rssTip.data.at)} ${formatClockSeconds(rssTip.data.at)}`),
@@ -10475,60 +10881,64 @@
               : undefined
 
             return React.createElement('div', { 'data-testid': 'health-display', style: Object.assign({}, overviewBody) },
-              React.createElement('div', { 'data-testid': 'overview-env-bar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid var(--dsh-svc-border)' } },
-                React.createElement('span', { 'data-testid': 'overview-env-platform', style: envChipStyle },
-                  React.createElement('span', null, translate('health.platform')),
-                  React.createElement('strong', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 } }, platformLabel)),
-                React.createElement('span', { 'data-testid': 'overview-env-node', style: envChipStyle },
-                  React.createElement('span', null, translate('health.nodeVersion')),
-                  React.createElement('code', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600, fontSize: '12px' } }, nodeLabel))),
-              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: '12px 18px' } },
-                React.createElement('div', { 'data-testid': 'overview-card-memory', style: overviewStatCard },
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+              React.createElement('div', { className: 'dshsvc-runtime-grid' },
+                React.createElement('div', { 'data-testid': 'overview-card-memory', className: 'dshsvc-runtime-stat' },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
                     React.createElement('span', { style: statLabelStyle }, translate('health.rss')),
                     rssDeltaBadge),
-                  React.createElement('div', { style: statValueStyle }, rssValid ? formatMemorySize(rssNum) : '—'),
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' }, rssValid ? formatMemorySize(rssNum) : '—'),
                   rssSparkline),
-                React.createElement('div', { 'data-testid': 'overview-card-sessions', style: overviewStatCard },
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                React.createElement('div', { 'data-testid': 'overview-card-sessions', className: 'dshsvc-runtime-stat' },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
                     React.createElement('span', { style: statLabelStyle }, translate('health.liveSessions'))),
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' } },
-                    React.createElement('span', { style: statValueStyle }, String(liveCount)),
-                    React.createElement('span', { style: statSubStyle }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
-                  React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' },
+                    React.createElement('span', null, String(liveCount)),
+                    React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 450, color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.3 } }, `/ ${translate('health.persistedSessions')} `, React.createElement('strong', { style: { color: 'var(--dsw-alias-label-secondary)', fontWeight: 600 } }, persistedText))),
+                  React.createElement('div', { 'data-testid': 'overview-sessions-bar', 'aria-hidden': 'true', style: { marginTop: '6px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
                     React.createElement('div', { style: { height: '100%', width: sessionFillPct + '%', background: chartColor, ...fullRound('999px'), transition: 'width 200ms ease' } })),
-                  React.createElement('div', { style: statSubStyle }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionShareText }) : translate('overview.sessions.liveOnly'))),
-                React.createElement('div', { 'data-testid': 'overview-card-load', style: overviewStatCard },
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-foot' }, persistedValid ? translate('overview.sessions.activeShare', { pct: sessionShareText }) : translate('overview.sessions.liveOnly'))),
+                React.createElement('div', { 'data-testid': 'overview-card-load', className: 'dshsvc-runtime-stat' },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
                     React.createElement('span', { style: statLabelStyle }, translate('overview.load.title')),
                     React.createElement('span', { style: svcBadgeStyle(activeTotal > 0 ? 'success' : 'neutral') }, translate(activeTotal > 0 ? 'overview.load.running' : 'overview.load.idle'))),
-                  React.createElement('div', { style: statValueStyle }, String(activeTotal)),
-                  React.createElement('div', { 'data-testid': 'overview-load-bar', 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: activeAgents > 0 && activeJobs > 0 ? '2px' : 0 } },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-val' }, String(activeTotal)),
+                  React.createElement('div', { 'data-testid': 'overview-load-bar', 'aria-hidden': 'true', style: { marginTop: '6px', height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: activeAgents > 0 && activeJobs > 0 ? '2px' : 0 } },
                     activeAgents > 0 ? React.createElement('div', { style: { height: '100%', width: agentPct + '%', background: chartColor } }) : null,
                     activeJobs > 0 ? React.createElement('div', { style: { height: '100%', width: jobPct + '%', background: jobColor } }) : null),
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', ...statSubStyle } },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-foot', style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
                     React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                       React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: chartColor } }),
                       `${translate('health.activeAgents')} ${activeAgents}`),
                     React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
                       React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: jobColor } }),
                       `${translate('health.activeJobs')} ${activeJobs}`))),
-                React.createElement('div', { 'data-testid': 'overview-card-uptime', style: overviewStatCard },
-                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' } },
+                React.createElement('div', { 'data-testid': 'overview-card-uptime', className: 'dshsvc-runtime-stat' },
+                  React.createElement('div', { className: 'dshsvc-runtime-stat-head' },
                     React.createElement('span', { style: statLabelStyle }, translate('health.uptime'))),
                   React.createElement('div', {
-                    'data-testid': 'overview-uptime-value', className: 'dshsvc-number-hint', title: uptimeHint,
-                    style: Object.assign({}, statValueStyle, { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '2px 6px' }),
+                    'data-testid': 'overview-uptime-value', className: 'dshsvc-runtime-stat-val dshsvc-number-hint', title: uptimeHint,
+                    style: { gap: '2px 8px' },
                   }, uptimeValid
-                    ? formatUptimeParts(uptimeSec).map(([unit, value]) => React.createElement('span', { key: unit, style: { display: 'inline-flex', alignItems: 'baseline', gap: '2px' } },
+                    ? formatUptimeParts(uptimeSec).map(([unit, value]) => React.createElement('span', { key: unit, style: { display: 'inline-flex', alignItems: 'baseline', gap: '3px' } },
                         React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(value)),
-                        React.createElement('span', { style: { fontSize: '11px', fontWeight: 500, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1 } }, translate(`overview.uptime.unit.${unit}`))))
+                        React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 500, color: 'var(--dsw-alias-label-secondary)', lineHeight: 1 } }, translate(`overview.uptime.unit.${unit}`))))
                     : '—'),
-                  React.createElement('div', { 'data-testid': 'overview-uptime-since', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined, style: statSubStyle }, translate('overview.uptime.since', { time: startedText })))))
+                  React.createElement('div', { 'data-testid': 'overview-uptime-since', className: 'dshsvc-runtime-stat-foot', title: startedAt !== null ? translate('overview.uptime.startedAt', { time: startedFull }) : undefined }, translate('overview.uptime.since', { time: startedText })))))
           }
 
           const containerInfoBlock = React.createElement('div', { key: 'container-info', 'data-testid': 'overview-widget-runtime', style: card },
-            React.createElement('div', { style: sectionTitle }, translate('overview.container')),
+            health
+              ? React.createElement('div', { className: 'dshsvc-runtime-head' },
+                  React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.container')),
+                  React.createElement('div', { 'data-testid': 'overview-env-bar', className: 'dshsvc-runtime-env' },
+                    React.createElement('span', { 'data-testid': 'overview-env-platform', className: 'dshsvc-runtime-env-item' },
+                      React.createElement('span', null, translate('health.platform')),
+                      React.createElement('span', { className: 'dshsvc-runtime-env-val' }, platformLabel)),
+                    React.createElement('span', { 'aria-hidden': 'true', style: { color: 'var(--dsw-alias-border-l2)' } }, '·'),
+                    React.createElement('span', { 'data-testid': 'overview-env-node', className: 'dshsvc-runtime-env-item' },
+                      React.createElement('span', null, translate('health.nodeVersion')),
+                      React.createElement('span', { className: 'dshsvc-runtime-env-val' }, nodeLabel))))
+              : React.createElement('div', { style: sectionTitle }, translate('overview.container')),
             health
               ? renderRuntimeCards()
               : React.createElement('p', { style: hint }, healthError || translate('version.loading')))
@@ -10919,7 +11329,7 @@
             suppressed.push(item.key)
             return false
           }).sort((a, b) => priority[a.level] - priority[b.level])
-          const snoozedCount = suppressed.length
+          const hiddenCount = suppressed.length
           const observation = {
             health, updateInfo, updateError, updateNetwork, version, installedVersion, backupLoaded,
             permissions, diagnostics, overviewLayoutReady, quotaEnabled: features.quotaLookup !== false,
@@ -10933,36 +11343,82 @@
           const statusLevel = activeAlerts[0]?.level || (statusItems.length ? 'info' : 'normal')
           const statusText = statusLevel === 'normal'
             ? translate('overview.status.normal')
-              : !activeAlerts.length ? translate(!snoozedCount || suppressed.some(key => muted[key].until === null) ? 'alerts.hidden' : 'overview.allSnoozed') : translate(`overview.status.${statusLevel}`, { count: activeAlerts.length })
+            : !activeAlerts.length ? translate('alerts.hidden') : translate(`overview.status.${statusLevel}`, { count: activeAlerts.length })
           const overviewStatusBlock = React.createElement('div', { 'data-testid': 'overview-status', style: Object.assign({}, overviewBody, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginBottom: activeAlerts.length === 0 ? '12px' : 0 }) },
             React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '10px', height: '10px', ...fullRound('50%'), background: statusLevel === 'normal' ? 'var(--dsh-svc-success)' : statusLevel === 'warning' ? 'var(--dsh-svc-warning)' : statusLevel === 'error' ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-info)' } }),
             React.createElement('span', { style: { fontSize: '13px', fontWeight: 600, color: 'var(--dsh-svc-text)' } }, statusText),
             React.createElement(AlertRecovery, { resolved: resolved.join(','), clear: restoreAlerts }),
-            snoozedCount ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-restore-alerts', onClick: () => restoreAlerts(suppressed) }, translate(suppressed.some(key => muted[key].until === null) ? 'alerts.restoreHidden' : 'overview.restoreAlerts', { count: snoozedCount })) : null)
+            hiddenCount ? React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-restore-alerts', onClick: () => restoreAlerts(suppressed) }, translate('alerts.restoreHidden', { count: hiddenCount })) : null)
           const overviewActionablesBlock = activeAlerts.length === 0
             ? null
             : React.createElement('div', { 'data-testid': 'overview-actionables', style: Object.assign({}, overviewBody, { marginTop: '8px', borderTop: '1px solid var(--dsh-svc-border)' }) },
-                visibleAlerts.map((item, index) => React.createElement('div', { key: `${item.key}-${index}`, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
-                  React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
-                  React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
-                  item.retry ? retryUpdateButton : reviewItem(item.page),
-                  item.level === 'error' ? null : React.createElement('select', {
-                    value: '', 'data-testid': `overview-snooze-${index}`, 'aria-label': `${translate('overview.snooze')} · ${item.text}`,
-                    style: { width: '50px', fontSize: '14px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsh-svc-border)', borderRadius: '6px', padding: '5px' },
-                    onChange: event => {
-                      const action = event.target.value
-                      if (action === 'settings') { setConfigTab('alerts'); setActiveTab('configuration'); return }
-                      if (action === 'disable') { savePolicy({ ...alertPolicy, disabled: [...disabledAlerts, item.type] }); return }
-                      const days = Number(action)
-                      if (action !== 'ignore' && ![1, 3, 7].includes(days)) return
-                      const until = action === 'ignore' ? null : Date.now() + days * 86400000
-                      savePolicy({ ...alertPolicy, muted: { ...muted, [item.key]: { type: item.type, until } } })
+                visibleAlerts.map((item, index) => {
+                  const menuId = `${item.key}-${index}`
+                  const menuOpen = alertMenuKey === menuId
+                  return React.createElement('div', { key: menuId, style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 2px', fontSize: '12px', borderTop: index === 0 ? 0 : '1px solid var(--dsh-svc-border)' } },
+                    React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), background: item.level === 'error' ? 'var(--dsh-svc-danger)' : item.level === 'warning' ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-info)' } }),
+                    React.createElement('span', { style: { color: 'var(--dsh-svc-text)', flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' } }, item.text),
+                    item.retry ? retryUpdateButton : reviewItem(item.page),
+                    item.level === 'error' ? null : React.createElement('div', {
+                      ref: menuOpen ? alertMenuRef : undefined,
+                      className: 'dshsvc-alert-menu-wrap',
+                      onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setAlertMenuKey(null) },
+                      onKeyDown: (event) => {
+                        if (!menuOpen || event.key !== 'Escape') return
+                        event.stopPropagation()
+                        setAlertMenuKey(null)
+                        event.currentTarget.querySelector('button')?.focus()
+                      },
                     },
-                  }, React.createElement('option', { value: '', disabled: true }, '⋯'),
-                  [1, 3, 7].map(days => React.createElement('option', { key: days, value: String(days) }, translate('overview.snoozeDays', { days }))),
-                  React.createElement('option', { value: 'ignore' }, translate('alerts.ignore')),
-                  React.createElement('option', { value: 'disable' }, translate('alerts.disable')),
-                  React.createElement('option', { value: 'settings' }, translate('alerts.title'))))),
+                      React.createElement('button', {
+                        type: 'button',
+                        className: 'dshsvc-alert-menu-trigger',
+                        'data-testid': `overview-alert-menu-${index}`,
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': String(menuOpen),
+                        'aria-label': `${translate('overview.alertActions')} · ${item.text}`,
+                        title: translate('overview.alertActions'),
+                        onClick: () => setAlertMenuKey(menuOpen ? null : menuId),
+                      }, React.createElement('span', { 'aria-hidden': 'true' }, '⋯')),
+                      menuOpen ? React.createElement('div', {
+                        role: 'menu',
+                        'aria-label': translate('overview.alertActions'),
+                        'data-testid': `overview-alert-menu-popup-${index}`,
+                        className: 'dshsvc-alert-menu-popup',
+                      },
+                        React.createElement('button', {
+                          type: 'button',
+                          role: 'menuitem',
+                          className: 'dshsvc-alert-menu-item',
+                          'data-testid': `overview-alert-ignore-${index}`,
+                          onClick: () => {
+                            setAlertMenuKey(null)
+                            savePolicy({ ...alertPolicy, muted: { ...muted, [item.key]: { type: item.type, until: null } } })
+                          },
+                        }, translate('alerts.ignore')),
+                        React.createElement('button', {
+                          type: 'button',
+                          role: 'menuitem',
+                          className: 'dshsvc-alert-menu-item',
+                          'data-testid': `overview-alert-disable-${index}`,
+                          onClick: () => {
+                            setAlertMenuKey(null)
+                            savePolicy({ ...alertPolicy, disabled: [...disabledAlerts, item.type] })
+                          },
+                        }, translate('alerts.disable')),
+                        React.createElement('div', { role: 'separator', className: 'dshsvc-alert-menu-sep' }),
+                        React.createElement('button', {
+                          type: 'button',
+                          role: 'menuitem',
+                          className: 'dshsvc-alert-menu-item',
+                          'data-testid': `overview-alert-settings-${index}`,
+                          onClick: () => {
+                            setAlertMenuKey(null)
+                            setConfigTab('alerts')
+                            setActiveTab('configuration')
+                          },
+                        }, translate('alerts.title'))) : null))
+                }),
                 activeAlerts.length > 3 ? React.createElement('button', {
                   type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-expand-alerts', 'aria-expanded': alertsExpanded,
                   style: { width: '100%' }, onClick: () => setAlertsExpanded(!alertsExpanded),
@@ -11793,11 +12249,13 @@
                 : null)
           })()
 
-          // ── 概览组件自定义面板（显隐切换 + 拖拽/↑↓ 排序 + 恢复默认）──
+          // ── 概览组件自定义面板（紧凑芯片显隐 + 整栏拖拽实时预览 + 1/2 格宽度 + 前后移动 + 快捷隐藏 + 恢复默认）──
           const availableWidgetDefs = OVERVIEW_WIDGET_DEFS.filter((def) => def.feature === null || features[def.feature] !== false)
           const availableWidgetSet = new Set(availableWidgetDefs.map((def) => def.id))
-          const orderedAvailableIds = overviewWidgets.order.filter((id) => availableWidgetSet.has(id))
-          const enabledAvailableCount = orderedAvailableIds.filter((id) => overviewWidgets.enabled[id] === true).length
+          const activeWidgetOrder = widgetDragOrder || overviewWidgets.order
+          const orderedAvailableIds = activeWidgetOrder.filter((id) => availableWidgetSet.has(id))
+          const enabledAvailableCount = availableWidgetDefs.filter((def) => overviewWidgets.enabled[def.id] === true).length
+          const isDualTier = overviewTier === 'dual' || overviewTier === 'wide'
           const commitOverviewWidgets = (next) => {
             const normalized = normalizeOverviewWidgetLayout(next)
             setOverviewWidgets(normalized)
@@ -11806,30 +12264,43 @@
             overviewWidgetsBackend.persist(normalized)
           }
           const toggleOverviewWidget = (id) => {
-            commitOverviewWidgets({
-              order: overviewWidgets.order,
+            commitOverviewWidgets(Object.assign({}, overviewWidgets, {
               enabled: Object.assign({}, overviewWidgets.enabled, { [id]: overviewWidgets.enabled[id] !== true }),
-            })
+            }))
+          }
+          const setOverviewWidgetSpan = (id, span) => {
+            if (!availableWidgetSet.has(id) || (span !== 1 && span !== 2)) return
+            if (overviewWidgets.spans[id] === span) return
+            commitOverviewWidgets(Object.assign({}, overviewWidgets, {
+              spans: Object.assign({}, overviewWidgets.spans, { [id]: span }),
+            }))
+          }
+          const reorderOrderList = (orderList, fromId, toId) => {
+            if (!availableWidgetSet.has(fromId) || !availableWidgetSet.has(toId) || fromId === toId) return orderList
+            const next = orderList.slice()
+            const idxFrom = next.indexOf(fromId)
+            const idxTo = next.indexOf(toId)
+            if (idxFrom < 0 || idxTo < 0) return orderList
+            next.splice(idxFrom, 1)
+            next.splice(idxTo, 0, fromId)
+            return next
           }
           const reorderOverviewWidgetTo = (fromId, toId) => {
-            if (!availableWidgetSet.has(fromId) || !availableWidgetSet.has(toId) || fromId === toId) return
-            const fullOrder = overviewWidgets.order.slice()
-            const idxFrom = fullOrder.indexOf(fromId)
-            const idxTo = fullOrder.indexOf(toId)
-            if (idxFrom < 0 || idxTo < 0) return
-            fullOrder.splice(idxFrom, 1)
-            fullOrder.splice(idxTo, 0, fromId)
-            commitOverviewWidgets({ order: fullOrder, enabled: overviewWidgets.enabled })
+            const nextOrder = reorderOrderList(overviewWidgets.order, fromId, toId)
+            if (nextOrder === overviewWidgets.order) return
+            commitOverviewWidgets(Object.assign({}, overviewWidgets, { order: nextOrder }))
           }
           const moveOverviewWidget = (id, delta) => {
-            const target = visibleWidgetIds[visibleWidgetIds.indexOf(id) + delta]
-            if (target === undefined || target === id) return false
+            const idx = displayWidgetIds.indexOf(id)
+            const target = displayWidgetIds[idx + delta]
+            if (idx < 0 || target === undefined || target === id) return false
             reorderOverviewWidgetTo(id, target)
             return true
           }
-          // 卡片拖动排序（自定义模式）：从卡片手柄按下并捕获指针，按网格内各卡片的实际矩形命中目标
-          // （落在间隙取最近的一张），松开时提交一次；取消或丢失捕获不提交。指针靠近最近滚动祖先的
-          // 上下边缘时随移动事件滚动，长页面也能把卡片拖到视野之外。
+          // 卡片拖动排序（自定义模式）：按住卡片顶栏任意非按钮区域或手柄并捕获指针，移动超过 4px 后
+          // 按网格内各卡片的实际矩形命中目标（落在间隙取最近的一张），实时预览重排位置并带防抖冷却，
+          // 松开时提交一次；取消（Esc / cancel / 丢失捕获）还原拖动前顺序、不提交。指针靠近最近滚动
+          // 祖先的上下边缘时随移动事件滚动，长页面也能把卡片拖到视野之外。
           const scrollAncestor = (node) => {
             for (let cur = node && node.parentElement; cur; cur = cur.parentElement) {
               if (!(cur.scrollHeight > cur.clientHeight)) continue
@@ -11864,39 +12335,92 @@
             }
             return nearest
           }
+          const startCardDrag = (id, e) => {
+            if (e.button !== 0 || e.isPrimary === false || widgetDrag.current) return
+            e.currentTarget.setPointerCapture?.(e.pointerId)
+            e.preventDefault()
+            const initialOrder = overviewWidgets.order.slice()
+            widgetDrag.current = {
+              id,
+              pointerId: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              moved: false,
+              initialOrder,
+              previewOrder: initialOrder,
+              cooldown: null,
+            }
+            setWidgetDragId(id)
+          }
+          const moveCardDrag = (e) => {
+            const drag = widgetDrag.current
+            if (!drag || drag.pointerId !== e.pointerId) return
+            if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 4) return
+            drag.moved = true
+            e.preventDefault()
+            const target = gridTarget(e, true)
+            setWidgetDropId(target)
+            if (!target || target === drag.id) {
+              if (target === null) drag.cooldown = null
+              return
+            }
+            if (drag.cooldown && drag.cooldown.id === target) {
+              if (Math.hypot(e.clientX - drag.cooldown.x, e.clientY - drag.cooldown.y) < 28) return
+            }
+            const nextOrder = reorderOrderList(drag.previewOrder, drag.id, target)
+            if (nextOrder !== drag.previewOrder) {
+              drag.previewOrder = nextOrder
+              drag.cooldown = { id: target, x: e.clientX, y: e.clientY }
+              setWidgetDragOrder(nextOrder)
+            }
+          }
           const finishCardDrag = (e, commit) => {
             const drag = widgetDrag.current
             if (!drag || drag.pointerId !== e.pointerId) return
             widgetDrag.current = null
             setWidgetDragId(null)
             setWidgetDropId(null)
-            if (commit && drag.moved) reorderOverviewWidgetTo(drag.id, gridTarget(e, false))
+            setWidgetDragOrder(null)
+            if (!commit || !drag.moved) return
+            let finalOrder = drag.previewOrder
+            if (finalOrder === drag.initialOrder) {
+              const fallbackTarget = gridTarget(e, false)
+              if (fallbackTarget && fallbackTarget !== drag.id) {
+                finalOrder = reorderOrderList(drag.initialOrder, drag.id, fallbackTarget)
+              }
+            }
+            if (finalOrder !== drag.initialOrder) {
+              commitOverviewWidgets(Object.assign({}, overviewWidgets, { order: finalOrder }))
+            }
           }
-          // 手柄同时是键盘入口：聚焦后 ↑↓ 按顺序移动一位，焦点随卡片新位置恢复。
+          const CARD_DRAG_IGNORE_SELECTOR = 'button,a,input,select,textarea,summary,[role="button"],[role="switch"]'
+          const cardSurfaceDragProps = (id) => ({
+            onPointerDown: (e) => {
+              if (e.target && typeof e.target.closest === 'function' && e.target.closest(CARD_DRAG_IGNORE_SELECTOR)) return
+              startCardDrag(id, e)
+            },
+            onPointerMove: moveCardDrag,
+            onPointerUp: (e) => finishCardDrag(e, true),
+            onPointerCancel: (e) => finishCardDrag(e, false),
+            onLostPointerCapture: (e) => finishCardDrag(e, false),
+          })
+          // 手柄同时是键盘入口：聚焦后 ↑↓←→ 按顺序移动一位，焦点随卡片新位置恢复。
           const cardGripProps = (id) => ({
             onPointerDown: (e) => {
-              if (e.button !== 0 || e.isPrimary === false || widgetDrag.current) return
-              e.currentTarget.setPointerCapture(e.pointerId)
-              e.preventDefault()
-              widgetDrag.current = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
-              setWidgetDragId(id)
+              e.stopPropagation?.()
+              startCardDrag(id, e)
             },
-            onPointerMove: (e) => {
-              const drag = widgetDrag.current
-              if (!drag || drag.pointerId !== e.pointerId) return
-              if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 4) return
-              drag.moved = true
-              e.preventDefault()
-              setWidgetDropId(gridTarget(e, true))
-            },
+            onPointerMove: moveCardDrag,
             onPointerUp: (e) => finishCardDrag(e, true),
             onPointerCancel: (e) => finishCardDrag(e, false),
             onLostPointerCapture: (e) => finishCardDrag(e, false),
             onKeyDown: (e) => {
-              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              const delta = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1
+                : (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : 0
+              if (delta === 0) return
               e.preventDefault()
               // 只有真的移动了才登记回焦，否则会在下一次无关的顺序变化时突然抢焦点。
-              if (moveOverviewWidget(id, e.key === 'ArrowUp' ? -1 : 1)) focusGripId.current = id
+              if (moveOverviewWidget(id, delta)) focusGripId.current = id
             },
           })
           const resetOverviewWidgets = () => {
@@ -11904,53 +12428,87 @@
             setOverviewWidgets(defaults)
             resetOverviewWidgetLayoutStorage()
             // 空名单按当前默认值归一化；保留区块，防止其他设备把旧缓存重新迁移回来。
-            overviewWidgetsBackend.persist({ order: [], enabled: {} })
+            overviewWidgetsBackend.persist({ order: [], enabled: {}, spans: {} })
           }
 
           const overviewCustomizePanel = !overviewCustomizeOpen ? null : React.createElement('div', {
             key: 'overview-customize-panel',
             'data-testid': 'overview-customize-panel',
-            style: { display: 'flex', flexDirection: 'column', gap: '10px', margin: '0 0 14px', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-surface-bg)' },
+            className: 'dshsvc-overview-customize-bar',
           },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
               React.createElement('div', { style: { minWidth: 0, flex: '1 1 220px' } },
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                   React.createElement('span', { style: { fontSize: '13px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('overview.customize.title')),
-                  React.createElement('span', { style: svcBadgeStyle('info') }, `${enabledAvailableCount} / ${orderedAvailableIds.length}`)),
-                React.createElement('div', { style: { marginTop: '2px', fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.customize.hint'))),
+                  React.createElement('span', { style: svcBadgeStyle('info') }, `${enabledAvailableCount} / ${availableWidgetDefs.length}`)),
+                React.createElement('div', { style: { marginTop: '2px', fontSize: '11.5px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)' } }, translate('overview.customize.hint'))),
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-reset', onClick: resetOverviewWidgets, className: svcButtonClass('ghost', 'sm') }, translate('overview.customize.reset')),
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-done', onClick: () => setOverviewCustomizeOpen(false), className: svcButtonClass('primary', 'sm') }, translate('overview.customize.done')))),
-            React.createElement('div', { 'data-testid': 'overview-customize-list', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,300px),1fr))', gap: '6px' } },
-              orderedAvailableIds.map((id) => {
+            React.createElement('div', { 'data-testid': 'overview-customize-list', className: 'dshsvc-overview-widget-chips' },
+              availableWidgetDefs.map(({ id }) => {
                 const isOn = overviewWidgets.enabled[id] === true
+                const label = translate(`overview.widget.${id}`)
+                const desc = translate(`overview.widget.${id}Desc`)
                 return React.createElement('div', {
                   key: id,
                   'data-testid': `overview-widget-item-${id}`,
-                  className: 'dshsvc-overview-widget-row',
-                  style: {
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-                    padding: '8px 10px', borderRadius: '8px',
-                    border: '1px solid var(--dsw-alias-border-l1)',
-                    background: 'var(--dsh-svc-raised-bg)',
-                    opacity: isOn ? 1 : 0.65, transition: 'opacity 120ms',
-                  },
+                  className: 'dshsvc-overview-widget-chip',
+                  'data-enabled': isOn ? 'true' : 'false',
                 },
-                  React.createElement('div', { style: { minWidth: 0 } },
-                    React.createElement('div', { style: { fontSize: '12.5px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', lineHeight: 1.35 } }, translate(`overview.widget.${id}`)),
-                    React.createElement('div', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.4, overflowWrap: 'anywhere' } }, translate(`overview.widget.${id}Desc`))),
-                  React.createElement(SvcSwitch, {
-                    testId: `overview-widget-toggle-${id}`,
-                    checked: isOn,
-                    ariaLabel: translate(`overview.widget.${id}`),
+                  React.createElement('button', {
+                    type: 'button',
+                    role: 'switch',
+                    'aria-checked': isOn,
+                    'aria-label': label,
+                    title: desc,
+                    'data-testid': `overview-widget-toggle-${id}`,
+                    className: 'dshsvc-overview-widget-chip-btn',
                     onClick: () => toggleOverviewWidget(id),
-                  }))
+                  },
+                    isOn
+                      ? React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' })
+                      : React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1 } }, '+'),
+                    React.createElement('span', null, label)))
               })))
 
-          const shortcuts = [
-            ...visibleModelTabs.filter(item => item.id !== 'fallback').map(item => ({ ...item, model: true })),
-            ...maintenanceTabs.filter(item => ['backup', 'skills', 'sessions', 'diagnostics'].includes(item.id)),
+          // 常用操作：聚合模型、维护、配置三个主标签下全部已启用的二级子页，支持经右上角 ⋯ 菜单自由勾选与排序。
+          const allShortcutItems = [
+            ...visibleModelTabs.map((item) => ({ ...item, group: 'models' })),
+            ...maintenanceTabs.map((item) => ({ ...item, group: 'maintenance' })),
+            ...CONFIG_TABS.map((item) => ({ ...item, group: 'configuration' })),
           ]
+          const shortcutById = new Map(allShortcutItems.map((item) => [item.id, item]))
+          const rawSelectedShortcuts = Array.isArray(overviewWidgets.shortcuts) ? overviewWidgets.shortcuts : DEFAULT_OVERVIEW_SHORTCUTS
+          const selectedShortcutItems = rawSelectedShortcuts.map((id) => shortcutById.get(id)).filter(Boolean)
+          const selectedShortcutSet = new Set(selectedShortcutItems.map((item) => item.id))
+          const unselectedShortcutItems = allShortcutItems.filter((item) => !selectedShortcutSet.has(item.id))
+          const updateOverviewShortcuts = (nextIds) => {
+            const base = { order: overviewWidgets.order, enabled: overviewWidgets.enabled, spans: overviewWidgets.spans }
+            commitOverviewWidgets(nextIds === null ? base : Object.assign(base, { shortcuts: nextIds }))
+          }
+          const toggleOverviewShortcut = (id) => {
+            const current = selectedShortcutItems.map((item) => item.id)
+            const next = selectedShortcutSet.has(id) ? current.filter((item) => item !== id) : [...current, id]
+            updateOverviewShortcuts(next)
+          }
+          const moveOverviewShortcut = (id, delta) => {
+            const current = selectedShortcutItems.map((item) => item.id)
+            const idx = current.indexOf(id)
+            const target = idx + delta
+            if (idx < 0 || target < 0 || target >= current.length) return
+            const [moved] = current.splice(idx, 1)
+            current.splice(target, 0, moved)
+            updateOverviewShortcuts(current)
+          }
+          const openShortcutItem = (item) => {
+            if (item.group === 'maintenance') return jumpToMaintenance(item.id)
+            if (item.group === 'models') {
+              if (canLeaveModelConfig()) { setModelsTab(item.id); setActiveTab('models') }
+              return
+            }
+            if (canLeaveModelConfig()) { setConfigTab(item.id); setActiveTab('configuration') }
+          }
           const widgetNodes = {
             status: React.createElement('div', { key: 'overview-widget-status', 'data-testid': 'overview-widget-status' }, overviewStatusBlock, overviewActionablesBlock),
             runtime: containerInfoBlock,
@@ -11961,44 +12519,211 @@
             storage: storageSummaryBlock,
             gitActivity: gitActivitySummaryBlock,
             quota: React.createElement(OverviewQuotaSnapshot, { translate, icons: features.modelProviderIcons !== false, open: () => setActiveTab('quota') }),
-            actions: shortcuts.length ? React.createElement('div', { 'data-testid': 'overview-quick-actions' },
-              React.createElement('div', { style: sectionTitle }, translate('overview.widget.actions')),
-              React.createElement('div', { className: 'dshsvc-overview-actions' }, shortcuts.map(item => React.createElement('button', {
-                type: 'button', key: item.id, 'data-testid': `overview-shortcut-${item.id}`, className: svcButtonClass('neutral'),
-                onClick: () => {
-                  if (!item.model) return jumpToMaintenance(item.id)
-                  if (canLeaveModelConfig()) { setModelsTab(item.id); setActiveTab('models') }
+            actions: allShortcutItems.length ? React.createElement('div', { 'data-testid': 'overview-quick-actions' },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' } },
+                React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.actions')),
+                React.createElement('div', {
+                  ref: actionsMenuOpen ? actionsMenuRef : undefined,
+                  className: 'dshsvc-alert-menu-wrap',
+                  onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActionsMenuOpen(false) },
+                  onKeyDown: (event) => {
+                    if (!actionsMenuOpen || event.key !== 'Escape') return
+                    event.stopPropagation()
+                    setActionsMenuOpen(false)
+                    event.currentTarget.querySelector('button')?.focus()
+                  },
                 },
-              }, React.createElement(TabIcon, { name: item.model ? 'models' : item.id }), translate(item.labelKey))))) : null,
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'dshsvc-alert-menu-trigger',
+                    'data-testid': 'overview-actions-menu',
+                    'aria-haspopup': 'dialog',
+                    'aria-expanded': String(actionsMenuOpen),
+                    'aria-label': translate('overview.actions.menu'),
+                    title: translate('overview.actions.menu'),
+                    onClick: () => setActionsMenuOpen((open) => !open),
+                  }, React.createElement('span', { 'aria-hidden': 'true' }, '⋯')),
+                  actionsMenuOpen ? React.createElement('div', {
+                    role: 'dialog',
+                    'aria-label': translate('overview.actions.menu'),
+                    'data-testid': 'overview-actions-popover',
+                    className: 'dshsvc-actions-popover',
+                  },
+                    React.createElement('div', { className: 'dshsvc-actions-pop-head' },
+                      React.createElement('span', { style: { fontSize: '12.5px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, translate('overview.actions.menu')),
+                      React.createElement('button', {
+                        type: 'button',
+                        'data-testid': 'overview-actions-reset',
+                        className: svcButtonClass('ghost', 'xs'),
+                        onClick: () => updateOverviewShortcuts(null),
+                      }, translate('overview.customize.reset'))),
+                    selectedShortcutItems.length > 0 ? React.createElement(React.Fragment, null,
+                      React.createElement('div', { className: 'dshsvc-actions-pop-section' }, translate('overview.actions.selected')),
+                      selectedShortcutItems.map((item, idx) => {
+                        const label = translate(item.labelKey)
+                        return React.createElement('div', { key: item.id, className: 'dshsvc-actions-pop-row', 'data-testid': `overview-actions-row-${item.id}` },
+                          React.createElement('button', {
+                            type: 'button',
+                            role: 'switch',
+                            'aria-checked': true,
+                            'aria-label': translate('overview.actions.toggle', { name: label }),
+                            'data-testid': `overview-actions-toggle-${item.id}`,
+                            className: 'dshsvc-actions-pop-toggle',
+                            onClick: () => toggleOverviewShortcut(item.id),
+                          },
+                            React.createElement('span', { 'aria-hidden': 'true', className: 'dshsvc-overview-widget-chip-dot' }),
+                            React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }),
+                            React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)),
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'dshsvc-overview-card-action',
+                            'data-testid': `overview-actions-up-${item.id}`,
+                            'aria-label': translate('overview.actions.moveUp', { name: label }),
+                            title: translate('overview.actions.moveUp', { name: label }),
+                            disabled: idx === 0,
+                            onClick: () => moveOverviewShortcut(item.id, -1),
+                          }, '↑'),
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'dshsvc-overview-card-action',
+                            'data-testid': `overview-actions-down-${item.id}`,
+                            'aria-label': translate('overview.actions.moveDown', { name: label }),
+                            title: translate('overview.actions.moveDown', { name: label }),
+                            disabled: idx === selectedShortcutItems.length - 1,
+                            onClick: () => moveOverviewShortcut(item.id, 1),
+                          }, '↓'))
+                      })) : null,
+                    unselectedShortcutItems.length > 0 ? React.createElement(React.Fragment, null,
+                      selectedShortcutItems.length > 0 ? React.createElement('div', { className: 'dshsvc-alert-menu-sep' }) : null,
+                      React.createElement('div', { className: 'dshsvc-actions-pop-section' }, translate('overview.actions.available')),
+                      unselectedShortcutItems.map((item) => {
+                        const label = translate(item.labelKey)
+                        return React.createElement('div', { key: item.id, className: 'dshsvc-actions-pop-row', 'data-testid': `overview-actions-row-${item.id}` },
+                          React.createElement('button', {
+                            type: 'button',
+                            role: 'switch',
+                            'aria-checked': false,
+                            'aria-label': translate('overview.actions.toggle', { name: label }),
+                            'data-testid': `overview-actions-toggle-${item.id}`,
+                            className: 'dshsvc-actions-pop-toggle',
+                            onClick: () => toggleOverviewShortcut(item.id),
+                          },
+                            React.createElement('span', { 'aria-hidden': 'true', style: { fontSize: '11px', lineHeight: 1, width: '7px', textAlign: 'center', flex: 'none' } }, '+'),
+                            React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }),
+                            React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label)))
+                      })) : null) : null)),
+              selectedShortcutItems.length > 0
+                ? React.createElement('div', { className: 'dshsvc-overview-actions' }, selectedShortcutItems.map((item) => React.createElement('button', {
+                    type: 'button', key: item.id, 'data-testid': `overview-shortcut-${item.id}`, className: svcButtonClass('neutral'),
+                    onClick: () => openShortcutItem(item),
+                  }, React.createElement(TabIcon, { name: OVERVIEW_SHORTCUT_ICONS[item.id] || item.id }), translate(item.labelKey))))
+                : React.createElement('div', { 'data-testid': 'overview-actions-empty', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
+                    React.createElement('span', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.actions.empty')),
+                    React.createElement('button', { type: 'button', className: svcButtonClass('ghost', 'sm'), onClick: () => updateOverviewShortcuts(null) }, translate('overview.customize.reset')))) : null,
           }
           const enabledWidgetIds = orderedAvailableIds.filter((id) => overviewWidgets.enabled[id] === true)
-          const visibleWidgetIds = enabledWidgetIds.filter(id => widgetNodes[id] != null)
-          // 每组以全宽区块为界，只给孤行补宽，不改变可见顺序或持久化配置。
-          const spans = new Set(['status', 'version', 'gitActivity'])
+          // 非编辑态下无内容卡片（如近期无报错）自动隐藏；编辑态下保留占位，方便调整其顺序与宽度。
+          const displayWidgetIds = overviewCustomizeOpen
+            ? enabledWidgetIds
+            : enabledWidgetIds.filter((id) => widgetNodes[id] != null)
+          // 实际跨列计算：用户设为 2 格的卡片整行铺满；设为 1 格的卡片两两并排，
+          // 夹在 2 格卡片之间或在末尾落单时自动补满整行（不改动用户保存的 1 格偏好）。
+          const effectiveFull = new Set()
           let pending = null
-          for (const id of visibleWidgetIds) {
-            if (spans.has(id)) {
-              if (pending) spans.add(pending)
+          for (const id of displayWidgetIds) {
+            if (overviewWidgets.spans[id] === 2) {
+              effectiveFull.add(id)
+              if (pending) effectiveFull.add(pending)
               pending = null
             } else pending = pending ? null : id
           }
-          if (pending) spans.add(pending)
-          const renderedWidgets = visibleWidgetIds.map(id =>
-            React.createElement('div', {
-              key: id, className: 'dshsvc-overview-cell', 'data-widget': id, 'data-span': spans.has(id) ? 'full' : 'half',
+          if (pending) effectiveFull.add(pending)
+          const renderedWidgets = displayWidgetIds.map((id, index) => {
+            const prefSpan = overviewWidgets.spans[id] === 2 ? 2 : 1
+            const isFull = effectiveFull.has(id)
+            const isAutoFilled = prefSpan === 1 && isFull
+            const isPlaceholder = widgetNodes[id] == null
+            const label = translate(`overview.widget.${id}`)
+            const stackNote = isDualTier ? '' : translate('overview.card.spanStackNote')
+            const span1Title = translate(isAutoFilled && isDualTier ? 'overview.card.span1AutoTitle' : 'overview.card.span1Title') + stackNote
+            const span2Title = translate('overview.card.span2Title') + stackNote
+            return React.createElement('div', Object.assign({
+              key: id,
+              className: 'dshsvc-overview-cell',
+              'data-widget': id,
+              'data-span': isFull ? 'full' : 'half',
+              'data-span-pref': String(prefSpan),
+              'data-span-auto': isAutoFilled ? 'true' : undefined,
+              'data-placeholder': isPlaceholder ? 'true' : undefined,
               'data-dragging': widgetDragId === id ? 'true' : undefined,
               'data-drop-target': widgetDropId === id && widgetDragId !== id ? 'true' : undefined,
-            },
-              overviewCustomizeOpen ? React.createElement('div', { className: 'dshsvc-overview-card-bar', 'data-testid': `overview-card-bar-${id}` },
+            }, overviewCustomizeOpen ? cardSurfaceDragProps(id) : null),
+              overviewCustomizeOpen ? React.createElement('div', {
+                className: 'dshsvc-overview-card-bar',
+                'data-testid': `overview-card-bar-${id}`,
+              },
                 React.createElement('button', Object.assign({
                   type: 'button', className: 'dshsvc-overview-card-grip', 'data-testid': `overview-card-grip-${id}`,
-                  'aria-label': translate('overview.card.grip', { name: translate(`overview.widget.${id}`) }),
-                  'aria-keyshortcuts': 'ArrowUp ArrowDown',
+                  'aria-label': translate('overview.card.grip', { name: label }),
+                  'aria-keyshortcuts': 'ArrowUp ArrowDown ArrowLeft ArrowRight',
                   ref: (node) => { gripRefs.current[id] = node },
                 }, cardGripProps(id)), '⋮⋮'),
-                React.createElement('span', { style: { minWidth: 0, fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, translate(`overview.widget.${id}`)))
+                React.createElement('span', { className: 'dshsvc-overview-card-title' }, label),
+                React.createElement('div', { className: 'dshsvc-overview-card-actions' },
+                  React.createElement('div', {
+                    className: 'dshsvc-overview-span-group',
+                    role: 'group',
+                    'aria-label': translate('overview.card.spanGroup', { name: label }),
+                    'data-testid': `overview-card-span-${id}`,
+                  },
+                    React.createElement('button', {
+                      type: 'button',
+                      className: 'dshsvc-overview-span-btn',
+                      'data-testid': `overview-card-span-1-${id}`,
+                      'aria-pressed': prefSpan === 1,
+                      title: span1Title,
+                      onClick: () => setOverviewWidgetSpan(id, 1),
+                    }, translate('overview.card.span1')),
+                    React.createElement('button', {
+                      type: 'button',
+                      className: 'dshsvc-overview-span-btn',
+                      'data-testid': `overview-card-span-2-${id}`,
+                      'aria-pressed': prefSpan === 2,
+                      title: span2Title,
+                      onClick: () => setOverviewWidgetSpan(id, 2),
+                    }, translate('overview.card.span2'))),
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'dshsvc-overview-card-action',
+                    'data-testid': `overview-card-move-prev-${id}`,
+                    'aria-label': translate('overview.card.movePrev', { name: label }),
+                    title: translate('overview.card.movePrev', { name: label }),
+                    disabled: index === 0,
+                    onClick: () => moveOverviewWidget(id, -1),
+                  }, '↑'),
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'dshsvc-overview-card-action',
+                    'data-testid': `overview-card-move-next-${id}`,
+                    'aria-label': translate('overview.card.moveNext', { name: label }),
+                    title: translate('overview.card.moveNext', { name: label }),
+                    disabled: index === displayWidgetIds.length - 1,
+                    onClick: () => moveOverviewWidget(id, 1),
+                  }, '↓'),
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'dshsvc-overview-card-action',
+                    'data-testid': `overview-card-hide-${id}`,
+                    'aria-label': translate('overview.card.hide', { name: label }),
+                    title: translate('overview.card.hide', { name: label }),
+                    onClick: () => toggleOverviewWidget(id),
+                  }, '×')))
               : null,
-              widgetNodes[id]))
+              isPlaceholder
+                ? React.createElement('div', { 'data-testid': `overview-widget-placeholder-${id}`, className: 'dshsvc-overview-placeholder' },
+                    translate(id === 'errors' ? 'overview.card.placeholder.errors' : 'overview.card.placeholder.generic'))
+                : widgetNodes[id])
+          })
 
           return React.createElement('div', { 'data-testid': 'overview-widgets-container', ref: overviewRef, 'data-tier': overviewTier, 'data-arrange': overviewCustomizeOpen ? 'true' : undefined },
             overviewCustomizePanel,
@@ -12370,52 +13095,6 @@
         { name: 'shell.overlay', id: 'dsh-service-restart', order: 100, label: () => t('overlay.label') },
         () => React.createElement(RestartOverlay, null),
       ))
-      // 侧栏底部常驻「设置」入口：官方 list 槽 sidebar.footer.action 渲染在账号按钮
-      // （sidebar.settings）正上方。账号按钮把设置藏在弹出菜单里，未登录/已登录都得先点
-      // 账号按钮——这里直接给出常驻入口，点击打开官方设置面板（打开路径见
-      // src/client/settings-entry.js 的分片头注释）。槽缺席的老宿主上 inject 不生效，
-      // 入口不渲染，其余功能零影响。
-      //
-      // 让位规则：外壳自己在 settings.launcher 无人占用时会渲染一行齿轮 +「设置」，
-      // 此时插件行整条不注册（同屏两行重复）；外壳那行是账号按钮时（槽被占用）插件行
-      // 才必要。账号模块经 remoteAccess.whenAccess 异步注册，故订阅 settings.launcher
-      // 的声明/条目变化重挂。判定与「宁可有行不误删」的保守方向见
-      // settingsEntry.hostOwnsSettingsTrigger。
-      const settingsEntry = createSettingsEntry({ ctx, useTranslation })
-      ctx.slots.inject('sidebar.footer.action', () => {
-        let disposeEntry = null
-        const sync = () => {
-          const visible = featureEnabled('sidebarSettingsEntry') && !settingsEntry.hostOwnsSettingsTrigger()
-          if (visible === (disposeEntry !== null)) return
-          // 槽通知共享同一轮监听器派发；单条注册失败不能打断其他插件的订阅。
-          try {
-            if (disposeEntry !== null) {
-              const release = disposeEntry
-              disposeEntry = null
-              release()
-            }
-            if (visible) disposeEntry = ctx.slots.register(
-              { name: 'sidebar.footer.action', id: 'dsh-service-settings-entry', order: 50, label: () => t('settingsEntry.label') },
-              (props) => React.createElement(settingsEntry.SettingsEntry, props),
-            )
-          } catch (error) {
-            console.warn('[dsh-service] settings entry sync failed', error)
-          }
-        }
-        sync()
-        const unsubscribeFeatures = featureScope.subscribe(sync)
-        // 订阅失败（老宿主无该 API）不影响本轮判定结果：sync 已跑过一次。
-        let unsubscribeLauncher = null
-        try {
-          if (typeof ctx.slots.subscribe === 'function') unsubscribeLauncher = ctx.slots.subscribe('settings.launcher', sync)
-        } catch (_) { unsubscribeLauncher = null }
-        return () => {
-          unsubscribeFeatures()
-          if (typeof unsubscribeLauncher === 'function') unsubscribeLauncher()
-          if (disposeEntry !== null) { disposeEntry(); disposeEntry = null }
-        }
-      })
-
       // 额度查询圆环：跟随当前会话所选模型的供应商。modelDirectories 是可选服务
       // （老版本 DSH 没有）。槽位条目无条件注册，服务在条目渲染时（inject(sessionId)）
       // 经 ctx.get 惰性解析——此时会话已渲染、model-selection 必然已挂载，不受注入时序影响。

@@ -136,8 +136,8 @@ test('memory sparkline shows nearest-sample tooltip, first-point delta guard, wi
   try {
     await renderer.load()
     assert.equal(renderer.hasTest('overview-rss-tooltip'), false)
-    await renderer.advanceTimer(30000)
-    await renderer.advanceTimer(30000)
+    await renderer.advanceTimer(10000)
+    await renderer.advanceTimer(10000)
     const cardText = nodeText(renderer.findByTestId('overview-card-memory'))
     assert.match(cardText, /108 MB/)
     assert.match(cardText, /\+8 MB/)
@@ -202,7 +202,7 @@ test('memory card handles empty, single, flat and GB samples without inventing d
   const empty = createRenderer(overviewRpc({ health: { rssBytes: undefined } }))
   try {
     await empty.load()
-    assert.match(nodeText(empty.findByTestId('overview-card-memory')), /每 30 秒采样走势/)
+    assert.match(nodeText(empty.findByTestId('overview-card-memory')), /每 10 秒采样走势/)
     assert.equal(empty.hasTest('overview-rss-chart'), false)
     assert.equal(empty.hasTest('overview-rss-badge'), false)
   } finally { empty.disposeFactory() }
@@ -226,8 +226,8 @@ test('memory card handles empty, single, flat and GB samples without inventing d
   const flat = createRenderer(overviewRpc({ healthSeries: [100 * MB, 100 * MB, 100 * MB] }))
   try {
     await flat.load()
-    await flat.advanceTimer(30000)
-    await flat.advanceTimer(30000)
+    await flat.advanceTimer(10000)
+    await flat.advanceTimer(10000)
     assert.match(nodeText(flat.findByTestId('overview-rss-badge')), /平稳/)
     await flat.findByTestId('overview-rss-hit-1').props.onMouseEnter({ clientX: 100, clientY: 10 })
     await flat.flush()
@@ -239,7 +239,7 @@ test('memory card handles empty, single, flat and GB samples without inventing d
   const big = createRenderer(overviewRpc({ healthSeries: [1536 * MB, 1600 * MB] }))
   try {
     await big.load()
-    await big.advanceTimer(30000)
+    await big.advanceTimer(10000)
     const text = nodeText(big.findByTestId('overview-card-memory'))
     assert.match(text, /1\.6 GB/)
     assert.match(text, /1\.5 GB – 1\.6 GB/)

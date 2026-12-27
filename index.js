@@ -276,9 +276,6 @@ const DEFAULT_FEATURE_SETTINGS = Object.freeze({
   modelProviderIcons: true,
   // v1.10 新增：模型配置工作台（供应商与模型 / 子代理路由），写路径经两段式确认。
   modelCatalog: true,
-  // v2.2 新增：侧栏底部常驻设置入口。默认开；宿主自己在侧栏底部渲染设置行时
-  // 自动让位（同行不重复），关闭则整条不注册。
-  sidebarSettingsEntry: true,
   // v2.3（P1）：运维面板的侧栏独立页面。默认关——升级后界面不变，需要时在插件配置里打开。
   sidebarPanel: false,
 })
@@ -5168,7 +5165,7 @@ function sanitizeSettingsNavConfig(value) {
   }
 }
 
-// 额度卡排序与显隐：与设置栏标签同形（order 名单 + hidden 名单），但名单成员是
+// 额度卡排序、显隐与列宽：order 名单 + hidden 名单 + 可选 spans（provider→1|2）映射，名单成员是
 // **供应商名**而非 slot id——供应商名由 settings / llm 渠道清单派生，字符集可能含
 // 中文、空格、`@` 等（`llm-pi-ai` 的 provider 键就是用户自定义字符串），故这里不套
 // NAV_ITEM_ID_RE，只做长度与类型约束；真正的内容白名单在客户端（快照里不存在的
@@ -5190,11 +5187,21 @@ function sanitizeQuotaCardsConfig(value) {
     hidden = value.hidden.filter(nameOk).map((name) => name.trim()).slice(0, MAX_NAV_ITEMS)
   }
 
-  return { order, hidden }
+  let spans = null
+  if (value.spans && typeof value.spans === 'object' && !Array.isArray(value.spans)) {
+    spans = {}
+    for (const [rawName, span] of Object.entries(value.spans)) {
+      if ((span !== 1 && span !== 2) || !nameOk(rawName)) continue
+      if (Object.keys(spans).length >= MAX_NAV_ITEMS) break
+      spans[rawName.trim()] = span
+    }
+  }
+
+  return spans === null ? { order, hidden } : { order, hidden, spans }
 }
 
-// 概览组件布局：order 名单成员是插件自定的组件 id，enabled 是 id→布尔映射。组件 id 的
-// 内容白名单在客户端（normalizeOverviewWidgetLayout 读取端兜底：未知 id 丢弃、缺失 id 补齐），
+// 概览组件布局：order 名单成员是插件自定的组件 id，enabled 是 id→布尔映射，spans 是 id→1|2 列宽映射。
+// 组件 id 的内容白名单在客户端（normalizeOverviewWidgetLayout 读取端兜底：未知 id 丢弃、缺失 id 补齐），
 // 宿主只做类型/长度/数量约束，不硬编码组件清单——新增组件不需要同步改宿主白名单。
 const OVERVIEW_WIDGET_ID_MAX = 64
 function sanitizeOverviewWidgetsConfig(value) {
@@ -5221,7 +5228,25 @@ function sanitizeOverviewWidgetsConfig(value) {
     }
   }
 
-  return { order, enabled }
+  let spans = null
+  if (value.spans && typeof value.spans === 'object' && !Array.isArray(value.spans)) {
+    spans = {}
+    for (const [rawId, span] of Object.entries(value.spans)) {
+      if ((span !== 1 && span !== 2) || !idOk(rawId)) continue
+      if (Object.keys(spans).length >= MAX_NAV_ITEMS) break
+      spans[rawId.trim()] = span
+    }
+  }
+
+  let shortcuts = null
+  if (Array.isArray(value.shortcuts)) {
+    shortcuts = [...new Set(value.shortcuts.filter(idOk).map((id) => id.trim()))].slice(0, MAX_NAV_ITEMS)
+  }
+
+  const result = { order, enabled }
+  if (spans !== null) result.spans = spans
+  if (shortcuts !== null) result.shortcuts = shortcuts
+  return result
 }
 
 async function loadUnifiedConfig(dshHome) {

@@ -427,18 +427,38 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
       }
 
       // order/hidden 形态（设置栏标签、额度卡排序）的适配层：与通用核心同语义，
-      // 既有调用者签名不变——persist 保持两参（order, hidden）。空 order+hidden 视同「没配置过」。
-      const createSectionBackendSync = ({ section, readOrder, readHidden, writeLocal }) => {
+      // 既有调用者签名不变——persist 支持两参（order, hidden）与可选第三参 spans。空配置视同「没配置过」。
+      const createSectionBackendSync = ({ section, readOrder, readHidden, readSpans, writeLocal }) => {
         const backend = createSectionValueSync({
           section,
-          readLocal: () => ({ order: readOrder(), hidden: readHidden() }),
-          writeLocal: (value) => writeLocal(Array.isArray(value.order) ? value.order : null, Array.isArray(value.hidden) ? value.hidden : []),
-          hasPayload: (value) => value !== null && typeof value === 'object' && (Array.isArray(value.order) || Array.isArray(value.hidden)),
-          isBlank: (value) => !((value.order && value.order.length > 0) || (value.hidden && value.hidden.length > 0)),
+          readLocal: () => {
+            const base = { order: readOrder(), hidden: readHidden() }
+            if (typeof readSpans === 'function') {
+              const spans = readSpans()
+              if (spans && typeof spans === 'object' && Object.keys(spans).length > 0) base.spans = spans
+            }
+            return base
+          },
+          writeLocal: (value) => writeLocal(
+            Array.isArray(value.order) ? value.order : null,
+            Array.isArray(value.hidden) ? value.hidden : [],
+            value.spans !== null && typeof value.spans === 'object' && !Array.isArray(value.spans) ? value.spans : undefined,
+          ),
+          hasPayload: (value) => value !== null && typeof value === 'object'
+            && (Array.isArray(value.order)
+              || Array.isArray(value.hidden)
+              || (typeof readSpans === 'function' && value.spans !== null && typeof value.spans === 'object')),
+          isBlank: (value) => !(
+            (value.order && value.order.length > 0)
+            || (value.hidden && value.hidden.length > 0)
+            || (value.spans && typeof value.spans === 'object' && Object.keys(value.spans).length > 0)
+          ),
         })
         return {
           ...backend,
-          persist: (order, hidden) => backend.persist({ order, hidden }),
+          persist: (order, hidden, spans) => backend.persist(
+            spans !== undefined ? { order, hidden, spans } : { order, hidden },
+          ),
         }
       }
 

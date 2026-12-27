@@ -24,6 +24,7 @@ const QUOTA_CORE_FILE = 'src/client/quota-core.js'
 
 const ORDER_KEY = 'dsh-service-quota-card-order'
 const HIDDEN_KEY = 'dsh-service-quota-card-hidden'
+const SPANS_KEY = 'dsh-service-quota-card-spans'
 
 /** browser storage 替身：只实现分片用到的最小面，snapshot 便于整表断言。 */
 function createStorageMock(initial = {}) {
@@ -53,7 +54,7 @@ function createBackendSpy({ onCall } = {}) {
   }
   return {
     calls,
-    persist(order, hidden) { record({ op: 'persist', order, hidden }) },
+    persist(order, hidden, spans) { record(spans === undefined ? { op: 'persist', order, hidden } : { op: 'persist', order, hidden, spans }) },
     persistReset() { record({ op: 'persistReset' }) },
     ensureSynced() { record({ op: 'ensureSynced' }) },
   }
@@ -208,13 +209,39 @@ test('backend writeLocal applies remote values locally and never re-persists', a
   assert.equal(JSON.stringify(options.readHidden()), '["remote"]')
 })
 
+test('commitQuotaCards persists 2-column spans, syncs clear-back to 1-column, and preserves local spans on legacy remote writeLocal', async () => {
+  const backend = createBackendSpy()
+  const storage = createStorageMock()
+  const { api, backendOptions } = await loadQuotaCore({ storage, backend })
+
+  api.commitQuotaCards(['alpha', 'beta'], [], { alpha: 2, beta: 1, bad: 3 })
+  assert.deepEqual(storage.snapshot(), { [ORDER_KEY]: '["alpha","beta"]', [SPANS_KEY]: '{"alpha":2}' })
+  assert.deepEqual({ ...api.readQuotaCardSpans() }, { alpha: 2 })
+  assert.deepEqual(JSON.parse(JSON.stringify(backend.calls.at(-1))), { op: 'persist', order: ['alpha', 'beta'], hidden: [], spans: { alpha: 2 } })
+
+  // 未带 spans 的远端回写（旧宿主）不得覆盖本地宽度。
+  backendOptions[0].writeLocal(['beta', 'alpha'], [])
+  assert.deepEqual({ ...api.readQuotaCardSpans() }, { alpha: 2 })
+
+  // 全部改回 1 格时清理本地键，并显式发送空 spans 给后端以同步其他设备。
+  api.commitQuotaCards(['beta', 'alpha'], [], {})
+  assert.deepEqual(storage.snapshot(), { [ORDER_KEY]: '["beta","alpha"]' })
+  assert.deepEqual(JSON.parse(JSON.stringify(backend.calls.at(-1))), { op: 'persist', order: ['beta', 'alpha'], hidden: [], spans: {} })
+
+  // 重置同时清理 spans。
+  api.commitQuotaCards(['beta', 'alpha'], [], { beta: 2 })
+  api.resetQuotaCards()
+  assert.deepEqual(storage.snapshot(), {})
+  assert.deepEqual({ ...api.readQuotaCardSpans() }, {})
+})
+
 test('returned interface exposes the card API without raw listeners, writers or backend', async () => {
   const { api } = await loadQuotaCore()
 
-  for (const name of ['subscribeQuotaCards', 'commitQuotaCards', 'resetQuotaCards', 'ensureQuotaCardsSynced']) {
+  for (const name of ['subscribeQuotaCards', 'commitQuotaCards', 'resetQuotaCards', 'ensureQuotaCardsSynced', 'readQuotaCardSpans']) {
     assert.equal(typeof api[name], 'function', `${name} must be part of the public card API`)
   }
-  for (const name of ['quotaCardListeners', 'notifyQuotaCardsChanged', 'writeQuotaCardOrder', 'writeQuotaCardHidden', 'readQuotaCardNameList', 'quotaCardsBackend', 'createSectionBackendSync']) {
+  for (const name of ['quotaCardListeners', 'notifyQuotaCardsChanged', 'writeQuotaCardOrder', 'writeQuotaCardHidden', 'writeQuotaCardSpans', 'readQuotaCardNameList', 'quotaCardsBackend', 'createSectionBackendSync']) {
     assert.equal(name in api, false, `${name} must stay private to the fragment`)
   }
 })

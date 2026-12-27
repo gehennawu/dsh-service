@@ -17,9 +17,9 @@ for (const [key, [cn, us]] of Object.entries({
   schedule: ['定时任务执行失败', 'Scheduled task failures'], sync: ['配置同步失败', 'Settings sync failures'],
   permissions: ['文件权限异常', 'Permission issues'], diagnostics: ['其他诊断警告', 'Other diagnostic warnings'],
   times: ['次', 'times'], days: ['天', 'days'], gb: ['GB', 'GB'], pct: ['%', '%'],
-  reset: ['恢复默认设置', 'Reset settings'], note: ['设置自动保存在此浏览器。红色错误始终显示，不能关闭、忽略或推迟。', 'Saved in this browser. Errors cannot be turned off, ignored or snoozed.'],
+  reset: ['恢复默认设置', 'Reset settings'], note: ['设置自动保存在此浏览器。红色错误始终显示，不能关闭或忽略。', 'Saved in this browser. Errors cannot be turned off or ignored.'],
   largeHint: ['总大小和磁盘占比均超过阈值', 'Both size and disk share must exceed the limits'], diskHint: ['可用空间和剩余比例均低于阈值', 'Both available space and percentage must be below the limits'],
-  restore: ['恢复', 'Restore'], until: ['恢复时间：{time}', 'Resumes: {time}'], ignored: ['已忽略的提醒', 'Ignored alerts'], later: ['已推迟的提醒', 'Snoozed alerts'],
+  restore: ['恢复', 'Restore'], ignored: ['已忽略的提醒', 'Ignored alerts'],
   ignore: ['忽略本次提醒', 'Ignore this occurrence'], disable: ['关闭此类提醒', 'Disable this type'], hidden: ['当前没有待处理的提醒', 'No active alerts'],
   restoreHidden: ['恢复隐藏的提醒（{count}）', 'Restore hidden alerts ({count})'],
   quotaText: ['额度查询连续失败至少 {times} 次：{names}。', 'Manual quota checks failed at least {times} times in a row: {names}.'],
@@ -36,7 +36,7 @@ function normalizeAlertPolicy(raw) {
   const muted = {}
   for (const [key, entry] of Object.entries(raw?.muted || {})) {
     if (!/^alert--?\d+$/.test(key) || !ALERT_TYPES.includes(entry?.type)) continue
-    if (entry.until === null || (Number.isFinite(entry.until) && entry.until > Date.now() && entry.until <= Date.now() + 7 * 86400000)) muted[key] = { type: entry.type, until: entry.until }
+    if (entry.until === null) muted[key] = { type: entry.type, until: null }
   }
   return { limits, disabled, muted }
 }
@@ -90,13 +90,12 @@ function AlertSettings({ policy, save, translate, formatTime, surface, heading, 
         h('strong', { 'data-testid': 'alerts-enabled-count', role: 'status', style: { fontSize: '16px', fontWeight: 600 } }, t('enabledCount', { count: ALERT_TYPES.length - policy.disabled.length, total: ALERT_TYPES.length })),
         h('div', { style: { ...hint, marginTop: '4px', fontSize: '13px' } }, t('note'))),
       button('alerts-reset', t('reset'), () => save({ ...normalizeAlertPolicy(), muted: policy.muted }))),
-    ['later', 'ignored'].map(group => {
-      const items = Object.entries(policy.muted).filter(([, item]) => (item.until === null) === (group === 'ignored'))
+    (() => {
+      const items = Object.entries(policy.muted).filter(([, item]) => item.until === null)
       if (!items.length) return null
-      return section(group, items.map(([key, item]) => h('div', { key, style: row }, h('div', { style: label }, t(item.type),
-        item.until ? h('div', { style: hint }, t('until', { time: formatTime(item.until) })) : null),
+      return section('ignored', items.map(([key, item]) => h('div', { key, style: row }, h('div', { style: label }, t(item.type)),
         button(`alert-restore-${item.type}`, t('restore'), () => { const muted = { ...policy.muted }; delete muted[key]; save({ ...policy, muted }) }))))
-    }),
+    })(),
     h('div', { role: 'group', 'aria-label': t('title'), style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
       ['all', ...Object.keys(ALERT_GROUPS)].map(key => h('button', {
         key, type: 'button', 'data-testid': `alert-filter-${key}`, 'aria-pressed': filter === key,

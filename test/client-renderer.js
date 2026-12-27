@@ -117,8 +117,6 @@ export function createRenderer(rpcCall, options = {}) {
     modelProviderIcons: true,
     // v1.10：模型配置工作台默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
     modelCatalog: true,
-    // v2.2：侧栏设置入口默认开（宿主自带设置行时客户端自行让位，与宿主默认表同值）。
-    sidebarSettingsEntry: true,
     // P1：侧栏运维面板默认关（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
     sidebarPanel: false,
     ...(options.featureSettings || {}),
@@ -721,7 +719,7 @@ export function createRenderer(rpcCall, options = {}) {
       return timer.delay
     },
     async advanceNonHealthTimer() {
-      const index = timers.findIndex((timer) => timer.delay !== 30000)
+      const index = timers.findIndex((timer) => timer.delay !== 10000)
       const [timer] = index < 0 ? [] : timers.splice(index, 1)
       assert.ok(timer, 'no pending non-health timer')
       timer.resolve()

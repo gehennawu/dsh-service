@@ -436,11 +436,11 @@ test('health panel loads immediately, refreshes every thirty seconds, and stops 
   assert.equal(healthCalls, 1)
   assert.match(renderer.text('settings.section'), /运行时间.*1小时1分钟/)
   assert.match(renderer.text('settings.section'), /内存 RSS.*150 MB/)
-  assert.deepEqual(renderer.pendingTimerDelays(), [30000])
+  assert.deepEqual(renderer.pendingTimerDelays(), [10000])
 
-  assert.equal(await renderer.advanceTimer(), 30000)
+  assert.equal(await renderer.advanceTimer(), 10000)
   assert.equal(healthCalls, 2)
-  assert.deepEqual(renderer.pendingTimerDelays(), [30000])
+  assert.deepEqual(renderer.pendingTimerDelays(), [10000])
 
   renderer.unmount('settings.section')
   assert.deepEqual(renderer.pendingTimerDelays(), [])
@@ -491,7 +491,7 @@ test('health visibility edges keep a single-flight request and exactly one poll 
     pending.shift()()
     await renderer.flush()
     assert.equal(healthCalls, 1)
-    assert.deepEqual(renderer.pendingTimerDelays(), [30000], 'exactly one poll chain is armed after settling')
+    assert.deepEqual(renderer.pendingTimerDelays(), [10000], 'exactly one poll chain is armed after settling')
 
     // 隐藏期间不轮询、不留空转定时器；恢复可见立即补一次。
     fireVisibility('hidden')
@@ -503,7 +503,7 @@ test('health visibility edges keep a single-flight request and exactly one poll 
     assert.equal(healthCalls, 2, 'returning to the foreground refreshes immediately')
     pending.shift()()
     await renderer.flush()
-    assert.deepEqual(renderer.pendingTimerDelays(), [30000])
+    assert.deepEqual(renderer.pendingTimerDelays(), [10000])
 
     renderer.unmount('settings.section')
     await renderer.flush()
@@ -2418,7 +2418,7 @@ test('overview groups new alerts, retries a network failure and links expiring c
   assert.equal(renderer.hasTest('overview-status'), false)
 })
 
-test('overview prioritizes backup directory errors, collapses and restores snoozed warnings', async () => {
+test('overview prioritizes backup directory errors, collapses and restores ignored warnings via action menu', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     if (endpoint === 'health') return { ok: true, value: {
       backupDirectoryIssue: 'access', routeIssue: { code: 'subagent-route-unavailable' },
@@ -2432,16 +2432,22 @@ test('overview prioritizes backup directory errors, collapses and restores snooz
   })
   await renderer.load()
   assert.match(renderer.text(), /有 5 项需要处理.*备份目录无法访问.*demo-auth.*子代理自定义路由.*展开其余 2 条/)
-  assert.equal(renderer.hasTest('overview-snooze-0'), false)
+  assert.equal(renderer.hasTest('overview-alert-menu-0'), false, 'errors cannot be ignored or disabled')
   assert.doesNotMatch(renderer.text(), /daily-report|bad-skill/)
   renderer.findByTestId('overview-expand-alerts').props.onClick()
   await renderer.flush()
   assert.match(renderer.text(), /daily-report.*bad-skill/)
-  renderer.findByTestId('overview-snooze-1').props.onChange({ target: { value: '3' } })
+  // 打开自定义浮层菜单：仅包含忽略本次提醒、关闭此类提醒、告警规则（无稍后提醒/天数项）。
+  renderer.findByTestId('overview-alert-menu-1').props.onClick()
   await renderer.flush()
+  const popup = renderer.findByTestId('overview-alert-menu-popup-1')
+  assert.equal(popup.props.role, 'menu')
+  assert.doesNotMatch(nodeText(popup), /天后|稍后/)
+  renderer.findByTestId('overview-alert-ignore-1').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-alert-menu-popup-1'), false)
   assert.doesNotMatch(renderer.text(), /demo-auth/)
-  assert.match(renderer.text(), /有 4 项需要处理.*恢复已推迟的提醒（1）/)
-  assert.ok(renderer.pendingTimerDelays().some(delay => Math.abs(delay - 3 * 86400000) < 5000))
+  assert.match(renderer.text(), /有 4 项需要处理.*恢复隐藏的提醒（1）/)
   renderer.findByTestId('overview-restore-alerts').props.onClick()
   await renderer.flush()
   assert.match(renderer.text(), /demo-auth/)
@@ -2453,29 +2459,33 @@ test('overview prioritizes backup directory errors, collapses and restores snooz
   assert.equal(renderer.hasTest('overview-status'), false)
 })
 
-test('overview snooze survives reopening, expires locally and never reports a hidden warning as healthy', async (t) => {
-  let now = Date.now()
-  t.mock.method(Date, 'now', () => now)
+test('overview ignored warning survives reopening, drops legacy snooze entries, and never reports hidden warning as healthy', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     if (endpoint === 'health') return { ok: true, value: { scheduleFailures: { failed: 1, names: ['weekly-audit'] } } }
     if (endpoint === 'config-get' || endpoint === 'config-set') return { ok: true, value: null }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 1 } }
     return { ok: true, value: { errors: { models: [], tools: [] } } }
+  }, {
+    initialStorage: {
+      'dsh-service-alert-policy-v1': JSON.stringify({
+        muted: { 'alert-1': { type: 'schedule', until: Date.now() + 86400000 } },
+      }),
+    },
   })
   await renderer.load()
-  renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value: '1' } })
+  // 历史遗留的带时间戳推迟记录被忽略清理，提醒正常展示。
+  assert.match(renderer.text(), /weekly-audit/)
+  renderer.findByTestId('overview-alert-menu-0').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('overview-alert-ignore-0').props.onClick()
   await renderer.flush()
   assert.doesNotMatch(localStorage.getItem('dsh-service-alert-policy-v1'), /weekly-audit/)
   renderer.unmount('settings.section')
   renderer.mount('settings.section')
   await renderer.flush()
-  assert.match(renderer.text(), /当前提醒已推迟/)
+  assert.match(renderer.text(), /当前没有待处理的提醒.*恢复隐藏的提醒（1）/)
   assert.doesNotMatch(renderer.text(), /weekly-audit|所有系统运行正常/)
-  now += 86400000
-  await renderer.advanceTimer(86400000)
-  await renderer.flush()
-  assert.match(renderer.text(), /weekly-audit/)
 })
 
 test('overview ignores survive unknown route and auth samples, not confirmed recovery', async () => {
@@ -2489,11 +2499,13 @@ test('overview ignores survive unknown route and auth samples, not confirmed rec
     if (endpoint === 'backup-list') return { ok: true, value: { items: [{ id: 'b' }], totalBytes: 1 } }
     return { ok: true, value: { errors: { models: [], tools: [] } } }
   })
-  const refresh = async () => { await renderer.advanceTimer(30000); await renderer.flush() }
+  const refresh = async () => { await renderer.advanceTimer(10000); await renderer.flush() }
   const stored = () => localStorage.getItem('dsh-service-alert-policy-v1')
   await renderer.load()
   for (let i = 0; i < 3; i++) {
-    renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value: 'ignore' } })
+    renderer.findByTestId('overview-alert-menu-0').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('overview-alert-ignore-0').props.onClick()
     await renderer.flush()
   }
   assert.doesNotMatch(stored(), /alpha-secret|route-provider|first-task/)
@@ -2529,15 +2541,19 @@ test('overview alert settings support individual restore, thresholds, ignoring o
   })
   await renderer.load()
   const click = async id => { renderer.findByTestId(id).props.onClick(); await renderer.flush() }
-  const action = async value => { renderer.findByTestId('overview-snooze-0').props.onChange({ target: { value } }); await renderer.flush() }
+  const action = async kind => {
+    await click('overview-alert-menu-0')
+    await click(`overview-alert-${kind}-0`)
+  }
   await click('overview-expand-alerts')
   assert.match(renderer.text(), /quota-demo.*2 个会话未计入.*blocked-plugin.*备份占用 6 GB/)
   assert.doesNotMatch(renderer.text(), /容器内存使用率|93%/, 'ignore legacy host memory alerts')
   await action('ignore')
-  await action('3')
+  await action('ignore')
   await action('settings')
   assert.equal(renderer.hasTest('config-alerts-page'), true)
-  assert.match(renderer.text(), /已推迟的提醒.*恢复时间.*已忽略的提醒/)
+  assert.match(renderer.text(), /已忽略的提醒/)
+  assert.doesNotMatch(renderer.text(), /已推迟的提醒|恢复时间/)
   assert.equal(renderer.findAllByTestIdPrefix('alert-toggle-').length, 20)
   assert.match(nodeText(renderer.findByTestId('config-alerts-page')), /红色错误始终显示/)
   assert.ok(renderer.hasTest('alerts-rules-grid'))
@@ -2565,10 +2581,10 @@ test('overview alert settings support individual restore, thresholds, ignoring o
   assert.doesNotMatch(renderer.text(), /quota-demo|blocked-plugin|备份占用 6 GB/)
   assert.match(renderer.text(), /2 个会话未计入/)
   health.quotaQueryFailures = []
-  await renderer.advanceTimer(30000)
+  await renderer.advanceTimer(10000)
   await renderer.flush()
   health.quotaQueryFailures = [{ provider: 'quota-demo', failed: 3 }]
-  await renderer.advanceTimer(30000)
+  await renderer.advanceTimer(10000)
   await renderer.flush()
   assert.match(renderer.text(), /quota-demo/)
   await action('disable')
@@ -4007,7 +4023,7 @@ test('backup restore inspects, prepares, renders consequences, and commits only 
   await renderer.findButton('确认恢复').props.onClick()
   await renderer.flush()
   assert.equal(calls.filter((call) => call.endpoint === 'backup-restore-commit').length, 1)
-  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 30000), [1000])
+  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 10000), [1000])
 })
 
 test('backup restore surfaces cross-platform notices and lets the user pick the target profile', async () => {
@@ -4251,7 +4267,7 @@ test('backup restore manual result shows restart instructions without starting r
   await renderer.flush()
   assert.match(renderer.text('settings.section'), /恢复完成，需要手动重启.*Ctrl\+C/)
   assert.equal(versionCalls, 1)
-  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 30000), [], 'recovery polling did not start')
+  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 10000), [], 'recovery polling did not start')
 })
 
 test('backup page shows pending old-data cleanup after restoring and after reload', async () => {
@@ -4315,7 +4331,7 @@ test('desktop backup restore asks for a desktop app restart instead of the termi
   assert.match(renderer.text('settings.section'), /请在桌面端退出应用后重新打开/)
   assert.doesNotMatch(renderer.text('settings.section'), /Ctrl\+C/)
   assert.equal(versionCalls, 1)
-  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 30000), [], 'recovery polling did not start')
+  assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 10000), [], 'recovery polling did not start')
 })
 
 test('backup records show the first ten without a click and expand locally', async () => {
@@ -5196,7 +5212,7 @@ test('manual-launch environment confirms before upgrade and shows hand-restart g
   assert.equal(upgradeCalls, 1)
   assert.match(renderer.text('settings.section'), /升级完成，需要手动重启/)
   assert.match(renderer.text('settings.section'), /重新启动 dsh/)
-  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 30000).length, 0, 'no recovery polling while the process keeps running')
+  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 10000).length, 0, 'no recovery polling while the process keeps running')
 
   // 重启标签：确认流程展示同源警告；发出后等待文案换成手动拉起说明。
   await renderer.findButton('维护').props.onClick()
@@ -5267,7 +5283,7 @@ test('desktop restart guides to the desktop app and starts no recovery polling',
   await renderer.flush()
   assert.equal(webRestarts, 1)
   assert.match(renderer.text('settings.section'), /请在桌面端退出应用后重新打开/)
-  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 30000).length, 0, '桌面端不会有新实例，不启动恢复轮询')
+  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 10000).length, 0, '桌面端不会有新实例，不启动恢复轮询')
 })
 
 // 已装好待重启（installedVersion 领先运行版本）是宿主事实而不是点击残留：重挂载/刷新页面后
@@ -5353,7 +5369,7 @@ test('an upgrade that lands without a restart switches the card to the restart-p
   assert.doesNotMatch(renderer.text('settings.section'), /升级插件/)
   assert.match(renderer.text('settings.section'), /已安装 1\.5\.2，重启后生效/)
   assert.equal(renderer.hasTest('upgrade-manual-pending'), true)
-  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 30000).length, 0, 'no recovery polling while the process keeps running')
+  assert.equal(renderer.pendingTimerDelays().filter((delay) => delay !== 10000).length, 0, 'no recovery polling while the process keeps running')
 })
 
 test('managed environment upgrades immediately, keeps recovery polling, and labels the supervisor', async () => {
@@ -5373,7 +5389,7 @@ test('managed environment upgrades immediately, keeps recovery polling, and labe
   await renderer.flush()
   assert.equal(upgradeCalls, 1, 'no confirmation gate when a process manager is detected')
   assert.doesNotMatch(renderer.text('settings.section'), /需要手动重启/)
-  assert.ok(renderer.pendingTimerDelays().some((delay) => delay !== 30000), 'recovery polling is armed as before')
+  assert.ok(renderer.pendingTimerDelays().some((delay) => delay !== 10000), 'recovery polling is armed as before')
 })
 
 test('version responses without the runtime env field keep the legacy upgrade behavior', async () => {
@@ -7455,8 +7471,9 @@ test('overview grid tier follows measured width and no container query wraps fix
   assert.doesNotMatch(applySource, /overview-widgets-container"\]\{[^}]*container/)
   assert.doesNotMatch(applySource, /@container dshsvc-overview\b/)
   assert.match(primitiveSource, /observer\.current\.disconnect\(\)/)
-  // 版本卡整行铺满：它自带 480px 窄容器规则，落在双栏一格会把每行条目折成两行。
-  assert.match(applySource, /\.dshsvc-overview-cell\[data-widget="version"\][^'{]*\{grid-column:1\/-1\}/)
+  // 跨列由 data-span 统一控制（不再按组件名写死），宽屏双栏等宽 1:1；默认版本卡偏好为 2 格。
+  assert.doesNotMatch(applySource, /\.dshsvc-overview-cell\[data-widget="version"\][^'{]*\{grid-column:1\/-1\}/)
+  assert.match(applySource, /\[data-tier="dual"\] \.dshsvc-overview-grid,\[data-dshsvc-root\] \[data-tier="wide"\] \.dshsvc-overview-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/)
   for (const [width, tier] of [[390, 'compact'], [800, 'stack'], [1000, 'dual'], [1240, 'wide']]) {
     const renderer = createRenderer(async (channel, endpoint) => endpoint === 'version'
       ? { ok: true, value: { current: '0.3.0', instanceId: 'tier' } } : { ok: false }, {
@@ -7467,18 +7484,23 @@ test('overview grid tier follows measured width and no container query wraps fix
     await renderer.load()
     await settle(renderer)
     assert.equal(renderer.findByTestId('overview-widgets-container').props['data-tier'], tier)
+    const versionCell = renderer.findNode((node) => node.props?.['data-widget'] === 'version').node
+    assert.equal(versionCell.props['data-span'], 'full')
+    assert.equal(versionCell.props['data-span-pref'], '2')
     renderer.findByTestId('overview-customize-toggle').props.onClick()
     await renderer.flush()
-    // 排序入口在卡片本身：自定义模式下每张卡片带手柄，面板不再提供 ↑↓ 按钮。
+    // 排序与宽度入口在卡片顶栏：自定义模式下每张卡片带手柄、1/2 格切换、前后移动与隐藏按钮。
     assert.equal(renderer.findByTestId('overview-widgets-container').props['data-arrange'], 'true')
     assert.equal(renderer.hasTest('overview-widget-up-status'), false)
     assert.match(renderer.findByTestId('overview-card-grip-status').props['aria-label'], /^拖动排序：状态总览与提醒$/)
+    assert.equal(renderer.findByTestId('overview-card-span-2-version').props['aria-pressed'], true)
+    assert.equal(renderer.findByTestId('overview-card-span-1-runtime').props['aria-pressed'], true)
     renderer.disposeFactory()
   }
 })
 
 test('moving an overview card by keyboard keeps focus on its handle and leaves other keys alone', async () => {
-  // 卡片节点随顺序重排会被移出再插回，焦点可能丢失：按 ↑↓ 移动后把手柄焦点带到新位置。
+  // 卡片节点随顺序重排会被移出再插回，焦点可能丢失：按 ↑↓←→ 移动后把手柄焦点带到新位置。
   const focused = []
   const renderer = createRenderer(async (channel, endpoint) => endpoint === 'version'
     ? { ok: true, value: { current: '0.3.0', instanceId: 'focus' } } : { ok: false }, {
@@ -7495,11 +7517,19 @@ test('moving an overview card by keyboard keeps focus on its handle and leaves o
   await renderer.flush()
   assert.deepEqual(order(), ['status', 'runtime', 'version'])
   assert.deepEqual(focused, ['runtime'])
+  // 左右方向键同样生效（适配双栏网格直觉），且保持回焦。
+  renderer.findByTestId('overview-card-grip-runtime').props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  await renderer.flush()
+  assert.deepEqual(order(), ['status', 'version', 'runtime'])
+  renderer.findByTestId('overview-card-grip-runtime').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} })
+  await renderer.flush()
+  assert.deepEqual(order(), ['status', 'runtime', 'version'])
+  assert.deepEqual(focused, ['runtime', 'runtime', 'runtime'])
   // 其他按键不干预：手柄仍是普通按钮，Enter/空格的默认行为不受影响。
   renderer.findByTestId('overview-card-grip-runtime').props.onKeyDown({ key: 'Enter', preventDefault() { throw new Error('Enter must not be intercepted') } })
   await renderer.flush()
   assert.deepEqual(order(), ['status', 'runtime', 'version'])
-  assert.deepEqual(focused, ['runtime'])
+  assert.deepEqual(focused, ['runtime', 'runtime', 'runtime'])
   const versionGrip = renderer.findByTestId('overview-card-grip-version')
   const after = renderer.findAllByTestIdPrefix('overview-card-grip-').map(node => node.props['data-testid'].slice('overview-card-grip-'.length))
   assert.ok(after.length > 3)
@@ -7507,6 +7537,169 @@ test('moving an overview card by keyboard keeps focus on its handle and leaves o
   await renderer.flush()
   const visible = JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).order.filter(id => after.includes(id))
   assert.deepEqual(visible.slice(2, 4), [after[3], 'version'], 'skip hidden and absent cards')
+  renderer.disposeFactory()
+})
+
+test('overview cards support 1/2-column width toggle, auto-fill when unpaired, bar controls, placeholder cards, and live drag preview with Escape cancel', async () => {
+  const savedWrites = []
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', instanceId: 'span-test' } }
+    if (endpoint === 'config-set' && payload?.section === 'overviewWidgets') {
+      savedWrites.push(payload.value)
+      return { ok: true, value: payload.value }
+    }
+    return { ok: false }
+  }, {
+    wireRefs: true,
+    refElement: (node) => node.props?.['data-testid'] === 'overview-widgets-container'
+      ? { getBoundingClientRect: () => ({ width: 1200 }) } : {},
+  })
+  await renderer.load()
+  await settle(renderer)
+  const cellOf = (id) => renderer.findNode((node) => node.props?.['data-widget'] === id)?.node
+
+  // 1. 非编辑态下无报错的 errors 卡自动隐藏；开启编辑态后显示占位卡，可调序与宽度。
+  assert.equal(cellOf('errors'), undefined, 'empty errors card is auto-hidden outside customize mode')
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('errors')?.props['data-placeholder'], 'true')
+  assert.equal(renderer.hasTest('overview-widget-placeholder-errors'), true)
+
+  // 2. 任意卡片可切 1 格 / 2 格：把 version 从默认 2 格改为 1 格后，与相邻 1 格卡 runtime 并排成 half。
+  assert.equal(cellOf('version').props['data-span'], 'full')
+  assert.equal(cellOf('version').props['data-span-pref'], '2')
+  renderer.findByTestId('overview-card-span-1-version').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('version').props['data-span-pref'], '1')
+  assert.equal(cellOf('version').props['data-span'], 'half')
+  assert.equal(cellOf('runtime').props['data-span'], 'half')
+  assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.version, 1)
+  assert.equal(savedWrites.at(-1)?.spans?.version, 1)
+
+  // 3. 落单 1 格卡片自动补满整行，同时保留用户 1 格偏好（data-span-pref="1" + data-span-auto="true"）。
+  renderer.findByTestId('overview-card-span-2-runtime').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('runtime').props['data-span-pref'], '2')
+  assert.equal(cellOf('runtime').props['data-span'], 'full')
+  assert.equal(cellOf('version').props['data-span-pref'], '1')
+  assert.equal(cellOf('version').props['data-span'], 'full')
+  assert.equal(cellOf('version').props['data-span-auto'], 'true')
+
+  // 4. 顶栏快捷前移/后移与快捷隐藏按钮：首卡前移禁用，点击后移/隐藏即时生效。
+  assert.equal(renderer.findByTestId('overview-card-move-prev-status').props.disabled, true)
+  renderer.findByTestId('overview-card-move-next-status').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).order.slice(0, 2), ['version', 'status'])
+  renderer.findByTestId('overview-card-hide-errors').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('errors'), undefined)
+  assert.equal(renderer.findByTestId('overview-widget-toggle-errors').props['aria-checked'], false)
+
+  // 5. 整块卡片拖拽实时预览重排 + 取消还原（点击内部按钮/链接不触发拖拽；非编辑态整卡无拖拽监听）。
+  const gridCells = () => renderer.findAllByTestIdPrefix('overview-card-bar-').map((node) => node.props['data-testid'].slice('overview-card-bar-'.length))
+  const beforeDrag = gridCells()
+  const GRID = '.dshsvc-overview-grid'
+  const grid = {
+    children: beforeDrag.map((id, i) => ({ dataset: { widget: id }, getBoundingClientRect: () => ({ top: i * 60, bottom: i * 60 + 54, left: 0, right: 300 }) })),
+    getBoundingClientRect: () => ({ top: 0, bottom: beforeDrag.length * 60, left: 0, right: 300 }),
+  }
+  const cardSurfaceProps = (id) => cellOf(id).props
+  // 点卡片内部按钮或链接不启动拖拽
+  cardSurfaceProps('version').onPointerDown({
+    button: 0, pointerId: 11, clientX: 20, clientY: 20,
+    target: { closest: (sel) => (sel.includes('button') ? {} : null) },
+    currentTarget: { closest: () => grid, setPointerCapture() { throw new Error('button press must not start drag') } },
+    preventDefault() {},
+  })
+  // 按住整张卡片空白区域拖到下一张卡片：尚未松手即实时预览重排，但尚未写入存储
+  const writeCountBefore = savedWrites.length
+  const dragEvt = {
+    button: 0, pointerId: 12, clientX: 80, clientY: 20,
+    target: { closest: () => null },
+    currentTarget: { closest: (sel) => (sel === GRID ? grid : null), setPointerCapture() {} },
+    preventDefault() {},
+  }
+  cardSurfaceProps('version').onPointerDown(dragEvt)
+  await renderer.flush()
+  dragEvt.clientY = 80
+  cardSurfaceProps('version').onPointerMove(dragEvt)
+  await renderer.flush()
+  assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'dragging previews reordered grid before pointerup')
+  assert.equal(savedWrites.length, writeCountBefore, 'live preview does not persist until drop')
+  // 取消拖动还原预览顺序且不持久化
+  cardSurfaceProps('version').onPointerCancel(dragEvt)
+  await renderer.flush()
+  assert.deepEqual(gridCells().slice(0, 2), ['version', 'status'], 'cancelled drag restores original visual order')
+  assert.equal(savedWrites.length, writeCountBefore)
+
+  // 退出编辑态后自动隐藏占位卡，且卡片不再挂拖拽监听
+  renderer.findByTestId('overview-widget-toggle-errors').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widget-placeholder-errors'), true)
+  renderer.findByTestId('overview-customize-done').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-widget-placeholder-errors'), false)
+  assert.equal(cellOf('version').props.onPointerDown, undefined)
+  renderer.disposeFactory()
+})
+
+test('overview quick actions card renders icons for every subpage and lets users toggle, reorder, navigate, and reset shortcuts via the ⋯ menu', async () => {
+  const writes = []
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', instanceId: 'actions-test' } }
+    if (endpoint === 'config-set' && payload?.section === 'overviewWidgets') {
+      writes.push(payload.value)
+      return { ok: true, value: payload.value }
+    }
+    return { ok: false }
+  })
+  await renderer.load()
+  await settle(renderer)
+
+  const shortcutIds = () => renderer.findAllByTestIdPrefix('overview-shortcut-').map((node) => node.props['data-testid'].slice('overview-shortcut-'.length))
+  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup'])
+  // 每个默认快捷按钮都带 SVG 图标（含此前缺失图标的「健康诊断」以及区分于模型的「子代理路由」）。
+  for (const id of shortcutIds()) {
+    const btn = renderer.findByTestId(`overview-shortcut-${id}`)
+    assert.equal(btn.children[0]?.type, 'svg', `shortcut ${id} must render an SVG icon`)
+  }
+
+  // 点右上角 ⋯ 展开自定义面板：添加配置类（告警规则）和维护类（空间清理），移除 backup，调整顺序。
+  renderer.findByTestId('overview-actions-menu').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-actions-popover'), true)
+  renderer.findByTestId('overview-actions-toggle-alerts').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('overview-actions-toggle-cleanup').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('overview-actions-toggle-backup').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'alerts', 'cleanup'])
+  assert.equal(renderer.findByTestId('overview-shortcut-alerts').children[0]?.type, 'svg')
+  assert.equal(renderer.findByTestId('overview-shortcut-cleanup').children[0]?.type, 'svg')
+
+  // 上移 alerts 到 skills 之前，并持久化到 localStorage 与后端。
+  renderer.findByTestId('overview-actions-up-alerts').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
+  assert.deepEqual(writes.at(-1)?.shortcuts, ['providers', 'subagent', 'diagnostics', 'sessions', 'alerts', 'skills', 'cleanup'])
+
+  // 点击新增的「告警规则」快捷入口可直接跳转到配置 → 告警规则页。
+  renderer.findByTestId('overview-shortcut-alerts').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('config-alerts-page'), true)
+
+  // 返回概览，重置常用操作回到默认 6 项。
+  renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-actions-popover'), false, 'leaving overview closes the quick actions popover')
+  renderer.findByTestId('overview-actions-menu').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('overview-actions-reset').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'diagnostics', 'sessions', 'skills', 'backup'])
+  assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, undefined)
   renderer.disposeFactory()
 })
 
@@ -7697,49 +7890,49 @@ test('quota cards support manual reordering persisted in localStorage', async ()
   assert.equal(renderer.hasTest('quota-usage-link-kimi-row'), false)
   // 初始为快照序。
   assert.deepEqual(cardOrder(), ['quota-provider-card-zai-row', 'quota-provider-card-kimi-row', 'quota-provider-card-sf-row'])
-  // 默认收起：无管理列表；≥2 张卡才显示「调整排序与显隐」开关，点击后列表才出现。
+  // 默认收起：无工具条与顶栏控件；≥2 张卡才显示「自定义卡片」开关，点击后展开紧凑芯片工具条与卡片顶栏。
   assert.equal(renderer.hasTest('quota-card-order-panel'), false)
+  assert.equal(renderer.hasTest('quota-card-bar-zai-row'), false)
   assert.equal(renderer.hasTest('quota-reorder-toggle'), true)
   renderer.findByTestId('quota-reorder-toggle').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('quota-reorder-toggle').props['aria-expanded'], 'true')
   assert.deepEqual(panelOrder(), ['quota-card-order-item-zai-row', 'quota-card-order-item-kimi-row', 'quota-card-order-item-sf-row'])
-  // 进入管理列表后：首项↑、末项↓禁用；卡片头部不再常驻箭头。
-  assert.equal(renderer.findByTestId('quota-card-order-up-zai-row').props.disabled, true)
-  assert.equal(renderer.findByTestId('quota-card-order-down-zai-row').props.disabled, false)
-  assert.equal(renderer.findByTestId('quota-card-order-down-sf-row').props.disabled, true)
+  // 进入编辑态后：卡片顶栏提供前移/后移、1/2 格宽度与快捷隐藏；首卡前移禁用、末卡后移禁用。
+  assert.equal(renderer.findByTestId('quota-card-move-prev-zai-row').props.disabled, true)
+  assert.equal(renderer.findByTestId('quota-card-move-next-zai-row').props.disabled, false)
+  assert.equal(renderer.findByTestId('quota-card-move-next-sf-row').props.disabled, true)
   assert.equal(renderer.hasTest('quota-move-up-zai-row'), false)
-  // ↓ 换位立即生效并整体落盘。
-  renderer.findByTestId('quota-card-order-down-zai-row').props.onClick({ stopPropagation: () => {} })
+  // 后移换位立即生效并整体落盘；顶部芯片条保持固定快照顺序不乱跳。
+  renderer.findByTestId('quota-card-move-next-zai-row').props.onClick()
   await renderer.flush()
   assert.deepEqual(cardOrder(), ['quota-provider-card-kimi-row', 'quota-provider-card-zai-row', 'quota-provider-card-sf-row'])
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-order')), ['kimi-row', 'zai-row', 'sf-row'])
-  assert.equal(renderer.findByTestId('quota-card-order-up-kimi-row').props.disabled, true)
-  // 显隐开关：关掉 kimi 后卡片列表不再渲染它，管理列表仍保留该行（开关是「可见」态）。
-  renderer.findByTestId('quota-card-order-toggle-kimi-row').props.onClick({ stopPropagation: () => {} })
+  assert.equal(renderer.findByTestId('quota-card-move-prev-kimi-row').props.disabled, true)
+  assert.deepEqual(panelOrder(), ['quota-card-order-item-zai-row', 'quota-card-order-item-kimi-row', 'quota-card-order-item-sf-row'])
+  // 快捷隐藏：点卡片顶栏 × 隐藏 kimi，顶部芯片同步变为未勾选，芯片仍在可随时恢复。
+  renderer.findByTestId('quota-card-hide-kimi-row').props.onClick()
   await renderer.flush()
   assert.deepEqual(cardOrder(), ['quota-provider-card-zai-row', 'quota-provider-card-sf-row'])
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-hidden')), ['kimi-row'])
-  assert.equal(renderer.findByTestId('quota-card-order-toggle-kimi-row').props['aria-checked'], 'false')
-  assert.deepEqual(panelOrder(), ['quota-card-order-item-kimi-row', 'quota-card-order-item-zai-row', 'quota-card-order-item-sf-row'])
-  // 全部隐藏：卡片列表整体让位给提示行，管理列表照常可操作（否则等于把自己锁死）。
+  assert.equal(renderer.findByTestId('quota-card-order-toggle-kimi-row').props['aria-checked'], false)
+  // 全部隐藏：卡片列表整体让位给提示行，顶部芯片照常可操作（否则等于把自己锁死）。
   renderer.findByTestId('quota-card-order-toggle-zai-row').props.onClick({ stopPropagation: () => {} })
   await renderer.flush()
   renderer.findByTestId('quota-card-order-toggle-sf-row').props.onClick({ stopPropagation: () => {} })
   await renderer.flush()
   assert.equal(renderer.hasTest('quota-card-list'), false)
   assert.ok(renderer.hasTest('quota-cards-all-hidden'))
-  // 恢复默认排序：清空两个 localStorage 键并复位展示。
+  // 恢复默认：清空本地 order/hidden/spans 键并复位展示。
   renderer.findByTestId('quota-card-order-reset').props.onClick()
   await renderer.flush()
   assert.equal(localStorage.getItem('dsh-service-quota-card-order'), null)
   assert.equal(localStorage.getItem('dsh-service-quota-card-hidden'), null)
+  assert.equal(localStorage.getItem('dsh-service-quota-card-spans'), null)
   assert.deepEqual(cardOrder(), ['quota-provider-card-zai-row', 'quota-provider-card-kimi-row', 'quota-provider-card-sf-row'])
   assert.ok(renderer.hasTest('quota-card-order-saved'))
-  // 保存按钮：把当前管理列表整体落盘。
-  renderer.findByTestId('quota-card-order-down-zai-row').props.onClick({ stopPropagation: () => {} })
-  await renderer.flush()
-  renderer.findByTestId('quota-card-order-save').props.onClick()
+  // 后移后点「完成」收起编辑态，排序保持落盘。
+  renderer.findByTestId('quota-card-move-next-zai-row').props.onClick()
   await renderer.flush()
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-order')), ['kimi-row', 'zai-row', 'sf-row'])
   // 快照里新出现的供应商即使排宿主清单第一位，也追加在记忆序之后。
@@ -7751,15 +7944,156 @@ test('quota cards support manual reordering persisted in localStorage', async ()
   await renderer.flush()
   await renderer.flush()
   assert.deepEqual(cardOrder(), ['quota-provider-card-kimi-row', 'quota-provider-card-zai-row', 'quota-provider-card-sf-row', 'quota-provider-card-openrouter-row'])
-  // 再点一次收起管理列表；只剩一张卡时「调整排序与显隐」开关整体消失。
-  renderer.findByTestId('quota-reorder-toggle').props.onClick()
+  // 点「完成」收起工具条与顶栏；只剩一张卡时「自定义卡片」开关整体消失。
+  renderer.findByTestId('quota-card-order-done').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('quota-card-order-panel'), false)
+  assert.equal(renderer.hasTest('quota-card-bar-kimi-row'), false)
   snapshotProviders = [snapshotProviders.find((row) => row.provider === 'kimi-row')]
   renderer.findByTestId('quota-refresh-kimi-row').props.onClick()
   await renderer.flush()
   await renderer.flush()
   assert.equal(renderer.hasTest('quota-reorder-toggle'), false)
+})
+
+test('quota cards support 1/2-column width toggle, auto-fill, live header drag with cancel, and keyboard handle focus', async () => {
+  const focused = []
+  const writes = []
+  const providers = [
+    { provider: 'zai-row', displayName: '智谱', adapted: true, kind: 'zai-coding-cn', refreshing: false, status: 'ok', windows: [{ id: 'rolling', percent: 10 }], fetchedAt: Date.now() },
+    { provider: 'kimi-row', displayName: 'Kimi', adapted: true, kind: 'kimi', refreshing: false, status: 'ok', windows: [{ id: 'balance', text: '¥12.34' }], fetchedAt: Date.now() },
+    { provider: 'sf-row', displayName: '硅基流动', adapted: true, kind: 'siliconflow', refreshing: false, status: 'ok', windows: [{ id: 'balance', text: '¥8.00' }], fetchedAt: Date.now() },
+  ]
+  let measuredWidth = 1200
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'quota') return { ok: true, value: { serverTime: Date.now(), providers } }
+    if (endpoint === 'config-set' && payload?.section === 'quotaCards') {
+      writes.push(payload.value)
+      return { ok: true, value: payload.value }
+    }
+    return testSettingsNavRpc(channel, endpoint)
+  }, {
+    wireRefs: true,
+    refElement: (node) => {
+      if (node.props?.['data-testid'] === 'quota-surface-region') return { getBoundingClientRect: () => ({ width: measuredWidth }) }
+      if (node.props?.['data-testid'] === 'quota-card-grip-kimi-row') return { focus: () => { focused.push('kimi-row') } }
+      return {}
+    },
+  })
+  await renderer.load()
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+
+  const cardOf = (id) => renderer.findByTestId(`quota-provider-card-${id}`)
+  const gridIds = () => renderer.findByTestId('quota-card-list').children.flat(Infinity).map((child) => child.props['data-quota-provider'])
+
+  // 1. 宽屏 3 列默认全部 1 格并排（data-quota-cols="3"）。
+  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '3')
+  assert.equal(cardOf('zai-row').props['data-span'], 'half')
+  assert.equal(cardOf('kimi-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+
+  // 2. 打开自定义卡片，把 zai-row 设为 2 格：在 3 列下 zai-row 占 2 格（与 kimi-row 组成 2+1），
+  //    下一行的孤卡 sf-row 自动补满整行（保留 1 格偏好）。
+  renderer.findByTestId('quota-reorder-toggle').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('quota-card-span-2-zai-row').props.onClick()
+  await renderer.flush()
+  assert.equal(cardOf('zai-row').props['data-span-pref'], '2')
+  assert.equal(cardOf('zai-row').props['data-span'], '2')
+  assert.equal(cardOf('kimi-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span-pref'], '1')
+  assert.equal(cardOf('sf-row').props['data-span'], 'full')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], 'true')
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-spans')), { 'zai-row': 2 })
+  assert.deepEqual(writes.at(-1)?.spans, { 'zai-row': 2 })
+
+  // 3. 把 kimi-row 也设为 2 格：zai-row 独占第一行自动补满整行，kimi-row（2 格）与 sf-row（1 格）拼满第二行。
+  renderer.findByTestId('quota-card-span-2-kimi-row').props.onClick()
+  await renderer.flush()
+  assert.equal(cardOf('zai-row').props['data-span'], 'full')
+  assert.equal(cardOf('zai-row').props['data-span-auto'], 'true')
+  assert.equal(cardOf('kimi-row').props['data-span'], '2')
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+
+  // 4. 键盘方向键（↑↓←→）移动手柄后保持回焦。
+  renderer.findByTestId('quota-card-grip-kimi-row').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} })
+  await renderer.flush()
+  assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'])
+  assert.deepEqual(focused, ['kimi-row'])
+  renderer.findByTestId('quota-card-grip-kimi-row').props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  await renderer.flush()
+  assert.deepEqual(gridIds(), ['zai-row', 'kimi-row', 'sf-row'])
+  assert.deepEqual(focused, ['kimi-row', 'kimi-row'])
+
+  // 5. 整块卡片拖拽实时预览重排 + 取消还原 + 松手提交（点击内部按钮/外链不触发拖拽）。
+  const GRID = '.dshsvc-quota-grid'
+  const grid = {
+    children: gridIds().map((id, i) => ({ dataset: { quotaProvider: id }, getBoundingClientRect: () => ({ top: i * 80, bottom: i * 80 + 70, left: 0, right: 320 }) })),
+    getBoundingClientRect: () => ({ top: 0, bottom: 240, left: 0, right: 320 }),
+  }
+  const cardSurface = (id) => cardOf(id).props
+  cardSurface('zai-row').onPointerDown({
+    button: 0, pointerId: 21, clientX: 20, clientY: 20,
+    target: { closest: (sel) => (sel.includes('a') ? {} : null) },
+    currentTarget: { closest: () => grid, setPointerCapture() { throw new Error('interactive element click must not drag') } },
+    preventDefault() {},
+  })
+  const writesBeforeDrag = writes.length
+  const evt = {
+    button: 0, pointerId: 22, clientX: 80, clientY: 20,
+    target: { closest: () => null },
+    currentTarget: { closest: (sel) => (sel === GRID ? grid : null), setPointerCapture() {} },
+    preventDefault() {},
+  }
+  cardSurface('zai-row').onPointerDown(evt)
+  await renderer.flush()
+  evt.clientY = 100
+  cardSurface('zai-row').onPointerMove(evt)
+  await renderer.flush()
+  assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'], 'live preview reorders grid before drop')
+  assert.equal(writes.length, writesBeforeDrag, 'preview does not persist before drop')
+  cardSurface('zai-row').onPointerCancel(evt)
+  await renderer.flush()
+  assert.deepEqual(gridIds(), ['zai-row', 'kimi-row', 'sf-row'], 'cancel restores original order')
+  assert.equal(writes.length, writesBeforeDrag)
+
+  // 再次拖动并松手提交。
+  evt.clientY = 20
+  cardSurface('zai-row').onPointerDown(evt)
+  await renderer.flush()
+  evt.clientY = 100
+  cardSurface('zai-row').onPointerMove(evt)
+  await renderer.flush()
+  cardSurface('zai-row').onPointerUp(evt)
+  await renderer.flush()
+  assert.deepEqual(gridIds(), ['kimi-row', 'zai-row', 'sf-row'])
+  assert.equal(writes.length, writesBeforeDrag + 1)
+
+  // 退出编辑态后整块卡片不再挂拖拽监听。
+  renderer.findByTestId('quota-card-order-done').props.onClick()
+  await renderer.flush()
+  assert.equal(cardOf('kimi-row').props.onPointerDown, undefined)
+
+  // 6. 中宽 2 列（900px）与窄屏 1 列（500px）档位切换验证。
+  measuredWidth = 900
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '2')
+  assert.equal(cardOf('kimi-row').props['data-span'], 'full')
+
+  measuredWidth = 500
+  renderer.unmount('settings.section')
+  renderer.mount('settings.section')
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '1')
+  renderer.disposeFactory()
 })
 
 test('quota card order: backend sync, retry after failure, and local migration', async () => {
@@ -7822,7 +8156,7 @@ test('quota card order: backend sync, retry after failure, and local migration',
   configSetShouldFail = true
   renderer.findByTestId('quota-reorder-toggle').props.onClick()
   await renderer.flush()
-  renderer.findByTestId('quota-card-order-down-sf-row').props.onClick({ stopPropagation: () => {} })
+  renderer.findByTestId('quota-card-move-next-sf-row').props.onClick()
   await renderer.flush()
   assert.equal(configCalls().length, 1, 'failed write still attempted once')
   // 隐藏的卡片仍留在排序名单里（与设置栏标签同款：显隐与顺序是两份独立名单），只是不渲染。
@@ -16909,7 +17243,8 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await renderer.flush()
   assert.ok(rpcCalls.some((c) => c.endpoint === 'config-get' && c.payload?.section === 'overviewWidgets'))
   assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
-  const upgraded = layout => ({ order: [...layout.order, 'quota', 'actions'], enabled: { ...layout.enabled, quota: false, actions: false } })
+  const defaultSpans = { status: 2, version: 2, runtime: 1, errors: 1, usage: 1, usageTrend: 1, storage: 1, gitActivity: 2, quota: 1, actions: 1 }
+  const upgraded = layout => ({ order: [...layout.order, 'quota', 'actions'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
   assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), upgraded(remoteLayout))
   assert.equal(renderer.hasTest('overview-quota-snapshot'), false, 'legacy layouts must not silently gain new cards')
 
@@ -16926,7 +17261,7 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
   const resetCall = rpcCalls.filter((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets').pop()
-  assert.deepEqual(resetCall.payload.value, { order: [], enabled: {} })
+  assert.deepEqual(resetCall.payload.value, { order: [], enabled: {}, spans: {} })
   assert.equal(globalThis.localStorage.getItem('dsh-service-overview-widgets'), null)
   // 另一端仍有旧缓存，重挂载应读取重置标记而不是重新迁移。
   globalThis.localStorage.setItem('dsh-service-overview-widgets', JSON.stringify(localFirst))
@@ -16938,6 +17273,21 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   assert.equal(rpcCalls.some(c => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false)
   assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), false)
   renderer.disposeFactory()
+
+  // 2.5 兼容旧宿主（远端返回不含 spans 字段）时保留本地自定义宽度，不被重置为默认。
+  remoteLayout = {
+    order: ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions'],
+    enabled: { status: true, version: true, runtime: true, errors: true, usage: false, usageTrend: false, storage: false, gitActivity: false, quota: true, actions: true },
+  }
+  const rendererLegacyHost = createRenderer(syncRpc, {
+    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify({ ...remoteLayout, spans: { ...defaultSpans, version: 1, runtime: 2 } }) },
+  })
+  await rendererLegacyHost.load()
+  await rendererLegacyHost.flush()
+  const preserved = JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets'))
+  assert.equal(preserved.spans.version, 1)
+  assert.equal(preserved.spans.runtime, 2)
+  rendererLegacyHost.disposeFactory()
 
   // 3. 后端为空且本地有自定义 → 首次拉取时自动迁移上后端。
   rpcCalls.length = 0
@@ -16995,7 +17345,7 @@ test('overview layout ignores stale reads after edits and retries a failed reset
   renderer.unmount('settings.section')
   renderer.mount('settings.section')
   await renderer.flush()
-  assert.deepEqual(writes.slice(1), [{ order: [], enabled: {} }, { order: [], enabled: {} }])
+  assert.deepEqual(writes.slice(1), [{ order: [], enabled: {}, spans: {} }, { order: [], enabled: {}, spans: {} }])
 })
 
 test('settings nav order: backend sync retries after failure and re-pushes pending writes', async () => {
@@ -18432,16 +18782,16 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
     assert.match(renderer.text('settings.section'), /输入 token\s*2千/, 'the freshly folded value is rendered')
 
     // 关键：**没有固定周期**——统计页不再挂任何分钟级轮询定时器。
-    // 排除既有的 5s 健康轮询（本功能之外的固定存在），只看统计自己有没有排分钟级轮询。
+    // 排除既有的健康轮询（本功能之外的固定存在），只看统计自己有没有排分钟级轮询。
     assert.equal(
-      renderer.pendingTimerDelays().filter((delay) => delay !== 30000).length,
+      renderer.pendingTimerDelays().filter((delay) => delay !== 10000).length,
       1,
       'only the day-boundary timer may be parked while the usage page is open (no polling chain)',
     )
 
-    // 统计页没有 30 s 轮询（健康轮询只在概览页挂链）；空闲不会带来任何额外折叠。
+    // 统计页没有 10 s 轮询（健康轮询只在概览页挂链）；空闲不会带来任何额外折叠。
     const afterEnter = refreshCalls
-    assert.equal(renderer.pendingTimerDelays().filter((delay) => delay === 30000).length, 0, 'no 30 s poll on the usage page')
+    assert.equal(renderer.pendingTimerDelays().filter((delay) => delay === 10000).length, 0, 'no 10 s poll on the usage page')
     assert.equal(refreshCalls, afterEnter, 'idling on the usage page must not refold on a timer')
 
     // 边沿①：从后台切回前台（visibilitychange → 可见）补一次。
@@ -18455,7 +18805,7 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
 
     // 边沿②：跨本地零点。排的是「到下一个本地 0:00:01」的定时器；隐藏期间只重排不拉取。
     const beforeMidnight = refreshCalls
-    const midnightDelays = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    const midnightDelays = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000)
     assert.equal(midnightDelays.length, 1, 'exactly one day-boundary timer is parked')
     // 2026-10-11 14:30 本地 → 次日 0:00:01 = 9h30m01s = 34201000ms
     assert.equal(midnightDelays[0], 34201000, 'the timer is aligned to the next local midnight (+1s grace)')
@@ -18463,30 +18813,30 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
     await renderer.advanceTimer(midnightDelays[0])
     await renderer.flush()
     assert.equal(refreshCalls, beforeMidnight, 'crossing local midnight while hidden does not fetch')
-    const hiddenRearmed = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    const hiddenRearmed = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000)
     assert.equal(hiddenRearmed.length, 1, 'the day-boundary timer re-arms even when hidden')
     fireVisibility('visible')
     await renderer.flush()
     assert.equal(refreshCalls, beforeMidnight + 1, 'returning visible catches up once after a hidden midnight')
     // 可见时跨零点补一次，并重排下一天：不会退化成周期轮询。
-    const visibleMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    const visibleMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000)
     assert.equal(visibleMidnight.length, 1, 'exactly one day-boundary timer is parked')
     await renderer.advanceTimer(visibleMidnight[0])
     await renderer.flush()
     assert.equal(refreshCalls, beforeMidnight + 2, 'crossing local midnight while visible folds once')
-    const nextMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    const nextMidnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000)
     assert.equal(nextMidnight.length, 1, 'the day-boundary timer re-arms for the following day')
 
     // 切走统计页 → 断链：零点定时器与可见性监听一并撤掉。
     await renderer.findButton('概览').props.onClick()
     await renderer.flush()
     assert.equal(
-      renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000).length,
+      renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000).length,
       0,
       'leaving the usage page must withdraw the day-boundary timer',
     )
     const afterLeaving = refreshCalls
-    await renderer.advanceTimer(30000)
+    await renderer.advanceTimer(10000)
     await renderer.flush()
     assert.equal(refreshCalls, afterLeaving, 'no fold is issued once the usage page is left')
 
@@ -18495,7 +18845,7 @@ test('usage loads only on entering the usage page, then refreshes on real edges 
     await renderer.flush()
     assert.equal(refreshCalls, afterLeaving + 1, 'returning to the usage page folds once')
     assert.equal(
-      renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000).length,
+      renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000).length,
       1,
       'the day-boundary timer is re-armed on return',
     )
@@ -18683,18 +19033,18 @@ test('usage does not refold on any timer while the page idles, but a midnight cr
 
     // 敞着不动：**没有任何分钟级轮询定时器**被挂上——唯一的非健康定时器是跨零点那个，
     // 量级 > 1 小时。旧 60s 自续链会在这里挂一个 60000 的定时器，本断言即红。
-    const parked = renderer.pendingTimerDelays().filter((delay) => delay !== 30000)
+    const parked = renderer.pendingTimerDelays().filter((delay) => delay !== 10000)
     assert.equal(parked.length, 1, 'exactly one non-health timer is parked')
     assert.ok(parked[0] > 3600000, `the parked timer must be the day boundary, not a polling chain (got ${parked[0]})`)
 
-    // 统计页不挂 30 s 轮询，空闲不得带来任何额外折叠。
+    // 统计页不挂 10 s 轮询，空闲不得带来任何额外折叠。
     const settled = refreshCalls
-    assert.equal(renderer.pendingTimerDelays().filter((delay) => delay === 30000).length, 0, 'no 30 s poll on the usage page')
+    assert.equal(renderer.pendingTimerDelays().filter((delay) => delay === 10000).length, 0, 'no 10 s poll on the usage page')
     assert.equal(refreshCalls, settled, 'idling must not refold on a timer')
 
     // 跨过零点并触发那天唯一一个零点定时器。
     nowMs = new Date(realToday.getTime() + 24 * 60 * 60 * 1000 + 2000).getTime()
-    const midnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 30000)
+    const midnight = renderer.pendingTimerDelays().filter((delay) => delay > 0 && delay !== 10000)
     assert.equal(midnight.length, 1, 'the day-boundary timer is parked')
     await renderer.advanceTimer(midnight[0])
     await renderer.flush()
@@ -21198,540 +21548,6 @@ test('settings nav icons register into the official settings.section.icon slot',
   }
 })
 
-test('settings entry: an always-visible settings row registers above the account button', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  })
-  await renderer.load()
-
-  // 官方 sidebar.footer.action 是 list 槽，渲染在账号按钮（sidebar.settings）正上方：
-  // 注册在它里面即「常驻在已登录按钮上方」，不再依赖点开账号菜单。
-  const entries = renderer.registrations()['sidebar.footer.action'] ?? []
-  const entry = entries.find((item) => item.id === 'dsh-service-settings-entry')
-  assert.ok(entry, 'the settings entry registers in the official footer action slot')
-  assert.equal(entry.order, 50)
-  assert.equal(typeof entry.label, 'function')
-  assert.equal(entry.label(), '设置')
-
-  const button = renderer.findByTestId('dsh-service-settings-entry')
-  assert.equal(button.type, 'button')
-  assert.equal(button.props['aria-label'], '设置')
-  assert.equal(button.props['data-collapsed'], 'false')
-  assert.match(renderer.text('sidebar.footer.action'), /设置/)
-
-  // 双语词典同键：英文界面下按钮文案与无障碍名一起切换。
-  renderer.setLocale('en')
-  assert.equal(renderer.findByTestId('dsh-service-settings-entry').props['aria-label'], 'Settings')
-  assert.match(renderer.text('sidebar.footer.action'), /Settings/)
-})
-
-// 0.2.1-rc.2 起外壳自带一行设置触发：settings-general 的 SettingsRoot 在 triggerRow 里
-// 渲染 settings.launcher，该槽无人占用时回落成官方「齿轮 + 设置」button。插件再注入一行
-// 就是同屏两行重复。判定依据是「子槽已声明 + 占用为空」——ui-slots 在父条目注册 children
-// 的那一刻就建子槽记录，所以 spec 查得到、entries 仍为空，正好等于「外壳会自己渲染」。
-test('settings entry: yields to the shell trigger row when the launcher seat is declared and empty', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-    },
-  })
-  await renderer.load()
-
-  const entries = renderer.registrations()['sidebar.footer.action'] ?? []
-  assert.equal(entries.some((item) => item.id === 'dsh-service-settings-entry'), false,
-    'the plugin must not add a second settings row while the shell renders its own')
-  assert.equal(renderer.text('sidebar.footer.action'), '')
-  // 判定是订阅驱动的：账号模块随后注册进 settings.launcher 时插件行要能自己回来。
-  assert.equal(renderer.slotSubscriptionCount('settings.launcher'), 1)
-})
-
-test('settings entry: registers while the account launcher occupies the seat', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-      // 真实宿主：账号模块把 AccountMenu（头像 + 名字/「更多」）注册进该槽。
-      'settings.launcher': [{ options: { id: 'account' }, component: () => null }],
-    },
-  })
-  await renderer.load()
-
-  const entries = renderer.registrations()['sidebar.footer.action'] ?? []
-  assert.ok(entries.some((item) => item.id === 'dsh-service-settings-entry'),
-    'the shell row is the account button here, so the plugin row stays')
-  assert.match(renderer.text('sidebar.footer.action'), /设置/)
-})
-
-test('settings entry: appears when the account launcher registers after load', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), false, 'starting from an empty seat the plugin yields')
-  // 账号模块经 remoteAccess.whenAccess 异步注册：订阅触发后必须把插件行补回来——
-  // 否则「登录后设置入口消失」比重复行更糟。
-  renderer.slots.register({ name: 'settings.launcher', id: 'account' }, () => null)
-  assert.equal(find(), true, 'the plugin row comes back as soon as the account launcher lands')
-  // 直接看注册条目（替身的渲染树只在 load/setFeature 时重建，这里不依赖它重建）。
-  const entry = renderer.registrationsWithComponents('sidebar.footer.action')
-    .find((item) => item.options.id === 'dsh-service-settings-entry')
-  assert.equal(typeof entry.component, 'function', 'the re-registered row keeps its component')
-  assert.equal(entry.options.order, 50)
-  assert.equal(entry.options.label(), '设置')
-})
-
-test('settings entry: the sidebarSettingsEntry switch removes the row', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-      'settings.launcher': [{ options: { id: 'account' }, component: () => null }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), true, 'on by default')
-  await renderer.setFeature('sidebarSettingsEntry', false)
-  assert.equal(find(), false, 'the switch takes the whole row away')
-  assert.equal(renderer.text('sidebar.footer.action'), '')
-  await renderer.setFeature('sidebarSettingsEntry', true)
-  assert.equal(find(), true, 'and turns it back on')
-})
-
-test('settings entry: the switch renders in the plugin config card in both languages', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  })
-  await renderer.load()
-
-  renderer.mount('settings.plugin.item')
-  renderer.findByTestId('feature-card-toggle').props.onClick()
-  await renderer.flush()
-  const row = renderer.findByTestId('feature-switch-sidebarSettingsEntry')
-  assert.equal(row.props['aria-checked'], 'true', 'the switch defaults on')
-  assert.match(renderer.text('settings.plugin.item'), /侧栏设置入口/)
-  renderer.setLocale('en')
-  assert.match(renderer.text('settings.plugin.item'), /Sidebar settings entry/)
-})
-
-test('settings entry: opens the settings shell store and records the path', async () => {
-  const opened = []
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root' },
-        component: () => null,
-        // 真实宿主：settings-general 把 store 句柄的 create() 覆写成恒返回同一个外壳实例。
-        store: { create: () => ({ actions: { open: () => opened.push('store') } }) },
-      }],
-    },
-  })
-  await renderer.load()
-
-  const target = { dataset: {} }
-  renderer.findByTestId('dsh-service-settings-entry').props.onClick({ currentTarget: target })
-  await renderer.flush()
-  assert.deepEqual(opened, ['store'], 'the shell store action opens the official settings panel')
-  assert.equal(target.dataset.dshsvcOpenVia, 'store')
-})
-
-test('settings entry: falls back to the settings.open command when the shell store is absent', async () => {
-  const invoked = []
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    services: {
-      shortcuts: {
-        catalog: { getSnapshot: () => [{ id: 'settings.open' }] },
-        registry: { invoke: (id, context) => invoked.push({ id, context }) },
-      },
-    },
-  })
-  await renderer.load()
-
-  const target = { dataset: {} }
-  renderer.findByTestId('dsh-service-settings-entry').props.onClick({ currentTarget: target })
-  await renderer.flush()
-  assert.equal(invoked.length, 1)
-  assert.equal(invoked[0].id, 'settings.open')
-  assert.equal(invoked[0].context.region, 'page')
-  assert.equal(target.dataset.dshsvcOpenVia, 'shortcut')
-})
-
-// 0.2.2-alpha.3 起移动端侧栏抽屉本身就是 role="dialog"（aria-label=导航），入口是
-// 它的子节点——外来模态守卫必须豁免「包含点击源自身的 dialog」，否则入口在抽屉里
-// 永远点不开（真机实报回归）。
-test('settings entry: the hosting drawer dialog does not count as a foreign modal', async (t) => {
-  const opened = []
-  let settingsPanelMounted = false
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root' },
-        component: () => null,
-        // 真实宿主：settings-general 把 store 句柄的 create() 覆写成恒返回同一个外壳实例。
-        store: { create: () => ({ actions: { open: () => { opened.push('store'); settingsPanelMounted = true } } }) },
-      }],
-    },
-  })
-  await renderer.load()
-
-  const target = { dataset: {} }
-  const drawerDialog = {
-    getAttribute: (name) => (name === 'data-shortcut-modal' ? 'sidebar' : null),
-    contains: (node) => node === target,
-  }
-  const previousDocument = globalThis.document
-  globalThis.document = {
-    // store.open() 之后设置面板真的挂出（复核算作成功），之前视为未打开
-    querySelector: (selector) => (selector === '[data-shortcut-modal="settings"]' && settingsPanelMounted ? {} : null),
-    querySelectorAll: () => [drawerDialog],
-  }
-  t.after(() => {
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-  })
-
-  renderer.findByTestId('dsh-service-settings-entry').props.onClick({ currentTarget: target })
-  await renderer.flush()
-  assert.deepEqual(opened, ['store'], 'the drawer hosting the entry must not block the open paths')
-  assert.equal(target.dataset.dshsvcOpenVia, 'store')
-})
-
-test('settings entry: a dialog elsewhere on screen still blocks the open paths', async (t) => {
-  const opened = []
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root' },
-        component: () => null,
-        store: { create: () => ({ actions: { open: () => opened.push('store') } }) },
-      }],
-    },
-  })
-  await renderer.load()
-
-  const target = Object.assign(() => {}, { dataset: {} })
-  const foreignDialog = {
-    getAttribute: () => null,
-    contains: () => false,
-  }
-  const previousDocument = globalThis.document
-  globalThis.document = {
-    querySelector: () => null,
-    querySelectorAll: () => [foreignDialog],
-  }
-  t.after(() => {
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
-  })
-
-  renderer.findByTestId('dsh-service-settings-entry').props.onClick({ currentTarget: target })
-  await renderer.flush()
-  assert.deepEqual(opened, [], 'a foreign modal keeps suppressing the open paths')
-  assert.equal(target.dataset.dshsvcOpenVia, undefined)
-})
-
-test('settings entry: rail mode is icon-only and keeps the accessible label', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, { slotProps: { 'sidebar.footer.action': { wide: false } } })
-  await renderer.load()
-
-  const button = renderer.findByTestId('dsh-service-settings-entry')
-  assert.equal(button.props['data-collapsed'], 'true')
-  assert.equal(button.props['aria-label'], '设置')
-  assert.equal(renderer.text('sidebar.footer.action'), '', 'the collapsed rail renders the icon without the visible label')
-})
-
-// ── 声明生命周期 / 让位判定的回归补测 ─────────────────────────────────────
-// 替身在 register 里如实建子槽声明、在父条目注销时折叠它，并触达子槽订阅者；
-// 外壳「先注册根条目、children 里带 settings.launcher」发生在引导后期这条路径，
-// 以前只能靠 initialSlots 播种，测不到「声明迟到」与「声明折叠」两种状态迁移。
-
-test('settings entry: a launcher seat declared after load folds the row, and folding back restores it', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  })
-  await renderer.load()
-
-  const rows = () => renderer.registrations()['sidebar.footer.action'] ?? []
-  const find = () => rows().some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), true, 'without a launcher declaration the plugin row is the only settings entry')
-  assert.equal(renderer.slots.spec('settings.launcher'), undefined)
-
-  // 外壳（settings-general 一类）稍后注册根条目，children 当场声明 settings.launcher。
-  const disposeRoot = renderer.slots.register(
-    { name: 'sidebar.settings', id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-    () => null,
-  )
-  assert.notEqual(renderer.slots.spec('settings.launcher'), undefined, 'registering the parent declares the child slot')
-  assert.equal(renderer.slots.entries('settings.launcher').length, 0, 'the declared seat still has no occupant')
-  assert.equal(find(), false, 'declared-and-empty means the shell renders its own row, so the plugin yields')
-  renderer.mount('sidebar.footer.action')
-  assert.equal(renderer.text('sidebar.footer.action'), '')
-
-  // 父条目注销 → 子槽声明折叠 → 判定回到「失败方向」，插件行必须补回。
-  disposeRoot()
-  assert.equal(renderer.slots.spec('settings.launcher'), undefined, 'unregistering the parent folds the child declaration')
-  assert.equal(find(), true, 'a folded declaration is a predicate failure: the row must come back')
-  renderer.mount('sidebar.footer.action')
-  assert.match(renderer.text('sidebar.footer.action'), /设置/)
-
-  // 重新声明 → 再次让位；重挂不遗留重复行，也不卡在「已让位」状态。
-  const disposeRootAgain = renderer.slots.register(
-    { name: 'sidebar.settings', id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-    () => null,
-  )
-  assert.equal(find(), false, 'redeclaring the empty seat yields again')
-  assert.equal(rows().filter((item) => item.id === 'dsh-service-settings-entry').length, 0)
-
-  // 再注销 → 又补回，且任何时刻都只有一条。
-  disposeRootAgain()
-  assert.equal(find(), true)
-  assert.equal(rows().filter((item) => item.id === 'dsh-service-settings-entry').length, 1,
-    'declare/unregister cycles must never leave a duplicate row')
-})
-
-test('settings entry: an occupant that leaves the seat hands it back to the shell', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), false, 'declared and empty at load: the shell owns the row')
-
-  // 账号模块经 remoteAccess.whenAccess 异步注册：座位被占用后插件行补回。
-  const disposeAccount = renderer.slots.register({ name: 'settings.launcher', id: 'account' }, () => null)
-  assert.equal(find(), true, 'an occupied seat is the account button, so the plugin row is needed')
-
-  // 账号模块卸载（登出/权限回收）→ 座位重新变空 → 必须再次让位，否则与外壳回落的行重复。
-  disposeAccount()
-  assert.equal(renderer.slots.entries('settings.launcher').length, 0)
-  assert.equal(find(), false, 'an emptied seat folds the plugin row back to the shell fallback')
-
-  // 占用者反复进出：每次都应精确切换，不累积重复条目。
-  const disposeSecond = renderer.slots.register({ name: 'settings.launcher', id: 'account' }, () => null)
-  assert.equal(find(), true)
-  disposeSecond()
-  assert.equal(find(), false)
-})
-
-test('settings entry: feature notifications that do not change the decision never re-register the row', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-      'settings.launcher': [{ options: { id: 'account' }, component: () => null }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), true)
-
-  // ① 同值通知（宿主设置面每次写配置都会回调一次）：可见性未变，不得注销/重注册。
-  const versionBefore = renderer.slots.getVersion('sidebar.footer.action')
-  await renderer.setFeature('sidebarSettingsEntry', true)
-  assert.equal(renderer.slots.getVersion('sidebar.footer.action'), versionBefore, 'an unchanged feature value must not re-register the row')
-  assert.equal(find(), true)
-
-  // ② 与本功能无关的开关写入：同样不得触碰条目（重建会闪一下并丢掉行内状态）。
-  await renderer.setFeature('modelUsage', false)
-  assert.equal(renderer.slots.getVersion('sidebar.footer.action'), versionBefore, 'an unrelated feature notification must not re-register the row')
-
-  // ③ 真正变化仍然生效：关闭即摘除，开启即补回。
-  await renderer.setFeature('sidebarSettingsEntry', false)
-  assert.equal(find(), false, 'turning the switch off removes the row')
-  const versionOff = renderer.slots.getVersion('sidebar.footer.action')
-  assert.ok(versionOff > versionBefore, 'a real state change still touches the slot')
-  await renderer.setFeature('sidebarSettingsEntry', true)
-  assert.equal(find(), true, 'turning it back on restores the row')
-  const versionOn = renderer.slots.getVersion('sidebar.footer.action')
-  assert.ok(versionOn > versionOff, 'restoring the row re-registers it')
-
-  // ④ 稳定后再次同值通知：版本必须停住。
-  await renderer.setFeature('sidebarSettingsEntry', true)
-  assert.equal(renderer.slots.getVersion('sidebar.footer.action'), versionOn, 'once settled, a same-value notification is a no-op')
-})
-
-test('settings entry: a failing host-trigger probe keeps the row (conservative direction)', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  assert.equal(find(), false, 'healthy probe: declared and empty → the plugin yields')
-
-  const savedSpec = renderer.slots.spec
-  const savedEntries = renderer.slots.entries
-  const settle = async () => { await renderer.setFeature('sidebarSettingsEntry', true) }
-  try {
-    // ① spec() 抛错（老宿主替身/竞态）：判定失败方向 → 保留行（宁可有行，也不误删功能）。
-    renderer.slots.spec = (key) => { if (key === 'settings.launcher') throw new Error('legacy slots'); return savedSpec(key) }
-    await settle()
-    assert.equal(find(), true, 'a throwing spec() probe must keep the row')
-    renderer.slots.spec = savedSpec
-    await settle()
-    assert.equal(find(), false, 'restoring the probe yields again')
-
-    // ② entries() 抛错：同样保留行。
-    renderer.slots.entries = (key) => { if (key === 'settings.launcher') throw new Error('legacy entries'); return savedEntries(key) }
-    await settle()
-    assert.equal(find(), true, 'a throwing entries() probe must keep the row')
-    renderer.slots.entries = savedEntries
-    await settle()
-    assert.equal(find(), false)
-
-    // ③ spec 能力缺席（完全没有该函数的旧插槽面）：保留行。
-    renderer.slots.spec = undefined
-    await settle()
-    assert.equal(find(), true, 'a missing spec() capability must keep the row')
-    renderer.slots.spec = savedSpec
-    await settle()
-    assert.equal(find(), false)
-
-    // ④ entries() 返回非数组（能力残缺）：不得把「读不到占用」当成「空座」而误删功能。
-    renderer.slots.entries = (key) => (key === 'settings.launcher' ? undefined : savedEntries(key))
-    await settle()
-    assert.equal(find(), true, 'a non-array entries() result must keep the row')
-  } finally {
-    renderer.slots.spec = savedSpec
-    renderer.slots.entries = savedEntries
-  }
-})
-
-test('settings entry: a registration error does not interrupt other launcher subscribers', async () => {
-  const renderer = createRenderer(async () => ({ ok: false, error: 'fixture' }), {
-    slotSpecs: { 'settings.launcher': { kind: 'single', scope: 'root' } },
-  })
-  await renderer.load()
-  const savedRegister = renderer.slots.register
-  const savedWarn = console.warn
-  const warnings = []
-  let notified = 0
-  const unsubscribe = renderer.slots.subscribe('settings.launcher', () => { notified += 1 })
-  try {
-    console.warn = (...args) => warnings.push(args)
-    renderer.slots.register = (options, component) => {
-      if (options.id === 'dsh-service-settings-entry') throw new Error('registration unavailable')
-      return savedRegister(options, component)
-    }
-    let releaseAccount
-    assert.doesNotThrow(() => {
-      releaseAccount = renderer.slots.register({ name: 'settings.launcher', id: 'account' }, () => null)
-    })
-    assert.equal(notified, 1, 'later subscribers still run after the entry registration fails')
-    assert.equal(warnings.length, 1, 'the failure is observable instead of silently swallowed')
-    renderer.slots.register = savedRegister
-    await renderer.setFeature('sidebarSettingsEntry', true)
-    assert.ok((renderer.registrations()['sidebar.footer.action'] ?? []).some(row => row.id === 'dsh-service-settings-entry'),
-      'the next notification retries the missing entry')
-    releaseAccount()
-  } finally {
-    renderer.slots.register = savedRegister
-    console.warn = savedWarn
-    unsubscribe()
-  }
-})
-
-test('settings entry: plugin unload releases the row and the launcher subscription', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.2.2-rc.1', instanceId: 'fixture' } }
-    return { ok: false, error: 'fixture' }
-  }, {
-    initialSlots: {
-      'sidebar.settings': [{
-        options: { id: 'settings-root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } },
-        component: () => null,
-      }],
-    },
-  })
-  await renderer.load()
-
-  const find = () => (renderer.registrations()['sidebar.footer.action'] ?? []).some((item) => item.id === 'dsh-service-settings-entry')
-  // 座位被占用，插件行是当前有效状态；判定订阅也已挂在该槽上。
-  const disposeAccount = renderer.slots.register({ name: 'settings.launcher', id: 'account' }, () => null)
-  assert.equal(find(), true)
-  assert.equal(renderer.slotSubscriptionCount('settings.launcher'), 1, 'the plugin subscribes to the seat it probes')
-
-  // Fiber 销毁：slots.inject 的 disposer 由 disposeFactory 统一回收（条目 + 订阅一起释放）。
-  renderer.disposeFactory()
-  assert.equal(find(), false, 'unload must unregister the plugin row')
-  assert.equal(renderer.slotSubscriptionCount('settings.launcher'), 0, 'unload must release the launcher subscription')
-
-  // 卸载后座位再变化也不能复活条目：注入效应已经不存在了。
-  disposeAccount()
-  renderer.slots.register({ name: 'settings.launcher', id: 'account-2' }, () => null)
-  await renderer.flush()
-  assert.equal(find(), false, 'no subscription survives unload to re-register the row')
-})
-
-
 async function openSessionManagerList(renderer) {
   await renderer.load()
   renderer.mount('settings.section')
@@ -23286,14 +23102,14 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   // 静态环境标签行 + 4 张动态运行指标卡。
   assert.match(nodeText(renderer.findByTestId('overview-env-platform')), /Linux · x64/)
   assert.match(nodeText(renderer.findByTestId('overview-env-node')), /v24\.22\.3/)
-  assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /100 MB.*每 30 秒采样走势/)
+  assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /100 MB.*每 10 秒采样走势/)
   assert.match(nodeText(renderer.findByTestId('overview-card-sessions')), /存活会话.*3.*持久化会话.*12.*活跃占持久化 25%/)
   assert.match(nodeText(renderer.findByTestId('overview-card-load')), /实时负载.*运行中.*3.*活跃 Agent 2.*后台任务 1/)
   assert.match(nodeText(renderer.findByTestId('overview-card-uptime')), /运行时间3天1小时1分钟.*始于 \d{4}-\d{2}-\d{2}/)
 
-  // 推进两次 30 秒健康轮询 → RSS 采样折线生长出趋势路径、范围与变化徽标。
-  await renderer.advanceTimer(30000)
-  await renderer.advanceTimer(30000)
+  // 推进两次 10 秒健康轮询 → RSS 采样折线生长出趋势路径、范围与变化徽标。
+  await renderer.advanceTimer(10000)
+  await renderer.advanceTimer(10000)
   const memoryCardText = nodeText(renderer.findByTestId('overview-card-memory'))
   assert.match(memoryCardText, /108 MB/)
   assert.match(memoryCardText, /\+8 MB/)
@@ -23514,8 +23330,8 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   } }) // 两张卡片之间的间隙
   assert.deepEqual(savedOrder(), ['status', 'runtime', 'version'])
   assert.equal(renderer.findNode((node) => node.props?.['data-widget'] === 'version').node.props['data-dragging'], undefined, 'drag state clears after drop')
-  const draggedText = renderer.text('settings.section')
-  assert.ok(draggedText.indexOf('版本信息') > draggedText.indexOf('进程与运行环境'), 'dragging down one card must swap the adjacent cards')
+  const draggedGridText = nodeText(renderer.findNode((node) => node.props?.className === 'dshsvc-overview-grid').node)
+  assert.ok(draggedGridText.indexOf('版本信息') > draggedGridText.indexOf('进程与运行环境'), 'dragging down one card must swap the adjacent cards')
   await dragCard('version', 88)
   assert.deepEqual(savedOrder(), ['status', 'version', 'runtime'])
   assert.equal(renderer.hasTest('overview-widget-item-skills'), false, 'skills overview widget has been removed')
@@ -23677,9 +23493,9 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
 
-  // 顺序生效：进程与运行环境在版本信息之前。
-  const reorderedText = renderer.text('settings.section')
-  assert.ok(reorderedText.indexOf('版本信息') > reorderedText.indexOf('进程与运行环境'), 'reordered runtime card precedes version card')
+  // 顺序生效：进程与运行环境在版本信息之前（检查网格卡片区，不受顶部固定顺序开关芯片干扰）。
+  const reorderedGridText = nodeText(renderer.findNode((node) => node.props?.className === 'dshsvc-overview-grid').node)
+  assert.ok(reorderedGridText.indexOf('版本信息') > reorderedGridText.indexOf('进程与运行环境'), 'reordered runtime card precedes version card')
 
   // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
   for (const id of ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions']) {
@@ -24200,7 +24016,7 @@ test('configuration feature switches render summary bar and grouped responsive c
   assert.equal(renderer.hasTest('features-groups-grid'), true)
   assert.ok(renderer.findByTestId('feature-switch-modelUsage').props['aria-label'])
   assert.match(nodeText(renderer.findByTestId('features-write-mode')), /即时生效/)
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 18 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 14 \/ 17 项功能/)
   assert.match(nodeText(renderer.findByTestId('features-group-runtime')), /运行与观测.*3\/3/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*0\/1/)
   assert.match(nodeText(renderer.findByTestId('feature-card-gitActivity')), /仓库提交活跃度.*在概览统计工作区本地 Git 分支的每日提交活跃度/)
@@ -24213,7 +24029,7 @@ test('configuration feature switches render summary bar and grouped responsive c
 
   await renderer.findByTestId('feature-switch-healthz').props.onClick()
   await renderer.flush()
-  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 16 \/ 18 项功能/)
+  assert.match(nodeText(renderer.findByTestId('features-summary-bar')), /已启用 15 \/ 17 项功能/)
   assert.match(nodeText(renderer.findByTestId('features-group-external')), /外部能力.*1\/1/)
   renderer.disposeFactory()
 })

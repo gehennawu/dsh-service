@@ -8,6 +8,7 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
       const QUOTA_KIND_OPTIONS = ['opencode-go', 'zai-coding-cn', 'openrouter', 'kimi', 'siliconflow', 'deepseek', 'stepfun', 'stepfun-step-plan', 'xiaomi-token-plan-cn', 'cliproxy', 'command-goat', 'poe', 'clinepass', 'vercel-ai-gateway']
       const QUOTA_CARD_ORDER_KEY = 'dsh-service-quota-card-order'
       const QUOTA_CARD_HIDDEN_KEY = 'dsh-service-quota-card-hidden'
+      const QUOTA_CARD_SPANS_KEY = 'dsh-service-quota-card-spans'
       // 供应商名由 settings / llm 渠道清单派生，可能含中文、空格、`@`（用户自定义键），
       // 不套设置栏的 ID 字符集；只约束类型、非空与长度，真实内容白名单是「快照里存在的
       // provider」——不在快照里的名字既不渲染、也不参与排序。
@@ -23,6 +24,35 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
         } catch (_) {
           return fallback
         }
+      }
+      // 卡片宽度偏好：默认均为 1 格，仅存储显式设为 2 格的供应商映射；坏形状整体回退空映射。
+      const normalizeQuotaCardSpans = (raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+        const result = {}
+        for (const [rawName, span] of Object.entries(raw)) {
+          if (span !== 2 || typeof rawName !== 'string') continue
+          const name = rawName.trim()
+          if (name === '' || name.length > QUOTA_CARD_NAME_MAX) continue
+          if (Object.keys(result).length >= SETTINGS_NAV_MAX_ITEMS) break
+          result[name] = 2
+        }
+        return result
+      }
+      const readQuotaCardSpans = () => {
+        try {
+          const raw = localStorage.getItem(QUOTA_CARD_SPANS_KEY)
+          if (!raw) return {}
+          return normalizeQuotaCardSpans(JSON.parse(raw))
+        } catch (_) {
+          return {}
+        }
+      }
+      const writeQuotaCardSpans = (spans) => {
+        try {
+          const normalized = spans === null ? {} : normalizeQuotaCardSpans(spans)
+          if (Object.keys(normalized).length === 0) localStorage.removeItem(QUOTA_CARD_SPANS_KEY)
+          else localStorage.setItem(QUOTA_CARD_SPANS_KEY, JSON.stringify(normalized))
+        } catch (_) {}
       }
       // 卡片手动排序与显隐：localStorage 只存 provider 名单；坏形状/超限整体回退快照序。
       const readQuotaCardOrder = () => readQuotaCardNameList(QUOTA_CARD_ORDER_KEY, [])
@@ -45,14 +75,16 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
           try { listener() } catch (_) {}
         }
       }
-      // 与设置栏标签同款的多端同步（同一份 createSectionBackendSync 实现）。
+      // 与设置栏标签同款的多端同步（同一份 createSectionBackendSync 实现）；兼容未重启旧宿主不覆写本地 spans。
       const quotaCardsBackend = createSectionBackendSync({
         section: 'quotaCards',
         readOrder: () => readQuotaCardOrder(),
         readHidden: () => readQuotaCardHidden(),
-        writeLocal: (order, hidden) => {
+        readSpans: () => readQuotaCardSpans(),
+        writeLocal: (order, hidden, spans) => {
           writeQuotaCardOrder(order)
           writeQuotaCardHidden(hidden)
+          if (spans !== undefined) writeQuotaCardSpans(spans)
           notifyQuotaCardsChanged()
         },
       })
@@ -61,15 +93,23 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
         quotaCardListeners.add(listener)
         return () => quotaCardListeners.delete(listener)
       }
-      const commitQuotaCards = (order, hidden) => {
+      const commitQuotaCards = (order, hidden, spans) => {
+        const hadSpans = Object.keys(readQuotaCardSpans()).length > 0
+        const nextSpans = spans === undefined ? undefined : normalizeQuotaCardSpans(spans)
         writeQuotaCardOrder(order)
         writeQuotaCardHidden(hidden)
+        if (nextSpans !== undefined) writeQuotaCardSpans(nextSpans)
         notifyQuotaCardsChanged()
-        quotaCardsBackend.persist(order, hidden)
+        if (nextSpans !== undefined && (Object.keys(nextSpans).length > 0 || hadSpans)) {
+          quotaCardsBackend.persist(order, hidden, nextSpans)
+        } else {
+          quotaCardsBackend.persist(order, hidden)
+        }
       }
       const resetQuotaCards = () => {
         writeQuotaCardOrder(null)
         writeQuotaCardHidden(null)
+        writeQuotaCardSpans(null)
         notifyQuotaCardsChanged()
         quotaCardsBackend.persistReset()
       }
@@ -423,5 +463,5 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
 
         return { ratio, gear, color, needleAngle, baseline: safeBaseline, isExtremeLow, isComfortableHigh }
       }
-  return { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot }
+  return { QUOTA_KIND_OPTIONS, acquireQuotaLoop, applyQuotaCardOrder, formatClockTime, formatShortDate, humanizeDuration, subscribeQuotaCards, commitQuotaCards, resetQuotaCards, ensureQuotaCardsSynced, quotaWindowDisplayLabel, quotaWindowPartsText, quotaWindowValueText, readQuotaCardHidden, readQuotaCardOrder, readQuotaCardSpans, releaseQuotaLoop, quotaExtractBalance, resolveBalanceBaseline, setManualBalanceBaseline, computeBalanceGaugeState, fetchQuotaSnapshot }
 }

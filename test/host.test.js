@@ -2889,7 +2889,6 @@ test('legacy settings section schema resolves to plain JSON booleans, never vola
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarSettingsEntry: true,
     sidebarPanel: false,
   })
 })
@@ -2975,7 +2974,6 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarSettingsEntry: true,
     sidebarPanel: false,
   })
   // schema 解析产物：0.1.7 语义下每个开关是 volatile 引用（get()），这里逐项解引用再比对
@@ -3001,7 +2999,6 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarSettingsEntry: true,
     sidebarPanel: false,
   })
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
@@ -12178,8 +12175,29 @@ test('unified config：额度卡排序区块读写与设置栏标签区块互不
     order: ['智谱 中转', 'relay@corp', 'kimi-row'],
     hidden: ['硅基流动', 'relay@corp'],
   })
+  const savedWithSpans = await host.handler('config-set', {
+    section: 'quotaCards',
+    value: {
+      order: ['智谱 中转', 'relay@corp', 'kimi-row'],
+      hidden: ['硅基流动'],
+      spans: { '智谱 中转': 2, 'relay@corp': 1, invalid: 3, str: '2', '': 2, ['z'.repeat(129)]: 2 },
+    },
+  })
+  assert.equal(savedWithSpans.ok, true)
+  assert.deepEqual(savedWithSpans.value, {
+    order: ['智谱 中转', 'relay@corp', 'kimi-row'],
+    hidden: ['硅基流动'],
+    spans: { '智谱 中转': 2, 'relay@corp': 1 },
+  })
+  const cappedSpans = await host.handler('config-set', {
+    section: 'quotaCards',
+    value: { spans: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`p${i}`, 2])) },
+  })
+  assert.equal(cappedSpans.ok, true)
+  assert.equal(Object.keys(cappedSpans.value.spans).length, 64)
 
   // 3. 落盘原子且权限 0600；区块与设置栏标签并存互不覆盖。
+  await host.handler('config-set', { section: 'quotaCards', value: { order: ['智谱 中转', 'relay@corp', 'kimi-row'], hidden: ['硅基流动', 'relay@corp'] } })
   await host.handler('config-set', { section: 'settingsNav', value: { order: ['general', 'dsh-service'], hidden: ['plugins'] } })
   const configFile = join(dshHome, 'dsh-service-config.json')
   const diskRaw = JSON.parse(await readFile(configFile, 'utf8'))
@@ -12205,7 +12223,7 @@ test('unified config：概览组件布局区块读写与其它区块互不干扰
   assert.deepEqual(await host.handler('config-set', { section: 'overviewWidget', value: {} }), { ok: false, error: 'invalid-section' })
 
   // 2. 组件 id 只做类型/非空/长度约束（内容白名单在客户端读取端兜底）；enabled 只保留
-  //    布尔映射，非布尔值与非法 id 条目被过滤，数量封顶 64，未知字段被剥离。
+  //    布尔映射，spans 只保留 1|2 映射，非法值与非法 id 条目被过滤，数量封顶 64，未知字段被剥离。
   const saved = await host.handler('config-set', {
     section: 'overviewWidgets',
     value: {
@@ -12219,12 +12237,32 @@ test('unified config：概览组件布局区块读写与其它区块互不干扰
     order: ['usage', 'status', 'storage'],
     enabled: { usage: true, storage: false },
   })
+  const savedWithSpans = await host.handler('config-set', {
+    section: 'overviewWidgets',
+    value: {
+      order: ['status', 'version', 'runtime'],
+      enabled: { status: true, version: true, runtime: true },
+      spans: { status: 1, version: 2, runtime: 3, bad: '2', zero: 0, '': 2, ['y'.repeat(65)]: 1 },
+      shortcuts: ['diagnostics', 'alerts', 'diagnostics', '', 99, 'z'.repeat(65), 'cleanup'],
+    },
+  })
+  assert.equal(savedWithSpans.ok, true)
+  assert.deepEqual(savedWithSpans.value, {
+    order: ['status', 'version', 'runtime'],
+    enabled: { status: true, version: true, runtime: true },
+    spans: { status: 1, version: 2 },
+    shortcuts: ['diagnostics', 'alerts', 'cleanup'],
+  })
   const capped = await host.handler('config-set', {
     section: 'overviewWidgets',
-    value: { enabled: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`w${i}`, true])) },
+    value: {
+      enabled: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`w${i}`, true])),
+      spans: Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`w${i}`, (i % 2) + 1])),
+    },
   })
   assert.equal(capped.ok, true)
   assert.equal(Object.keys(capped.value.enabled).length, 64)
+  assert.equal(Object.keys(capped.value.spans).length, 64)
 
   // 3. 落盘 0600，与设置栏标签区块并存互不覆盖。（先回写目标值，磁盘取最后一次写入状态）
   await host.handler('config-set', { section: 'overviewWidgets', value: { order: ['usage', 'status', 'storage'], enabled: { usage: true, storage: false } } })
