@@ -33,7 +33,9 @@
 
 </div>
 
-DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级、健康诊断、模型用量统计、额度查询、备份管理、任务通知、技能管理、会话管理与 Linux 文件权限维护。
+DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级、健康诊断、模型用量统计、额度查询、备份管理、任务通知、技能管理、会话管理与文件权限维护。
+
+Windows（实验性）：在「健康诊断 → 权限与修复」查看目录 ACL 和凭据权限。目录结果是基于当前账户与组的估算，不代表实际写入测试。只修复 `DSH_HOME/.credentials.yaml`，不递归修改工作区。确认前请保存原 ACL（SDDL）；修复会关闭继承，仅保留当前账户、SYSTEM 和 Administrators 的完全控制。拒绝规则、陌生属主、链接或读取失败需手动检查。需要 Windows PowerShell 5.1。
 
 **[v2.4.0 更新亮点](https://github.com/gehennawu/dsh-service/releases/tag/v2.4.0)**
 
@@ -255,7 +257,7 @@ DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级
 
 - 旧宿主缺少可追踪配置 revision 时仅可查看，写操作明确拒绝；配置写入经过 DSH 官方校验与原子保存。
 - 输入或保存地址不会自动出网；在线获取只使用当前 Profile 已保存地址，要求公网 HTTPS、443 端口，拒绝私网、IP 字面量与重定向，并限制超时和响应大小。本地 / HTTP 渠道仍可保存并手填模型。
-- 密钥只经 loopback 保存到 DSH 凭据库，不回显、不写入日志或快照，只发往对应渠道，绝不发往资料站。
+- 密钥经 DSH 认证的 RPC 保存到 DSH 凭据库，不回显、不写入日志或快照，只发往对应渠道，绝不发往资料站。
 
 ### 子代理模型
 
@@ -346,7 +348,7 @@ DSH Web 服务控制与运维插件：安全重启、版本管理与一键升级
 
 ## 🏗️ 架构
 
-插件是 Cordis 双半结构：**Host 端（`index.js`）** 承担一切能力与数据访问，**Client 端（`client.js`）** 只在浏览器渲染界面；两侧经 Typert JSON-RPC 通信，通道为单层绝对路径 `/dsh-service`，authority 一律 `loopback`。
+插件是 Cordis 双半结构：**Host 端（`index.js`）** 承担一切能力与数据访问，**Client 端（`client.js`）** 只在浏览器渲染界面；两侧经 Typert JSON-RPC 通信，通道为单层绝对路径 `/dsh-service`，鉴权交由 DSH Connection。
 
 ```mermaid
 flowchart TB
@@ -355,7 +357,7 @@ flowchart TB
     end
 
     subgraph Host["⚙️ Host 服务端 (index.js)"]
-        RPC["Loopback RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
+        RPC["DSH RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
         SPAWN["受控 spawn<br/>chmod / chown / npm 升级"]
     end
 
@@ -371,7 +373,7 @@ flowchart TB
         QUOTA["上游额度 API"]
     end
 
-    UI -- "Typert JSON-RPC（loopback）" --> RPC
+    UI -- "Typert JSON-RPC（DSH 鉴权）" --> RPC
     RPC --> CORE
     RPC --> SPAWN
     RPC --> REG
@@ -383,7 +385,7 @@ flowchart TB
 
 关键契约：
 
-- **仅 loopback**：能力只经 `/dsh-service` loopback channel 暴露；webServer 路由只返回不含信息量的状态码
+- **跟随 DSH 鉴权**：运维操作使用宿主原生 RPC；备份下载还需有效的一次性令牌
 - **重启 = `process.exit(42)`**：插件只发退出信号，由外层进程管理器拉起；没有管理器时重启无保障
 - **零输入拼接**：浏览器侧不接受 URL / 包名 / 命令 / 路径，命令全部走宿主侧白名单
 - **凭据不出宿主**：API key 只在宿主进程内解析，浏览器只收到归一化窗口数据
@@ -485,7 +487,7 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 | --- | --- |
 | 输入 | 浏览器不能传入 URL、包名、命令或文件路径。**唯一例外**：右栏文件编辑只接受 `dsh-resource://file/session/<会话>/<路径>` 资源地址（逐段解码、拒绝其他形态），会话与工作区根一律宿主侧解析，写盘再经会话沙箱策略围栏 |
 | 网络 | 更新检查只访问固定 npm registry 地址 |
-| RPC | 运维 RPC 和备份下载只接受回环连接及回环 HTTP Host；RPC 仍由宿主鉴权，即使宿主启用了远程登录也不放宽。反向代理不得将这些路由转发给远程客户端 |
+| RPC | 支持登录的 DSH 由宿主鉴权，不另限 IP 或 Host。提供身份信息时仅允许 owner；远程与本机 owner 均可重启、删除及下载备份。无登录认证的 `0.1.1-rc.2` 仅允许本机回环直连。仅向可信管理员开放 DSH，远程访问请使用 HTTPS 或安全隧道 |
 | 数据 | 用量索引不保存消息、Prompt、工具参数或凭据；API key 只在宿主进程内使用 |
 | 操作 | 破坏性操作（重启、删除、修复权限）均需两段式确认 |
 | 凭据 | 写入 DSH 凭据库（`$DSH_HOME/.credentials.yaml`），只发往固定端点 |

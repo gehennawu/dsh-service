@@ -55,6 +55,7 @@ function createHost(t, { dshHome, featureConfig, services = new Map() }) {
     ...services,
   ])
   class FixtureConnection {
+    requestRejection() { return undefined }
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
     }

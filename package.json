@@ -22,6 +22,7 @@
   },
   "files": [
     "index.js",
+    "windows-acl.js",
     "quota-adapters.js",
     "backup-integrity.js",
     "skill-routes.js",

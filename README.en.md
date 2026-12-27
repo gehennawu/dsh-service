@@ -33,7 +33,9 @@
 
 </div>
 
-A service-control and operations plugin for DSH Web: safe restart, version management and one-click upgrade, health diagnostics, model-usage statistics, quota lookup, backup management, task notifications, skills management, session management, and Linux file-permission maintenance.
+A service-control and operations plugin for DSH Web: safe restart, version management and one-click upgrade, health diagnostics, model-usage statistics, quota lookup, backup management, task notifications, skills management, session management, and file-permission maintenance.
+
+Windows (experimental): open Health Diagnostics → Permissions & repair. Directory ACLs estimate access from the current account and groups, not a write test. Repair targets only `DSH_HOME/.credentials.yaml`, never the workspace tree. Save the original ACL (SDDL) before confirming. Repair disables inheritance and grants full control only to the current account, SYSTEM and Administrators. Review deny rules, unexpected owners, links and unreadable ACLs manually. Requires Windows PowerShell 5.1.
 
 **[What's new in v2.4.0](https://github.com/gehennawu/dsh-service/releases/tag/v2.4.0)**
 
@@ -253,7 +255,7 @@ Manual model tests require confirmation and may incur charges. The page shows th
 
 - Hosts without trackable configuration revisions remain view-only and refuse writes; configuration changes retain official DSH validation and atomic saving.
 - Entering or saving an address never fetches it. Discovery uses the saved current-Profile address and requires public HTTPS on port 443, rejecting private addresses, IP literals and redirects, with timeout / size limits. Local or HTTP providers can still be saved with manual IDs.
-- Keys pass over loopback into the DSH credential store, never echoed, logged or snapshotted. They go only to the corresponding provider, never metadata sites.
+- Keys pass over DSH-authenticated RPC into the DSH credential store, never echoed, logged or snapshotted. They go only to the corresponding provider, never metadata sites.
 
 ### Subagent model
 
@@ -344,7 +346,7 @@ After the main model reports exhausted quota and the turn ends, the plugin attem
 
 ## 🏗️ Architecture
 
-The plugin is a Cordis two-half structure: the **Host half (`index.js`)** owns all capabilities and data access, while the **Client half (`client.js`)** only renders UI in the browser; the two sides communicate over Typert JSON-RPC on a single-layer absolute path channel `/dsh-service`, with `loopback` authority throughout.
+The plugin is a Cordis two-half structure: the **Host half (`index.js`)** owns all capabilities and data access, while the **Client half (`client.js`)** only renders UI in the browser; the two sides communicate over Typert JSON-RPC on a single-layer absolute path channel `/dsh-service`, with authentication handled by DSH Connection.
 
 ```mermaid
 flowchart TB
@@ -353,7 +355,7 @@ flowchart TB
     end
 
     subgraph Host["⚙️ Host half (index.js)"]
-        RPC["Loopback RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
+        RPC["DSH RPC · /dsh-service<br/>version / check-update / restart / quota / skills / backup"]
         SPAWN["Controlled spawn<br/>chmod / chown / npm upgrade"]
     end
 
@@ -369,7 +371,7 @@ flowchart TB
         QUOTA["Upstream quota APIs"]
     end
 
-    UI -- "Typert JSON-RPC (loopback)" --> RPC
+    UI -- "Typert JSON-RPC (DSH auth)" --> RPC
     RPC --> CORE
     RPC --> SPAWN
     RPC --> REG
@@ -381,7 +383,7 @@ flowchart TB
 
 Key contracts:
 
-- **Loopback only**: capabilities are exposed solely through the `/dsh-service` loopback channel; webServer routes return only information-free status codes
+- **DSH authentication**: maintenance uses native host RPC; backup downloads also require a valid single-use token
 - **Restart = `process.exit(42)`**: the plugin only sends an exit signal; an external process manager brings it back — no manager, no restart guarantee
 - **Zero input concatenation**: the browser side never supplies URLs, package names, commands, or paths; all commands go through a host-side whitelist
 - **Credentials never leave the host**: API keys are resolved only inside the host process; the browser receives only normalized window data
@@ -483,7 +485,7 @@ Previous verification: `0.2.3-alpha.3` (the largest breaking release of the 0.2.
 | --- | --- |
 | Input | The browser cannot supply URLs, package names, commands, or file paths. **One exception**: right-Sidebar file editing accepts only a `dsh-resource://file/session/<session>/<path>` resource address (decoded per segment; every other shape is refused); the session and workspace root are always resolved host-side, and writes are fenced by the session's sandbox policy |
 | Network | Update checks only access fixed npm registry endpoints |
-| RPC | Maintenance RPCs and backup downloads require both a loopback connection and a loopback HTTP Host. RPCs still require host authentication, even if remote login is enabled. Reverse proxies must not forward these routes to remote clients |
+| RPC | On DSH versions with login, DSH authenticates requests without additional plugin IP or Host restrictions. When principals are available, only owners can use the service. Remote and local owners can restart, delete and download backups. Pre-login `0.1.1-rc.2` requires a direct loopback connection. Limit DSH access to trusted administrators and use HTTPS or a secure tunnel for remote access. |
 | Data | The usage index stores no messages, prompts, tool arguments, or credentials; API keys are used inside the host process only |
 | Actions | Destructive operations (restart, delete, permission repair) all require two-step confirmation |
 | Credentials | Stored in the DSH credential store (`$DSH_HOME/.credentials.yaml`), sent to fixed endpoints only |

@@ -170,6 +170,7 @@ function createHost(overrides = {}) {
     services.set('webServer', { register: () => () => {} })
   }
   class FixtureConnection {
+    requestRejection() { return undefined }
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
     }
@@ -2620,10 +2621,10 @@ test('feature gate covers backup integrity and restore preflight endpoints', asy
   }
 })
 
-test('RPC dispatcher registers one loopback channel and normalizes every wire failure', async () => {
+test('RPC dispatcher registers one native channel and normalizes every wire failure', async () => {
   const host = createHost({ featureSettings: { healthDiagnostics: false } })
   assert.equal(host.rpcRegistration.channel, '/dsh-service')
-  assert.deepEqual(host.rpcRegistration.options, { authority: 'loopback' })
+  assert.equal(host.rpcRegistration.options, undefined)
 
   const cases = [
     ['diagnostics', 42, 'feature-disabled'],
@@ -2640,7 +2641,7 @@ test('RPC dispatcher registers one loopback channel and normalizes every wire fa
   }
 })
 
-test('RPC uses the authenticated host route, scopes it to loopback and fails closed if registration fails', async () => {
+test('RPC uses the authenticated host route, accepts remote peers and fails closed if registration fails', async () => {
   const routes = []
   const webServer = {
     register(route) {
@@ -2652,31 +2653,20 @@ test('RPC uses the authenticated host route, scopes it to loopback and fails clo
     },
   }
 
-  // 模拟真实 rc.1 的 HostConnectionService：其原型有 register 方法，且直接访问 owner.webServer 时因缺少 inject 守卫抛出
-  class MockHostConnectionService {
-    constructor() {
-      this.registered = []
-      this.rpc = {
-        handle: (channel, handler, options) => {
-          return this.register({
-            get webServer() { throw new Error('cannot get property "webServer" without inject') },
-            get(name) { return name === 'webServer' ? webServer : undefined },
-            effect(fn) { return fn() },
-          }, channel, handler)
-        },
-      }
-    }
-    register(owner, channel, handler) {
-      // 真实 rc.1 通过 owner.webServer 挂载；保留一个可观测的原生处理结果。
-      return owner.effect(() => owner.webServer.register({ kind: 'prefix', path: channel, auth: 'required', handler: async (req, res) => {
-        const result = await handler('health', {})
-        res.writeHead(200)
-        res.end(result.ok ? 'native RPC' : 'failed')
-      } }))
-    }
+  // Connection owns authentication and the HTTP bridge; no private register hook is needed.
+  const ownerPeer = { principal: { kind: 'owner' } }
+  const mockConnection = {
+    admit() { throw new Error('WebServer already authenticated this request') },
+    rpc: {
+      handle(channel, handler) {
+        return webServer.register({ kind: 'prefix', path: channel, auth: 'required', handler: async (req, res) => {
+          const result = await handler('health', {}, undefined, ownerPeer)
+          res.writeHead(200)
+          res.end(result.ok ? 'native RPC' : 'failed')
+        } })
+      },
+    },
   }
-
-  const mockConnection = new MockHostConnectionService()
   const host = createHost({
     services: {
       connection: mockConnection,
@@ -2684,7 +2674,14 @@ test('RPC uses the authenticated host route, scopes it to loopback and fails clo
     },
   })
   const rpc = routes.find((route) => route.path === '/dsh-service')
-  assert.ok(rpc, 'the seam transparently supplies the declared WebServer')
+  assert.ok(rpc)
+  const download = routes.find((route) => route.path === '/dsh-backup-download')
+  assert.equal(download.auth, 'required')
+  let downloadStatus
+  await download.handler({ url: '/dsh-backup-download?token=invalid', headers: { host: '192.168.0.27:3081' }, socket: { remoteAddress: '192.168.0.28' } }, {
+    writeHead(code) { downloadStatus = code }, end() {},
+  }, ownerPeer)
+  assert.equal(downloadStatus, 404, 'remote downloads still require a valid one-time token')
   assert.equal(rpc.auth, 'required')
   const call = async (host, remoteAddress) => {
     let status
@@ -2694,9 +2691,8 @@ test('RPC uses the authenticated host route, scopes it to loopback and fails clo
     })
     return { status, body }
   }
-  assert.deepEqual(await call('example.test', '127.0.0.1'), { status: 403, body: undefined })
-  assert.deepEqual(await call('localhost:3080', '192.0.2.1'), { status: 403, body: undefined })
-  assert.deepEqual(await call('localhost:3080', undefined), { status: 403, body: undefined })
+  assert.deepEqual(await call('example.test', '127.0.0.1'), { status: 200, body: 'native RPC' })
+  assert.deepEqual(await call('192.168.0.27:3081', '192.168.0.28'), { status: 200, body: 'native RPC' })
   assert.deepEqual(await call('127.0.0.1:3080', '::ffff:127.0.0.1'), { status: 200, body: 'native RPC' })
   assert.deepEqual(await call('[::1]:3080', '::1'), { status: 200, body: 'native RPC' })
 
@@ -2724,6 +2720,64 @@ test('RPC uses the authenticated host route, scopes it to loopback and fails clo
   })
   assert.equal(fallbackRoutes.some((r) => r.path === '/dsh-service'), false)
   assert.match(fallbackHost.logs.error.join('\n'), /completely-broken-transport/)
+})
+
+test('owner checks use host identity, not payload; legacy downloads authenticate before token lookup', async () => {
+  const owner = { principal: { kind: 'owner' } }
+  const guest = { principal: { kind: 'guest' } }
+  for (const [connection, peer, expected] of [
+    [{ admit() {} }, owner, 404],
+    [{ admit() {} }, guest, 403],
+    [{ admit() {} }, undefined, 403],
+    [{ admit() {} }, {}, 403],
+    [{ requestRejection() {}, createPeer() {}, admit: () => ({ peer: guest }) }, guest, 403],
+    [{ requestRejection() {}, createPeer() {}, admit: () => ({ peer: owner }) }, owner, 404],
+    [{ requestRejection() {}, admit: () => ({ peer: {} }) }, {}, 404],
+    [{ requestRejection() {} }, undefined, 404],
+    [{ requestRejection() { return 403 } }, undefined, 403],
+    [{ requestRejection() { throw new Error('not ready') } }, undefined, 403],
+  ]) {
+    let rpc, download
+    connection.rpc = { handle(channel, handler) { rpc = handler } }
+    const webServer = { register(route) {
+      if (route.path === '/dsh-backup-download') download = route.handler
+      return () => {}
+    } }
+    const host = createHost({ services: { webServer, connection } })
+    const result = await rpc('version', { peer: owner }, undefined, peer)
+    if (expected === 403 && connection.admit) assert.equal(result.error.message, 'owner-required')
+    else assert.equal(result.ok, true)
+    let status
+    await download({ url: '/dsh-backup-download?token=bad' }, { writeHead(code) { status = code }, end() {} }, peer)
+    assert.equal(status, expected)
+    host.dispose()
+  }
+})
+
+test('pre-login Connection requires loopback Host and socket on both routes', async () => {
+  const routes = new Map()
+  const webServer = { register(route) { routes.set(route.path, route.handler); return () => routes.delete(route.path) } }
+  let options
+  const connection = { register(owner, path, handler, opts) {
+    options = opts
+    return owner.effect(() => owner.webServer.register({ path, handler(req, res) { res.writeHead(200); res.end() } }))
+  } }
+  const host = createHost({ services: { connection, webServer } })
+  assert.deepEqual(options, { authority: 'loopback' })
+  for (const [name, address, forwarded, local] of [
+    ['localhost:3080', '127.0.0.1', false, true], ['[::1]', '::1', false, true],
+    ['localhost', '192.168.0.28', false, false], ['example.test', '127.0.0.1', false, false],
+    ['localhost', '127.0.0.1', true, false],
+  ]) {
+    for (const path of ['/dsh-service', '/dsh-backup-download']) {
+      let status
+      const headers = { host: name, ...(forwarded ? { forwarded: 'for=example' } : {}) }
+      await routes.get(path)({ headers, socket: { remoteAddress: address }, url: path }, { writeHead(code) { status = code }, end() {} })
+      assert.equal(status, !local ? 403 : path === '/dsh-service' ? 200 : 400)
+    }
+  }
+  host.dispose()
+  assert.equal(routes.size, 0)
 })
 
 test('RPC and auxiliary routes follow an initially present WebServer through replacement', () => {
@@ -2761,6 +2815,7 @@ test('RPC channel waits for webServer when connection activates before it (DSH 0
   // alpha.1 的 HostConnectionService.register：webServer 缺席时直接抛
   // "connection: RPC channels require a WebServer"，不再用属性守卫掩盖。
   class Connection {
+    admit() {}
     rpc = { handle: (...args) => this.register({ get: () => this.webServer }, ...args) }
     register(owner, channel, handler) {
       owner.get('webServer').register({ kind: 'prefix', path: channel, handler })

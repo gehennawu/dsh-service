@@ -18,6 +18,7 @@ function createHost({ dshHome, featureConfig, services = new Map() }) {
     ...services,
   ])
   class FixtureConnection {
+    requestRejection() { return undefined }
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
     }
@@ -101,9 +102,9 @@ async function treeSnapshot(path) {
   return entries
 }
 
-test('backup-estimate is loopback-only and obeys the backupMaintenance feature gate', async (t) => {
+test('backup-estimate uses native RPC defaults and obeys the backupMaintenance feature gate', async (t) => {
   const { host } = await setup(t)
-  assert.equal(host.options.authority, 'loopback')
+  assert.equal(host.options, undefined)
   const value = await host.handler('backup-estimate', {})
   assert.equal(value.ok, true)
   assert.equal(value.value.sections.sessions.files, 0)

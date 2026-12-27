@@ -6970,6 +6970,7 @@
             const res = await rpcCall('permissions-repair', { planId: permissions.planId })
             if (!res || res.ok === false) throw new Error('permission repair failed')
             setPermissions(res.value)
+            setPermissionDeep(null)
             setPermissionConfirm(false)
           } catch (_) {
             setPermissionError(translate('permissions.error'))
@@ -7378,7 +7379,7 @@
           }
           if (check.id === 'session-storage' && check.status === 'ok') return translate('health.detail.session-storage.ok', { count: detail })
           if (check.id === 'workspace-registry' && check.status === 'ok') return translate('health.detail.workspace-registry.ok', { count: detail })
-          if (check.id === 'dsh-home' && check.status === 'ok') return translate('health.detail.dsh-home.ok', { mode: detail })
+          if (check.id === 'dsh-home' && check.status === 'ok') return detail === 'ACL' ? translate('permissions.windowsHome') : translate('health.detail.dsh-home.ok', { mode: detail })
           if (check.id === 'backup-storage') {
             const [count = '0', size = '0'] = detail.split(':')
             return Number(count) === 0
@@ -8320,7 +8321,8 @@
                         : null,
                       pluginRestartError ? React.createElement('p', { 'data-testid': 'plugin-restart-error', role: 'alert', style: Object.assign({}, hint, { margin: '4px 0 0', color: 'var(--dsw-alias-state-error-primary)' }) }, pluginRestartError) : null))
                 }))
-          const permissionNeedsRepair = permissionAbnormal > 0 || (permissionDeep && (permissionDeep.ownerIssues > 0 || permissionDeep.directoryModeIssues > 0 || permissionDeep.fileModeIssues > 0 || permissionDeep.unreadable > 0))
+          const windowsAcl = permissions?.platform === 'win32'
+          const permissionNeedsRepair = windowsAcl ? permissions.repairable : permissionAbnormal > 0 || (permissionDeep && (permissionDeep.ownerIssues > 0 || permissionDeep.directoryModeIssues > 0 || permissionDeep.fileModeIssues > 0 || permissionDeep.unreadable > 0))
           const permissionBlock = permissions && permissions.supported === true
             ? React.createElement('div', { key: 'permissions-section', style: { ...displaySurface, marginTop: '16px', minWidth: 0, overflowWrap: 'anywhere' } },
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
@@ -8335,12 +8337,13 @@
                   }, controlGlyph('expand', permissionOpen), `${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
                 permissionOpen
                   ? React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
-                React.createElement('p', { style: hint }, translate('permissions.description')),
+                React.createElement('p', { style: hint }, translate(windowsAcl ? 'permissions.windows' : 'permissions.description')),
+                permissions.aclUnavailable ? React.createElement('p', { role: 'alert' }, translate('permissions.windowsFailed')) : null,
                 permissionAbnormal > 0 ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 11px', borderRadius: '7px', background: 'rgba(198,128,0,0.12)', border: '1px solid rgba(198,128,0,0.3)' } },
                   React.createElement('div', { style: { fontSize: '12px', fontWeight: 700 } }, translate('health.alert.title')),
                   React.createElement('div', { style: hint }, translate('permissions.summary.warning', { count: permissionAbnormal }))) : null,
                 permissionAbnormal === 0 ? React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }) }, translate('permissions.summary.ok', { count: permissions.items.length })) : null,
-                React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600 }) }, translate('permissions.target', { owner: permissions.targetOwner })),
+                React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600 }) }, translate(windowsAcl ? 'permissions.windowsUser' : 'permissions.target', { owner: permissions.targetOwner })),
                 React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => setPermissionDetails((value) => !value) }, translate(permissionDetails ? 'permissions.hideDetails' : 'permissions.showDetails')),
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: deepCheckPermissions, disabled: permissionDeepBusy }, translate(permissionDeepBusy ? 'permissions.deepChecking' : 'permissions.deep'))),
@@ -8352,10 +8355,11 @@
                   },
                   React.createElement('div', { style: { fontSize: '12px', fontWeight: 600 } }, item.label),
                   React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, item.path),
-                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}`)))) : null,
+                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && !item.writable ? ' ⚠' : ''}`)))) : null,
                 permissionConfirm
                   ? React.createElement('div', { style: { marginTop: '10px' } },
-                      React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate('permissions.confirmHint')),
+                      React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(windowsAcl ? 'permissions.windowsConfirm' : 'permissions.confirmHint')),
+                      windowsAcl ? React.createElement('code', null, permissions.previousAcl) : null,
                       React.createElement('div', { style: { display: 'flex', gap: '8px' } },
                         React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
                         React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: permissionBusy, onClick: () => setPermissionConfirm(false) }, translate('permissions.cancel'))))
