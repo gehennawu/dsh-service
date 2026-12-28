@@ -51,7 +51,30 @@ export function createProviderAvailability(store) {
     changes = result.catch(() => {})
     return result
   }
-  return { loading, enabled, modelEnabled, assertEnabled, set, setModel }
+  const setModels = (provider, modelIds, value) => {
+    const result = changes.then(async () => {
+      await loading
+      const unique = [...new Set(modelIds)]
+      const changed = unique.filter((id) => modelEnabled(provider, id) !== value)
+      if (changed.length > 0) {
+        const keys = changed.map((id) => modelKey(provider, id))
+        await store.mutate((state) => {
+          state.disabledModels ??= {}
+          for (const key of keys) {
+            if (value === true) delete state.disabledModels[key]
+            else Object.defineProperty(state.disabledModels, key, { value: true, enumerable: true, configurable: true, writable: true })
+          }
+        })
+        for (const key of keys) {
+          if (value === true) disabledModels.delete(key); else disabledModels.add(key)
+        }
+      }
+      return { route: provider, modelIds: changed, enabled: value }
+    })
+    changes = result.catch(() => {})
+    return result
+  }
+  return { loading, enabled, modelEnabled, assertEnabled, set, setModel, setModels }
 }
 
 // Filter the shared catalog and guard exact routing, including inherited routes.

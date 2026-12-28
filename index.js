@@ -7,7 +7,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { access, chmod, cp, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
-import { homedir, loadavg, uptime } from 'node:os'
+import { cpus, freemem, homedir, loadavg, totalmem, uptime } from 'node:os'
 import { BlockList } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -4762,10 +4762,106 @@ export function createHealthRuntime(dshHome, {
   }
 }
 
-// Linux 内核暴露的整机视图，不按容器配额或进程核数换算。
-export function createSystemSampler({ read = readFile, now = () => performance.now() } = {}) {
+const DARWIN_SWAP_UNIT_BYTES = {
+  B: 1,
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+}
+
+export function parseDarwinSwapUsage(text) {
+  if (typeof text !== 'string' || text === '') return { swapTotalBytes: null, swapUsedBytes: null }
+  const totalMatch = /\btotal\s*=\s*(\d+(?:\.\d+)?)\s*([BKMGT])\b/i.exec(text)
+  const usedMatch = /\bused\s*=\s*(\d+(?:\.\d+)?)\s*([BKMGT])\b/i.exec(text)
+  if (!totalMatch || !usedMatch) return { swapTotalBytes: null, swapUsedBytes: null }
+  const swapTotalBytes = Math.round(Number(totalMatch[1]) * DARWIN_SWAP_UNIT_BYTES[totalMatch[2].toUpperCase()])
+  const swapUsedBytes = Math.round(Number(usedMatch[1]) * DARWIN_SWAP_UNIT_BYTES[usedMatch[2].toUpperCase()])
+  const valid = Number.isSafeInteger(swapTotalBytes) && swapTotalBytes >= 0
+    && Number.isSafeInteger(swapUsedBytes) && swapUsedBytes >= 0
+    && swapUsedBytes <= swapTotalBytes
+  return valid ? { swapTotalBytes, swapUsedBytes } : { swapTotalBytes: null, swapUsedBytes: null }
+}
+
+function readDarwinSwapUsage() {
+  return new Promise((resolve) => {
+    try {
+      execFile('/usr/sbin/sysctl', ['-n', 'vm.swapusage'], { encoding: 'utf8', timeout: 1500, windowsHide: true }, (error, stdout) => {
+        resolve(error ? '' : String(stdout ?? ''))
+      })
+    } catch {
+      resolve('')
+    }
+  })
+}
+
+// Linux 读 /proc 暴露整机视图，非 Linux（macOS/Windows）通过 node:os 采样整机 CPU 与内存（macOS 另读 vm.swapusage）。
+export function createSystemSampler({
+  read = readFile,
+  now = () => performance.now(),
+  platform = process.platform,
+  readCpus = cpus,
+  readTotalMem = totalmem,
+  readFreeMem = freemem,
+  readDarwinSwap = readDarwinSwapUsage,
+} = {}) {
   let previous, pending, cached, sampledAt = -Infinity
   async function sample() {
+    if (platform !== 'linux') {
+      let swap = { swapTotalBytes: null, swapUsedBytes: null }
+      if (platform === 'darwin') {
+        let swapText = ''
+        try { swapText = await readDarwinSwap() } catch {}
+        swap = parseDarwinSwapUsage(swapText)
+      }
+      const at = now()
+      let list = []
+      try {
+        const raw = readCpus()
+        if (Array.isArray(raw)) list = raw
+      } catch {}
+      let cpuPercent = null
+      let total = 0
+      let idle = 0
+      let cpuValid = list.length > 0
+      for (const entry of list) {
+        const times = entry?.times
+        const parts = [times?.user, times?.nice, times?.sys, times?.idle, times?.irq]
+        if (!parts.every(n => Number.isSafeInteger(n) && n >= 0)) {
+          cpuValid = false
+          break
+        }
+        total += parts[0] + parts[1] + parts[2] + parts[3] + parts[4]
+        idle += parts[3]
+      }
+      if (cpuValid && Number.isSafeInteger(total) && Number.isSafeInteger(idle)) {
+        if (previous && at - sampledAt <= 30000) {
+          const elapsed = total - previous.total
+          const waiting = idle - previous.idle
+          if (elapsed > 0 && waiting >= 0 && waiting <= elapsed) cpuPercent = (elapsed - waiting) / elapsed * 100
+        }
+        previous = { total, idle }
+      } else previous = null
+      let totalMem = NaN
+      let availableMem = NaN
+      try { totalMem = readTotalMem() } catch {}
+      try { availableMem = readFreeMem() } catch {}
+      const valid = Number.isSafeInteger(totalMem) && totalMem > 0
+        && Number.isSafeInteger(availableMem) && availableMem >= 0 && availableMem <= totalMem
+      cached = {
+        cpuPercent,
+        cores: list.length > 0 ? list.length : null,
+        totalBytes: valid ? totalMem : null,
+        availableBytes: valid ? availableMem : null,
+        usedBytes: valid ? totalMem - availableMem : null,
+        swapTotalBytes: swap.swapTotalBytes,
+        swapUsedBytes: swap.swapUsedBytes,
+        load: platform === 'win32' ? null : loadavg(),
+        uptimeSeconds: uptime(),
+      }
+      sampledAt = at
+      return cached
+    }
     const [statText, memory] = await Promise.all(['/proc/stat', '/proc/meminfo'].map(async path => {
       try { return await read(path, 'utf8') } catch { return '' }
     }))
@@ -4789,7 +4885,6 @@ export function createSystemSampler({ read = readFile, now = () => performance.n
     const swapFree = Number(/^SwapFree:\s+(\d+) kB$/m.exec(memory)?.[1]) * 1024
     const swapValid = Number.isSafeInteger(swapTotal) && Number.isSafeInteger(swapFree) && swapFree <= swapTotal
     const valid = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(available) && available <= total
-    sampledAt = at
     cached = {
       cpuPercent, cores: statText.match(/^cpu\d+\s/gm)?.length ?? null,
       totalBytes: valid ? total : null, availableBytes: valid ? available : null,
@@ -4797,6 +4892,7 @@ export function createSystemSampler({ read = readFile, now = () => performance.n
       swapTotalBytes: swapValid ? swapTotal : null, swapUsedBytes: swapValid ? swapTotal - swapFree : null,
       load: loadavg(), uptimeSeconds: uptime(),
     }
+    sampledAt = at
     return cached
   }
   return () => {
