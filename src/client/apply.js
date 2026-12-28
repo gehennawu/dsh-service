@@ -7463,6 +7463,8 @@
               : translate('health.detail.backup-storage.ok', { count, size: formatSize(size) })
           }
           if (check.id === 'tar' && check.status === 'ok') return translate('health.detail.tar.ok')
+          if (check.id === 'permissions' && detail === 'windows') return translate('permissions.windowsOk')
+          if (check.id === 'permissions' && /^(credentialExposed|credentialDenied|homeDenied)/.test(detail)) return riskMessage(detail.split(','))
           if (check.id === 'permissions') return translate(check.status === 'ok' ? 'health.detail.permissions.ok' : 'health.detail.permissions.warning', { count: detail || '0' })
           if (check.id === 'runtime-env') {
             // 桌面端（Electron）是独立的 ok 事实，令牌先于 managed 的 kind 分支判定。
@@ -7490,9 +7492,12 @@
           }
           return translate('health.detail.generic', { status: translate(`health.status.${check.status}`) })
         }
-        const permissionAbnormal = permissions && permissions.supported === true
+        const windowsAcl = permissions?.platform === 'win32'
+        const riskMessage = risks => risks.map(key => translate(`permissions.${key}`)).join(' ')
+        const permissionAbnormal = windowsAcl ? permissions.risks?.length || 0 : permissions && permissions.supported === true
           ? permissions.items.filter((item) => item.writable === false).length
           : 0
+        const permissionWarning = windowsAcl ? riskMessage(permissions.risks || []) : translate('permissions.summary.warning', { count: permissionAbnormal })
         const [permissionRequest, setPermissionRequest] = useState('idle')
         const requestingPermission = useRef(false)
         const { enabled: notifyOn, done: notifyDoneOn, input: notifyInputOn, bell: notifyBellOn, setEnabled: setNotifyOn, setDone: setNotifyDoneOn, setInput: setNotifyInputOn, setBell: setNotifyBellOn } = useNotifyState()
@@ -8398,7 +8403,6 @@
                         : null,
                       pluginRestartError ? React.createElement('p', { 'data-testid': 'plugin-restart-error', role: 'alert', style: Object.assign({}, hint, { margin: '4px 0 0', color: 'var(--dsw-alias-state-error-primary)' }) }, pluginRestartError) : null))
                 }))
-          const windowsAcl = permissions?.platform === 'win32'
           const permissionNeedsRepair = windowsAcl ? permissions.repairable : permissionAbnormal > 0 || (permissionDeep && (permissionDeep.ownerIssues > 0 || permissionDeep.directoryModeIssues > 0 || permissionDeep.fileModeIssues > 0 || permissionDeep.unreadable > 0))
           const permissionBlock = permissions && permissions.supported === true
             ? React.createElement('div', { key: 'permissions-section', style: { ...displaySurface, marginTop: '16px', minWidth: 0, overflowWrap: 'anywhere' } },
@@ -8411,20 +8415,20 @@
                     onClick: () => setPermissionOpen((value) => !value),
                     className: svcButtonClass('ghost', 'sm'),
                     ...(permissionAbnormal > 0 ? { style: { color: 'var(--dsw-alias-state-warn-primary)' } } : {}),
-                  }, controlGlyph('expand', permissionOpen), `${translate(permissionOpen ? 'permissions.hide' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
+                  }, controlGlyph('expand', permissionOpen), `${translate(permissionOpen ? 'permissions.hide' : windowsAcl ? 'permissions.windowsShow' : 'permissions.show')}${permissionAbnormal > 0 ? ` · ${permissionAbnormal}` : ''}`)),
                 permissionOpen
                   ? React.createElement('div', { style: Object.assign({}, displaySurface, { marginTop: '4px' }) },
                 React.createElement('p', { style: hint }, translate(windowsAcl ? 'permissions.windows' : 'permissions.description')),
-                permissions.aclUnavailable ? React.createElement('p', { role: 'alert' }, translate('permissions.windowsFailed')) : null,
+                permissions.aclUnavailable ? React.createElement('p', { style: hint }, translate('permissions.windowsFailed')) : null,
                 permissionAbnormal > 0 ? React.createElement('div', { style: { marginTop: '8px', padding: '9px 11px', borderRadius: '7px', background: 'rgba(198,128,0,0.12)', border: '1px solid rgba(198,128,0,0.3)' } },
                   React.createElement('div', { style: { fontSize: '12px', fontWeight: 700 } }, translate('health.alert.title')),
-                  React.createElement('div', { style: hint }, translate('permissions.summary.warning', { count: permissionAbnormal }))) : null,
-                permissionAbnormal === 0 ? React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }) }, translate('permissions.summary.ok', { count: permissions.items.length })) : null,
+                  React.createElement('div', { style: hint }, permissionWarning)) : null,
+                permissionAbnormal === 0 && !permissions.aclUnavailable ? React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' }) }, translate(windowsAcl ? 'permissions.windowsOk' : 'permissions.summary.ok', { count: permissions.items.length })) : null,
                 React.createElement('p', { style: Object.assign({}, hint, { fontWeight: 600 }) }, translate(windowsAcl ? 'permissions.windowsUser' : 'permissions.target', { owner: permissions.targetOwner })),
                 React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), onClick: () => setPermissionDetails((value) => !value) }, translate(permissionDetails ? 'permissions.hideDetails' : 'permissions.showDetails')),
                   React.createElement('button', { className: svcButtonClass('neutral', 'sm'), 'data-variant': 'neutral', onClick: deepCheckPermissions, disabled: permissionDeepBusy }, translate(permissionDeepBusy ? 'permissions.deepChecking' : 'permissions.deep'))),
-                permissionDeep ? React.createElement('p', { style: hint }, translate('permissions.deepSummary', { scanned: permissionDeep.scanned, duration: permissionDeep.durationMs, owner: permissionDeep.ownerIssues, directories: permissionDeep.directoryModeIssues, files: permissionDeep.fileModeIssues, unreadable: permissionDeep.unreadable })) : null,
+                permissionDeep ? React.createElement('p', { style: hint }, translate(windowsAcl ? 'permissions.windowsDeep' : 'permissions.deepSummary', { scanned: permissionDeep.scanned, duration: permissionDeep.durationMs, owner: permissionDeep.ownerIssues, directories: permissionDeep.directoryModeIssues, files: permissionDeep.fileModeIssues, unreadable: permissionDeep.unreadable })) : null,
                 permissionDetails || permissionConfirm ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: '8px', marginTop: '8px' } },
                   permissions.items.map((item) => React.createElement('div', {
                     key: item.path,
@@ -8432,16 +8436,16 @@
                   },
                   React.createElement('div', { style: { fontSize: '12px', fontWeight: 600 } }, item.label),
                   React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, item.path),
-                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && !item.writable ? ' ⚠' : ''}`)))) : null,
+                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && item.writable === false && !item.error ? ` · ${translate(item.credential ? 'permissions.windowsReview' : 'permissions.windowsRoot')}` : ''}`)))) : null,
                 permissionConfirm
                   ? React.createElement('div', { style: { marginTop: '10px' } },
                       React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(windowsAcl ? 'permissions.windowsConfirm' : permissions.canChown === false ? 'permissions.confirmOwned' : 'permissions.confirmHint')),
                       windowsAcl ? React.createElement('code', null, permissions.previousAcl) : null,
                       React.createElement('div', { style: { display: 'flex', gap: '8px' } },
-                        React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(permissionBusy ? 'permissions.repairing' : 'permissions.confirm')),
+                        React.createElement('button', { className: svcButtonClass('danger', 'sm'), 'data-variant': 'danger', disabled: permissionBusy, onClick: repairPermissions }, translate(windowsAcl ? (permissionBusy ? 'permissions.hardening' : 'permissions.confirmHarden') : (permissionBusy ? 'permissions.repairing' : 'permissions.confirm'))),
                         React.createElement('button', { className: svcButtonClass('ghost', 'sm'), disabled: permissionBusy, onClick: () => setPermissionConfirm(false) }, translate('permissions.cancel'))))
                   : permissionNeedsRepair
-                     ? React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), style: { marginTop: '10px' }, 'data-variant': 'dangerGhost', disabled: permissionBusy, onClick: () => setPermissionConfirm(true) }, translate('permissions.repair'))
+                     ? React.createElement('button', { className: svcButtonClass('dangerGhost', 'sm'), style: { marginTop: '10px' }, 'data-variant': 'dangerGhost', disabled: permissionBusy, onClick: () => setPermissionConfirm(true) }, translate(windowsAcl ? 'permissions.harden' : 'permissions.repair'))
                      : null,
                 permissionError ? React.createElement('p', { role: 'alert', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, permissionError) : null)
                 : null)
@@ -9488,7 +9492,7 @@
           if (['dns', 'timeout', 'connect', 'tls'].includes(updateNetwork?.code)) {
             statusItems.push({ type: 'network', identity: [updateNetwork.kind, updateNetwork.code], level: 'warning', text: translate(`overview.network.${updateNetwork.code}`), retry: true })
           }
-          if (permissionAbnormal > 0) warn('permissions', translate('permissions.summary.warning', { count: permissionAbnormal }), 'diagnostics')
+          if (permissionAbnormal > 0) warn('permissions', permissionWarning, 'diagnostics')
           if (features.backupMaintenance !== false && restoreCleanupPending) warn('cleanup', translate('backup.cleanupPending'), 'backup')
           if (pendingRestart) statusItems.push({ type: 'restart', identity: installedVersion, level: 'info', text: translate('overview.restartPending'), page: 'restart' })
           if (updateOutdated) statusItems.push({ type: 'update', identity: [dshUpdate?.latest, pluginState?.latest], level: 'info', text: translate('overview.updateAvailable') })

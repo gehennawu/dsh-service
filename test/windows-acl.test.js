@@ -4,7 +4,23 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, writeFile, readFile, link, mkdir, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
-import { inspectCredential, repairCredential } from '../windows-acl.js'
+import { inspectCredential, repairCredential, accessDenied, windowsPermissionRisks } from '../windows-acl.js'
+
+test('Windows ACL: policy differences and failed queries are not access denials', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-risk-'))
+  const path = join(home, '.credentials.yaml')
+  await writeFile(path, 'fixture')
+  assert.deepEqual(await windowsPermissionRisks(home, undefined), [])
+  const { lstat } = await import('node:fs/promises')
+  const stat = await lstat(path, { bigint: true })
+  const id = `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+  assert.deepEqual(await windowsPermissionRisks(home, { id, path, safe: false, repairable: true }), [])
+  assert.deepEqual(await windowsPermissionRisks(home, { id, path, exposed: true }), ['credentialExposed'])
+  assert.equal(await readFile(path, 'utf8'), 'fixture')
+  for (const code of ['EACCES', 'EBUSY', 'ENOENT']) {
+    assert.equal(await accessDenied(async () => { throw Object.assign(new Error(), { code }) }), code === 'EACCES')
+  }
+})
 
 const windows = { skip: process.platform !== 'win32' }
 test('workspace scan keeps distinct drives and shares, deduplicates nested Windows paths', async () => {
@@ -22,6 +38,7 @@ test('Windows credential ACL: extra SID, stale plan, explicit deny, hardlink and
   acl('/grant', '*S-1-1-0:R')
   const plan = await inspectCredential(home)
   assert.equal(plan.safe, false)
+  assert.equal(plan.exposed, true)
   assert.ok(plan.extra.includes('S-1-1-0'))
   // Built-in Administrator (LA, RID 500) is distinct from the Administrators group.
   const admin = plan.user.replace(/-\d+$/, '-500')
@@ -39,6 +56,7 @@ test('Windows credential ACL: extra SID, stale plan, explicit deny, hardlink and
   const deny = await inspectCredential(home)
   assert.equal(deny.repairable, false)
   assert.equal(deny.safe, false)
+  assert.equal(deny.exposed, false)
   await link(path, join(home, 'alias'))
   await assert.rejects(inspectCredential(home), /unsafe-credentials-path/)
   await rename(path, join(home, 'old'))
@@ -72,6 +90,7 @@ test('Windows permissions RPC: preview, scan read-only attachment, repair once, 
   const { value: plan } = await rpc('permissions-plan', {})
   assert.equal(plan.repairable, true)
   assert.ok(plan.previousAcl)
+  assert.deepEqual(plan.risks, ['credentialExposed'])
   assert.equal(plan.items[0].writable, true)
   const payload = { planId: plan.planId }
   const deep = await rpc('permissions-deep', payload)
@@ -79,6 +98,7 @@ test('Windows permissions RPC: preview, scan read-only attachment, repair once, 
   assert.equal(deep.value.samples[0].issue, 'credential-acl')
   const repaired = await rpc('permissions-repair', payload)
   assert.equal(repaired.value.repairable, false)
+  assert.deepEqual(repaired.value.risks, [])
   assert.equal(repaired.value.items.every(item => item.writable), true)
   assert.equal((await rpc('permissions-repair', payload)).ok, false)
   assert.equal((await inspectCredential(home)).safe, true)

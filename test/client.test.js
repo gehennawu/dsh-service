@@ -3581,6 +3581,35 @@ test('health diagnostics omits file permissions check when host is non-Linux', a
   assert.match(renderer.text('settings.section'), /tar/)
 })
 
+test('Windows ACL: only explicit risks flag the panel; hardening requires confirmation', async () => {
+  for (const state of ['optional', 'unavailable', 'exposed']) {
+    const risks = state === 'exposed' ? ['credentialExposed'] : []
+    const plan = { supported: true, platform: 'win32', risks, targetOwner: 'SID', planId: 'p', previousAcl: 'old-sddl',
+      aclUnavailable: state === 'unavailable', repairable: state !== 'unavailable',
+      items: [{ label: 'DSH_HOME', path: 'C:/home', writable: false, mode: 'ACL' }] }
+    const renderer = createRenderer(async (_, endpoint) => {
+      if (endpoint === 'permissions-plan') return { ok: true, value: plan }
+      if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      return { ok: false, error: 'not relevant' }
+    })
+    await renderer.load()
+    await openHealthPage(renderer)
+    assert.equal(renderer.text('settings.section').includes('查看权限 · 1'), risks.length > 0)
+    await renderer.findByTestId('permissions-toggle').props.onClick()
+    await renderer.flush()
+    const text = renderer.text('settings.section')
+    assert.equal(text.includes('其他用户可能看到密钥'), risks.length > 0)
+    assert.equal(text.includes('无法完整读取 Windows 权限'), plan.aclUnavailable)
+    assert.doesNotMatch(text, /根目录异常|修复权限/)
+    if (plan.repairable) {
+      await renderer.findButton('加固凭据权限').props.onClick()
+      await renderer.flush()
+      assert.match(renderer.text('settings.section'), /关闭权限继承.*old-sddl.*确认加固/)
+    }
+  }
+})
+
 test('permission panel shows the host plan and requires explicit confirmation before repair', async () => {
   const repairs = []
   const before = {

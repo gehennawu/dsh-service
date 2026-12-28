@@ -147,7 +147,7 @@ async function collectGitActivity(ctx, options = {}) {
   return { generatedAt: now, available: gitAvailable, year: targetYear, years, repos, days }
 }
 import z from '@deepseek-ai/schemastery'
-import { runAcl, inspectCredential, repairCredential } from './windows-acl.js'
+import { runAcl, inspectCredential, repairCredential, windowsPermissionRisks } from './windows-acl.js'
 import { createBackupIntegrity } from './backup-integrity.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes, sessionOperationState } from './session-routes.js'
@@ -4210,15 +4210,16 @@ async function permissionSnapshot(ctx, dshHome, plans) {
     try { roots = await runAcl({ action: 'roots', paths: entries.map(entry => entry.path) }) } catch { failed = true }
     const items = entries.map((entry, i) => ({ ...entry, mode: 'ACL', owner: '?', writable: false, ...roots?.items?.[i] }))
     try { credential = await inspectCredential(dshHome) } catch { failed = true }
+    const risks = await windowsPermissionRisks(dshHome, credential)
     if (credential || failed) items.push({
       label: '.credentials.yaml', path: join(dshHome, '.credentials.yaml'), owner: credential?.owner ?? '?',
-      mode: failed ? 'ACL ?' : 'ACL', writable: !failed && credential.safe,
+      mode: credential ? 'ACL' : 'ACL ?', writable: credential?.safe, credential: true,
     })
     const repairable = !failed && credential?.repairable === true && credential.user === roots?.user
     plans.set(planId, { paths: entries.map(entry => entry.path), credential: repairable ? credential : undefined, expires: Date.now() + 600000 })
     for (const [key, plan] of plans) if (plan.expires < Date.now() || plans.size > 64) plans.delete(key)
     return { supported: true, platform: 'win32', planId, items, targetOwner: roots?.user ?? '?', repairable,
-      aclUnavailable: failed, previousAcl: repairable ? credential.sddl : undefined }
+      risks, aclUnavailable: failed || items.some(item => item.error), previousAcl: repairable ? credential.sddl : undefined }
   }
   const items = []
   const roots = []
@@ -4295,7 +4296,7 @@ async function deepCheckPermissions(dshHome, plans, planId) {
   if (windows) {
     try {
       const credential = await inspectCredential(dshHome)
-      if (credential && !credential.safe) {
+      if (credential?.exposed) {
         result.fileModeIssues++
         result.samples.push({ path: credential.path, issue: 'credential-acl', detail: 'ACL' })
       }
@@ -4469,9 +4470,15 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
   if (process.platform === 'win32' || (process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function')) {
     try {
       const snapshot = await permissionSnapshot(ctx, dshHome, new Map())
-      const abnormal = snapshot.items.filter((item) => item.writable === false).length
-      add('permissions', abnormal === 0 ? 'ok' : 'warning', abnormal)
-    } catch (error) { add('permissions', 'warning', error?.message || error) }
+      if (snapshot.platform === 'win32') {
+        // An incomplete ACL check is neither a failure nor proof of safe permissions.
+        if (snapshot.risks.length) add('permissions', 'warning', snapshot.risks.join(','))
+        else if (!snapshot.aclUnavailable) add('permissions', 'ok', 'windows')
+      } else {
+        const abnormal = snapshot.items.filter((item) => item.writable === false).length
+        add('permissions', abnormal === 0 ? 'ok' : 'warning', abnormal)
+      }
+    } catch (error) { if (process.platform !== 'win32') add('permissions', 'warning', error?.message || error) }
   }
 
   const runtimeCheck = runtimeEnvCheck(runtimeEnv)
