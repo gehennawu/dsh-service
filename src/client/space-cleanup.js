@@ -1380,7 +1380,8 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
               'data-testid': 'cleanup-detail-toggle-' + item.id,
               'aria-expanded': isOpen,
               onClick: () => toggleDetails(item.id),
-              style: { border: '1px solid var(--dsh-svc-border)', borderRadius: '999px', background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)', cursor: 'pointer', padding: '2px 8px', fontSize: '12px', lineHeight: 1.4, whiteSpace: 'nowrap' },
+              className: svcButtonClass('neutral', 'sm'),
+              style: { borderRadius: '999px', padding: '2px 8px', whiteSpace: 'nowrap' },
             }, translate(isOpen ? 'cleanup.details.hide' : 'cleanup.details.show'), isOpen ? ' ▴' : ' ▾'))),
         isOpen ? h('div', { 'data-testid': 'cleanup-details-' + item.id, style: { marginTop: '10px', marginLeft: '25px', padding: '9px 11px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-page-bg)', display: 'grid', gap: '4px' } },
           h('div', { 'data-testid': 'cleanup-hint-' + item.id, style: { ...hint, margin: 0, color: 'var(--dsh-svc-text)' } }, translate('cleanup.hint.' + baseId(item.id))),
@@ -1602,7 +1603,6 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       scan.status === 'ready' ? h('p', { style: hint }, translate('cleanup.scan.keepOld')) : null) : null
 
     return h('div', { 'data-testid': 'cleanup-root' },
-      h(SvcSectionHeader, { title: translate('cleanup.title') }),
       toolbar,
       settingsBlock,
       isSystem ? h('div', { 'data-testid': 'cleanup-system-view' },

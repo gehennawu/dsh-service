@@ -58,6 +58,7 @@ const overviewRpc = ({ health, healthSeries = null, storage = null, version = nu
       const base = { uptimeSeconds: 3 * 86400 + 3660, rssBytes: 100 * MB, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 0, activeAgents: 0, activeJobs: 0, ...(health || {}) }
       if (healthSeries) base.rssBytes = healthSeries[Math.min(poll, healthSeries.length - 1)]
       poll += 1
+      base.system = { usedBytes: base.rssBytes, uptimeSeconds: base.uptimeSeconds }
       return { ok: true, value: base }
     }
     if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 0 } }
@@ -151,7 +152,7 @@ test('memory sparkline shows nearest-sample tooltip, first-point delta guard, wi
     await renderer.flush()
     await renderer.flush()
     let tipText = nodeText(renderer.findByTestId('overview-rss-tooltip'))
-    assert.match(tipText, /RSS.*112 MB/)
+    assert.match(tipText, /已用内存.*112 MB/)
     assert.match(tipText, /较上次.*\+12 MB/)
     assert.match(tipText, /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/)
     renderer.findByTestId('overview-rss-hit-1').props.onMouseLeave({ pointerType: 'mouse' })
@@ -166,14 +167,14 @@ test('memory sparkline shows nearest-sample tooltip, first-point delta guard, wi
     await renderer.flush()
     assert.equal(renderer.hasTest('overview-rss-tooltip'), true)
     tipText = nodeText(renderer.findByTestId('overview-rss-tooltip'))
-    assert.match(tipText, /RSS.*100 MB/)
+    assert.match(tipText, /已用内存.*100 MB/)
     assert.match(tipText, /首次采样/)
     assert.doesNotMatch(tipText, /较上次/, 'the first sample has no previous sample to compare with')
 
     // 触屏之后的合成鼠标事件必须被忽略：提示仍停在第一样本，且不会被合成移出收起。
     renderer.findByTestId('overview-rss-hit-1').props.onMouseEnter({ clientX: 120, clientY: 12 })
     await renderer.flush()
-    assert.match(nodeText(renderer.findByTestId('overview-rss-tooltip')), /RSS.*100 MB/, 'synthetic mouse hover after touch is ignored')
+    assert.match(nodeText(renderer.findByTestId('overview-rss-tooltip')), /已用内存.*100 MB/, 'synthetic mouse hover after touch is ignored')
     renderer.findByTestId('overview-rss-hit-1').props.onMouseLeave({ pointerType: 'mouse' })
     await renderer.flush()
     assert.equal(renderer.hasTest('overview-rss-tooltip'), true, 'synthetic mouse leave after touch is ignored')
@@ -216,7 +217,7 @@ test('memory card handles empty, single, flat and GB samples without inventing d
     await single.flush()
     await single.flush()
     const text = nodeText(single.findByTestId('overview-rss-tooltip'))
-    assert.match(text, /RSS.*100 MB/)
+    assert.match(text, /已用内存.*100 MB/)
     assert.match(text, /首次采样/)
   } finally { single.disposeFactory() }
 
@@ -262,6 +263,7 @@ test('storage KPIs expose exact bytes/shares, disk bar explains reserved, and tr
   const renderer = createRenderer(overviewRpc({ storage: storageFixture(now) }), overviewOptions(true))
   try {
     await renderer.load()
+    await renderer.advanceTimer(2200)
     const card = renderer.findByTestId('overview-storage-card')
 
     // 三个 KPI 的精确提示：总占用精确字节、可清理占比、剩余百分比。
@@ -330,6 +332,7 @@ test('storage shares are omitted when scope is incomplete or incomparable', asyn
   const over = createRenderer(rpc({ scannedAt: new Date().toISOString(), eligibleBytes: 2 * GB, system: baseSystem }), overviewOptions(true))
   try {
     await over.load()
+    await over.advanceTimer(2200)
     const title = over.findByTestId('overview-storage-eligible').props.title
     assert.match(title, /数据范围不足，不计算占比/)
     assert.doesNotMatch(title, /占当前统计范围/)
@@ -338,6 +341,7 @@ test('storage shares are omitted when scope is incomplete or incomparable', asyn
   const zero = createRenderer(rpc({ scannedAt: new Date().toISOString(), eligibleBytes: 10 * MB, system: { bytes: 0, disk: { total: 100 * GB, free: 40 * GB, available: 38 * GB } } }), overviewOptions(true))
   try {
     await zero.load()
+    await zero.advanceTimer(2200)
     const title = zero.findByTestId('overview-storage-eligible').props.title
     assert.match(title, /数据范围不足，不计算占比/)
     assert.match(title, /10,485,760 字节/)
@@ -350,6 +354,7 @@ test('storage trend handles single scan, flat line, same-day and cross-year labe
   const single = createRenderer(overviewRpc({ storage: { latest: { scannedAt: new Date(now).toISOString(), eligibleBytes: 0, system: { bytes: 1 * GB, disk: { total: 100 * GB, free: 40 * GB, available: 38 * GB } } }, history: [] } }), overviewOptions(true))
   try {
     await single.load()
+    await single.advanceTimer(2200)
     assert.equal(single.hasTest('overview-storage-trend-line'), false)
     assert.equal(single.hasTest('overview-storage-trend-point-0'), true)
     assert.match(nodeText(single.findByTestId('overview-storage-trend')), /近 7 天记录不足 2 次/)
@@ -367,6 +372,7 @@ test('storage trend handles single scan, flat line, same-day and cross-year labe
   ] } }), overviewOptions(true))
   try {
     await flat.load()
+    await flat.advanceTimer(2200)
     assert.match(nodeText(flat.findByTestId('overview-storage-trend-badge')), /基本持平/)
     await flat.findByTestId('overview-storage-trend-point-1').props.onMouseEnter({ clientX: 20, clientY: 10 })
     await flat.flush()
@@ -385,6 +391,7 @@ test('storage trend handles single scan, flat line, same-day and cross-year labe
       { scannedAt: new Date(base - 7200000).toISOString(), bytes: 900 * MB },
     ] } }), overviewOptions(true))
     await sameDay.load()
+    await sameDay.advanceTimer(2200)
     const clockLabel = (ts) => { const d = new Date(ts); const p = (v) => String(v).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}` }
     assert.equal(nodeText(sameDay.findByTestId('overview-storage-trend-start')), clockLabel(base - 7200000))
     assert.equal(nodeText(sameDay.findByTestId('overview-storage-trend-end')), clockLabel(base))
@@ -399,6 +406,7 @@ test('storage trend handles single scan, flat line, same-day and cross-year labe
       { scannedAt: '2025-12-30T08:00:00Z', bytes: 900 * MB },
     ] } }), overviewOptions(true))
     await crossYear.load()
+    await crossYear.advanceTimer(2200)
     const start = nodeText(crossYear.findByTestId('overview-storage-trend-start'))
     const end = nodeText(crossYear.findByTestId('overview-storage-trend-end'))
     assert.match(start, /^\d{4}-\d{2}-\d{2}$/)

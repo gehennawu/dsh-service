@@ -141,6 +141,7 @@ async function mountGit(options = {}) {
       ...(options.initialStorage || {}),
     },
   })
+  await renderer.advanceTimer(2500)
   return { renderer, data, rpcCalls }
 }
 

@@ -3,7 +3,7 @@
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；正文与拆分前
 // 逐字节一致。upgradeInFlight/runtimeEnvState 两个 let 的区域外读写经访问器暴露
 // （isUpgradeInFlight/setUpgradeInFlight/getRuntimeEnvState），let 本体留在厂内保持单事实源。
-function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslation, restartNavToggle, SvcPageHeader, SvcSectionHeader, SvcShortcutToggle }) {
+function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslation, SvcPageHeader, SvcSectionHeader }) {
   const { useState, useEffect } = React
       const recoveryListeners = new Set()
       let recoveryState = { status: 'idle', elapsedMs: 0 }
@@ -334,8 +334,7 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
       }
 
       // 重启区块：设置面板「重启」标签与设置页左列底部的专属入口共用，状态取自共享重启流。
-      // showNavToggle 仅「重启」标签传入：控制设置页左列入口是否显示（默认关闭）。
-      function RestartSection({ showNavToggle, standalone = false }) {
+      function RestartSection({ standalone = false, showTitle = true }) {
         const translate = useTranslation()
         const flow = useRestartFlow()
         const runtimeEnv = useRuntimeEnv()
@@ -344,7 +343,6 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         useEffect(() => {
           fetchVersionSnapshot()
         }, [])
-        const [navEnabled, setNavEnabled] = restartNavToggle.useEnabled()
         const dangerClass = svcButtonClass('danger')
         const dangerGhostClass = svcButtonClass('dangerGhost')
         const ghostClass = svcButtonClass('ghost')
@@ -353,15 +351,10 @@ function createVersionRestartFlow({ serviceTimer, ctx, rpcCall, t, useTranslatio
         const card = svcCardStyle()
         const displaySurface = svcSurfaceStyle()
         const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' }
-        const navSwitch = showNavToggle === true
-          ? (SvcShortcutToggle
-              ? React.createElement(SvcShortcutToggle, { testId: 'restart-nav-switch', label: translate('restart.navToggle'), hint: translate('restart.navToggleHint'), checked: navEnabled, onToggle: () => setNavEnabled(!navEnabled) })
-              : React.createElement(SvcSwitch, { testId: 'restart-nav-switch', ariaLabel: translate('restart.navToggle'), title: translate('restart.navToggle'), checked: navEnabled, onClick: () => setNavEnabled(!navEnabled) }))
-          : null
         const renderSectionHeader = () => {
-          if (standalone === true) return null
+          if (standalone === true || (!showTitle && !desktopManaged)) return null
           return SvcSectionHeader
-            ? React.createElement(SvcSectionHeader, { title: translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title'), action: navSwitch })
+            ? React.createElement(SvcSectionHeader, { title: translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title') })
             : React.createElement('div', { style: sectionTitle }, translate(desktopManaged ? 'restart.desktopTitle' : 'restart.title'))
         }
         const wrapStandalone = (inner) => {

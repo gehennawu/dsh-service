@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver, useElementWidth, refreshGlyph }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, useFeatures, fetchVersionSnapshot, compareSemver, useElementWidth, refreshGlyph }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal({ children, ...props }) {
@@ -1631,7 +1631,6 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   function ModelsSection({ SubagentSection, FallbackSection, embedded = false, activeTab: controlledTab, onTabChange }) {
     const tr = useTranslation()
     const { value: features } = useFeatures()
-    const [modelsNav, setModelsNav] = modelsNavToggle ? modelsNavToggle.useEnabled() : [false, () => {}]
     const [tab, setTab] = useState('providers')
     const items = [
       ...(features.modelCatalog !== false ? [{ id: 'providers', label: tr('tabs.providers') }] : []),
@@ -1655,19 +1654,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     if (embedded === true) {
       return el('div', { 'data-testid': 'models-page' }, content)
     }
-    const navSwitch = modelsNavToggle
-      ? (SvcShortcutToggle
-          ? el(SvcShortcutToggle, { testId: 'models-nav-switch', label: tr('models.navToggle'), hint: tr('models.navToggleHint'), checked: modelsNav, onToggle: () => setModelsNav(!modelsNav) })
-          : el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
-              el('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, tr('models.navToggleHint')),
-              el(SwitchControl, { testId: 'models-nav-switch', ariaLabel: tr('models.navToggle'), title: tr('models.navToggle'), checked: modelsNav, onClick: () => setModelsNav(!modelsNav) })))
-      : null
     const headerNode = SvcPageHeader
-      ? el(SvcPageHeader, { title: tr('tabs.models'), secondary: navSwitch })
+      ? el(SvcPageHeader, { title: tr('tabs.models') })
       : el('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
           el('div', { className: 'dshsvc-page-header-row' },
-            el('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, tr('tabs.models')),
-            navSwitch !== null ? el('div', { className: 'dshsvc-page-secondary', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, navSwitch) : null))
+            el('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, tr('tabs.models'))))
     return el('div', { 'data-testid': 'models-page', 'data-dshsvc-root': '', className: 'dshsvc-page' },
       headerNode,
       items.length > 1 ? el(SvcTabs, { items, activeId: active, onChange: selectTab, testIdPrefix: 'models-tab', variant: 'sub', ariaLabel: tr('tabs.models') }) : null,

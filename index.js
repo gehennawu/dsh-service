@@ -3,10 +3,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { Buffer } from 'node:buffer'
 import { constants as fsConstants, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { access, chmod, cp, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, loadavg, uptime } from 'node:os'
 import { BlockList } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -4591,16 +4592,244 @@ async function collectDiskHealth(dshHome) {
   }
 }
 
-async function collectHealth(ctx, dshHome) {
-  const sessionsService = ctx.get('sessions')
-  const activity = collectActiveWork(ctx)
-  const memory = process.memoryUsage()
+const DSH_HOME_BYTES_CACHE_MS = 5 * 60 * 1000
+const DSH_HOME_BYTES_FAILURE_CACHE_MS = 30 * 1000
+const DSH_HOME_BYTES_SCAN_MS = 3000
+const DSH_HOME_BYTES_MAX_ENTRIES = 100000
 
-  // 面板每 30 s 轮询一次；这里只读内存态。持久会话计数已拆到独立的 `sessions-count`
-  // 端点（客户端进入概览时按需取一次），health 不再触达会话语料。
+// 只遍历宿主已知目录中的真实文件；符号链接不参与计数，也绝不作为目录继续下钻。
+// 上限触发或任一条目读取失败返回 null，不把部分结果当成 DSH_HOME 体积。
+export function createDshHomeBytesCounter(dshHome, {
+  readdirImpl = readdir,
+  lstatImpl = lstat,
+  now = () => performance.now(),
+  cacheMs = DSH_HOME_BYTES_CACHE_MS,
+  failureCacheMs = DSH_HOME_BYTES_FAILURE_CACHE_MS,
+  maxEntries = DSH_HOME_BYTES_MAX_ENTRIES,
+  maxDurationMs = DSH_HOME_BYTES_SCAN_MS,
+} = {}) {
+  let cached = null
+  let cacheUntil = -Infinity
+  let inFlight = null
+  let disposed = false
+
+  const scan = async () => {
+    if (typeof dshHome !== 'string' || dshHome === '') return null
+    const started = now()
+    let total = 0
+    let visited = 0
+    const queue = [dshHome]
+    try {
+      const rootInfo = await lstatImpl(dshHome)
+      if (disposed || rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return null
+      for (let index = 0; index < queue.length; index++) {
+        const dir = queue[index]
+        if (disposed || now() - started > maxDurationMs) return null
+        if (dir !== dshHome) {
+          const info = await lstatImpl(dir)
+          if (info.isSymbolicLink()) continue
+          if (!info.isDirectory()) continue
+        }
+        const entries = await readdirImpl(dir, { withFileTypes: true })
+        visited += entries.length
+        if (disposed || visited > maxEntries) return null
+        // 有界批量读取元数据，避免大量小文件的串行等待，也不一次提交整棵目录树。
+        for (let offset = 0; offset < entries.length; offset += 16) {
+          if (disposed || now() - started > maxDurationMs) return null
+          const paths = entries.slice(offset, offset + 16).filter(entry => !entry.isSymbolicLink()).map(entry => join(dir, entry.name))
+          const stats = await Promise.all(paths.map(path => lstatImpl(path)))
+          for (const [i, info] of stats.entries()) {
+            if (info.isDirectory()) queue.push(paths[i])
+            else if (info.isFile()) total += info.size
+          }
+        }
+        // 大目录单次 readdir 后仍有时间预算检查；避免一次响应一直占住扫描 Promise。
+        if (disposed || now() - started > maxDurationMs) return null
+      }
+    } catch (_) {
+      return null
+    }
+    return total
+  }
+
+  const get = async () => {
+    if (inFlight !== null) return inFlight
+    if (now() < cacheUntil) return cached
+    if (disposed) return null
+    inFlight = scan().then((value) => {
+      cached = value
+      cacheUntil = now() + (value === null ? failureCacheMs : cacheMs)
+      return value
+    }).catch(() => null).finally(() => {
+      inFlight = null
+    })
+    return inFlight
+  }
+
+  return {
+    get,
+    dispose() {
+      disposed = true
+      cached = null
+      cacheUntil = -Infinity
+      inFlight = null
+    },
+  }
+}
+
+const EVENT_LOOP_DELAY_RESOLUTION_MS = 20
+const HEALTH_SAMPLE_MIN_INTERVAL_MS = 1000
+
+export function createHealthRuntime(dshHome, {
+  storage: storageOptions,
+  monitorFactory = monitorEventLoopDelay,
+  now = () => performance.now(),
+  cpuUsage = () => process.cpuUsage(),
+  minSampleIntervalMs = HEALTH_SAMPLE_MIN_INTERVAL_MS,
+} = {}) {
+  let previousCpu = null
+  let previousAt = null
+  let lastCpuPercent = null
+  let delayMonitor = null
+  let lastDelayAt = -Infinity
+  let lastEventLoopDelayMs = null
+  let disposed = false
+  const storage = createDshHomeBytesCounter(dshHome, storageOptions)
+
+  const sample = () => {
+    const memory = process.memoryUsage()
+    if (disposed) return { memory, cpuPercent: null, eventLoopDelayMs: null }
+    const at = now()
+    let cpuPercent = lastCpuPercent
+    if (previousCpu === null || previousAt === null) {
+      previousCpu = cpuUsage()
+      previousAt = at
+      cpuPercent = null
+    } else if (at - previousAt >= minSampleIntervalMs) {
+      const usage = cpuUsage()
+      const elapsedUs = (at - previousAt) * 1000
+      const usedUs = (usage.user - previousCpu.user) + (usage.system - previousCpu.system)
+      if (elapsedUs > 0 && usedUs >= 0) {
+        cpuPercent = usedUs / elapsedUs * 100
+        lastCpuPercent = cpuPercent
+      }
+      previousCpu = usage
+      previousAt = at
+    }
+    if (!disposed && delayMonitor === null) {
+      try {
+        delayMonitor = monitorFactory({ resolution: EVENT_LOOP_DELAY_RESOLUTION_MS })
+        delayMonitor.enable()
+        lastDelayAt = at
+      } catch (_) {
+        delayMonitor = null
+      }
+    }
+    let eventLoopDelayMs = lastEventLoopDelayMs
+    if (delayMonitor !== null && at - lastDelayAt >= minSampleIntervalMs) {
+      const meanNs = delayMonitor.mean
+      if (Number.isFinite(meanNs)) {
+        // 直方图均值包含调度间隔；扣除它才是空闲时的额外等待。读取后重置，避免长期均值掩盖近期卡顿。
+        eventLoopDelayMs = Math.max(0, meanNs / 1e6 - EVENT_LOOP_DELAY_RESOLUTION_MS)
+        lastEventLoopDelayMs = eventLoopDelayMs
+        lastDelayAt = at
+        if (typeof delayMonitor.reset === 'function') delayMonitor.reset()
+      }
+    }
+    return {
+      memory,
+      cpuPercent,
+      eventLoopDelayMs,
+    }
+  }
+
+  return {
+    sample,
+    storageBytes: storage.get,
+    dispose() {
+      disposed = true
+      storage.dispose()
+      if (delayMonitor !== null) {
+        try { delayMonitor.disable() } catch (_) {}
+        delayMonitor = null
+      }
+      previousCpu = null
+      previousAt = null
+      lastCpuPercent = null
+      lastDelayAt = -Infinity
+      lastEventLoopDelayMs = null
+    },
+  }
+}
+
+// Linux 内核暴露的整机视图，不按容器配额或进程核数换算。
+export function createSystemSampler({ read = readFile, now = () => performance.now() } = {}) {
+  let previous, pending, cached, sampledAt = -Infinity
+  async function sample() {
+    const [statText, memory] = await Promise.all(['/proc/stat', '/proc/meminfo'].map(async path => {
+      try { return await read(path, 'utf8') } catch { return '' }
+    }))
+    const at = now()
+    const ticks = /^cpu\s+(.+)$/m.exec(statText)?.[1].trim().split(/\s+/).slice(0, 8).map(Number)
+    let cpuPercent = null
+    if (ticks?.length === 8 && ticks.every(n => Number.isSafeInteger(n) && n >= 0)) {
+      // guest 已包含在 user/nice；idle 和 iowait 均不计入执行时间。
+      const total = ticks.reduce((a, b) => a + b, 0)
+      const idle = ticks[3] + ticks[4]
+      if (previous && at - sampledAt <= 30000) {
+        const elapsed = total - previous.total
+        const waiting = idle - previous.idle
+        if (elapsed > 0 && waiting >= 0 && waiting <= elapsed) cpuPercent = (elapsed - waiting) / elapsed * 100
+      }
+      previous = { total, idle }
+    } else previous = null
+    const total = Number(/^MemTotal:\s+(\d+) kB$/m.exec(memory)?.[1]) * 1024
+    const available = Number(/^MemAvailable:\s+(\d+) kB$/m.exec(memory)?.[1]) * 1024
+    const swapTotal = Number(/^SwapTotal:\s+(\d+) kB$/m.exec(memory)?.[1]) * 1024
+    const swapFree = Number(/^SwapFree:\s+(\d+) kB$/m.exec(memory)?.[1]) * 1024
+    const swapValid = Number.isSafeInteger(swapTotal) && Number.isSafeInteger(swapFree) && swapFree <= swapTotal
+    const valid = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(available) && available <= total
+    sampledAt = at
+    cached = {
+      cpuPercent, cores: statText.match(/^cpu\d+\s/gm)?.length ?? null,
+      totalBytes: valid ? total : null, availableBytes: valid ? available : null,
+      usedBytes: valid ? total - available : null,
+      swapTotalBytes: swapValid ? swapTotal : null, swapUsedBytes: swapValid ? swapTotal - swapFree : null,
+      load: loadavg(), uptimeSeconds: uptime(),
+    }
+    return cached
+  }
+  return () => {
+    if (now() - sampledAt < HEALTH_SAMPLE_MIN_INTERVAL_MS) return Promise.resolve(cached)
+    return pending ??= sample().finally(() => { pending = null })
+  }
+}
+
+function collectRuntimeMetrics(runtime) {
+  const metrics = runtime.sample()
+  const memory = metrics.memory
   return {
     uptimeSeconds: process.uptime(),
     rssBytes: memory.rss,
+    heapUsedBytes: memory.heapUsed,
+    heapTotalBytes: memory.heapTotal,
+    externalBytes: memory.external,
+    cpuPercent: metrics.cpuPercent,
+    eventLoopDelayMs: metrics.eventLoopDelayMs,
+  }
+}
+
+async function collectOverviewMetrics(runtime, options) {
+  if (!options.system) return collectRuntimeMetrics(runtime)
+  const system = await options.system()
+  return options.includeProcess ? { system, ...collectRuntimeMetrics(runtime) } : { system }
+}
+
+async function collectHealth(ctx, dshHome, runtime, options = {}) {
+  const sessionsService = ctx.get('sessions')
+  const activity = collectActiveWork(ctx)
+  return {
+    ...await collectOverviewMetrics(runtime, options),
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
@@ -4609,6 +4838,7 @@ async function collectHealth(ctx, dshHome) {
     activeJobs: activity.items.filter((item) => item.type === 'job').length,
     pluginFailures: summarizePluginFailures(ctx),
     disk: await collectDiskHealth(dshHome),
+    dshHomeBytes: options.includeStorage === true ? await runtime.storageBytes() : null,
   }
 }
 
@@ -6744,6 +6974,9 @@ function serviceAccess(connection) {
 
 function apply(ctx, featureConfig) {
   const dshHome = resolveDshHome()
+  const healthRuntime = createHealthRuntime(dshHome)
+  const sampleSystem = createSystemSampler()
+  ctx.effect(() => () => healthRuntime.dispose(), 'dsh-service health runtime metrics')
   let featureSettings = DEFAULT_FEATURE_SETTINGS
   const featureSettingsListeners = new Set()
   const publishFeatureSettings = () => {
@@ -7914,9 +8147,18 @@ function apply(ctx, featureConfig) {
       return { ok: true, value: await collectPersistedSessionCount(ctx) }
     } },
     'health': { handle: async (payload, rpcEndpoint) => {
+      const options = {
+        system: payload?.system === true ? sampleSystem : null,
+        includeProcess: payload?.includeProcess === true,
+        includeStorage: payload?.includeStorage === true,
+      }
+      if (payload?.mode === 'runtime') return { ok: true, value: await collectOverviewMetrics(healthRuntime, options) }
+      if (payload?.mode === 'storage') return { ok: true, value: {
+        disk: await collectDiskHealth(dshHome), dshHomeBytes: await healthRuntime.storageBytes(),
+      } }
       const offset = quotaClientOffset
       const zone = quotaClientTimeZone
-      const value = await collectHealth(ctx, dshHome)
+      const value = await collectHealth(ctx, dshHome, healthRuntime, options)
       const limits = normalizeAlertLimits(payload?.alertLimits)
       value.modelAuthFailures = overviewAuth.snapshot(limits.auth)
       value.modelAuthRecovered = overviewAuth.recoveredProviders()

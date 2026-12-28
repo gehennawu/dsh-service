@@ -20,7 +20,7 @@ import fsPromises from 'node:fs/promises'
 import pluginDefault from '../index.js'
 import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -3681,10 +3681,282 @@ test('health RPC reports process and service metrics without scanning the sessio
   assert.ok(result.value.uptimeSeconds <= process.uptime())
   assert.ok(Number.isInteger(result.value.rssBytes))
   assert.ok(result.value.rssBytes > 0)
+  assert.ok(result.value.heapUsedBytes > 0)
+  assert.ok(result.value.heapTotalBytes >= result.value.heapUsedBytes)
+  assert.ok(result.value.externalBytes >= 0)
+  assert.equal(result.value.cpuPercent, null, 'the first health call establishes the CPU baseline')
+  assert.ok(result.value.eventLoopDelayMs === null || (Number.isFinite(result.value.eventLoopDelayMs) && result.value.eventLoopDelayMs >= 0))
+  assert.equal(result.value.dshHomeBytes, null, 'regular health never scans DSH_HOME')
   // v0.17 静态进程事实：平台/arch/Node 版本随每次 health 轮询返回。
   assert.equal(result.value.platform, process.platform)
   assert.equal(result.value.arch, process.arch)
   assert.equal(result.value.nodeVersion, process.version)
+})
+
+test('system sampler excludes guest duplication and iowait, shares reads and resets after a gap', async () => {
+  const { createSystemSampler } = await import('../index.js')
+  let at = 0, reads = 0
+  let cpu = 'cpu  100 0 20 80 0 0 0 0 10 0'
+  const sample = createSystemSampler({ now: () => at, read: async path => {
+    reads++
+    if (cpu === null) throw new Error('unavailable')
+    return path === '/proc/stat' ? `${cpu}\ncpu0 1\ncpu1 2\n` : 'MemTotal: 1000 kB\nMemFree: 20 kB\nMemAvailable: 400 kB\nSwapTotal: 100 kB\nSwapFree: 70 kB\n'
+  } })
+  const [first, other] = await Promise.all([sample(), sample()])
+  assert.equal(first, other)
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.cores, 2)
+  assert.equal(first.usedBytes, 600 * 1024)
+  assert.equal(first.swapUsedBytes, 30 * 1024)
+  assert.equal(first.swapTotalBytes, 100 * 1024)
+  assert.equal(await sample(), first)
+  assert.equal(reads, 2)
+  at = 10000
+  cpu = 'cpu  120 0 25 145 10 0 0 0 21 0'
+  assert.equal((await sample()).cpuPercent, 25)
+  at += 31000
+  cpu = 'cpu  140 0 25 165 10 0 0 0 21 0'
+  assert.equal((await sample()).cpuPercent, null)
+  at += 10000
+  cpu = null
+  const missing = await sample()
+  assert.equal(missing.cpuPercent, null)
+  assert.equal(missing.usedBytes, null)
+  assert.equal(missing.swapUsedBytes, null)
+})
+
+test('overview full and lightweight requests use system metrics without process data', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  for (const mode of [undefined, 'runtime']) {
+    const result = await host.handler('health', { mode, system: true })
+    assert.equal(result.ok, true)
+    assert.equal('rssBytes' in result.value, false)
+    assert.equal('cpuPercent' in result.value, false)
+    assert.equal('disk' in result.value, !mode)
+    assert.ok(result.value.system.totalBytes > 0)
+    assert.equal(result.value.system.cpuPercent, null)
+  }
+})
+
+test('dual scope samples share one request without repeating checks on ticks', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  for (const mode of [undefined, 'runtime']) {
+    const result = await host.handler('health', { mode, system: true, includeProcess: true })
+    assert.equal(result.ok, true)
+    assert.ok(result.value.system.totalBytes > 0)
+    assert.ok(result.value.rssBytes > 0)
+    assert.equal('disk' in result.value, !mode)
+    assert.equal('scheduleFailures' in result.value, !mode)
+  }
+})
+
+test('runtime polling only samples process metrics, even with a storage flag', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  const result = await host.handler('health', { mode: 'runtime', includeStorage: true })
+  assert.equal(result.ok, true)
+  assert.deepEqual(Object.keys(result.value).sort(), ['cpuPercent', 'eventLoopDelayMs', 'externalBytes', 'heapTotalBytes', 'heapUsedBytes', 'rssBytes', 'uptimeSeconds'])
+  assert.ok(result.value.rssBytes > 0)
+})
+
+test('health tracks CPU between calls and returns valid delay samples', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  const first = await host.handler('health', {})
+  assert.equal(first.ok, true)
+  assert.equal(first.value.cpuPercent, null)
+  await new Promise((resolve) => setTimeout(resolve, 1050))
+  const second = await host.handler('health', {})
+  assert.equal(second.ok, true)
+  assert.ok(Number.isFinite(second.value.cpuPercent) && second.value.cpuPercent >= 0)
+  assert.ok(second.value.eventLoopDelayMs === null || (Number.isFinite(second.value.eventLoopDelayMs) && second.value.eventLoopDelayMs >= 0))
+  assert.equal(second.value.dshHomeBytes, null)
+})
+
+test('runtime sampler resets event-loop history after valid samples and throttles rapid requests', () => {
+  let enabled = 0
+  let disabled = 0
+  let resets = 0
+  let cpuCalls = 0
+  let now = 0
+  const cpuSamples = [
+    { user: 100, system: 0 },
+    { user: 10_000, system: 1_000 },
+    { user: 19_900, system: 2_000 },
+    { user: 90_000, system: 9_000 },
+  ]
+  const histogram = {
+    mean: NaN,
+    enable() { enabled++ },
+    disable() { disabled++ },
+    reset() { resets++ },
+  }
+  const runtime = createHealthRuntime('', {
+    now: () => now,
+    cpuUsage: () => cpuSamples[cpuCalls++],
+    monitorFactory(options) {
+      assert.equal(options.resolution, 20)
+      return histogram
+    },
+  })
+  const first = runtime.sample()
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.eventLoopDelayMs, null, 'first sample before a timer tick stays unknown')
+  histogram.mean = 20.5e6
+  now = 250
+  const rapid = runtime.sample()
+  assert.equal(rapid.cpuPercent, null)
+  assert.equal(rapid.eventLoopDelayMs, null)
+  assert.equal(cpuCalls, 1, 'rapid requests reuse the previous CPU interval')
+  assert.equal(resets, 0)
+  now = 1000
+  const sampled = runtime.sample()
+  assert.equal(sampled.cpuPercent, 1.09)
+  assert.equal(sampled.eventLoopDelayMs, 0.5)
+  assert.equal(resets, 1, 'valid sample resets the histogram for the next interval')
+  histogram.mean = 35e6
+  now = 1500
+  const cached = runtime.sample()
+  assert.equal(cached.cpuPercent, 1.09)
+  assert.equal(cached.eventLoopDelayMs, 0.5)
+  assert.equal(resets, 1, 'rapid requests neither reset the histogram nor change the displayed value')
+  now = 2000
+  const next = runtime.sample()
+  assert.equal(next.cpuPercent, 1.09)
+  assert.equal(next.eventLoopDelayMs, 15)
+  assert.equal(resets, 2)
+  runtime.dispose()
+  assert.equal(enabled, 1)
+  assert.equal(disabled, 1)
+  assert.equal(runtime.sample().cpuPercent, null)
+  assert.equal(runtime.sample().eventLoopDelayMs, null)
+  runtime.dispose()
+  assert.equal(disabled, 1, 'disposal is idempotent and does not restart the monitor')
+})
+
+test('DSH_HOME byte counting is bounded, ignores symlinks, caches and shares an in-flight scan', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  let reads = 0
+  let now = 0
+  const entries = {
+    '/home': [
+      { name: 'a.txt', type: 'file', bytes: 5 },
+      { name: 'sub', type: 'dir' },
+      { name: 'link.txt', type: 'symlink', bytes: 100 },
+    ],
+    '/home/sub': [{ name: 'b.txt', type: 'file', bytes: 7 }],
+  }
+  const paths = new Map([
+    ['/home', { type: 'dir', size: 0 }],
+    ['/home/a.txt', { type: 'file', size: 5 }],
+    ['/home/sub/b.txt', { type: 'file', size: 7 }],
+    ['/home/sub', { type: 'dir', size: 0 }],
+    ['/home/link.txt', { type: 'symlink', size: 100 }],
+  ])
+  const dirent = (entry) => ({
+    name: entry.name,
+    isSymbolicLink: () => entry.type === 'symlink',
+    isDirectory: () => entry.type === 'dir',
+    isFile: () => entry.type === 'file',
+  })
+  const info = (path) => {
+    const value = paths.get(path)
+    if (value === undefined) throw new Error('ENOENT')
+    return {
+      size: value.size,
+      isSymbolicLink: () => value.type === 'symlink',
+      isDirectory: () => value.type === 'dir',
+      isFile: () => value.type === 'file',
+    }
+  }
+  const counter = createDshHomeBytesCounter('/home', {
+    now: () => now,
+    cacheMs: 1000,
+    failureCacheMs: 100,
+    readdirImpl: async (path) => {
+      reads++
+      if (path === '/home' && reads === 1) await gate
+      if (entries[path] === undefined) throw new Error('ENOENT')
+      return entries[path].map(dirent)
+    },
+    lstatImpl: async (path) => info(path),
+  })
+
+  const first = counter.get()
+  const concurrent = counter.get()
+  release()
+  assert.deepEqual(await Promise.all([first, concurrent]), [12, 12], 'the linked target is not counted')
+  assert.equal(reads, 2, 'only the root and real subdirectory are scanned once')
+  now = 500
+  assert.equal(await counter.get(), 12)
+  assert.equal(reads, 2, 'cached results do not rescan the directory')
+
+  now = 1500
+  entries['/home'].push({ name: 'c.txt', type: 'file', bytes: 3 })
+  paths.set('/home/c.txt', { type: 'file', size: 3 })
+  assert.equal(await counter.get(), 15, 'expired cache refreshes the size')
+
+  const bounded = createDshHomeBytesCounter('/home', {
+    readdirImpl: async (path) => entries[path].map(dirent),
+    lstatImpl: async (path) => info(path),
+    maxEntries: 2,
+  })
+  assert.equal(await bounded.get(), null, 'budget exhaustion is unavailable, never a partial size')
+
+  let elapsed = 0
+  const timed = createDshHomeBytesCounter('/home', {
+    now: () => (elapsed += 300),
+    readdirImpl: async (path) => entries[path].map(dirent),
+    lstatImpl: async (path) => info(path),
+    maxDurationMs: 500,
+  })
+  assert.equal(await timed.get(), null, 'scan duration budget yields unavailable, never partial bytes')
+
+  let failReads = 0
+  now = 0
+  const failing = createDshHomeBytesCounter('/home', {
+    now: () => now,
+    failureCacheMs: 100,
+    cacheMs: 1000,
+    lstatImpl: async (path) => info(path),
+    readdirImpl: async () => { failReads++; throw new Error('EACCES') },
+  })
+  assert.equal(await failing.get(), null)
+  assert.equal(await failing.get(), null)
+  assert.equal(failReads, 1, 'failed scans are cached instead of retrying each poll')
+  now = 100
+  assert.equal(await failing.get(), null)
+  assert.equal(failReads, 2)
+})
+
+test('health includes DSH_HOME bytes only when requested and returns null on failure', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-health-home-'))
+  const outside = await mkdtemp(join(tmpdir(), 'dsh-service-health-outside-'))
+  t.after(() => Promise.all([
+    rm(dshHome, { recursive: true, force: true }),
+    rm(outside, { recursive: true, force: true }),
+  ]))
+  await mkdir(join(dshHome, 'nested'))
+  await writeFile(join(dshHome, 'a.txt'), '12345')
+  await writeFile(join(dshHome, 'nested', 'b.txt'), '1234567')
+  await writeFile(join(outside, 'outside.txt'), 'x'.repeat(100))
+  await symlink(join(outside, 'outside.txt'), join(dshHome, 'link.txt'))
+  const host = createHost({ env: { DSH_HOME: dshHome } })
+  t.after(host.dispose)
+
+  assert.equal((await host.handler('health', {})).value.dshHomeBytes, null)
+  const first = await host.handler('health', { includeStorage: true })
+  assert.equal(first.ok, true)
+  assert.equal(first.value.dshHomeBytes, 12, 'only files inside DSH_HOME count; symlink target is ignored')
+  await writeFile(join(dshHome, 'new.txt'), 'abc')
+  assert.equal((await host.handler('health', { includeStorage: true })).value.dshHomeBytes, 12, 'fresh cached value is reused')
+
+  const missing = createHost({ env: { DSH_HOME: join(dshHome, 'missing') } })
+  t.after(missing.dispose)
+  assert.equal((await missing.handler('health', { includeStorage: true })).value.dshHomeBytes, null)
 })
 
 test('health RPC uses zero for unavailable optional services', async () => {

@@ -3,7 +3,7 @@
 // 纯函数与轻量 React 基元（仅依赖 client.js 工厂作用域的 React 与 fullRound），下沉工厂作用域：
 // apply 与其余分片直接引用，不占接口面。分片不是模块——按 scripts/client-source.mjs 清单拼接。
 // variant 语义（安全教义对齐）：dangerGhost 危险描边 = 破坏动作初次出现；danger 危险实底 =
-// 仅最终确认；brandGhost 低饱和品牌描边 = 非破坏主操作；primary 品牌实底 = 唯一主操作。
+// 仅最终确认；brandGhost 浅底品牌色 = 非破坏主操作；primary 品牌实底 = 唯一主操作。
       // ── Svc 视觉基元：类驱动按钮 + 统一开关 + 确认弹层 + 展示面/卡片 ────
       const SVC_BTN_CLASS = 'dshsvc-btn'
       const svcButtonClass = (variant, size) => {
@@ -17,12 +17,11 @@
         if (variant === 'primary') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-brand)', borderColor: 'var(--dsh-svc-brand)', color: 'var(--dsh-svc-brand-text)' }
         if (variant === 'danger') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)', color: '#ffffff' }
         if (variant === 'dangerGhost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-danger)', borderColor: 'var(--dsh-svc-danger)' }
-        if (variant === 'brandGhost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-brand)', borderColor: 'var(--dsh-svc-brand)' }
-        if (variant === 'ghost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-text)', borderColor: 'var(--dsh-svc-border-strong)' }
-        if (variant === 'neutral') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text)', borderColor: 'var(--dsh-svc-border-strong)' }
-        return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-content-bg)', color: 'var(--dsh-svc-text)', borderColor: 'var(--dsh-svc-border-strong)' }
+        if (variant === 'brandGhost') return { ...SVC_BTN_BASE, background: 'color-mix(in srgb,var(--dsh-svc-brand) 10%,transparent)', color: 'var(--dsh-svc-brand)' }
+        if (variant === 'ghost') return { ...SVC_BTN_BASE, background: 'transparent', color: 'var(--dsh-svc-text)' }
+        return { ...SVC_BTN_BASE, background: 'color-mix(in srgb,var(--dsh-svc-text) 7%,transparent)', color: 'var(--dsh-svc-text)' }
       }
-      const svcRowActionStyle = (overrides) => Object.assign({}, SVC_BTN_BASE, { background: 'transparent', color: 'var(--dsh-svc-text)', borderColor: 'var(--dsh-svc-border-strong)', minHeight: '28px', padding: '4px 10px', fontSize: '12px', borderRadius: 'var(--dsh-svc-radius-control)' }, overrides)
+      const svcRowActionStyle = (overrides) => Object.assign({}, SVC_BTN_BASE, { background: 'transparent', color: 'var(--dsh-svc-text)', minHeight: '28px', padding: '4px 10px', fontSize: '12px', borderRadius: 'var(--dsh-svc-radius-control)' }, overrides)
       // 统一开关基元（34×20px，999px 全圆胶囊 + 16px 圆珠，开启绿底、关闭浅底，支持 armed 警告态）。
       function SvcSwitch({
         checked,
@@ -256,18 +255,18 @@
         '.dshsvc-btn--xs{min-height:22px;padding:1px 8px;font-size:11px;line-height:16px;gap:4px}',
         '.dshsvc-btn--primary{background:var(--dsh-svc-brand);border-color:var(--dsh-svc-brand);color:var(--dsh-svc-brand-text)}',
         '.dshsvc-btn--primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsh-svc-brand));opacity:.92}',
-        '.dshsvc-btn--ghost{background:transparent;border-color:var(--dsh-svc-border-strong);color:var(--dsh-svc-text)}',
+        '.dshsvc-btn--ghost{background:transparent;color:var(--dsh-svc-text)}',
         '.dshsvc-btn--ghost:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
         '.dshsvc-btn--ghost:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active,var(--dsh-svc-page-bg))}',
-        '.dshsvc-btn--outline,.dshsvc-btn--neutral{background:var(--dsh-svc-page-bg);border-color:var(--dsh-svc-border-strong);color:var(--dsh-svc-text)}',
-        '.dshsvc-btn--outline:hover:not(:disabled),.dshsvc-btn--neutral:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
-        '.dshsvc-btn--brandGhost{background:transparent;border-color:var(--dsh-svc-brand);color:var(--dsh-svc-brand)}',
-        '.dshsvc-btn--brandGhost:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
+        '.dshsvc-btn--outline,.dshsvc-btn--neutral{background:color-mix(in srgb,var(--dsh-svc-text) 7%,transparent);color:var(--dsh-svc-text)}',
+        '.dshsvc-btn--outline:hover:not(:disabled),.dshsvc-btn--neutral:hover:not(:disabled){background:color-mix(in srgb,var(--dsh-svc-text) 13%,transparent)}',
+        '.dshsvc-btn--brandGhost{background:color-mix(in srgb,var(--dsh-svc-brand) 10%,transparent);color:var(--dsh-svc-brand)}',
+        '.dshsvc-btn--brandGhost:hover:not(:disabled){background:color-mix(in srgb,var(--dsh-svc-brand) 16%,transparent)}',
         '.dshsvc-btn--danger{background:var(--dsh-svc-danger);border-color:var(--dsh-svc-danger);color:#ffffff}',
         '.dshsvc-btn--danger:hover:not(:disabled){background:var(--dsw-alias-state-error-primary,var(--dsh-svc-danger));opacity:.92}',
         '.dshsvc-btn--dangerGhost{background:transparent;border-color:var(--dsh-svc-danger);color:var(--dsh-svc-danger)}',
         '.dshsvc-btn--dangerGhost:hover:not(:disabled){background:rgba(220,38,38,.12);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,var(--dsh-svc-danger)) 12%,transparent)}',
-        '.dshsvc-btn--row{background:transparent;border-color:var(--dsh-svc-border-strong);color:var(--dsh-svc-text);min-height:28px;padding:4px 10px;font-size:12px;line-height:18px}',
+        '.dshsvc-btn--row{background:transparent;color:var(--dsh-svc-text);min-height:28px;padding:4px 10px;font-size:12px;line-height:18px}',
         '.dshsvc-btn--row:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsh-svc-surface-bg))}',
         '.dshsvc-btn--row:active:not(:disabled){background:var(--dsw-alias-interactive-bg-active,var(--dsh-svc-page-bg))}',
         '.dshsvc-btn--segment[aria-pressed="true"]{background:var(--dsh-svc-tab-active-bg);border-color:var(--dsh-svc-tab-active-bg);color:var(--dsh-svc-tab-active-text);font-weight:650}',
