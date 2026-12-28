@@ -184,7 +184,8 @@ Object.assign(zh, {
   'models.smart.modelNameColumn': '模型名',
   'models.smart.enableAll': '全选',
   'models.smart.disableAll': '取消全选',
-  'models.smart.batchSkippedRefs': '已更新 {updated} 个模型，{skipped} 个因仍被默认模型或子代理引用而保持启用。',
+  'models.smart.batchSkippedRefs': '已更新 {updated} 个模型，跳过 {skipped} 个仍被默认模型或子代理引用的模型。',
+  'models.smart.batchLimit': '一次最多变更 500 个模型，请先搜索以缩小范围。',
 })
 Object.assign(en, {
   'models.smart.error.bad-key': 'Invalid API key: control characters, newlines and non-ASCII characters are not allowed; maximum length is 4,096. Your draft remains.',
@@ -373,5 +374,6 @@ Object.assign(en, {
   'models.smart.modelNameColumn': 'Model name',
   'models.smart.enableAll': 'Select all',
   'models.smart.disableAll': 'Deselect all',
-  'models.smart.batchSkippedRefs': 'Updated {updated} model(s); {skipped} stayed enabled because they are still referenced.',
+  'models.smart.batchSkippedRefs': 'Updated {updated} model(s); skipped {skipped} still referenced by the default model or subagents.',
+  'models.smart.batchLimit': 'Change up to 500 models at once. Narrow the list using search.',
 })

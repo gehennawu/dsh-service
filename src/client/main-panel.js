@@ -32,6 +32,7 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
 
   const MAIN_PANEL_SELECTOR = '[data-dshsvc-main-panel]'
 
+  // 全宽滚动布局：junyao (@Novarave), PR #9, 4142e480f4。
   // 页壳与内容列。官方 .mainPanel 是纯 flex 容器（无 padding/overflow），因此
   // 高度、滚动与顶部让位全部由这里给；滚动容器（.dshsvc-service-body）与其外层
   // 保持全宽，确保纵向滚动条贴合面板右缘、两侧留白区域可滚轮滚动；动态宽幅居中

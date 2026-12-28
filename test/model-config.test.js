@@ -835,7 +835,7 @@ test('models3-models-enabled-batch disables and re-enables models atomically wit
     enabled: false,
   })
   assert.equal(disabled.ok, true, disabled.error)
-  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['one', 'two'], skipped: [] })
+  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['one', 'two'], skipped: [], disabled: ['one', 'two'] })
   assert.equal(availability.mutations(), 1)
   assert.equal(notifications, 1)
   assert.equal(availability.policy.modelEnabled('relay', 'one'), false)
@@ -849,7 +849,7 @@ test('models3-models-enabled-batch disables and re-enables models atomically wit
     enabled: false,
   })
   assert.equal(redundant.ok, true, redundant.error)
-  assert.deepEqual(redundant.value, { route: 'relay', enabled: false, updated: [], skipped: [] })
+  assert.deepEqual(redundant.value, { route: 'relay', enabled: false, updated: [], skipped: [], disabled: ['one', 'two'] })
   assert.equal(availability.mutations(), 1)
   assert.equal(notifications, 1)
 
@@ -860,7 +860,7 @@ test('models3-models-enabled-batch disables and re-enables models atomically wit
     enabled: true,
   })
   assert.equal(enabled.ok, true, enabled.error)
-  assert.deepEqual(enabled.value, { route: 'relay', enabled: true, updated: ['one', 'two'], skipped: [] })
+  assert.deepEqual(enabled.value, { route: 'relay', enabled: true, updated: ['one', 'two'], skipped: [], disabled: [] })
   assert.equal(availability.mutations(), 2)
   assert.equal(notifications, 2)
   assert.equal(availability.policy.modelEnabled('relay', 'one'), true)
@@ -902,7 +902,7 @@ test('models3-models-enabled-batch skips referenced models when disabling while 
     enabled: false,
   })
   assert.equal(disabled.ok, true, disabled.error)
-  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['m3', 'm4'], skipped: ['m1', 'm2'] })
+  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['m3', 'm4'], skipped: ['m1', 'm2'], disabled: ['m3', 'm4'] })
   assert.equal(availability.mutations(), 1)
   assert.equal(notifications, 1)
   assert.equal(availability.policy.modelEnabled('relay', 'm1'), true)
@@ -917,7 +917,7 @@ test('models3-models-enabled-batch skips referenced models when disabling while 
     enabled: false,
   })
   assert.equal(allSkipped.ok, true, allSkipped.error)
-  assert.deepEqual(allSkipped.value, { route: 'relay', enabled: false, updated: [], skipped: ['m1', 'm2'] })
+  assert.deepEqual(allSkipped.value, { route: 'relay', enabled: false, updated: [], skipped: ['m1', 'm2'], disabled: [] })
   assert.equal(availability.mutations(), 1)
   assert.equal(notifications, 1)
 
@@ -928,7 +928,7 @@ test('models3-models-enabled-batch skips referenced models when disabling while 
     enabled: true,
   })
   assert.equal(reenabled.ok, true, reenabled.error)
-  assert.deepEqual(reenabled.value, { route: 'relay', enabled: true, updated: ['m3'], skipped: [] })
+  assert.deepEqual(reenabled.value, { route: 'relay', enabled: true, updated: ['m3'], skipped: [], disabled: [] })
   assert.equal(availability.mutations(), 2)
   assert.equal(notifications, 2)
 })

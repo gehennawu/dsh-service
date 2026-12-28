@@ -237,6 +237,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       notifyProviderAvailability()
       return result
     })),
+    // 批量开关基于 junyao (@Novarave) 的 PR #9，4142e480f4。
     'models3-models-enabled-batch': route(async ({ sessionId, modelIds, enabled }) => serialize(async () => {
       if (!providerAvailability || typeof enabled !== 'boolean' || !Array.isArray(modelIds) || modelIds.length === 0 || modelIds.length > 500) error('bad-payload')
       const uniqueIds = [...new Set(modelIds)]
@@ -253,11 +254,11 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         skipped = uniqueIds.filter((id) => skippedSet.has(id))
         applicableIds = uniqueIds.filter((id) => !skippedSet.has(id))
       }
-      const result = applicableIds.length
-        ? await providerAvailability.setModels(session.route, applicableIds, enabled)
-        : { route: session.route, modelIds: [], enabled }
+      const result = await providerAvailability.setModels(session.route, applicableIds, enabled)
       if (result.modelIds.length > 0) notifyProviderAvailability()
-      return { route: session.route, enabled, updated: result.modelIds, skipped }
+      // 也返回无须写入和被保护模型的真实状态，避免多端操作后详情保留旧值。
+      const disabled = uniqueIds.filter(id => !providerAvailability.modelEnabled(session.route, id))
+      return { route: session.route, enabled, updated: result.modelIds, skipped, disabled }
     })),
     'models3-enabled-preview': route(async ({ sessionId, enabled, modelId }) => {
       if (!providerAvailability || typeof enabled !== 'boolean') error('bad-payload')

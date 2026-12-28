@@ -897,11 +897,19 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         else setPlan({ ...res.value, kind })
       } catch (_) { report('operation-failed') }
     }
+    const syncAvailability = (ids, disabled) => {
+      setOpened(current => {
+        if (!current || current.sessionId !== opened.sessionId) return current
+        const states = new Map((current.modelAvailability ?? []).map(entry => [entry.id, entry]))
+        for (const id of ids) states.set(id, { id, enabled: !disabled.has(id) })
+        return { ...current, modelAvailability: [...states.values()] }
+      })
+    }
     const commitAvailability = async (preview) => {
       const result = await rpcCall('models3-enabled-commit', { planId: preview.planId })
       if (!result.ok) return reportFailure(result.error, setActionError)
       if (preview.modelId !== undefined) {
-        setOpened((current) => ({ ...current, modelAvailability: [...(current.modelAvailability ?? []).filter((model) => model.id !== preview.modelId), { id: preview.modelId, enabled: preview.enabled }] }))
+        syncAvailability([preview.modelId], new Set(preview.enabled ? [] : [preview.modelId]))
       }
       reload()
     }
@@ -919,36 +927,24 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }
     const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
     const matching = models.filter(x => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
-    const isModelEnabled = (id) => opened.modelAvailability?.find((model) => model.id === id)?.enabled !== false
-    const allVisibleEnabled = matching.length > 0 && matching.every((item) => isModelEnabled(item.id))
-    const allVisibleDisabled = matching.length > 0 && matching.every((item) => !isModelEnabled(item.id))
+    const disabledIds = new Set(opened.modelAvailability?.filter(item => !item.enabled).map(item => item.id))
+    const isModelEnabled = id => !disabledIds.has(id)
+    const visibleIds = [...new Set(matching.map(item => item.id))]
+    const toEnable = visibleIds.filter(id => !isModelEnabled(id))
+    const toDisable = visibleIds.filter(isModelEnabled)
+    const batchLimit = 500
     const changeBatchAvailability = async (enabled) => {
       if (busy || !writeAllowed(opened)) return
-      const targetIds = [...new Set(matching.filter((item) => isModelEnabled(item.id) !== enabled).map((item) => item.id))]
-      if (targetIds.length === 0) return
+      const targetIds = enabled ? toEnable : toDisable
+      if (!targetIds.length || targetIds.length > batchLimit) return
       setEnabledHelp(null); setBusy(true); setError(''); setNotice('')
       try {
         const res = await rpcCall('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: targetIds, enabled })
         if (!res.ok) { await reportFailure(res.error, setActionError); return }
-        const updatedSet = new Set(res.value?.updated ?? [])
-        if (updatedSet.size > 0) {
-          setOpened((current) => {
-            if (!current) return current
-            const existing = current.modelAvailability ?? []
-            const seen = new Set()
-            const nextAvailability = existing.map((entry) => {
-              if (!updatedSet.has(entry.id)) return entry
-              seen.add(entry.id)
-              return { ...entry, enabled }
-            })
-            for (const id of updatedSet) {
-              if (!seen.has(id)) nextAvailability.push({ id, enabled })
-            }
-            return { ...current, modelAvailability: nextAvailability }
-          })
-        }
+        if (!Array.isArray(res.value?.disabled)) { setActionError('operation-failed'); return }
+        syncAvailability(targetIds, new Set(res.value.disabled))
         if ((res.value?.skipped?.length ?? 0) > 0) {
-          setNotice(tr('models.smart.batchSkippedRefs').replace('{updated}', String(updatedSet.size)).replace('{skipped}', String(res.value.skipped.length)))
+          setNotice(tr('models.smart.batchSkippedRefs').replace('{updated}', String(res.value.updated.length)).replace('{skipped}', String(res.value.skipped.length)))
         }
         reload()
       } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
@@ -1080,6 +1076,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         // Models list search
         models.length > 5 || search ? modelFilter(tr, 'model-added-search', search, setSearch, matching.length, models.length) : null,
         search && !matching.length ? el('p', { role: 'status', style: muted, 'data-testid': 'model-added-no-match' }, tr('models.smart.noSearchMatch')) : null,
+        toEnable.length > batchLimit || toDisable.length > batchLimit
+          ? el('p', { role: 'status', style: muted, 'data-testid': 'model-batch-limit' }, tr('models.smart.batchLimit')) : null,
         matching.length ? el('div', {
           className: 'dsh-model-list-header',
           'data-testid': 'model-list-header',
@@ -1097,14 +1095,14 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
             el(Button, {
               id: 'model-enable-all',
               compact: true,
-              disabled: busy || !writable || allVisibleEnabled,
+              disabled: busy || !writable || !toEnable.length || toEnable.length > batchLimit,
               title: !writable ? blockedTitle : undefined,
               onClick: () => { void changeBatchAvailability(true) },
             }, tr('models.smart.enableAll')),
             el(Button, {
               id: 'model-disable-all',
               compact: true,
-              disabled: busy || !writable || allVisibleDisabled,
+              disabled: busy || !writable || !toDisable.length || toDisable.length > batchLimit,
               title: !writable ? blockedTitle : undefined,
               onClick: () => { void changeBatchAvailability(false) },
             }, tr('models.smart.disableAll')),

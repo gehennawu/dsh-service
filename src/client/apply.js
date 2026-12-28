@@ -9129,7 +9129,7 @@
               const chartId = cpu ? 'overview-cpu' : 'overview-rss'
               const formatPoint = cpu ? percent : formatMemorySize
               const cpuLabel = isProcess ? 'runtime.processCpu' : 'runtime.cpu'
-              const memoryLabel = isProcess ? 'runtime.rss' : 'runtime.usedMemory'
+              const memoryLabel = isProcess ? 'runtime.rss' : system.memoryEstimated ? 'runtime.estimatedUsed' : 'runtime.usedMemory'
               const rssPoints = runtimeHistory[runtimeScope][runtimeView]
               const rssHasTrend = rssPoints.length >= 2
               const rssFirst = rssPoints[0] || null
@@ -9248,7 +9248,7 @@
                   React.createElement('span', null, React.createElement('strong', null, unitAt < 0 ? reading : reading.slice(0, unitAt)), unitAt < 0 ? null : reading.slice(unitAt)),
                   !cpu && !isProcess && valid(system.usedBytes) ? React.createElement('span', null, memoryPercent) : null,
                   cpu && rssHasTrend ? React.createElement('span', { className: 'dshsvc-runtime-note' }, translate('runtime.peak', { value: percent(Math.max(...rssPoints.map(p => p.value))) })) : null,
-                  !cpu && !isProcess ? React.createElement('span', { className: 'dshsvc-runtime-note', 'data-testid': 'overview-card-memory-available' }, translate('runtime.availableMemory'), ' ', size(system.availableBytes)) : null,
+                  !cpu && !isProcess ? React.createElement('span', { className: 'dshsvc-runtime-note', 'data-testid': 'overview-card-memory-available' }, translate(system.memoryEstimated ? 'runtime.estimatedAvailable' : 'runtime.availableMemory'), ' ', size(system.availableBytes)) : null,
                   rssDeltaBadge), sparkline)
             }
             const uptime = React.createElement('span', { 'data-testid': 'overview-uptime-value', className: 'dshsvc-runtime-primary dshsvc-number-hint', title: uptimeHint },
@@ -9278,7 +9278,7 @@
                     metric('load', wavePath, 'runtime.load', load?.[0] ?? '—'),
                     metric('load-long', wavePath, 'runtime.loadPeriod', load ? load.slice(1).join(' / ') : '—'),
                     metric('memory-total', memoryPath, 'runtime.totalMemory', size(system.totalBytes)),
-                    metric('swap', 'M3 8h17l-4-4M21 16H4l4 4', 'runtime.swap', system.swapTotalBytes === 0 ? translate('runtime.swapOff') : valid(system.swapUsedBytes) && valid(system.swapTotalBytes) ? `${size(system.swapUsedBytes)} / ${size(system.swapTotalBytes)}` : '—')),
+                    metric('swap', 'M3 8h17l-4-4M21 16H4l4 4', system.pageFile ? 'runtime.pageFile' : 'runtime.swap', system.swapTotalBytes === 0 ? translate('runtime.swapOff') : valid(system.swapUsedBytes) && valid(system.swapTotalBytes) ? `${size(system.swapUsedBytes)} / ${size(system.swapTotalBytes)}` : '—')),
                   metric('storage', 'M3 13 6 4h12l3 9v6H3zM3 13h18M6 16h1M10 16h1', 'runtime.disk', percent(diskPct), diskValid ? `${size(used)} / ${size(totalBytes)}` : null),
                   diskValid && React.createElement('div', { role: 'meter', 'aria-label': translate('runtime.disk'), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': diskPct, style: { height: '5px', borderRadius: '5px', background: 'var(--dsh-svc-border)', overflow: 'hidden' } },
                     React.createElement('div', { style: { height: '100%', width: `${diskPct}%`, background: health.disk.low ? 'var(--dsh-svc-danger)' : 'var(--dsh-svc-text-muted)' } })))),

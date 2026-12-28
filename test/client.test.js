@@ -22698,6 +22698,18 @@ test('changing scope invalidates an in-flight archive preview', async () => {
   assert.equal(renderer.hasTest('sessions-archive-modal'), false)
 })
 
+test('runtime distinguishes Windows page files and estimated system memory', async () => {
+  for (const pageFile of [true, false]) {
+    const system = { pageFile, memoryEstimated: !pageFile, usedBytes: 1024, availableBytes: 1024, totalBytes: 2048, swapTotalBytes: pageFile ? 0 : null }
+    const renderer = createRenderer(async (_, endpoint) => endpoint === 'health' ? { ok: true, value: { system } } : { ok: false, error: 'offline' })
+    await renderer.load()
+    await settle(renderer)
+    assert.match(nodeText(renderer.findByTestId('overview-card-swap')), pageFile ? /分页文件未启用/ : /交换空间—/)
+    assert.match(nodeText(renderer.findByTestId('overview-card-load')), /—/)
+    if (!pageFile) assert.match(nodeText(renderer.findByTestId('overview-card-memory')), /估算已用内存.*估算可用内存/)
+  }
+})
+
 test('runtime charts share samples and show cached disk usage without a directory scan', async () => {
   const samples = []
   const MB = 1024 ** 2
@@ -26162,6 +26174,36 @@ test('archived rows expose unarchive and delete as direct icons beside view and 
   assert.equal(renderer.hasTest('sessions-delete-modal'), true)
 })
 
+
+test('batch model switches limit requests, respect search, and reconcile stale and protected rows', async () => {
+  const models = Array.from({ length: 501 }, (_, i) => ({ id: `m${i}`, name: i < 3 ? 'selected' : 'other' }))
+  const opened = { ...MODELS3_OPEN_CPA, profile: { ...MODELS3_OPEN_CPA.profile, models } }
+  const endpoint = 'models3-models-enabled-batch'
+  const { rpc, calls } = models3Fixture({
+    'models3-open': { ok: true, value: opened },
+    [endpoint]: ({ enabled }) => ({ ok: true, value: enabled
+      ? { updated: ['m0', 'm1'], skipped: [], disabled: [] }
+      : { updated: ['m0'], skipped: ['m2'], disabled: ['m0', 'm1'] } }),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load(); await openModelsRoute(renderer, 'cpa')
+  const props = id => renderer.findByTestId(id).props
+  assert.ok(renderer.hasTest('model-batch-limit'))
+  assert.equal(props('model-disable-all').disabled, true)
+  assert.equal(models3Calls(calls, endpoint).length, 0)
+  props('model-added-search').onChange({ target: { value: 'selected' } }); await settle(renderer)
+  assert.equal(renderer.hasTest('model-batch-limit'), false)
+  assert.equal(props('model-enable-all').disabled, true)
+  props('model-disable-all').onClick(); await settle(renderer)
+  assert.deepEqual(models3Calls(calls, endpoint)[0].payload.modelIds, ['m0', 'm1', 'm2'])
+  assert.equal(props('model-enabled-m0')['aria-checked'], false)
+  assert.equal(props('model-enabled-m1')['aria-checked'], false, 'already disabled in another tab')
+  assert.equal(props('model-enabled-m2')['aria-checked'], true)
+  assert.match(nodeText(renderer.findByTestId('model-route-detail')), /跳过 1 个/)
+  props('model-enable-all').onClick(); await settle(renderer)
+  assert.deepEqual(models3Calls(calls, endpoint)[1].payload.modelIds, ['m0', 'm1'])
+  assert.equal(props('model-enable-all').disabled, true)
+})
 
 test('added models expose declared capabilities and locally clear filters before Escape leaves', async () => {
   const models = Array.from({ length: 6 }, (_, i) => ({ id: 'test-' + i, name: 'duplicate' }))

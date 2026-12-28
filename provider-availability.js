@@ -35,26 +35,16 @@ export function createProviderAvailability(store) {
     changes = result.catch(() => {})
     return result
   }
-  const setModel = (provider, model, value, expected) => {
-    const result = changes.then(async () => {
-      await loading
-      if (modelEnabled(provider, model) !== expected) throw new Error('conflict')
-      const key = modelKey(provider, model)
-      await store.mutate((state) => {
-        state.disabledModels ??= {}
-        if (value) delete state.disabledModels[key]
-        else Object.defineProperty(state.disabledModels, key, { value: true, enumerable: true, configurable: true, writable: true })
-      })
-      if (value) disabledModels.delete(key); else disabledModels.add(key)
-      return { route: provider, modelId: model, enabled: value }
-    })
-    changes = result.catch(() => {})
-    return result
+  const setModel = async (provider, model, value, expected) => {
+    if (typeof expected !== 'boolean') throw new Error('conflict')
+    await setModels(provider, [model], value, expected)
+    return { route: provider, modelId: model, enabled: value }
   }
-  const setModels = (provider, modelIds, value) => {
+  const setModels = (provider, modelIds, value, expected) => {
     const result = changes.then(async () => {
       await loading
       const unique = [...new Set(modelIds)]
+      if (expected !== undefined && unique.some(id => modelEnabled(provider, id) !== expected)) throw new Error('conflict')
       const changed = unique.filter((id) => modelEnabled(provider, id) !== value)
       if (changed.length > 0) {
         const keys = changed.map((id) => modelKey(provider, id))
