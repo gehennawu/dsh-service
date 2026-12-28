@@ -325,14 +325,29 @@ test('storage KPIs expose exact bytes/shares, disk bar explains reserved, and tr
   } finally { renderer.disposeFactory() }
 })
 
+test('overview storage preserves exact bytes, rounds units and distinguishes zero from unknown', async () => {
+  const latest = { scannedAt: new Date().toISOString(), eligibleBytes: 0, system: { bytes: GB + 128 * MB, disk: {} } }
+  const renderer = createRenderer(overviewRpc({ storage: { latest, history: [] } }), overviewOptions(true))
+  try {
+    await renderer.load()
+    await renderer.advanceTimer(2200)
+    const total = renderer.findByTestId('overview-storage-total')
+    assert.equal(nodeText(total), '1.13 GB')
+    assert.match(total.props.title, /1,207,959,552/)
+    assert.equal(nodeText(renderer.findByTestId('overview-storage-eligible')), '0 B')
+    assert.equal(nodeText(renderer.findByTestId('overview-storage-disk-free')), '—')
+  } finally { renderer.disposeFactory() }
+})
+
 test('storage shares are omitted when scope is incomplete or incomparable', async () => {
   const rpc = (latest) => overviewRpc({ storage: { latest, history: [] } })
-  const baseSystem = { bytes: 1 * GB, disk: { total: 100 * GB, free: 40 * GB, available: 38 * GB } }
+  const baseSystem = { bytes: GB - 1, disk: { total: 100 * GB, free: 40 * GB, available: 38 * GB } }
   // 可清理大于统计范围：不可比，不计算占比。
   const over = createRenderer(rpc({ scannedAt: new Date().toISOString(), eligibleBytes: 2 * GB, system: baseSystem }), overviewOptions(true))
   try {
     await over.load()
     await over.advanceTimer(2200)
+    assert.equal(nodeText(over.findByTestId('overview-storage-total')), '1 GB', 'rounding promotes 1024 MB to GB')
     const title = over.findByTestId('overview-storage-eligible').props.title
     assert.match(title, /数据范围不足，不计算占比/)
     assert.doesNotMatch(title, /占当前统计范围/)

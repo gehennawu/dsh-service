@@ -24411,6 +24411,8 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.match(todayUsageText, /今日模型用量.*5千.*12.*75\.0%/)
   const todayNumber = renderer.findByTestId('overview-token-today')
   assert.equal(todayNumber.props.title, '5,000 token')
+  assert.equal(todayNumber.children[0].children[1].props.className, 'dshsvc-kpi-unit')
+  assert.equal(nodeText(todayNumber.children[0].children[1]), '千')
   assert.equal(todayNumber.type, 'span')
   assert.equal(todayNumber.props.onClick, undefined)
   assert.match(renderer.findByTestId('overview-refresh-usage').props.title, /上次更新：/)
@@ -24758,6 +24760,7 @@ test('overview git activity keeps the newest year response and ignores stale or 
   assert.equal(pending[0].year, previousYear)
   assert.equal(renderer.hasTest(`overview-git-year-${currentYear}`), true, 'year switcher stays available while the new year loads')
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), /加载中/)
+  assert.equal(renderer.findByTestId('overview-loading-git').props.role, 'status')
   assert.doesNotMatch(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${currentYear} 年共 1 次提交`), 'old-range numbers must not masquerade as the newly selected year')
 
   await renderer.findByTestId(`overview-git-year-${currentYear}`).props.onClick()
@@ -24767,6 +24770,7 @@ test('overview git activity keeps the newest year response and ignores stale or 
 
   pending[1].resolve({ ok: true, value: valueFor(currentYear, 7) })
   await renderer.flush()
+  assert.equal(renderer.hasTest('overview-loading-git'), false)
   assert.match(nodeText(renderer.findByTestId('overview-git-card')), new RegExp(`${currentYear} 年共 7 次提交`))
 
   pending[0].resolve({ ok: true, value: valueFor(previousYear, 9) })
@@ -25319,6 +25323,8 @@ test('the two overview usage cards share one manual fetch, keep data on failure,
   renderer.findByTestId('overview-refresh-usage-trend').props.onClick()
   await renderer.flush()
   assert.equal(usageRefreshCalls, before + 1, 'two cards sharing one data source issue one overlay fetch')
+  assert.equal(renderer.findByTestId('overview-loading-usage').props.role, 'status')
+  assert.equal(renderer.findByTestId('overview-loading-trend').props.role, 'status')
   assert.equal(renderer.findByTestId('overview-refresh-usage').props['data-refresh-phase'], 'spinning')
   assert.equal(renderer.findByTestId('overview-refresh-usage-trend').props['data-refresh-phase'], 'spinning')
   usageResolve({ ok: true, value: usageValue })
@@ -25328,6 +25334,16 @@ test('the two overview usage cards share one manual fetch, keep data on failure,
   assert.equal(renderer.findByTestId('overview-refresh-usage-trend').props['data-refresh-phase'], 'success')
   await renderer.advanceTimer(1000)
   assert.equal(renderer.findByTestId('overview-refresh-usage').props['data-refresh-phase'], 'idle')
+
+  renderer.findByTestId('overview-refresh-usage').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('overview-refresh-usage').props['data-refresh-phase'], 'spinning')
+  assert.equal(renderer.hasTest('overview-loading-usage'), false)
+  assert.equal(renderer.hasTest('overview-loading-trend'), false)
+  assert.equal(renderer.hasTest('overview-token-today'), true)
+  usageResolve({ ok: true, value: usageValue })
+  await renderer.flush()
+  await renderer.advanceTimer(1000)
 
   usageMode = 'fail'
   renderer.findByTestId('overview-refresh-usage').props.onClick()

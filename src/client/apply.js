@@ -423,7 +423,15 @@
           '[data-dshsvc-root] .dshsvc-overview-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}',
           '[data-dshsvc-root] .dshsvc-overview-cell{min-width:0;overflow-wrap:anywhere}',
           '[data-dshsvc-root] .dshsvc-overview-cell>div:not(.dshsvc-overview-card-bar){padding:0!important;margin-bottom:0!important}.dshsvc-overview-cell [data-testid=overview-status]{margin-bottom:0!important}',
-          '[data-dshsvc-root] .dshsvc-overview-cell{background:var(--dsh-svc-card-bg);border:1px solid var(--dsh-svc-border);border-radius:var(--dsh-svc-radius-card);padding:16px;--dsh-svc-surface-bg:var(--dsh-svc-raised-bg)}',
+          '[data-dshsvc-root] .dshsvc-overview-cell{background:var(--dsh-svc-card-bg);border:1px solid var(--dsh-svc-border);border-color:color-mix(in srgb,var(--dsh-svc-border) 78%,transparent);border-radius:var(--dsh-svc-radius-card);padding:16px;--dsh-svc-surface-bg:var(--dsh-svc-raised-bg);transition:border-color var(--dsh-svc-dur-fast) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-cell:focus-within{border-color:var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-overview-loading{display:grid;gap:12px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+          '[data-dshsvc-root] .dshsvc-overview-loading i{display:block;border-radius:5px;background:var(--dsw-alias-border-l1);background:color-mix(in srgb,currentColor 10%,transparent)}',
+          '[data-dshsvc-root] .dshsvc-overview-loading .dshsvc-overview-kpis i{height:24px;width:68%}',
+          '[data-dshsvc-root] .dshsvc-overview-loading-chart{display:flex;align-items:flex-end;gap:3%;height:104px}',
+          '[data-dshsvc-root] .dshsvc-overview-loading-chart i{flex:1}',
+          '[data-dshsvc-root] .dshsvc-overview-loading-rows{display:grid;gap:14px;padding-block:4px}',
+          '[data-dshsvc-root] .dshsvc-overview-loading-rows i{height:9px}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-widget="status"]{padding:10px 16px}',
           '[data-dshsvc-root] .dshsvc-overview-cell[data-span="full"]{grid-column:1/-1}',
           // 依据卡片自身的可用宽度换行，不建立会改变固定定位提示框的容器查询上下文。
@@ -517,8 +525,8 @@
           '[data-dshsvc-root] a[href]:is(:hover,:focus-visible){color:var(--dsh-svc-brand);text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] :is(a[href],[role=button],summary):focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-number-hint:hover{text-decoration:underline dotted;text-underline-offset:3px}',
-          '[data-dshsvc-root] .dshsvc-overview-link[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none}',
-          '[data-dshsvc-root] .dshsvc-overview-link[title]{position:relative}',
+          '[data-dshsvc-root] :is(.dshsvc-overview-link,.dshsvc-alert-menu-trigger,.dshsvc-refresh-btn)[title]{position:relative}',
+          '[data-dshsvc-root] :is(.dshsvc-overview-link,.dshsvc-alert-menu-trigger,.dshsvc-refresh-btn):focus-visible{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] .dshsvc-overview-link{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:28px;min-height:28px}',
           '[data-dshsvc-root] .dshsvc-overview-link[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsh-svc-brand)}',
           '@media (pointer:coarse){[data-dshsvc-root] :is(.dshsvc-overview-link,.dshsvc-alert-menu-trigger){min-width:36px;min-height:36px}}',
@@ -529,8 +537,7 @@
           '[data-dshsvc-root] .dshsvc-refresh-btn:disabled,[data-dshsvc-root] .dshsvc-refresh-btn[aria-disabled="true"]{cursor:default;opacity:.55}',
           '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-phase="success"]{color:var(--dsw-alias-state-success-primary)}',
           '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-phase="error"]{color:var(--dsw-alias-state-warn-primary)}',
-          '[data-dshsvc-root] .dshsvc-refresh-btn[title]{position:relative}',
-          '[data-dshsvc-root] .dshsvc-refresh-btn[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none;font-size:12px;font-weight:400;line-height:1.4;white-space:normal;text-align:left}',
+          '[data-dshsvc-root] :is(.dshsvc-overview-link,.dshsvc-alert-menu-trigger,.dshsvc-refresh-btn)[title]:focus-visible:not([aria-expanded="true"])::after{content:attr(title);position:absolute;inset-inline-end:0;top:calc(100% + 5px);z-index:5;width:max-content;max-width:min(64vw,320px);padding:5px 9px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.08);pointer-events:none;font-size:12px;font-weight:400;line-height:1.4;white-space:normal;overflow-wrap:anywhere;text-align:start}',
           '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-refresh-btn{min-width:36px;min-height:36px}}',
           '@keyframes dshsvc-refresh-spin{to{transform:rotate(360deg)}}',
           '[data-dshsvc-root] .dshsvc-refresh-btn[data-refresh-busy="true"] svg{animation:dshsvc-refresh-spin 700ms linear infinite}',
@@ -540,13 +547,17 @@
           '[data-dshsvc-root] .dshsvc-quota-updated{display:none}',
           '[data-dshsvc-root] .dshsvc-quota-updated[data-persistent="true"]{display:inline}',
           '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-quota-updated{display:inline}}',
-          '[data-dshsvc-root] .dshsvc-overview-kpi-val{font-size:16px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-overview-kpi-val{font-size:20px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
+          '[data-dshsvc-root] .dshsvc-kpi-unit,[data-dshsvc-root] .dshsvc-kpi-date{font-size:12px;font-weight:450;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+          '[data-dshsvc-root] .dshsvc-kpi-unit{margin-inline-start:2px}',
+          '[data-dshsvc-root] .dshsvc-kpi-unknown{color:var(--dsw-alias-label-tertiary);font-weight:400}',
           '[data-dshsvc-root] .dshsvc-overview-trend-chart{display:flex;flex-direction:column;gap:6px;padding-top:2px}',
           '[data-dshsvc-root] .dshsvc-overview-trend-plot{position:relative;height:104px;margin-top:22px;border-bottom:1px solid var(--dsw-alias-border-l2)}',
           '[data-dshsvc-root] .dshsvc-overview-trend-bars{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:100%;align-items:end}',
           '[data-dshsvc-root] .dshsvc-overview-trend-col{position:relative;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 4px;min-width:0;box-sizing:border-box}',
           '[data-dshsvc-root] .dshsvc-overview-trend-bar{width:100%;max-width:34px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 1px 1px;overflow:hidden;opacity:0.72;transition:opacity var(--dsh-svc-dur-fast,120ms) ease}',
-          '[data-dshsvc-root] .dshsvc-overview-trend-col:hover .dshsvc-overview-trend-bar{opacity:1}',
+          '[data-dshsvc-root] .dshsvc-overview-trend-bar{transition:opacity var(--dsh-svc-dur-fast) ease}',
+          '[data-dshsvc-root] .dshsvc-overview-trend-col:is(:hover,:focus-within) .dshsvc-overview-trend-bar{opacity:1}',
           '[data-dshsvc-root] .dshsvc-overview-trend-dot{position:absolute;left:50%;transform:translate(-50%,50%);border-radius:50%;corner-shape:round;pointer-events:none;z-index:3}',
           '[data-dshsvc-root] .dshsvc-overview-trend-val{position:absolute;left:50%;transform:translateX(-50%);font-size:12px;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;z-index:4}',
           '[data-dshsvc-root] .dshsvc-overview-trend-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}',
@@ -610,7 +621,7 @@
           '[data-dshsvc-root] .dshsvc-overview-cell[data-drop-target="true"]{outline:2px solid var(--dsh-svc-brand);outline-offset:2px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpis>:last-child:nth-child(odd){grid-column:1/-1}',
-          '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpi-val{font-size:15px}',
+          '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-kpi-val{font-size:17px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-trend-col{padding:0 2px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-trend-bar{max-width:24px}',
           '[data-dshsvc-root] [data-tier="compact"] .dshsvc-overview-trend-val{font-size:9px;letter-spacing:-0.2px}',
@@ -6146,6 +6157,28 @@
           if (n >= 1e3) return `${Math.round(n / 10) / 100}千`
           return String(n)
         }
+        const kpiUnknown = () => React.createElement('span', { className: 'dshsvc-kpi-unknown' }, '—')
+        const kpiMeasure = (number, unit) => React.createElement('span', null, String(number),
+          React.createElement('span', { className: 'dshsvc-kpi-unit' }, unit))
+        // 概览主数字最多两位小数；进位时提升单位，避免显示 1000K 或 1024 MB。
+        const kpiScaled = (value, scales, baseUnit = '') => {
+          if (!Number.isFinite(value) || value < 0) return kpiUnknown()
+          let scale = 1
+          let unit = baseUnit
+          let rounded = value
+          for (const [next, suffix] of scales) {
+            if (rounded < next / scale) break
+            scale = next
+            unit = suffix
+            rounded = Math.round(value / scale * 100) / 100
+          }
+          return unit ? kpiMeasure(rounded, unit) : String(value)
+        }
+        const kpiBytes = (bytes) => kpiScaled(bytes, [[1024, ' KB'], [2 ** 20, ' MB'], [2 ** 30, ' GB'], [2 ** 40, ' TB']], ' B')
+        const kpiTokens = (value, id) => React.createElement('span', {
+          className: 'dshsvc-number-hint', 'data-testid': id,
+          title: translate('overview.exactTokens', { value: value.toLocaleString('en-US') }),
+        }, kpiScaled(value, chineseUnits ? [[1e3, '千'], [1e4, '万'], [1e8, '亿']] : [[1e3, 'K'], [1e6, 'M'], [1e9, 'B']]))
         const tokenValue = (value, id, context = '') => {
           const title = context + translate('overview.exactTokens', { value: value.toLocaleString('en-US') })
           return React.createElement('span', { className: title ? 'dshsvc-number-hint' : undefined, title, 'data-testid': id }, formatTokenValue(value))
@@ -9032,6 +9065,16 @@
             : '—'
           const nodeLabel = health && typeof health.nodeVersion === 'string' && health.nodeVersion ? health.nodeVersion : '—'
           const overviewBody = { minWidth: 0, color: 'var(--dsh-svc-text)' }
+          const overviewLoading = (kind) => React.createElement('div', {
+            className: 'dshsvc-overview-loading', role: 'status', 'data-testid': `overview-loading-${kind}`,
+          }, translate('version.loading'),
+          kind !== 'git' ? React.createElement('div', { className: 'dshsvc-overview-kpis', 'aria-hidden': true },
+            [0, 1, 2].map(key => React.createElement('i', { key }))) : null,
+          kind === 'trend'
+            ? React.createElement('div', { className: 'dshsvc-overview-loading-chart', 'aria-hidden': true },
+                Array.from({ length: 7 }, (_, key) => React.createElement('i', { key, style: { height: '75%' } })))
+            : React.createElement('div', { className: 'dshsvc-overview-loading-rows', 'aria-hidden': true },
+                (kind === 'git' ? [100, 100, 100, 100, 100] : [100, 82, 64]).map((width, key) => React.createElement('i', { key, style: { width: `${width}%` } }))))
           const statSubStyle = { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)', lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }
 
           // ── 系统资源（图形指标仪表盘）──
@@ -9778,7 +9821,7 @@
             const totalTokens = inputTokens + outputTokens + cacheTokens
             const steps = Math.max(0, Number(totals.steps) || 0)
             const cacheDenom = inputTokens + cacheReadTokens + cacheWriteTokens
-            const cacheHitLabel = cacheDenom > 0 ? `${((cacheReadTokens / cacheDenom) * 100).toFixed(1)}%` : '—'
+            const cacheHitLabel = cacheDenom > 0 ? kpiMeasure(((cacheReadTokens / cacheDenom) * 100).toFixed(1), '%') : kpiUnknown()
 
             // 聚合今日各项目下的模型消耗，按 Token 总量降序取前 4 个模型。
             const modelMap = new Map()
@@ -9818,17 +9861,17 @@
                 usageError && snap === null
                   ? React.createElement('p', { role: 'alert', style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
                   : !ready
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
+                    ? overviewLoading('usage')
                     : totalTokens === 0 && steps === 0
                       ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.usage.emptyToday'))
                       : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
                 React.createElement('div', { className: 'dshsvc-overview-kpis' },
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.todayTokens')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(totalTokens, 'overview-token-today'))),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, kpiTokens(totalTokens, 'overview-token-today'))),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.todaySteps')),
-                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, steps.toLocaleString())),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, Number.isSafeInteger(totals.steps) && totals.steps >= 0 ? steps.toLocaleString('en-US') : kpiUnknown())),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.usage.cacheHit')),
                               React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, cacheHitLabel))),
@@ -9915,18 +9958,18 @@
                 usageError && snap === null
                   ? React.createElement('p', { role: 'alert', style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, usageError)
                   : !ready
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
+                    ? overviewLoading('trend')
                     : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                         React.createElement('div', { className: 'dshsvc-overview-kpis' },
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usage.sevenDays')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(sevenTotal, 'overview-token-week'))),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, kpiTokens(sevenTotal, 'overview-token-week'))),
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usageTrend.dailyAvg')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, tokenValue(avgTokens, 'overview-token-average'))),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, kpiTokens(avgTokens, 'overview-token-average'))),
                           React.createElement('div', { style: { minWidth: 0 } },
                             React.createElement('div', { style: statSubStyle }, translate('overview.usageTrend.peakDay')),
-                            React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, peakEntry.tokens > 0 ? React.createElement('span', null, tokenValue(peakEntry.tokens, 'overview-token-peak'), ` (${peakEntry.label})`) : '—'))),
+                              React.createElement('div', { className: 'dshsvc-overview-kpi-val' }, peakEntry.tokens > 0 ? React.createElement('span', null, kpiTokens(peakEntry.tokens, 'overview-token-peak'), ' ', React.createElement('span', { className: 'dshsvc-kpi-date' }, `(${peakEntry.label})`)) : kpiUnknown()))),
                         React.createElement('div', { style: { overflowX: 'auto' } },
                           React.createElement('div', { className: 'dshsvc-overview-trend-chart', style: { paddingRight: `${avgGutter}px`, boxSizing: 'content-box', minWidth: `${Math.max(36, ...recent7.map(entry => formatTokenValue(entry.tokens).length * 7 + 10)) * 7}px` } },
                           React.createElement('div', { className: 'dshsvc-overview-trend-plot' },
@@ -10230,21 +10273,21 @@
                   : null,
                 overviewStorageError && !system
                   ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0, color: 'var(--dsw-alias-state-error-primary)' }) }, overviewStorageError)
-                  : !overviewStorageReady
-                    ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading'))
+                  : !overviewStorageReady && !system
+                    ? overviewLoading('storage')
                     : !system
                       ? React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.storage.empty'))
                       : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                           React.createElement('div', { className: 'dshsvc-overview-kpis' },
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.total')),
-                              React.createElement('div', { 'data-testid': 'overview-storage-total', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: totalHint }, totalKnown ? formatSize(totalBytes) : '—')),
+                              React.createElement('div', { 'data-testid': 'overview-storage-total', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: totalHint }, kpiBytes(totalKnown ? totalBytes : null))),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.eligible')),
-                              React.createElement('div', { 'data-testid': 'overview-storage-eligible', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: eligibleHint, style: { color: eligibleBytes > 0 ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-primary)' } }, eligibleKnown ? formatSize(eligibleBytes) : '—')),
+                              React.createElement('div', { 'data-testid': 'overview-storage-eligible', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: eligibleHint, style: { color: eligibleBytes > 0 ? 'var(--dsh-svc-brand)' : 'var(--dsw-alias-label-primary)' } }, kpiBytes(eligibleKnown ? eligibleBytes : null))),
                             React.createElement('div', { style: { minWidth: 0 } },
                               React.createElement('div', { style: statSubStyle }, translate('overview.storage.diskFree')),
-                              React.createElement('div', { 'data-testid': 'overview-storage-disk-free', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: diskFreeHint }, diskAvail !== null ? formatSize(diskAvail) : '—'))),
+                              React.createElement('div', { 'data-testid': 'overview-storage-disk-free', className: 'dshsvc-overview-kpi-val dshsvc-number-hint', title: diskFreeHint }, kpiBytes(diskAvail)))),
                           diskTotalKnown && diskUsed !== null
                             ? React.createElement('div', {
                                 'data-testid': 'overview-storage-disk-bar',
@@ -10428,7 +10471,7 @@
                   : !data
                     ? React.createElement(React.Fragment, null,
                         yearSelectorNode,
-                        React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('version.loading')))
+                        overviewLoading('git'))
                     : data.available === false
                       ? React.createElement(React.Fragment, null,
                           yearSelectorNode,
