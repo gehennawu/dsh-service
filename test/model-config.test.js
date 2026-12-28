@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createModelConfigRoutes } from '../model-config-routes.js'
+import { createProviderAvailability } from '../provider-availability.js'
 import { buildPiAiIndex } from '../model-workbench.js'
 import { buildPiEvidence } from '../model-smart-fill.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, ROUTE_READONLY_FIELDS, COMPAT_GATES, displayProfile, containsSensitive, sensitiveHeader, validateField, patchFields } from '../model-config-schema.js'
@@ -63,7 +64,7 @@ test('smart fill matches model identity without requiring a built-in provider pr
 })
 
 const clone = (x) => structuredClone(x)
-function host({ profiles, inherited = {}, schema, providerAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
+function host({ profiles, inherited = {}, schema, providerAvailability, notifyProviderAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
   // Modern writes are classified by the real installed Loader packages reading
   // real patch files, so each host builds its own profile/home layout.
   const fixture = createWriteScopeFixture({ home, overlays })
@@ -118,7 +119,7 @@ function host({ profiles, inherited = {}, schema, providerAvailability, secret =
     return catalogLoader === undefined ? catalog : catalogLoader(catalogCalls)
   }
   const cleared = []
-  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
+  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, notifyProviderAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
   const call = async (id, data) => routes[id].handle(data)
   const open = async () => (await call('models3-open', { route: 'relay' })).value
   return { raw, state, calls, keys, credentialCalls, call, open, cleared, routes, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
@@ -127,7 +128,7 @@ function host({ profiles, inherited = {}, schema, providerAvailability, secret =
 test('model configuration audits writes and probes, not ordinary reads', () => {
   const { routes } = host()
   for (const [id, endpoint] of Object.entries(routes)) {
-    const audited = /-commit$|^models3-(model-enabled|bind-source|save-model|add-models|save-route|discover)$/.test(id)
+    const audited = /-commit$|^models3-(model-enabled|models-enabled-batch|bind-source|save-model|add-models|save-route|discover)$/.test(id)
     assert.equal(endpoint.audit === true, audited, id)
   }
 })
@@ -778,4 +779,186 @@ test('write scope: an unknowable target is read-only and never falls back to the
   const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Mine' } })
   assert.equal(saved.error, 'model-config-write-scope-unknown')
   assert.equal(env.calls.length, 0)
+})
+
+function availabilityFixture(initial = {}) {
+  let state = clone(initial)
+  let mutations = 0
+  const policy = createProviderAvailability({
+    load: async () => clone(state),
+    mutate: async (fn) => {
+      mutations += 1
+      const next = clone(state)
+      fn(next)
+      state = next
+    },
+  })
+  return { policy, state: () => state, mutations: () => mutations }
+}
+
+test('provider availability setModels updates multiple models atomically and skips no-op writes', async () => {
+  const fixture = availabilityFixture()
+  await fixture.policy.loading
+
+  const disabled = await fixture.policy.setModels('relay', ['one', 'two', 'one'], false)
+  assert.deepEqual(disabled, { route: 'relay', modelIds: ['one', 'two'], enabled: false })
+  assert.equal(fixture.mutations(), 1)
+  assert.equal(fixture.policy.modelEnabled('relay', 'one'), false)
+  assert.equal(fixture.policy.modelEnabled('relay', 'two'), false)
+  assert.deepEqual(fixture.state().disabledModels, { '["relay","one"]': true, '["relay","two"]': true })
+
+  const noop = await fixture.policy.setModels('relay', ['one', 'two'], false)
+  assert.deepEqual(noop, { route: 'relay', modelIds: [], enabled: false })
+  assert.equal(fixture.mutations(), 1)
+
+  const enabled = await fixture.policy.setModels('relay', ['one', 'two', 'three'], true)
+  assert.deepEqual(enabled, { route: 'relay', modelIds: ['one', 'two'], enabled: true })
+  assert.equal(fixture.mutations(), 2)
+  assert.equal(fixture.policy.modelEnabled('relay', 'one'), true)
+  assert.equal(fixture.policy.modelEnabled('relay', 'two'), true)
+  assert.deepEqual(fixture.state().disabledModels, {})
+})
+
+test('models3-models-enabled-batch disables and re-enables models atomically with single notification', async () => {
+  const availability = availabilityFixture()
+  let notifications = 0
+  const env = host({
+    profiles: { relay: { api: 'openai-completions', baseURL: 'http://127.0.0.1/v1', models: [{ id: 'one' }, { id: 'two' }, { id: 'three' }] } },
+    providerAvailability: availability.policy,
+    notifyProviderAvailability: () => { notifications += 1 },
+  })
+  const opened = await env.open()
+
+  const disabled = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['one', 'two', 'one'],
+    enabled: false,
+  })
+  assert.equal(disabled.ok, true, disabled.error)
+  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['one', 'two'], skipped: [] })
+  assert.equal(availability.mutations(), 1)
+  assert.equal(notifications, 1)
+  assert.equal(availability.policy.modelEnabled('relay', 'one'), false)
+  assert.equal(availability.policy.modelEnabled('relay', 'two'), false)
+  assert.equal(availability.policy.modelEnabled('relay', 'three'), true)
+
+  // 重复停用已停用模型时不触发落盘也不重复通知。
+  const redundant = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['one', 'two'],
+    enabled: false,
+  })
+  assert.equal(redundant.ok, true, redundant.error)
+  assert.deepEqual(redundant.value, { route: 'relay', enabled: false, updated: [], skipped: [] })
+  assert.equal(availability.mutations(), 1)
+  assert.equal(notifications, 1)
+
+  // 批量启用恢复全部已停用模型，已启用模型不计入 updated。
+  const enabled = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['one', 'two', 'three'],
+    enabled: true,
+  })
+  assert.equal(enabled.ok, true, enabled.error)
+  assert.deepEqual(enabled.value, { route: 'relay', enabled: true, updated: ['one', 'two'], skipped: [] })
+  assert.equal(availability.mutations(), 2)
+  assert.equal(notifications, 2)
+  assert.equal(availability.policy.modelEnabled('relay', 'one'), true)
+  assert.equal(availability.policy.modelEnabled('relay', 'two'), true)
+  assert.equal(availability.policy.modelEnabled('relay', 'three'), true)
+})
+
+test('models3-models-enabled-batch skips referenced models when disabling while disabling remaining ones', async () => {
+  const availability = availabilityFixture()
+  let notifications = 0
+  const env = host({
+    profiles: {
+      relay: {
+        api: 'openai-completions',
+        baseURL: 'http://127.0.0.1/v1',
+        models: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }, { id: 'm4' }],
+      },
+    },
+    providerAvailability: availability.policy,
+    notifyProviderAvailability: () => { notifications += 1 },
+    ref: {
+      main: { provider: 'relay', model: 'm1' },
+      subagent: {
+        mode: 'custom',
+        provider: 'relay',
+        model: 'm2',
+        fallbacks: [
+          { provider: 'relay', model: 'm1' },
+          { provider: 'other', model: 'm3' },
+        ],
+      },
+    },
+  })
+  const opened = await env.open()
+
+  const disabled = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['m1', 'm2', 'm3', 'm4'],
+    enabled: false,
+  })
+  assert.equal(disabled.ok, true, disabled.error)
+  assert.deepEqual(disabled.value, { route: 'relay', enabled: false, updated: ['m3', 'm4'], skipped: ['m1', 'm2'] })
+  assert.equal(availability.mutations(), 1)
+  assert.equal(notifications, 1)
+  assert.equal(availability.policy.modelEnabled('relay', 'm1'), true)
+  assert.equal(availability.policy.modelEnabled('relay', 'm2'), true)
+  assert.equal(availability.policy.modelEnabled('relay', 'm3'), false)
+  assert.equal(availability.policy.modelEnabled('relay', 'm4'), false)
+
+  // 若请求的模型全部被引用，不落盘、不通知，全部进入 skipped。
+  const allSkipped = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['m1', 'm2'],
+    enabled: false,
+  })
+  assert.equal(allSkipped.ok, true, allSkipped.error)
+  assert.deepEqual(allSkipped.value, { route: 'relay', enabled: false, updated: [], skipped: ['m1', 'm2'] })
+  assert.equal(availability.mutations(), 1)
+  assert.equal(notifications, 1)
+
+  // 批量启用时不跳过被引用模型，仅实际变更项进入 updated。
+  const reenabled = await env.call('models3-models-enabled-batch', {
+    sessionId: opened.sessionId,
+    modelIds: ['m1', 'm3'],
+    enabled: true,
+  })
+  assert.equal(reenabled.ok, true, reenabled.error)
+  assert.deepEqual(reenabled.value, { route: 'relay', enabled: true, updated: ['m3'], skipped: [] })
+  assert.equal(availability.mutations(), 2)
+  assert.equal(notifications, 2)
+})
+
+test('models3-models-enabled-batch rejects invalid payloads, empty arrays, oversize batches and unknown model IDs', async () => {
+  const availability = availabilityFixture()
+  let notifications = 0
+  const env = host({
+    profiles: { relay: { api: 'openai-completions', baseURL: 'http://127.0.0.1/v1', models: [{ id: 'one' }, { id: 'two' }] } },
+    providerAvailability: availability.policy,
+    notifyProviderAvailability: () => { notifications += 1 },
+  })
+  const opened = await env.open()
+
+  const noPolicy = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } } })
+  const noPolicyOpened = await noPolicy.open()
+  assert.equal((await noPolicy.call('models3-models-enabled-batch', { sessionId: noPolicyOpened.sessionId, modelIds: ['one'], enabled: false })).error, 'bad-payload')
+
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: [], enabled: false })).error, 'bad-payload')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: 'one', enabled: false })).error, 'bad-payload')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: ['one'], enabled: 'false' })).error, 'bad-payload')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: Array.from({ length: 501 }, () => 'one'), enabled: false })).error, 'bad-payload')
+
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: [''], enabled: false })).error, 'bad-model-id')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: [123], enabled: false })).error, 'bad-model-id')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: ['bad id'], enabled: false })).error, 'bad-model-id')
+  assert.equal((await env.call('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: ['one', 'missing'], enabled: false })).error, 'bad-model-id')
+
+  assert.equal(availability.mutations(), 0)
+  assert.equal(notifications, 0)
+  assert.equal(availability.policy.modelEnabled('relay', 'one'), true)
+  assert.equal(availability.policy.modelEnabled('relay', 'two'), true)
 })

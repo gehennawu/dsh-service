@@ -237,6 +237,28 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       notifyProviderAvailability()
       return result
     })),
+    'models3-models-enabled-batch': route(async ({ sessionId, modelIds, enabled }) => serialize(async () => {
+      if (!providerAvailability || typeof enabled !== 'boolean' || !Array.isArray(modelIds) || modelIds.length === 0 || modelIds.length > 500) error('bad-payload')
+      const uniqueIds = [...new Set(modelIds)]
+      if (uniqueIds.some((id) => !validId(id))) error('bad-model-id')
+      const session = get(sessions, sessionId)
+      const access = latestWritable(session)
+      const existingIds = new Set((routeRaw(access, session.route)?.models ?? []).map((model) => model.id))
+      if (uniqueIds.some((id) => !existingIds.has(id))) error('bad-model-id')
+      let skipped = []
+      let applicableIds = uniqueIds
+      if (enabled === false) {
+        const refs = await references(session.route, uniqueIds)
+        const skippedSet = new Set(refs.filter((ref) => ref?.provider === session.route).map((ref) => ref.model))
+        skipped = uniqueIds.filter((id) => skippedSet.has(id))
+        applicableIds = uniqueIds.filter((id) => !skippedSet.has(id))
+      }
+      const result = applicableIds.length
+        ? await providerAvailability.setModels(session.route, applicableIds, enabled)
+        : { route: session.route, modelIds: [], enabled }
+      if (result.modelIds.length > 0) notifyProviderAvailability()
+      return { route: session.route, enabled, updated: result.modelIds, skipped }
+    })),
     'models3-enabled-preview': route(async ({ sessionId, enabled, modelId }) => {
       if (!providerAvailability || typeof enabled !== 'boolean') error('bad-payload')
       await providerAvailability.loading
@@ -820,7 +842,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     }),
   }
   // 只记录端点、结果与耗时；不记录配置、凭据或探测请求内容。
-  for (const key of ['model-enabled', 'enabled-commit', 'bind-source', 'save-model', 'add-models', 'save-route',
+  for (const key of ['model-enabled', 'models-enabled-batch', 'enabled-commit', 'bind-source', 'save-model', 'add-models', 'save-route',
     'remove-commit', 'restore-commit', 'forget-commit', 'create-commit', 'discover', 'credential-commit', 'test-commit']) {
     endpoints[`models3-${key}`].audit = true
   }
