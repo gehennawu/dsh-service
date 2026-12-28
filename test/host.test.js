@@ -7552,17 +7552,24 @@ test('skills-toggle serializes concurrent field edits and atomically preserves m
   await withAgentsHome(agentsHome, async () => {
     const path = join(agentsHome, 'skills', 'beta.md')
     await chmod(path, 0o640)
-    const before = await stat(path)
-    const { id } = (await handler('skills-list', {})).value.entries.find(row => row.name === 'beta')
-    const results = await Promise.all(['model', 'user'].map(field => handler('skills-toggle', { id, field, enable: false })))
-    assert.ok(results.every(result => result.ok))
-    const row = (await handler('skills-list', {})).value.entries.find(row => row.id === id)
-    assert.deepEqual(row.invocation, { model: false, user: false })
-    const after = await stat(path)
-    assert.notEqual(after.ino, before.ino)
-    assert.equal(after.mode & 0o777, 0o640)
-    assert.ok((await readFile(path, 'utf8')).endsWith('Beta body.\n'))
-    assert.deepEqual((await readdir(dirname(path))).sort(), ['alpha.md', 'beta.md', 'gamma.md'])
+    // Keep the original inode open across both atomic replacements so ext4 cannot
+    // immediately recycle before.ino on the second rename (inode ABA reuse).
+    const beforeHandle = await fsPromises.open(path, 'r')
+    try {
+      const before = await beforeHandle.stat()
+      const { id } = (await handler('skills-list', {})).value.entries.find(row => row.name === 'beta')
+      const results = await Promise.all(['model', 'user'].map(field => handler('skills-toggle', { id, field, enable: false })))
+      assert.ok(results.every(result => result.ok))
+      const row = (await handler('skills-list', {})).value.entries.find(row => row.id === id)
+      assert.deepEqual(row.invocation, { model: false, user: false })
+      const after = await stat(path)
+      assert.notEqual(after.ino, before.ino)
+      assert.equal(after.mode & 0o777, 0o640)
+      assert.ok((await readFile(path, 'utf8')).endsWith('Beta body.\n'))
+      assert.deepEqual((await readdir(dirname(path))).sort(), ['alpha.md', 'beta.md', 'gamma.md'])
+    } finally {
+      await beforeHandle.close()
+    }
   })
 })
 
