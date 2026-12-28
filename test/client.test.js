@@ -26305,21 +26305,105 @@ test('batch model switches limit requests, respect search, and reconcile stale a
   const renderer = createRenderer(rpc)
   await renderer.load(); await openModelsRoute(renderer, 'cpa')
   const props = id => renderer.findByTestId(id).props
+  assert.equal(renderer.hasTest('model-list-header'), false)
+  const batchText = () => nodeText(renderer.findByTestId('model-batch-actions'))
+  assert.equal(renderer.hasTest('model-batch-actions'), false)
+  props('model-batch-enter').onClick(); await settle(renderer)
+  assert.equal(renderer.hasTest('model-enabled-m0'), false)
+  assert.equal(renderer.hasTest('model-add'), false)
+  assert.equal(props('model-disable-all').disabled, true)
+  const pickAll = async () => { props('model-batch-all').onChange({ target: { checked: true } }); await settle(renderer) }
+  await pickAll()
   assert.ok(renderer.hasTest('model-batch-limit'))
   assert.equal(props('model-disable-all').disabled, true)
+  assert.equal(props('model-batch-delete').disabled, true)
   assert.equal(models3Calls(calls, endpoint).length, 0)
   props('model-added-search').onChange({ target: { value: 'selected' } }); await settle(renderer)
+  assert.match(batchText(), /498 项不在当前列表/)
+  props('model-batch-clear').onClick(); await settle(renderer)
+  assert.match(batchText(), /全选匹配项/)
+  await pickAll()
   assert.equal(renderer.hasTest('model-batch-limit'), false)
   assert.equal(props('model-enable-all').disabled, true)
   props('model-disable-all').onClick(); await settle(renderer)
   assert.deepEqual(models3Calls(calls, endpoint)[0].payload.modelIds, ['m0', 'm1', 'm2'])
-  assert.equal(props('model-enabled-m0')['aria-checked'], false)
-  assert.equal(props('model-enabled-m1')['aria-checked'], false, 'already disabled in another tab')
-  assert.equal(props('model-enabled-m2')['aria-checked'], true)
-  assert.match(nodeText(renderer.findByTestId('model-route-detail')), /跳过 1 个/)
+  assert.equal(props('model-pick-m0').checked, false)
+  assert.equal(props('model-pick-m2').checked, true)
+  assert.match(batchText(), /跳过 1 个/)
+  await pickAll()
   props('model-enable-all').onClick(); await settle(renderer)
   assert.deepEqual(models3Calls(calls, endpoint)[1].payload.modelIds, ['m0', 'm1'])
-  assert.equal(props('model-enable-all').disabled, true)
+  assert.match(batchText(), /已选择 0 项/)
+  props('model-batch-exit').onClick(); await settle(renderer)
+  assert.equal(props('model-enabled-m0')['aria-checked'], true)
+  assert.equal(renderer.hasTest('model-batch-actions'), false)
+})
+
+test('clear draft keeps the live list until saving a newly discovered selection', async () => {
+  const { rpc, calls } = models3Fixture({
+    'models3-remove-preview': ({ modelIds, allowReplacement }) => ({ ok: true, value: { planId: 'replace', replacement: allowReplacement, removableModelIds: modelIds, skippedModels: [] } }),
+    'models3-discover': { ok: true, value: { candidates: [{ id: 'm1', name: 'First' }] } },
+    'models3-add-models': { ok: true, value: { saved: true, restoreToken: 'previous' } },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load(); await openModelsRoute(renderer, 'cpa')
+  const click = async id => { deepFindId(renderer, id).props.onClick(); await settle(renderer) }
+  const clear = async () => {
+    await click('model-batch-enter')
+    renderer.findByTestId('model-batch-all').props.onChange({ target: { checked: true } }); await settle(renderer)
+    await click('model-batch-delete'); await click('model-plan-confirm')
+    assert.ok(renderer.hasTest('model-replace-draft'))
+    assert.equal(renderer.hasTest('model-open-m1'), false)
+    assert.equal(models3Calls(calls, 'models3-remove-commit').length, 0)
+  }
+  await clear(); await click('model-replace-cancel')
+  assert.ok(renderer.hasTest('model-open-m1'))
+  await clear(); await click('model-discover')
+  const box = deepLabelCheckbox(renderer, 'm1')
+  assert.equal(box.props.disabled, false)
+  box.props.onChange({ target: { checked: true } }); await settle(renderer)
+  await click('model-add-batch')
+  assert.deepEqual(models3Calls(calls, 'models3-add-models')[0].payload, { sessionId: 's-cpa', modelIds: ['m1'], replacePlanId: 'replace' })
+  assert.equal(renderer.hasTest('model-replace-draft'), false)
+  assert.ok(renderer.hasTest('model-batch-undo'))
+})
+
+test('batch model removal unions searches, previews protected rows and commits only after confirmation', async () => {
+  const models = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, name: i < 2 ? 'free' : 'flash' }))
+  const opened = { ...MODELS3_OPEN_CPA, profile: { ...MODELS3_OPEN_CPA.profile, models } }
+  const { rpc, calls } = models3Fixture({
+    'models3-open': { ok: true, value: opened },
+    'models3-remove-preview': { ok: true, value: { planId: 'batch', removableModelIds: ['m0', 'm3'], skippedModels: [{ id: 'm1' }], remainingCount: 6 } },
+    'models3-remove-commit': { ok: true, value: { saved: true, restoreToken: 'before-batch' } },
+    'models3-restore-preview': { ok: true, value: { planId: 'undo-batch', removesRoute: false } },
+    'models3-restore-commit': { ok: true, value: { saved: true } },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load(); await openModelsRoute(renderer, 'cpa')
+  const click = async id => { deepFindId(renderer, id).props.onClick(); await settle(renderer) }
+  const change = async (id, target) => { renderer.findByTestId(id).props.onChange({ target }); await settle(renderer) }
+  await click('model-batch-enter')
+  await change('model-added-search', { value: 'free' })
+  await change('model-batch-all', { checked: true })
+  await change('model-added-search', { value: 'flash' })
+  await change('model-pick-m3', { checked: true })
+  assert.match(nodeText(renderer.findByTestId('model-batch-actions')), /已选择 3 项.*2 项不在当前列表/)
+  await click('model-batch-delete')
+  assert.deepEqual(models3Calls(calls, 'models3-remove-preview')[0].payload, { sessionId: 's-cpa', modelIds: ['m0', 'm1', 'm3'], skipReferenced: true, allowReplacement: true })
+  assert.match(nodeText(deepFindId(renderer, 'model-batch-preview')), /m0.*m3.*跳过.*m1/)
+  await click('model-batch-cancel')
+  assert.equal(models3Calls(calls, 'models3-remove-commit').length, 0)
+  await click('model-batch-delete'); await click('model-plan-confirm')
+  assert.deepEqual(models3Calls(calls, 'models3-remove-commit')[0].payload, { planId: 'batch' })
+  await change('model-added-search', { value: '' })
+  assert.equal(renderer.findByTestId('model-pick-m1').props.checked, true)
+  assert.equal(renderer.findByTestId('model-pick-m3').props.checked, false)
+  await click('model-batch-undo')
+  assert.deepEqual(models3Calls(calls, 'models3-restore-preview')[0].payload, { route: 'cpa', restoreToken: 'before-batch' })
+  assert.equal(models3Calls(calls, 'models3-restore-commit').length, 0)
+  await click('model-batch-restore')
+  assert.deepEqual(models3Calls(calls, 'models3-restore-commit')[0].payload, { planId: 'undo-batch' })
+  assert.equal(renderer.hasTest('model-batch-undo'), false)
 })
 
 test('added models expose declared capabilities and locally clear filters before Escape leaves', async () => {
@@ -26346,6 +26430,7 @@ test('added models expose declared capabilities and locally clear filters before
   const input = () => renderer.findByTestId('model-added-search')
   input().props.onChange({ target: { value: 'absent' } }); await settle(renderer)
   assert.ok(renderer.hasTest('model-added-no-match'))
+  assert.equal(renderer.hasTest('model-batch-actions'), false)
   const event = { key: 'Escape', stopPropagation() {}, preventDefault() {} }
   input().props.onKeyDown({ ...event, nativeEvent: { isComposing: true } }); await settle(renderer)
   assert.equal(input().props.value, 'absent')

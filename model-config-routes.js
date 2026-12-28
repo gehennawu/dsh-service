@@ -161,6 +161,19 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     })
   }
   const apply = (...args) => serialize(() => applyLocked(...args))
+  // Empty custom catalogs are invalid; empty builtin lists re-enable catalog defaults.
+  // Bind the replacement to the exact preview and write only the final nonempty array.
+  const replaceModels = async (sessionId, planId, raw, models) => {
+    const plan = get(plans, planId)
+    if (plan.kind !== 'replaceModels' || plan.sessionId !== sessionId) error('unknown-plan')
+    if (!models.length || !selfCheckModelsPatch(models).ok) error('schema-invalid')
+    const result = await apply(plan, { ...raw, models }, {
+      deletedIds: plan.deletedIds,
+      ops: [{ op: 'set', path: ['providers', plan.route, 'models'], value: models }],
+    })
+    plans.delete(planId); sessions.delete(sessionId)
+    return result
+  }
   const applyLocked = async (session, next, { ops, deletedIds, renamedModelId, remove = false, createPlanId } = {}) => {
     let access = latestWritable(session)
     if (access.revisionTracked !== true) error('model-config-revision-unavailable')
@@ -207,7 +220,8 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     let recoveryRecorded = true
     try { await workbenchStore.mutate((state) => { const row = (next === undefined ? state.removed : state.providers)?.[session.route]; if (row?.token === backup.token) row.status = 'applied' }) } catch (_) { recoveryRecorded = false }
     if (!next || before?.apiKeyEnv !== next.apiKeyEnv || before?.baseURL !== next.baseURL) clearProviderAuth(session.route)
-    return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false }
+    return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false,
+      ...(['remove', 'replaceModels'].includes(session.kind) && !remove ? { restoreToken: backup.token } : {}) }
   }
   // A forgettable record is exactly the sidecar's route-scoped removal snapshot:
   // no channel snapshot, no transaction (undo) snapshot, no credential data.
@@ -489,7 +503,8 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const catalog = await ensurePiCatalog()
       const raw = routeRaw(access, session.route) ?? {}
       const api = raw.api ?? uniqueCatalogApi(catalog, session.route) ?? catalog.channels?.find(c => c.id === session.route)?.api
-      const models = clone(raw.models ?? [])
+      if (payload.replacePlanId !== undefined && payload.add !== true) error('bad-payload')
+      const models = payload.replacePlanId !== undefined ? [] : clone(raw.models ?? [])
       const originalModelId = payload.add === true ? payload.modelId : payload.originalModelId ?? payload.modelId
       if (!validId(originalModelId) || !validId(payload.modelId)) error('bad-model-id')
       const position = models.findIndex((x) => x.id === originalModelId)
@@ -507,12 +522,13 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       for (const field of payload.unset ?? []) if (has(inheritedModel, field)) next[field] = clone(inheritedModel[field])
       preserveUnknownCompat(previous, next, payload, api, compat)
       if (position === -1) models.push(next); else models[position] = next
+      if (payload.replacePlanId !== undefined) return replaceModels(payload.sessionId, payload.replacePlanId, raw, models)
       if (!selfCheckModelsPatch(models).ok) error('schema-invalid')
       const result = await apply(session, { ...(routeRaw(access, session.route) ?? {}), models }, { ops: [{ op: 'set', path: ['providers', session.route, 'models'], value: models }], ...(renamed ? { deletedIds: [originalModelId], renamedModelId: originalModelId } : {}) })
       sessions.delete(payload.sessionId)
       return result
     }),
-    'models3-add-models': route(async ({ sessionId, modelIds }) => {
+    'models3-add-models': route(async ({ sessionId, modelIds, replacePlanId }) => {
       const session = get(sessions, sessionId)
       const access = latestWritable(session)
       const catalog = await ensurePiCatalog()
@@ -524,8 +540,9 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         models: [],
       }
       if (!Array.isArray(modelIds) || !modelIds.length) error('bad-model-id')
-      if ((raw.models?.length ?? 0) + modelIds.length > MAX_MODELS_PROFILE_ROWS) error('too-many-models')
+      if ((replacePlanId === undefined ? raw.models?.length ?? 0 : 0) + modelIds.length > MAX_MODELS_PROFILE_ROWS) error('too-many-models')
       if (modelIds.some((id) => !validId(id)) || new Set(modelIds).size !== modelIds.length) error('bad-model-id')
+      if (replacePlanId !== undefined) return replaceModels(sessionId, replacePlanId, raw, modelIds.map(id => ({ id })))
       const models = clone(raw.models ?? [])
       if (modelIds.some((id) => models.some((x) => x.id === id))) error('duplicate-model')
       for (const id of modelIds) models.push({ id })
@@ -586,31 +603,59 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         models: [],
       }
       if (containsSensitive(raw)) error('sensitive-snapshot')
-      const ids = payload.modelIds
+      const skipReferenced = payload.skipReferenced === true
+      if (payload.skipReferenced !== undefined && typeof payload.skipReferenced !== 'boolean') error('bad-payload')
+      if (skipReferenced && (!Array.isArray(payload.modelIds) || payload.modelIds.length === 0 || payload.modelIds.length > 500 || payload.modelIds.some((id) => !validId(id)))) error('bad-payload')
+      const ids = skipReferenced ? [...new Set(payload.modelIds)] : payload.modelIds
+      if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.some((id) => !raw.models?.some((m) => m.id === id)))) error('unknown-model')
+      const refs = await references(session.route, ids)
+      const skippedIds = skipReferenced ? new Set(refs.filter((ref) => ref?.provider === session.route).map((ref) => ref.model)) : new Set()
+      const skippedModels = skipReferenced
+        ? ids.filter((id) => skippedIds.has(id)).map((id) => ({ id, references: refs.filter((ref) => ref.provider === session.route && ref.model === id) }))
+        : []
+      const removableIds = skipReferenced ? ids.filter((id) => !skippedIds.has(id)) : ids
       let next
       if (ids !== undefined) {
-        if (!Array.isArray(ids) || !ids.length || ids.some((id) => !raw.models?.some((m) => m.id === id))) error('unknown-model')
-        const models = raw.models.filter((x) => !ids.includes(x.id))
-        if (!models.length) error('last-model-undeletable')
+        const deleted = new Set(removableIds)
+        const models = raw.models.filter((x) => !deleted.has(x.id))
+        if (!models.length) {
+          if (payload.allowReplacement !== true || !skipReferenced || refs.length) error('last-model-undeletable')
+          const planId = remember(plans, { ...session, kind: 'replaceModels', sessionId: payload.sessionId, deletedIds: removableIds })
+          return { planId, route: session.route, replacement: true, removableModelIds: removableIds, skippedModels, remainingCount: 0, credentialRetained: true }
+        }
         next = { ...raw, models }
       }
-      const refs = await references(session.route, ids)
-      const blocked = refs.length > 0 || ids === undefined && access.inheritedRoute(session.route)
-      const planId = remember(plans, { ...session, kind: 'remove', next, deletedIds: ids, remove: ids === undefined })
-      return { planId, route: session.route, removeRoute: ids === undefined, references: refs, blocked, modelsRemoved: ids ?? raw.models?.map((x) => x.id) ?? [], credentialRetained: true, before: displayProfile(raw) }
+      const blocked = skipReferenced ? removableIds.length === 0 : refs.length > 0 || ids === undefined && access.inheritedRoute(session.route)
+      const planId = remember(plans, { ...session, kind: 'remove', next, deletedIds: removableIds, remove: ids === undefined })
+      return {
+        planId,
+        route: session.route,
+        removeRoute: ids === undefined,
+        references: refs,
+        blocked,
+        modelsRemoved: removableIds ?? raw.models?.map((x) => x.id) ?? [],
+        requestedModelIds: ids ?? raw.models?.map((x) => x.id) ?? [],
+        removableModelIds: removableIds ?? raw.models?.map((x) => x.id) ?? [],
+        skippedModels,
+        remainingCount: next?.models?.length ?? 0,
+        credentialRetained: true,
+        before: displayProfile(raw),
+      }
     }),
     'models3-remove-commit': route(async ({ planId }) => {
       const plan = get(plans, planId)
       if (plan.kind !== 'remove') error('unknown-plan')
+      if (!plan.remove && plan.deletedIds.length === 0) error('removal-blocked')
       const result = await apply(plan, plan.next, { deletedIds: plan.deletedIds, remove: plan.remove })
       plans.delete(planId)
-      return result
+      return { ...result, ...(plan.remove ? {} : { modelsRemoved: plan.deletedIds }) }
     }),
-    'models3-restore-preview': route(async ({ route: id }) => {
+    'models3-restore-preview': route(async ({ route: id, restoreToken }) => {
       const access = modelSettingsFor(ctx)
       const state = await storeLoad()
       const snapshot = state.removed?.[id] ?? state.providers?.[id]
       if (!snapshot || !['removed', 'transaction'].includes(snapshot.kind)) error('nothing-to-restore')
+      if (restoreToken !== undefined && restoreToken !== snapshot.token) error('restore-conflict')
       const raw = routeRaw(access, id)
       if (profileFingerprint(raw ?? null) !== snapshot.expectedAfter) error('restore-conflict')
       const next = clone(snapshot.before ?? undefined)

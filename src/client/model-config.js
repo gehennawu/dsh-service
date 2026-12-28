@@ -257,7 +257,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
   }
   function RowIcon({ kind }) {
     return el('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-      kind === 'test' ? el('g', { transform: 'rotate(-45 12 12)', fill: 'currentColor', stroke: 'none' },
+      kind === 'batch' ? el('path', { d: 'm3 6 2 2 4-5m3 3h9M3 12l2 2 4-5m3 3h9M3 18l2 2 4-5m3 3h9' }) : kind === 'test' ? el('g', { transform: 'rotate(-45 12 12)', fill: 'currentColor', stroke: 'none' },
         el('path', { d: 'M1 11h3V8h4v1h3v2H8v2h3v2H8v1H4v-3H1Z' }),
         el('path', { d: 'M23 11h-3V8h-4v1h-3v2h3v2h-3v2h3v1h4v-3h3Z' })) : kind === 'edit' ? el('path', { d: 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 6Z' })
         : el('path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6' }))
@@ -357,7 +357,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }, el('input', { type: 'checkbox', 'aria-label': title, checked, disabled, onChange: onClick, style: { margin: 0, width: '16px', height: '16px', accentColor: 'var(--dsw-alias-button-primary-fill)' } }), text)
   }
 
-  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope, owner }) {
+  function ModelDetail({ opened, replacePlanId, model, isNew = false, onBack, onSaved, onScope, owner }) {
     const tr = useTranslation()
     const baseline = model
 
@@ -503,8 +503,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
       setBusy(true); setError(''); setNotice('')
       try {
         let patch; try { patch = parseDraft(draft, currentBaseline, modelFields) } catch (_) { setError('schema-invalid'); return }
-        const res = await rpcCall('models3-save-model', { sessionId: currentOpened.sessionId, modelId: modelId.trim(), ...(!isNew ? { originalModelId: currentBaseline.id } : {}), patch: patch.patch, unset: patch.unset, add: isNew, ...compatPayload(compatEdits) })
-        if (!res.ok) await reportFailure(res.error); else onSaved()
+        const res = await rpcCall('models3-save-model', { sessionId: currentOpened.sessionId, ...(replacePlanId ? { replacePlanId } : {}), modelId: modelId.trim(), ...(!isNew ? { originalModelId: currentBaseline.id } : {}), patch: patch.patch, unset: patch.unset, add: isNew, ...compatPayload(compatEdits) })
+        if (!res.ok) await reportFailure(res.error); else onSaved(res.value)
       } catch (_) {
         // 传输层失败（宿主重启 / 断连 / 超时）必须复位并保留草稿，否则按钮永久不可用。
         setError('operation-failed')
@@ -801,11 +801,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         )
       ) : null,
       el('div', { style: { ...actions, justifyContent: 'flex-end', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--dsw-alias-border-l2)' } },
+        replacePlanId ? el('span', { style: { ...muted, flexBasis: '100%' } }, tr('models.smart.replaceHint')) : null,
         el(Button, { id: 'model-detail-back', disabled: busy, onClick: closeEditor }, tr('models.smart.cancel')),
         dirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
         // 测试只针对已保存状态；草稿未保存时给出明确原因而不是静默失败。
         el(Button, { id: 'model-detail-test', disabled: busy || dirty || isNew, title: dirty || isNew ? tr('models.smart.testNeedsSaved') : tr('models.smart.test'), onClick: () => void test() }, tr('models.smart.test')),
-        el(Button, { id: 'model-detail-save', disabled: busy || !dirty || !currentWritable, title: writeScopeTitle(tr, currentOpened), onClick: () => void save(), variant: dirty ? 'primary' : 'neutral' }, tr('models.smart.save')))
+        el(Button, { id: 'model-detail-save', disabled: busy || !dirty || !currentWritable, title: writeScopeTitle(tr, currentOpened), onClick: () => void save(), variant: dirty ? 'primary' : 'neutral' }, tr(replacePlanId ? 'models.smart.replaceSave' : 'models.smart.save')))
     ))
   }
 
@@ -847,6 +848,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     const [routeConflictChoices, setRouteConflictChoices] = useState({})
     const [busy, setBusy] = useState(false)
     const [search, setSearch] = useState('')
+    // null = browsing; an empty set keeps selection mode open after a successful action.
+    const [selection, setSelection] = useState(null)
+    const managing = selection !== null
+    const [batchStatus, setBatchStatus] = useState('')
+    const [batchUndo, setBatchUndo] = useState(null)
+    const [replacement, setReplacement] = useState(null)
     const [discovered, setDiscovered] = useState(null)
     const [discoverySearch, setDiscoverySearch] = useState('')
     const [discovering, setDiscovering] = useState(false)
@@ -860,6 +867,19 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     const routeDirty = writable && draft !== null && (!equal(draft, initialTexts(opened.profile, routeFields)) || Object.keys(compatEdits).length > 0)
     const dirty = writable && (routeDirty || key !== '' || manual !== '' || picked.length > 0)
     const owner = useRef(null)
+    const exitBatch = () => { setSelection(null); setBatchStatus('') }
+    useEffect(() => {
+      if (!managing || plan || actionError || renaming || menuOpen || typeof document === 'undefined') return
+      const escape = event => {
+        if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+        if (event.target?.dataset?.modelFilter && event.target.value) return
+        if (!owner.current?.closest?.('.dsh-model-content')?.contains(event.target) && event.target !== document.body) return
+        event.preventDefault(); event.stopImmediatePropagation()
+        if (!busy) exitBatch()
+      }
+      document.addEventListener('keydown', escape, true)
+      return () => document.removeEventListener('keydown', escape, true)
+    }, [managing, busy, plan, actionError, renaming, menuOpen])
     useLeaveGuard(model === null && dirty, tr, owner)
 
     const load = async () => {
@@ -878,7 +898,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }
     useEffect(() => { let alive = true; rpcCall('models3-open', { route: row.route }).then((res) => { if (!alive) return; if (!res.ok || !res.value) { setError(res?.error || 'operation-failed'); return }; setOpened(res.value); setDraft(initialTexts(res.value.profile, routeFields)) }); return () => { alive = false } }, [row.route])
 
-    const saved = () => { setModel(null); setDiscovered(null); setPicked([]); setManual(''); setKey(''); setError(''); void load(); reload() }
+    const saved = (result) => {
+      if (replacement && result?.restoreToken) {
+        setBatchUndo({ token: result.restoreToken, ids: replacement.removableModelIds, replaced: true })
+      }
+      setReplacement(null)
+      setModel(null); setDiscovered(null); setPicked([]); setManual(''); setKey(''); setError(''); void load(); reload() }
 
     if (!opened || !draft) {
       if (error && !opened) return el('div', { style: card, role: 'alert' }, el(ErrorText, { error }),
@@ -925,33 +950,67 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         await commitAvailability(preview.value)
       } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
     }
-    const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
+    const models = replacement ? [] : opened.profile?.models ?? []
     const matching = models.filter(x => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
     const disabledIds = new Set(opened.modelAvailability?.filter(item => !item.enabled).map(item => item.id))
     const isModelEnabled = id => !disabledIds.has(id)
     const visibleIds = [...new Set(matching.map(item => item.id))]
-    const toEnable = visibleIds.filter(id => !isModelEnabled(id))
-    const toDisable = visibleIds.filter(isModelEnabled)
+    const selectedIds = managing ? [...new Set(models.map(item => item.id))].filter(id => selection.has(id)) : []
+    const visibleCount = visibleIds.filter(id => selection?.has(id)).length
+    const allVisible = visibleCount > 0 && visibleCount === visibleIds.length
+    const hiddenCount = selectedIds.length - visibleCount
+    const selectModels = (ids, checked) => {
+      if (busy || !managing) return
+      const next = new Set(selection)
+      for (const id of ids) { if (checked) next.add(id); else next.delete(id) }
+      setBatchStatus(''); setSelection(next)
+    }
+    const toEnable = selectedIds.filter(id => !isModelEnabled(id))
+    const toDisable = selectedIds.filter(isModelEnabled)
     const batchLimit = 500
+    const previewBatchRemoval = async (ids = selectedIds) => {
+      if (!writable || busy || !ids.length || ids.length > batchLimit || !canLeave()) return
+      setBusy(true); setBatchStatus('')
+      try {
+        const result = await rpcCall('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ids, skipReferenced: true, allowReplacement: true })
+        if (!result.ok) return await reportFailure(result.error, setActionError)
+        const preview = result.value
+        // Never accept a provider-wide or legacy plan for a selection.
+        if (!preview?.planId || preview.removeRoute || !Array.isArray(preview.removableModelIds) || !Array.isArray(preview.skippedModels) ||
+            !preview.removableModelIds.every(id => ids.includes(id))) return setActionError('operation-failed')
+        setPlan({ ...preview, kind: 'batchRemove' })
+      } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
+    }
+    const previewBatchUndo = async () => {
+      if (busy || !writable || !batchUndo || !canLeave()) return
+      setBusy(true)
+      try {
+        const result = await rpcCall('models3-restore-preview', { route: row.route, restoreToken: batchUndo.token })
+        if (!result.ok) return await reportFailure(result.error, setActionError)
+        if (!result.value?.planId || result.value.removesRoute) return setActionError('restore-conflict')
+        setPlan({ kind: 'batchUndo', planId: result.value.planId, ids: batchUndo.ids })
+      } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
+    }
     const changeBatchAvailability = async (enabled) => {
       if (busy || !writeAllowed(opened)) return
       const targetIds = enabled ? toEnable : toDisable
       if (!targetIds.length || targetIds.length > batchLimit) return
-      setEnabledHelp(null); setBusy(true); setError(''); setNotice('')
+      setEnabledHelp(null); setBusy(true); setError(''); setNotice(''); setBatchStatus('')
       try {
         const res = await rpcCall('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: targetIds, enabled })
         if (!res.ok) { await reportFailure(res.error, setActionError); return }
         if (!Array.isArray(res.value?.disabled)) { setActionError('operation-failed'); return }
         syncAvailability(targetIds, new Set(res.value.disabled))
-        if ((res.value?.skipped?.length ?? 0) > 0) {
-          setNotice(tr('models.smart.batchSkippedRefs').replace('{updated}', String(res.value.updated.length)).replace('{skipped}', String(res.value.skipped.length)))
-        }
+        const skipped = res.value.skipped ?? []
+        setSelection(new Set(skipped))
+        setBatchStatus(tr(skipped.length ? 'models.smart.batchSkippedRefs' : 'models.smart.batchUpdated')
+          .replace('{updated}', String(res.value.updated.length)).replace('{skipped}', String(skipped.length)))
         reload()
       } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
     }
 
     return el('article', { ref: owner, style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
-      model ? el(ModelDetail, { owner, key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
+      model ? el(ModelDetail, { owner, replacePlanId: replacement?.planId, key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
       el(WriteScopeNotice, { value: opened }),
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
         (() => {
@@ -1004,7 +1063,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
           ['missing', 'authorized'].includes(opened.credentialState) ? el('p', { role: 'status', style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.keyState.' + opened.credentialState)) : null,
           el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
             el('input', { type: 'password', autoComplete: 'new-password', style: { ...inputStyle, flex: 1, minWidth: 'min(100%, 200px)' }, 'aria-label': tr('models.smart.key'), value: key, readOnly: !writable, placeholder: tr(opened.credentialState === 'configured' ? 'models.smart.keyConfiguredPlaceholder' : 'models.smart.keyReplacePlaceholder'), onChange: (e) => setKey(e.target.value) }),
-            el(Button, { id: 'model-key-preview', disabled: !key.trim() || !writable, title: blockedTitle, onClick: () => { if (!writable) return; void prepare('models3-credential-preview', { sessionId: opened.sessionId, shared: false }, 'credential') } }, tr('models.smart.updateKey'))
+            el(Button, { id: 'model-key-preview', disabled: !key.trim() || !writable || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : blockedTitle, onClick: () => { if (!writable) return; void prepare('models3-credential-preview', { sessionId: opened.sessionId, shared: false }, 'credential') } }, tr('models.smart.updateKey'))
           )
         ),
         draft.api === (opened.profile.api ?? '') ? el(AdvancedCompat, { schema: opened.schema, scope: 'route', value: compatValue(opened.profile.compat, compatEdits), disabled: busy || !writable, onChange: (key, value) => setCompatEdits(updateCompat(compatEdits, opened.profile.compat, key, value)) }) : null,
@@ -1014,9 +1073,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
       el('section', { style: { minWidth: 0, marginBottom: '16px' } },
         el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' } },
           el('h4', { style: { ...muted, margin: 0, fontSize: '14px', fontWeight: 500 } }, tr('models.smart.modelList'), ' · ', models.length),
-          el('div', { style: actions },
+          managing ? el(Button, { id: 'model-batch-exit', disabled: busy, onClick: exitBatch }, tr('models.smart.batchExit')) : el('div', { style: actions },
+            models.length ? el(Button, { id: 'model-batch-enter', disabled: busy || discovering || !writable, title: blockedTitle,
+              onClick: () => setSelection(new Set()) }, el(RowIcon, { kind: 'batch' }), tr('models.smart.batchManage')) : null,
             el(Button, { id: 'model-add', disabled: !writable, title: blockedTitle, onClick: () => { if (!writable) return; if (canLeave()) setModel({ isNew: true }) } }, '＋ ' + tr('models.smart.newModel')),
-            el(Button, { id: 'model-discover', disabled: discovering, onClick: async () => {
+            el(Button, { id: 'model-discover', disabled: discovering || busy, onClick: async () => {
               setDiscovering(true); setError('')
               try {
                 const res = await rpcCall('models3-discover', { sessionId: opened.sessionId })
@@ -1045,12 +1106,13 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
                 if (!writable) return
                 setBusy(true); setError('')
                 try {
-                  const res = await rpcCall('models3-add-models', { sessionId: opened.sessionId, modelIds: picked })
-                  if (!res.ok) await reportFailure(res.error); else saved()
+                  const res = await rpcCall('models3-add-models', { sessionId: opened.sessionId, modelIds: picked, ...(replacement ? { replacePlanId: replacement.planId } : {}) })
+                  if (!res.ok) await reportFailure(res.error); else saved(res.value)
                 } catch (_) { setError('operation-failed') } finally { setBusy(false) }
-              } }, tr('models.smart.add'))
+              } }, tr(replacement ? 'models.smart.replaceSave' : 'models.smart.add'))
             ),
           }, el('div', { 'data-testid': 'model-discovery' },
+            replacement ? el('p', { style: muted }, tr('models.smart.replaceHint')) : null,
             modelFilter(tr, 'model-discovery-search', discoverySearch, setDiscoverySearch, visible.length, discovered.length),
             el('div', { style: { ...actions, marginBottom: '8px' } },
               // 全选只并集当前可见且未添加的候选，不会丢弃搜索前已勾选的项。
@@ -1073,43 +1135,41 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
           ))
         })() : null,
 
-        // Models list search
+        batchUndo ? el('div', { style: { ...actions, ...muted, marginBottom: '8px' }, role: 'status' },
+          tr(batchUndo.replaced ? 'models.smart.replaced' : 'models.smart.batchDeleted').replace('{count}', String(batchUndo.ids.length)),
+          el(Button, { id: 'model-batch-undo', compact: true, disabled: busy || !writable, onClick: () => void previewBatchUndo() }, tr(batchUndo.replaced ? 'models.smart.undoReplace' : 'models.smart.batchUndo')),
+          el(Button, { compact: true, disabled: busy, onClick: () => setBatchUndo(null) }, tr('models.smart.dismissAction'))) : null,
         models.length > 5 || search ? modelFilter(tr, 'model-added-search', search, setSearch, matching.length, models.length) : null,
-        search && !matching.length ? el('p', { role: 'status', style: muted, 'data-testid': 'model-added-no-match' }, tr('models.smart.noSearchMatch')) : null,
-        toEnable.length > batchLimit || toDisable.length > batchLimit
-          ? el('p', { role: 'status', style: muted, 'data-testid': 'model-batch-limit' }, tr('models.smart.batchLimit')) : null,
-        matching.length ? el('div', {
-          className: 'dsh-model-list-header',
-          'data-testid': 'model-list-header',
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            padding: '8px 0 6px',
-            borderBottom: '1px solid var(--dsw-alias-border-l2)',
-          },
-        },
-          el('span', { style: { ...muted, fontSize: '12px', fontWeight: 600 } }, tr('models.smart.modelNameColumn')),
-          el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-            el(Button, {
-              id: 'model-enable-all',
-              compact: true,
-              disabled: busy || !writable || !toEnable.length || toEnable.length > batchLimit,
-              title: !writable ? blockedTitle : undefined,
-              onClick: () => { void changeBatchAvailability(true) },
-            }, tr('models.smart.enableAll')),
-            el(Button, {
-              id: 'model-disable-all',
-              compact: true,
-              disabled: busy || !writable || !toDisable.length || toDisable.length > batchLimit,
-              title: !writable ? blockedTitle : undefined,
-              onClick: () => { void changeBatchAvailability(false) },
-            }, tr('models.smart.disableAll')),
-          )
+        managing ? el('div', { className: 'dsh-model-batch', role: 'group', 'aria-label': tr('models.smart.batchActions'), 'data-testid': 'model-batch-actions' },
+          el('label', { style: { ...actions, cursor: 'pointer' } },
+            el('input', { type: 'checkbox', 'data-testid': 'model-batch-all', checked: allVisible, disabled: busy || !visibleIds.length,
+              ref: node => { if (node) node.indeterminate = visibleCount > 0 && !allVisible },
+              onChange: event => selectModels(visibleIds, event.target.checked) }),
+            tr(search.trim() ? 'models.smart.batchMatches' : 'models.smart.batchAll')),
+          el('span', { role: 'status', style: muted }, tr('models.smart.selectedCount').replace('{count}', String(selectedIds.length)),
+            hiddenCount ? ' · ' + tr('models.smart.hiddenPicks').replace('{count}', String(hiddenCount)) : null),
+          el(Button, { id: 'model-batch-clear', compact: true, disabled: busy || !selectedIds.length,
+            onClick: () => { setSelection(new Set()); setBatchStatus('') } }, tr('models.smart.batchClear')),
+          el('div', { style: { ...actions, marginInlineStart: 'auto' } },
+            el(Button, { id: 'model-enable-all', compact: true, disabled: busy || !writable || !toEnable.length || toEnable.length > batchLimit,
+              title: blockedTitle, onClick: () => void changeBatchAvailability(true) }, tr('models.smart.batchEnable')),
+            el(Button, { id: 'model-disable-all', compact: true, disabled: busy || !writable || !toDisable.length || toDisable.length > batchLimit,
+              title: blockedTitle, onClick: () => void changeBatchAvailability(false) }, tr('models.smart.batchDisable')),
+            el('span', { 'aria-hidden': true, style: { height: '16px', borderInlineStart: '1px solid var(--dsh-svc-border-strong)' } }),
+            el(Button, { id: 'model-batch-delete', compact: true, danger: true, disabled: busy || !writable || !selectedIds.length || selectedIds.length > batchLimit,
+              title: blockedTitle, onClick: () => void previewBatchRemoval() }, el(RowIcon, { kind: 'delete' }), tr('models.smart.remove'))),
+          selectedIds.length > batchLimit || batchStatus ? el('span', { role: 'status', style: { ...muted, flexBasis: '100%' }, 'data-testid': selectedIds.length > batchLimit ? 'model-batch-limit' : 'model-batch-status' },
+            selectedIds.length > batchLimit ? tr('models.smart.batchLimit') : batchStatus) : null
         ) : null,
+        search && !matching.length ? el('p', { role: 'status', style: muted, 'data-testid': 'model-added-no-match' }, tr('models.smart.noSearchMatch')) : null,
         matching.length ? el('div', { className: 'dsh-model-list' }, matching.map((item, index) =>
-          el('div', { key: item.id + ':' + (item.api ?? index), className: 'dsh-model-row' },
+          managing ? el('label', { key: item.id + ':' + index, className: 'dsh-model-row dsh-model-choice', 'data-selected': selection.has(item.id) },
+            el('input', { type: 'checkbox', checked: selection.has(item.id), disabled: busy, 'data-testid': 'model-pick-' + item.id,
+              onChange: event => selectModels([item.id], event.target.checked) }),
+            el('span', { className: 'dsh-model-row-copy' }, el('span', { className: 'dsh-model-row-name', title: item.id }, item.id),
+              item.name?.trim() && item.name.trim() !== item.id ? el('span', { style: muted }, ' ' + item.name.trim()) : null),
+            el('span', { className: 'dsh-model-state', 'data-enabled': isModelEnabled(item.id) }, tr(isModelEnabled(item.id) ? 'models.smart.batchEnabled' : 'models.smart.batchDisabled'))
+          ) : el('div', { key: item.id + ':' + (item.api ?? index), className: 'dsh-model-row' },
             el('div', { className: 'dsh-model-row-copy', style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
               el('span', { className: 'dsh-model-row-name', title: item.id }, item.id),
               item.name?.trim() && item.name.trim() !== item.id ? el('span', { style: muted }, item.name.trim()) : null,
@@ -1122,7 +1182,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
                 void prepare('models3-test-preview', { sessionId: opened.sessionId, modelId: item.id }, 'test')
               } }, el(RowIcon, { kind: 'test' })),
               el(Button, { id: 'model-open-' + item.id, compact: true, title: tr('models.smart.edit'), 'aria-label': tr('models.smart.edit') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (canLeave()) setModel(item) } }, el(RowIcon, { kind: 'edit' })),
-              el(Button, { id: 'model-delete-' + item.id, compact: true, title: writable ? tr('models.smart.remove') : blockedTitle, 'aria-label': tr('models.smart.remove') + ' ' + item.id, disabled: !writable, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (!writable) return; void prepare('models3-remove-preview', { sessionId: opened.sessionId, modelIds: [item.id] }, 'remove') } }, el(RowIcon, { kind: 'delete' })),
+              el(Button, { id: 'model-delete-' + item.id, compact: true, title: writable ? tr('models.smart.remove') : blockedTitle, 'aria-label': tr('models.smart.remove') + ' ' + item.id, disabled: !writable, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (!writable) return; if (models.length === 1) void previewBatchRemoval([item.id]); else void prepare('models3-remove-preview', { sessionId: opened.sessionId, modelIds: [item.id] }, 'remove') } }, el(RowIcon, { kind: 'delete' })),
               el(SwitchControl, {
                 checked: isModelEnabled(item.id),
                 ariaCheckedBoolean: true,
@@ -1134,12 +1194,16 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
             )
           )
         )) : null,
-        models.length === 0 ? el('p', { style: { ...muted, textAlign: 'center', padding: '8px 0' } }, tr('models.smart.noModels')) : null
+        replacement ? el('div', { 'data-testid': 'model-replace-draft', style: { ...subCard, ...actions, justifyContent: 'space-between' } },
+          el('div', { role: 'status', style: { ...muted, flex: '1 1 240px', lineHeight: '20px' } },
+            el('strong', { style: { display: 'block', color: 'var(--dsh-svc-text)', fontSize: '13px' } }, tr('models.smart.replaceTitle')), tr('models.smart.replaceDraft')),
+          el(Button, { id: 'model-replace-cancel', compact: true, disabled: busy || discovering, onClick: () => setReplacement(null) }, tr('models.smart.replaceCancel'))
+        ) : models.length === 0 ? el('p', { style: { ...muted, textAlign: 'center', padding: '8px 0' } }, tr('models.smart.noModels')) : null
       ),
 
       el('div', { style: { ...actions, marginTop: '12px' } },
         routeDirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-        writable ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty, variant: routeDirty ? 'primary' : 'neutral', onClick: async () => {
+        writable ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : undefined, variant: routeDirty && !replacement ? 'primary' : 'neutral', onClick: async () => {
           if (!writable) return
           setError('')
           let patch
@@ -1153,7 +1217,52 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
       ),
 
       // Plan execution modal / card
-      plan?.kind === 'remove' ? el(Modal, {
+      plan?.kind === 'batchUndo' ? el(Modal, {
+        open: true, title: tr(batchUndo?.replaced ? 'models.smart.undoReplace' : 'models.smart.batchUndo'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
+        footer: el(React.Fragment, null,
+          el(Button, { 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+          el(Button, { id: 'model-batch-restore', variant: 'primary', disabled: busy || !writable, onClick: async () => {
+            if (busy || !writable) return
+            setBusy(true)
+            try {
+              const result = await rpcCall('models3-restore-commit', { planId: plan.planId })
+              if (!result.ok) return await reportFailure(result.error, setActionError)
+              setBatchUndo(null); setBatchStatus(''); setNotice(tr('models.smart.batchRestored'))
+              await load(); reload()
+            } catch (_) { setActionError('operation-failed') } finally { setBusy(false); setPlan(null) }
+          } }, tr('models.smart.confirm'))),
+      }, el('p', null, tr(batchUndo?.replaced ? 'models.smart.undoReplaceHint' : 'models.smart.batchUndoHint').replace('{route}', () => row.route)),
+        el('div', { style: { ...subCard, maxHeight: '32dvh', overflowY: 'auto', overflowWrap: 'anywhere' } }, ...plan.ids.map(id => el('code', { key: id, style: { display: 'block' } }, id)))
+      ) : plan?.kind === 'batchRemove' ? el(Modal, {
+        open: true, title: tr(plan.replacement ? 'models.smart.replaceTitle' : 'models.smart.batchDeleteTitle'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
+        footer: el(React.Fragment, null,
+          el(Button, { id: 'model-batch-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+          el(Button, { id: 'model-plan-confirm', variant: plan.replacement ? 'primary' : 'danger', disabled: busy || !writable || plan.blocked || !plan.removableModelIds.length,
+            onClick: async () => {
+              if (busy || !writable || plan.blocked || !plan.removableModelIds.length) return
+              if (plan.replacement) {
+                setReplacement(plan); setPlan(null); setSearch(''); setBatchUndo(null); exitBatch()
+                return
+              }
+              setBusy(true)
+              try {
+                const result = await rpcCall('models3-remove-commit', { planId: plan.planId })
+                if (!result.ok) return await reportFailure(result.error, setActionError)
+                setSelection(new Set(plan.skippedModels.map(item => item.id)))
+                if (result.value?.restoreToken) setBatchUndo({ token: result.value.restoreToken, ids: plan.removableModelIds })
+                else setBatchStatus(tr('models.smart.batchDeleted').replace('{count}', String(plan.removableModelIds.length)))
+                await load(); reload()
+              } catch (_) { setActionError('operation-failed') } finally { setBusy(false); setPlan(null) }
+            } }, tr(plan.replacement ? 'models.smart.replaceStart' : 'models.smart.batchDeleteCount').replace('{count}', String(plan.removableModelIds.length)))),
+      }, el('div', { 'data-testid': 'model-batch-preview', style: { fontSize: '13px', overflowWrap: 'anywhere' } },
+        plan.removableModelIds.length ? el('p', null, tr(plan.replacement ? 'models.smart.replacePreview' : 'models.smart.batchDeleteHint').replace('{route}', () => row.route).replace('{remaining}', String(plan.remainingCount))) : null,
+        plan.removableModelIds.length ? el('div', { style: { ...subCard, maxHeight: '24dvh', overflowY: 'auto' } },
+          ...plan.removableModelIds.map(id => el('code', { key: id, style: { display: 'block', lineHeight: '22px' } }, id))) : null,
+        plan.skippedModels.length ? el('div', { role: 'note' }, tr('models.smart.batchProtected').replace('{count}', String(plan.skippedModels.length)),
+          el('div', { style: { ...muted, maxHeight: '18dvh', overflowY: 'auto' } }, ...plan.skippedModels.map(item => el('div', { key: item.id }, item.id,
+            ...(item.references ?? []).map(ref => ' · ' + tr('models.smart.referenceKind.' + ref.kind)))))) : null,
+        !plan.removableModelIds.length ? el('p', { role: 'alert' }, tr('models.smart.batchNone')) : null
+      )) : plan?.kind === 'remove' ? el(Modal, {
         open: true, title: tr(plan.removeRoute ? 'models.smart.deleteRoute' : 'models.smart.deleteModelTitle'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
            el(Button, { 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
@@ -1574,6 +1683,17 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         .dsh-model-provider[aria-current=true] { border-color:var(--dsh-svc-border-strong); background:var(--dsh-svc-raised-bg); }
         .dsh-model-provider:focus-visible { outline:2px solid var(--dsw-focus-ring-color); outline-offset:2px; }
         .dsh-model-content { min-width:0; padding:20px 24px; }
+        .dsh-model-batch { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 12px; margin-bottom:8px; border:1px solid var(--dsh-svc-border); border-radius:10px; background:var(--dsh-svc-raised-bg); font-size:13px; }
+        .dsh-model-batch input,.dsh-model-choice input { margin:0; width:16px; height:16px; flex:none; accent-color:var(--dsh-svc-brand); cursor:pointer; }
+        .dsh-model-list .dsh-model-choice { flex-wrap:nowrap; gap:10px; cursor:pointer; }
+        .dsh-model-choice:first-child { border-start-start-radius:9px; border-start-end-radius:9px; }
+        .dsh-model-choice:last-child { border-end-start-radius:9px; border-end-end-radius:9px; }
+        .dsh-model-choice:hover { background:var(--dsw-alias-interactive-bg-hover); }
+        .dsh-model-choice[data-selected=true] { background:color-mix(in srgb,var(--dsh-svc-brand) 9%,transparent); }
+        .dsh-model-state { display:inline-flex; align-items:center; gap:6px; color:var(--dsh-svc-text-muted); font-size:12px; white-space:nowrap; }
+        .dsh-model-state::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--dsh-svc-border-strong); }
+        .dsh-model-state[data-enabled=true]::before { background:var(--dsh-svc-success); }
+        @media(pointer:coarse) { .dsh-model-batch button,.dsh-model-batch label { min-height:44px; } }
         .dsh-model-list { border:1px solid var(--dsh-svc-border); border-radius:10px; }
         .dsh-model-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:6px 12px; min-height:44px; min-width:0; box-sizing:border-box; }
         .dsh-model-row + .dsh-model-row { border-top:1px solid var(--dsh-svc-border); }

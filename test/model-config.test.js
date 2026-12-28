@@ -962,3 +962,175 @@ test('models3-models-enabled-batch rejects invalid payloads, empty arrays, overs
   assert.equal(availability.policy.modelEnabled('relay', 'one'), true)
   assert.equal(availability.policy.modelEnabled('relay', 'two'), true)
 })
+
+test('models3-remove preview skips protected models for batch deletion and restores the full profile', async () => {
+  const profiles = { relay: {
+    api: 'openai-completions', baseURL: 'http://127.0.0.1/v1', displayName: 'Relay',
+    models: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }, { id: 'm4' }],
+  } }
+  const ref = {
+    main: { provider: 'relay', model: 'm1' },
+    subagent: { mode: 'custom', provider: 'relay', model: 'm2', fallbacks: [{ provider: 'relay', model: 'm1' }] },
+  }
+  const env = host({ profiles: profiles, ref })
+  const before = clone(env.raw.providers.relay)
+  const opened = await env.open()
+  const preview = await env.call('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ['m1', 'm2', 'm3', 'm1'], skipReferenced: true })
+  assert.equal(preview.ok, true, preview.error)
+  assert.deepEqual(preview.value.requestedModelIds, ['m1', 'm2', 'm3'])
+  assert.deepEqual(preview.value.removableModelIds, ['m3'])
+  assert.deepEqual(preview.value.modelsRemoved, ['m3'])
+  assert.equal(preview.value.remainingCount, 3)
+  assert.equal(preview.value.blocked, false)
+  assert.deepEqual(preview.value.skippedModels, [
+    { id: 'm1', references: [
+      { kind: 'agent-default-model', provider: 'relay', model: 'm1' },
+      { kind: 'subagent-fallback', provider: 'relay', model: 'm1' },
+    ] },
+    { id: 'm2', references: [{ kind: 'subagent-route', provider: 'relay', model: 'm2' }] },
+  ])
+  assert.equal(env.calls.length, 0, 'preview does not write configuration')
+
+  const committed = await env.call('models3-remove-commit', { planId: preview.value.planId })
+  assert.equal(committed.ok, true, committed.error)
+  assert.deepEqual(committed.value.modelsRemoved, ['m3'])
+  assert.deepEqual(env.raw.providers.relay.models.map((model) => model.id), ['m1', 'm2', 'm4'])
+  assert.equal(env.calls.length, 1)
+  assert.equal(env.state.providers.relay.kind, 'transaction')
+  assert.equal(env.state.providers.relay.status, 'applied')
+  assert.equal((await env.call('models3-remove-commit', { planId: preview.value.planId })).error, 'unknown-plan')
+
+  assert.ok(committed.value.restoreToken)
+  assert.equal((await env.call('models3-restore-preview', { route: 'relay', restoreToken: 'older' })).error, 'restore-conflict')
+  const rescue = await env.call('models3-restore-preview', { route: 'relay', restoreToken: committed.value.restoreToken })
+  assert.equal(rescue.ok, true, rescue.error)
+  const restored = await env.call('models3-restore-commit', { planId: rescue.value.planId })
+  assert.equal(restored.ok, true, restored.error)
+  assert.deepEqual(env.raw.providers.relay, before)
+  assert.equal(env.credentialCalls.length, 0)
+})
+
+test('clear draft replaces models only when a nonempty list is ready, with reference checks and undo', async () => {
+  const ref = { main: null }
+  const env = host({ ref })
+  const { sessionId } = await env.open()
+  const before = clone(env.raw.providers.relay)
+  const preview = await env.call('models3-remove-preview', { sessionId, modelIds: ['one', 'two'], skipReferenced: true, allowReplacement: true })
+  assert.equal(preview.value?.replacement, true, preview.error)
+  const replacePlanId = preview.value.planId
+  assert.equal((await env.call('models3-remove-commit', { planId: replacePlanId })).error, 'unknown-plan')
+  const payload = { sessionId, replacePlanId, modelIds: ['two', 'fresh'] }
+  assert.equal((await env.call('models3-add-models', { ...payload, modelIds: [] })).ok, false)
+  ref.main = { provider: 'relay', model: 'one' }
+  assert.equal((await env.call('models3-add-models', payload)).error, 'removal-blocked')
+  assert.equal(env.calls.length, 0)
+  ref.main = null
+  const result = await env.call('models3-add-models', payload)
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(env.raw.providers.relay, { ...before, models: [{ id: 'two' }, { id: 'fresh' }] })
+  assert.equal(env.calls.length, 1)
+  assert.equal(env.credentialCalls.length, 0)
+  assert.ok(result.value.restoreToken)
+  const undo = await env.call('models3-restore-preview', { route: 'relay', restoreToken: result.value.restoreToken })
+  assert.equal((await env.call('models3-restore-commit', { planId: undo.value.planId })).ok, true)
+  assert.deepEqual(env.raw.providers.relay, before)
+})
+
+test('a replacement preview is bound to its original session and supports a manually entered model', async () => {
+  const env = host()
+  const { sessionId } = await env.open()
+  const preview = await env.call('models3-remove-preview', { sessionId, modelIds: ['one', 'two'], skipReferenced: true, allowReplacement: true })
+  const payload = { sessionId, replacePlanId: preview.value.planId, modelId: 'one', add: true, patch: { name: 'New' } }
+  assert.equal((await env.call('models3-save-model', { ...payload, sessionId: (await env.open()).sessionId })).error, 'unknown-plan')
+  assert.equal(env.calls.length, 0)
+  const result = await env.call('models3-save-model', payload)
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(env.raw.providers.relay.models, [{ id: 'one', name: 'New' }])
+  assert.equal(env.credentialCalls.length, 0)
+})
+
+test('batch model deletion does not confirm an empty removable set or delete the last model', async () => {
+  const ref = { main: { provider: 'relay', model: 'one' } }
+  const env = host({ ref })
+  const opened = await env.open()
+  const blocked = await env.call('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ['one'], skipReferenced: true })
+  assert.equal(blocked.ok, true, blocked.error)
+  assert.equal(blocked.value.blocked, true)
+  assert.deepEqual(blocked.value.removableModelIds, [])
+  assert.deepEqual(blocked.value.skippedModels.map((model) => model.id), ['one'])
+  assert.equal((await env.call('models3-remove-commit', { planId: blocked.value.planId })).error, 'removal-blocked')
+  assert.equal(env.calls.length, 0)
+
+  const withProtected = await env.call('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ['one', 'two'], skipReferenced: true })
+  assert.equal(withProtected.ok, true, withProtected.error)
+  assert.deepEqual(withProtected.value.removableModelIds, ['two'], 'a protected model can remain after deleting the rest')
+
+  const unprotected = host()
+  const unprotectedOpened = await unprotected.open()
+  const all = await unprotected.call('models3-remove-preview', { sessionId: unprotectedOpened.sessionId, modelIds: ['one', 'two'], skipReferenced: true })
+  assert.equal(all.error, 'last-model-undeletable')
+  const first = await unprotected.call('models3-remove-preview', { sessionId: unprotectedOpened.sessionId, modelIds: ['two'], skipReferenced: true })
+  assert.equal((await unprotected.call('models3-remove-commit', { planId: first.value.planId })).ok, true)
+  assert.deepEqual(unprotected.raw.providers.relay.models.map((model) => model.id), ['one'])
+  const reopened = await unprotected.open()
+  const last = await unprotected.call('models3-remove-preview', { sessionId: reopened.sessionId, modelIds: ['one'], skipReferenced: true })
+  assert.equal(last.error, 'last-model-undeletable')
+  assert.equal(env.calls.length, 0)
+  assert.equal(unprotected.calls.length, 1)
+})
+
+test('batch model deletion rechecks configuration and references before committing', async () => {
+  const ref = { main: null, subagent: null }
+  const changedConfig = host({ ref })
+  const configSession = await changedConfig.open()
+  const configPreview = await changedConfig.call('models3-remove-preview', { sessionId: configSession.sessionId, modelIds: ['one'], skipReferenced: true })
+  changedConfig.raw.providers.relay.vendorExtra = false
+  changedConfig.bump()
+  assert.equal((await changedConfig.call('models3-remove-commit', { planId: configPreview.value.planId })).error, 'conflict')
+  assert.deepEqual(changedConfig.raw.providers.relay.models.map((model) => model.id), ['one', 'two'])
+  assert.equal(changedConfig.calls.length, 0)
+
+  const changedRefs = host({ ref })
+  const refSession = await changedRefs.open()
+  const refPreview = await changedRefs.call('models3-remove-preview', { sessionId: refSession.sessionId, modelIds: ['one'], skipReferenced: true })
+  assert.deepEqual(refPreview.value.removableModelIds, ['one'])
+  ref.main = { provider: 'relay', model: 'one' }
+  assert.equal((await changedRefs.call('models3-remove-commit', { planId: refPreview.value.planId })).error, 'removal-blocked')
+  assert.deepEqual(changedRefs.raw.providers.relay.models.map((model) => model.id), ['one', 'two'])
+  assert.equal(changedRefs.calls.length, 0)
+
+  const changedReferences = await changedRefs.call('models3-remove-preview', { sessionId: refSession.sessionId, modelIds: ['one', 'two'], skipReferenced: true })
+  assert.equal(changedReferences.ok, true, changedReferences.error)
+  assert.deepEqual(changedReferences.value.skippedModels.map((model) => model.id), ['one'])
+  const removed = await changedRefs.call('models3-remove-commit', { planId: changedReferences.value.planId })
+  assert.equal(removed.ok, true, removed.error)
+  assert.deepEqual(changedRefs.raw.providers.relay.models.map((model) => model.id), ['one'])
+})
+
+test('batch model deletion preview validates bounded explicit IDs and refuses writes without a snapshot', async () => {
+  const env = host()
+  const opened = await env.open()
+  for (const invalid of [
+    { modelIds: [], skipReferenced: true },
+    { modelIds: 'one', skipReferenced: true },
+    { modelIds: ['one'], skipReferenced: 'true' },
+    { modelIds: Array.from({ length: 501 }, () => 'one'), skipReferenced: true },
+    { modelIds: [''], skipReferenced: true },
+    { modelIds: [123], skipReferenced: true },
+    { modelIds: ['bad\u0000id'], skipReferenced: true },
+    { skipReferenced: true },
+  ]) {
+    assert.equal((await env.call('models3-remove-preview', { sessionId: opened.sessionId, ...invalid })).error, 'bad-payload')
+  }
+  assert.equal((await env.call('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ['bad id'], skipReferenced: true })).error, 'unknown-model')
+  assert.equal((await env.call('models3-remove-preview', { sessionId: opened.sessionId, modelIds: ['one', 'missing'], skipReferenced: true })).error, 'unknown-model')
+  assert.equal(env.calls.length, 0)
+
+  const noSnapshot = host({ failSnapshot: true })
+  const noSnapshotOpened = await noSnapshot.open()
+  const preview = await noSnapshot.call('models3-remove-preview', { sessionId: noSnapshotOpened.sessionId, modelIds: ['one'], skipReferenced: true })
+  assert.equal(preview.ok, true, preview.error)
+  assert.equal((await noSnapshot.call('models3-remove-commit', { planId: preview.value.planId })).ok, false)
+  assert.equal(noSnapshot.calls.length, 0)
+  assert.deepEqual(noSnapshot.raw.providers.relay.models.map((model) => model.id), ['one', 'two'])
+})
