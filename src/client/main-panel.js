@@ -31,6 +31,18 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
   const ICON_MAX_PX = 40
 
   const MAIN_PANEL_SELECTOR = '[data-dshsvc-main-panel]'
+  const WIDTH_KEY = 'dsh-service-panel-width'
+  const DEFAULT_WIDTH = 1320
+  const MIN_WIDTH = 960
+  const MAX_WIDTH = 2560
+  const validWidth = value => Number.isInteger(value) && value >= MIN_WIDTH && value <= MAX_WIDTH
+  function readWidth() {
+    try {
+      const value = Number(localStorage.getItem(WIDTH_KEY))
+      if (validWidth(value)) return value
+    } catch {}
+    return DEFAULT_WIDTH
+  }
 
   // 全宽滚动布局：junyao (@Novarave), PR #9, 4142e480f4。
   // 页壳与内容列。官方 .mainPanel 是纯 flex 容器（无 padding/overflow），因此
@@ -38,7 +50,7 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
   // 保持全宽，确保纵向滚动条贴合面板右缘、两侧留白区域可滚轮滚动；动态宽幅居中
   // 下放到品牌行、导航与正文子项。
   const MAIN_PANEL_CSS = [
-    MAIN_PANEL_SELECTOR + '{--dshsvc-panel-max-width:clamp(1320px,88vw,1920px);--dshsvc-panel-pad-inline:clamp(24px,3vw,40px);box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;overflow:clip;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0}',
+    MAIN_PANEL_SELECTOR + '{--dshsvc-panel-pad-inline:clamp(24px,3vw,40px);box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;overflow:clip;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0}',
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;display:flex;flex-direction:column;flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0}',
     // 仅正文纵向滚动，品牌和主导航按实际高度占位，不依赖固定偏移或遮罩底色。
     // 解除 [data-dshsvc-root].dshsvc-page 的 max-width，让 .dshsvc-service-body 真正铺满面板全宽。
@@ -48,7 +60,14 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
     MAIN_PANEL_SELECTOR + ' .dshsvc-service-body{box-sizing:border-box;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;width:100%;padding:0 var(--dshsvc-panel-pad-inline) 32px}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-service-body > *{box-sizing:border-box;width:100%;max-width:calc(var(--dshsvc-panel-max-width) - var(--dshsvc-panel-pad-inline) * 2);margin-inline:auto}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-brand-row{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;max-width:var(--dshsvc-panel-max-width);margin-inline:auto;min-height:44px;padding-bottom:12px;padding-inline:var(--dshsvc-panel-pad-inline);border-bottom:1px solid var(--dsh-svc-border);font-size:17px;font-weight:650;color:var(--dsh-svc-text)}',
-    MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{margin-inline-start:auto;display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-toggle{margin-inline-start:auto}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-toggle[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsh-svc-brand)}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-row{display:flex;align-items:center;gap:12px;flex:none;margin:8px auto 0;width:min(480px,90%);font-size:13px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-row input{flex:1;min-width:0;accent-color:var(--dsh-svc-brand);cursor:pointer}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-row output{min-width:8ch;text-align:end}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-row button{border:0;background:none;color:var(--dsh-svc-brand);font:inherit;min-height:32px;cursor:pointer}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-row button:disabled{opacity:.5;cursor:default}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
     '@media (pointer:coarse){' + MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{width:44px;height:44px}}',
     // 根容器在设置卡里是「卡片」：底色 / 圆角 / 内边距在主面板里中和成平铺页面。
@@ -56,9 +75,9 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root]{background:transparent;border-radius:0;padding:0}',
     MAIN_PANEL_SELECTOR + ' [data-dshsvc-root]{--dsh-svc-content-max:var(--dshsvc-panel-max-width)}',
     '[data-sidebar-drawer] [data-global-panel] ' + MAIN_PANEL_SELECTOR + '{--dshsvc-panel-drawer-offset:max(0px,calc(48px - var(--dsh-frame-top-clearance,0px)))}',
-    // 高分辨率与宽屏动态放宽内容最大宽与留白，保持原生 DPR 清晰度（不使用 scale/zoom）。
-    '@media (min-width:1920px){',
-    MAIN_PANEL_SELECTOR + '{--dshsvc-panel-max-width:min(90vw,2160px);--dshsvc-panel-pad-inline:clamp(32px,3vw,56px)}',
+    '@media (max-width:960px){',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-width-toggle,' + MAIN_PANEL_SELECTOR + ' .dshsvc-width-row{display:none}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{margin-inline-start:auto}',
     '}',
     '@media (max-width:640px){',
     // 把顶部留白放在滚动口之外，滚动时内容也不会钻到固定抽屉按钮下面。
@@ -182,16 +201,43 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
 
   // 主面板 = 页面壳 + 现有 ServicePanel。ServicePanel 零参数、不读 owner props。
   function MainPanelPage() {
+    const [width, setWidth] = React.useState(readWidth)
+    const [editing, setEditing] = React.useState(false)
+    // 拖动时仅改变页壳宽度，不重新构造整个服务面板。
+    const [panel] = React.useState(() => React.createElement(ServicePanel, null))
+    const updateWidth = value => {
+      if (!validWidth(value)) return
+      setWidth(value)
+      try {
+        if (value === DEFAULT_WIDTH) localStorage.removeItem(WIDTH_KEY)
+        else localStorage.setItem(WIDTH_KEY, String(value))
+      } catch {}
+    }
+    const label = t('panel.maxWidth')
     return React.createElement('div', {
       'data-dshsvc-main-panel': '',
       'data-testid': 'dsh-service-main-panel',
       className: 'dshsvc-main-panel',
+      style: { '--dshsvc-panel-max-width': width + 'px' },
     }, React.createElement('div', {
       'data-dshsvc-main-panel-inner': '',
       className: 'dshsvc-main-panel-inner',
     },
-      React.createElement('div', { className: 'dshsvc-brand-row' }, serviceMark(30), t('nav.brand'), React.createElement(ThemeToggle, null)),
-      React.createElement(ServicePanel, null)))
+      React.createElement('div', { className: 'dshsvc-brand-row' }, serviceMark(30), t('nav.brand'),
+        React.createElement('button', {
+          type: 'button', className: 'dshsvc-theme-btn dshsvc-width-toggle', 'data-testid': 'panel-width-toggle',
+          title: label, 'aria-label': label, 'aria-expanded': editing, onClick: () => setEditing(value => !value),
+        }, React.createElement('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+          React.createElement('path', { d: 'M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3' }))),
+        React.createElement(ThemeToggle, null)),
+      editing ? React.createElement('div', { className: 'dshsvc-width-row' },
+        React.createElement('span', null, label),
+        React.createElement('input', { type: 'range', 'aria-label': label, 'aria-valuetext': width + ' px', 'data-testid': 'panel-width-slider',
+          min: MIN_WIDTH, max: MAX_WIDTH, step: 1, value: width, onChange: event => updateWidth(Number(event.target.value)) }),
+        React.createElement('output', null, width + ' px'),
+        React.createElement('button', { type: 'button', 'data-testid': 'panel-width-reset', disabled: width === DEFAULT_WIDTH,
+          onClick: () => updateWidth(DEFAULT_WIDTH) }, t('panel.resetWidth'))) : null,
+      panel))
   }
 
   // 开关 / 能力门 → 注册状态的唯一收敛点。可见性真变化才动注册（无关开关的写入

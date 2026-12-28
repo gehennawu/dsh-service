@@ -7823,6 +7823,40 @@ test('overview grid tier follows measured width and no container query wraps fix
   }
 })
 
+test('sidebar main panel: width defaults to 1320, persists per browser and resets', async () => {
+  const key = 'dsh-service-panel-width'
+  async function mount(saved) {
+    const renderer = createRenderer(mainPanelRpc, {
+      realisticInjection: true, mountOnly: ['main'], services: { layout: mainPanelLayout().layout },
+      slotSpecs: { 'sidebar.panellist': MAIN_PANEL_SLOT_SPEC },
+    })
+    if (saved != null) localStorage.setItem(key, saved)
+    await renderer.load(); await settle(renderer)
+    const props = id => renderer.findByTestId(id).props
+    const width = () => props('dsh-service-main-panel').style['--dshsvc-panel-max-width']
+    props('panel-width-toggle').onClick(); await renderer.flush()
+    return { renderer, props, width }
+  }
+  const a = await mount('99999')
+  assert.equal(a.width(), '1320px')
+  assert.equal(a.props('panel-width-reset').disabled, true)
+  for (const [input, expected] of [['960', '960px'], ['2560', '2560px'], ['1543', '1543px'], ['bad', '1543px']]) {
+    a.props('panel-width-slider').onChange({ target: { value: input } }); await a.renderer.flush()
+    assert.equal(a.width(), expected)
+  }
+  const saved = localStorage.getItem(key)
+  assert.equal(saved, '1543')
+  a.renderer.disposeFactory()
+  const b = await mount(saved)
+  assert.equal(b.width(), '1543px')
+  b.props('panel-width-reset').onClick(); await b.renderer.flush()
+  assert.equal(b.width(), '1320px')
+  assert.equal(localStorage.getItem(key), null)
+  b.props('panel-width-toggle').onClick(); await b.renderer.flush()
+  assert.equal(b.renderer.hasTest('panel-width-slider'), false)
+  b.renderer.disposeFactory()
+})
+
 test('sidebar main panel: brand row switches the effective DSH theme and follows external changes without writing back', async () => {
   let snapshot = { preference: 'system', active: { colorScheme: 'dark' } }
   const writes = []

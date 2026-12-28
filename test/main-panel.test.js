@@ -47,7 +47,7 @@ test('only the standalone body scrolls below the brand and primary tabs', async 
 test('desktop width and narrow scrollable tabs use the actual service container', async () => {
   const shell = await read('src/client/main-panel.js')
   const source = await read('src/client/apply.js')
-  assert.match(shell, /--dshsvc-panel-max-width:clamp\(1320px,88vw,1920px\);--dshsvc-panel-pad-inline:clamp\(24px,3vw,40px\)/)
+  assert.match(shell, /--dshsvc-panel-pad-inline:clamp\(24px,3vw,40px\)/)
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-main-panel-inner\]\{[^}]*width:100%;max-width:none;margin:0;padding:0\}'/)
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-main-panel-inner\] > \[data-dshsvc-root\]\{[^}]*width:100%;max-width:none;margin:0\}'/)
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \[data-dshsvc-root\]\{--dsh-svc-content-max:var\(--dshsvc-panel-max-width\)\}'/)
@@ -55,7 +55,8 @@ test('desktop width and narrow scrollable tabs use the actual service container'
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \.dshsvc-brand-row\{[^}]*width:100%;max-width:var\(--dshsvc-panel-max-width\);margin-inline:auto;[^}]*padding-inline:var\(--dshsvc-panel-pad-inline\)/)
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \.dshsvc-service-body\{[^}]*overflow-y:auto;overflow-x:hidden;width:100%;padding:0 var\(--dshsvc-panel-pad-inline\) 32px\}'/)
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ ' \.dshsvc-service-body > \*\{box-sizing:border-box;width:100%;max-width:calc\(var\(--dshsvc-panel-max-width\) - var\(--dshsvc-panel-pad-inline\) \* 2\);margin-inline:auto\}'/)
-  assert.match(shell, /'@media \(min-width:1920px\)\{',\s*MAIN_PANEL_SELECTOR \+ '\{--dshsvc-panel-max-width:min\(90vw,2160px\);--dshsvc-panel-pad-inline:clamp\(32px,3vw,56px\)\}'/)
+  assert.doesNotMatch(shell, /--dshsvc-panel-max-width:[^;]*vw/)
+  assert.match(shell, /@media \(max-width:960px\)[\s\S]*?\.dshsvc-width-row\{display:none\}/)
   assert.doesNotMatch(shell, /transform\s*:\s*scale|\bzoom\s*:/)
   assert.match(source, /--dsh-svc-content-max:1240px/)
   assert.match(source, /\[data-dshsvc-root\]\.dshsvc-page\{[^}]*max-width:var\(--dsh-svc-content-max\)/)
