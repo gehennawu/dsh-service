@@ -82,7 +82,7 @@ const MAX_MODELS_PROBE_BYTES = 4 * 1024 * 1024
 /** 解压后上限：与传输上限分开，防压缩炸弹（与目录抓取同一口径）。 */
 const MAX_MODELS_PROBE_INFLATED_BYTES = 8 * 1024 * 1024
 /** 模型表上限与字段上限（写前自检用；超出即拒绝而非静默截断）。 */
-const MAX_MODELS_PROFILE_ROWS = 200
+const MAX_MODELS_PROFILE_ROWS = 1000
 const MAX_MODEL_ID_LENGTH = 256
 /** 临时密钥上限（新路由事务的 key 只进内存，验证后经凭据事务落盘）。 */
 const MAX_MODELS_KEY_LENGTH = 4096

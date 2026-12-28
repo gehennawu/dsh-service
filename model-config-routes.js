@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createMetadataCache, createSourceFetcher, loadPiEvidenceFromDir, querySmartFill } from './model-smart-fill.js'
 import { WRITE_SCOPE_CHANGED, isWriteScopeError, modelSettingsFor, redactSensitive, sameWriteScope } from './model-workbench-settings.js'
-import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
+import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MAX_MODELS_PROFILE_ROWS, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, additionalCompatFor, object, displayProfile, containsSensitive, sensitiveHeader, patchFields, schemaVocabulary, validateField, validateImageCountPair } from './model-config-schema.js'
 
 const clone = (value) => structuredClone(value)
@@ -523,7 +523,9 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         baseURL: defaultEntry?.baseUrl ?? '',
         models: [],
       }
-      if (!Array.isArray(modelIds) || !modelIds.length || modelIds.length > 200 || modelIds.some((id) => !validId(id)) || new Set(modelIds).size !== modelIds.length) error('bad-model-id')
+      if (!Array.isArray(modelIds) || !modelIds.length) error('bad-model-id')
+      if ((raw.models?.length ?? 0) + modelIds.length > MAX_MODELS_PROFILE_ROWS) error('too-many-models')
+      if (modelIds.some((id) => !validId(id)) || new Set(modelIds).size !== modelIds.length) error('bad-model-id')
       const models = clone(raw.models ?? [])
       if (modelIds.some((id) => models.some((x) => x.id === id))) error('duplicate-model')
       for (const id of modelIds) models.push({ id })
@@ -676,6 +678,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (!object(profile) || Object.keys(profile).some((key) => ![...ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), 'models'].includes(key))) error('unknown-field')
       for (const [field, value] of Object.entries(profile)) if (field !== 'models') validateField(field, value, { api: profile.api, compat: access.compat.route })
       validateImageCountPair(profile)
+      if (Array.isArray(profile.models) && profile.models.length > MAX_MODELS_PROFILE_ROWS) error('too-many-models')
       if (!PROTOCOLS.includes(profile.api) || !profile.baseURL || !selfCheckModelsPatch(profile.models).ok) error('schema-invalid')
       for (const row of profile.models) { if (Object.keys(row).some((x) => !['id', ...MODEL_FIELDS].includes(x))) error('unknown-field'); for (const [field, value] of Object.entries(row)) if (field !== 'id') validateField(field, value, { api: profile.api, compat: access.compat.model }) }
       const credentialRef = typeof key === 'string' && key.trim() ? `${deriveKeyRefFor(id)}_${uuid().replaceAll('-', '').slice(0, 12)}` : null

@@ -69,6 +69,33 @@ function makeHost(services = {}, loadSubagentRoute) {
   const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, profileContext: isolatedProfile, ...services })[key] }, workbenchStore, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
   return { raw, entry, editor, settings, state, routes, count: () => swaps }
 }
+test('OpenRouter: add all 391 missing models in one save and reopen all 392', { skip: !SettingsForms || !Config }, async () => {
+  const host = makeHost()
+  const existing = host.raw.providers.relay.models[0]
+  host.raw.providers.relay.models = [existing]
+  const open = () => host.routes['models3-open'].handle({ route: 'relay' })
+  const { sessionId } = (await open()).value
+  const modelIds = ['anthropic/moonshotai/kimi-k3.2-flash[1m]', 'anthropic/tencent/hy4.1-flash:tee[1m]',
+    ...Array.from({ length: 389 }, (_, i) => `vendor/model-${i}`)]
+  const add = (ids) => host.routes['models3-add-models'].handle({ sessionId, modelIds: ids })
+  const saved = await add(modelIds)
+  assert.equal(saved.ok, true, saved.error)
+  assert.equal(host.count(), 1)
+  assert.deepEqual(host.raw.providers.relay.models, [existing, ...modelIds.map(id => ({ id }))])
+  assert.deepEqual((await open()).value.profile.models.map(m => m.id), [existing.id, ...modelIds])
+})
+test('model additions count existing rows and reject overflow without partial writes', { skip: !SettingsForms || !Config }, async () => {
+  const host = makeHost()
+  const { sessionId } = (await host.routes['models3-open'].handle({ route: 'relay' })).value
+  const add = modelIds => host.routes['models3-add-models'].handle({ sessionId, modelIds })
+  const ids = Array.from({ length: 999 }, (_, i) => `vendor/model-${i}`)
+  assert.equal((await add(ids)).error, 'too-many-models')
+  assert.equal((await add(['bad\nid'])).error, 'bad-model-id')
+  assert.equal((await add(['one'])).error, 'duplicate-model')
+  assert.equal(host.count(), 0)
+  assert.equal((await add(ids.slice(1))).ok, true)
+  assert.equal(host.raw.providers.relay.models.length, 1000)
+})
 test('model workbench opens an unknown write scope read-only and rejects saving without side effects', { skip: !SettingsForms || !Config }, async () => {
   const host = makeHost({ profileContext: { home: '/missing-context' } })
   const before = clone(host.raw)
