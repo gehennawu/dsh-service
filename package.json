@@ -1,6 +1,6 @@
 {
   "name": "@gehennawu/dsh-service",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "在 DSH Web 的「设置 → 服务控制」中诊断服务健康状况、升级版本或安全重启。查看模型用量与剩余额度，配置模型渠道、子代理路由和任务通知，管理会话、技能与备份，清理磁盘空间并维护 Linux 文件权限。",
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
   },
   "files": [
     "index.js",
+    "windows-acl.js",
     "quota-adapters.js",
     "backup-integrity.js",
     "skill-routes.js",

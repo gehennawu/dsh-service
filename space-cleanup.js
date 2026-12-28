@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, opendir, readdir, readFile, realpath, unlink, rmdir } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve, sep, dirname } from 'node:path'
+import { join, resolve, sep, dirname, win32 } from 'node:path'
 import { COMMITTED_RESTORE_PREFIX, RESTORE_PLAN_ID_RE } from './backup-integrity.js'
 import { pluginStorage } from './plugin-storage.js'
 import { scanSystemSpace } from './project-space.js'
@@ -395,6 +395,12 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
   /** store 事实源：各 profile 的 node_modules/.modules.yaml（pnpm 写入的 JSON）；解析失败只告警不猜。 */
   async function discoverStores(warnings, control = PASSIVE_CONTROL) {
     const stores = new Map()
+    const sharedProfiles = []
+    // 只匹配用户默认路径用于提示，不访问外部目录，也不加入可清理的 stores。
+    const windowsHome = /^[A-Za-z]:[\\/]/.test(homeDir)
+    const sharedStore = windowsHome
+      ? win32.join(homeDir, 'AppData', 'Local', 'pnpm', 'store', 'v11').toLowerCase()
+      : join(homeDir, '.local', 'share', 'pnpm', 'store', 'v11')
     for (const profile of await profileDirectories(control)) {
       const modulesFile = join(dshHome, 'profiles', profile, 'node_modules', '.modules.yaml')
       if (!await canonical(modulesFile, control) || !await readRegularFileInfo(modulesFile, control)) continue
@@ -405,7 +411,12 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
         warnings.push({ code: 'store-unreadable', profile })
         continue
       }
-      const storeDir = typeof parsed?.storeDir === 'string' && resolve(parsed.storeDir) === parsed.storeDir ? parsed.storeDir : null
+      const configured = parsed?.storeDir
+      if (typeof configured === 'string' && (windowsHome ? configured.replaceAll('/', '\\').toLowerCase() : configured) === sharedStore) {
+        sharedProfiles.push(profile)
+        continue
+      }
+      const storeDir = typeof configured === 'string' && resolve(configured) === configured ? configured : null
       if (storeDir !== join(dshHome, '.pnpm-store', 'v11') || !await canonical(storeDir, control) || !await canonical(join(storeDir, 'files'), control)) {
         warnings.push({ code: 'store-unreadable', profile })
         continue
@@ -413,6 +424,7 @@ function createSpaceCleanup({ ctx, dshHome: rawDshHome, loadedPluginDir, activeR
       if (!stores.has(storeDir)) stores.set(storeDir, [])
       stores.get(storeDir).push(profile)
     }
+    if (sharedProfiles.length) warnings.push({ code: 'store-shared', profile: sharedProfiles.sort().join(', ') })
     return [...stores.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([storeDir, profiles], index) => ({ storeDir, profiles, index }))
   }
 

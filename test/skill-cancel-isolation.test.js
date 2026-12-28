@@ -21,6 +21,7 @@ function createHost({ workspace, llm }) {
     ['webServer', { register: () => () => {} }],
   ])
   class FixtureConnection {
+    requestRejection() { return undefined }
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
     }

@@ -27,7 +27,7 @@ const itemById = (items, id) => items.find((item) => item.id === id)
 
 // ── 直接构造夹具：扫描/计划/提交的纯逻辑面 ──
 
-function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new Set(), spawn, includeTmp = false } = {}) {
+function makeCleanup({ dshHome, homeDir, tmpDir, activeWork = false, activeStaging = new Set(), spawn, includeTmp = false } = {}) {
   const calls = []
   const ctx = createStrictContext({
     services: {
@@ -39,6 +39,7 @@ function makeCleanup({ dshHome, tmpDir, activeWork = false, activeStaging = new 
   const spaceCleanup = createSpaceCleanup({
     ctx,
     dshHome,
+    homeDir,
     loadedPluginDir: join(dshHome, 'not-a-real-plugin-dir'),
     activeRestoreStaging: () => activeStaging,
     collectActiveWork: (context) => {
@@ -443,6 +444,26 @@ test('cleanup plan expires after its TTL', async (t) => {
   const plan = await spaceCleanup.plan({ ids: ['modelsdev-cache'] })
   clock += 5 * 60 * 1000 + 1000
   await assert.rejects(spaceCleanup.commit({ planId: plan.planId }), /cleanup-plan-expired/)
+})
+
+test('shared pnpm store is reported once, never offered for cleanup, and unknown stores still warn', async t => {
+  const dshHome = await tempDir(t, 'cleanup-shared-')
+  const homeDir = String.raw`C:\Users\Administrator`
+  const storeDir = homeDir + String.raw`\AppData\Local\pnpm\store\v11`
+  const { spaceCleanup, calls } = makeCleanup({ dshHome, homeDir })
+  for (const [profile, path] of [['web', storeDir], ['desktop', storeDir.toLowerCase()], ['other', storeDir + '-copy']]) {
+    const dir = join(dshHome, 'profiles', profile, 'node_modules')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, '.modules.yaml'), JSON.stringify({ storeDir: path }))
+  }
+  const scan = await spaceCleanup.scan()
+  assert.deepEqual(scan.warnings, [
+    { code: 'store-unreadable', profile: 'other' },
+    { code: 'store-shared', profile: 'desktop, web' },
+  ])
+  assert.equal(itemById(scan.items, 'pnpm-store-prune'), undefined)
+  await assert.rejects(spaceCleanup.plan({ ids: ['pnpm-store-prune'] }))
+  assert.deepEqual(calls, [])
 })
 
 test('cleanup rejects store redirection, stale projection and restore eligibility, and late file additions', async t => {

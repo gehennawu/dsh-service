@@ -146,6 +146,7 @@ async function collectGitActivity(ctx, options = {}) {
   return { generatedAt: now, available: gitAvailable, year: targetYear, years, repos, days }
 }
 import z from '@deepseek-ai/schemastery'
+import { runAcl, inspectCredential, repairCredential } from './windows-acl.js'
 import { createBackupIntegrity } from './backup-integrity.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes, sessionOperationState } from './session-routes.js'
@@ -4182,7 +4183,7 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv) {
 }
 
 async function permissionSnapshot(ctx, dshHome, plans) {
-  if (process.platform !== 'linux' || typeof process.getuid !== 'function' || typeof process.getgid !== 'function') {
+  if (process.platform !== 'win32' && (process.platform !== 'linux' || typeof process.getuid !== 'function' || typeof process.getgid !== 'function')) {
     return { supported: false }
   }
   const workspaceRegistry = ctx.get('workspaceRegistry')
@@ -4193,6 +4194,22 @@ async function permissionSnapshot(ctx, dshHome, plans) {
       if (path === undefined || entries.some((entry) => entry.path === path)) continue
       entries.push({ label: String(workspace.title || workspace.id), path })
     }
+  }
+  if (process.platform === 'win32') {
+    const planId = randomUUID()
+    let roots, credential, failed = false
+    try { roots = await runAcl({ action: 'roots', paths: entries.map(entry => entry.path) }) } catch { failed = true }
+    const items = entries.map((entry, i) => ({ ...entry, mode: 'ACL', owner: '?', writable: false, ...roots?.items?.[i] }))
+    try { credential = await inspectCredential(dshHome) } catch { failed = true }
+    if (credential || failed) items.push({
+      label: '.credentials.yaml', path: join(dshHome, '.credentials.yaml'), owner: credential?.owner ?? '?',
+      mode: failed ? 'ACL ?' : 'ACL', writable: !failed && credential.safe,
+    })
+    const repairable = !failed && credential?.repairable === true && credential.user === roots?.user
+    plans.set(planId, { paths: entries.map(entry => entry.path), credential: repairable ? credential : undefined, expires: Date.now() + 600000 })
+    for (const [key, plan] of plans) if (plan.expires < Date.now() || plans.size > 64) plans.delete(key)
+    return { supported: true, platform: 'win32', planId, items, targetOwner: roots?.user ?? '?', repairable,
+      aclUnavailable: failed, previousAcl: repairable ? credential.sddl : undefined }
   }
   const items = []
   for (const entry of entries) {
@@ -4227,9 +4244,9 @@ async function permissionSnapshot(ctx, dshHome, plans) {
   }
 }
 
-function isAtOrUnderPath(ancestor, path) {
-  const child = relative(ancestor, path)
-  return child === '' || (child !== '..' && !child.startsWith(`..${sep}`))
+export function isAtOrUnderPath(ancestor, path, paths = { relative, isAbsolute, sep }) {
+  const child = paths.relative(ancestor, path)
+  return child === '' || (!paths.isAbsolute(child) && child !== '..' && !child.startsWith(`..${paths.sep}`))
 }
 
 // 只有宿主自己的凭据文档使用 owner-only 契约；工作区里的同名文件按 Agent 可写性检查。
@@ -4248,11 +4265,22 @@ async function hasAgentAccess(path, directory) {
 
 async function deepCheckPermissions(dshHome, plans, planId) {
   if (typeof planId !== 'string') return undefined
-  const paths = plans.get(planId)
-  if (paths === undefined) return undefined
+  const plan = plans.get(planId)
+  if (!plan || plan.expires < Date.now()) return undefined
+  const windows = process.platform === 'win32'
+  const paths = windows ? plan.paths : plan
   const startedAt = Date.now()
   const result = { scanned: 0, ownerIssues: 0, directoryModeIssues: 0, fileModeIssues: 0, unreadable: 0, samples: [] }
   const queue = []
+  if (windows) {
+    try {
+      const credential = await inspectCredential(dshHome)
+      if (credential && !credential.safe) {
+        result.fileModeIssues++
+        result.samples.push({ path: credential.path, issue: 'credential-acl', detail: 'ACL' })
+      }
+    } catch { result.unreadable++ }
+  }
   const inspect = async (path) => {
     let info
     try {
@@ -4263,6 +4291,7 @@ async function deepCheckPermissions(dshHome, plans, planId) {
       if (result.samples.length < 50) result.samples.push({ path, issue: 'unreadable', detail: error?.code || error?.message || String(error) })
       return
     }
+    if (windows && (info.isSymbolicLink() || relative(join(dshHome, '.credentials.yaml'), path) === '')) return
     const issues = []
     const mode = info.mode & 0o777
     if (isCredentialsDocument(path, dshHome)) {
@@ -4273,11 +4302,14 @@ async function deepCheckPermissions(dshHome, plans, planId) {
     }
     if (info.isDirectory()) {
       if (!(await hasAgentAccess(path, true))) { result.directoryModeIssues += 1; issues.push('directory-access') }
+    } else if (windows && info.isFile()) {
+      // Read-only workspace files and cached attachments are not repair targets.
+      try { await access(path, fsConstants.R_OK) } catch { result.unreadable++; issues.push('unreadable') }
     } else if (info.isFile() && !(await hasAgentAccess(path, false))) {
       result.fileModeIssues += 1
       issues.push('file-access')
     }
-    if (issues.length > 0 && result.samples.length < 50) result.samples.push({ path, issue: issues.join(','), detail: modeString(info.mode) })
+    if (issues.length > 0 && result.samples.length < 50) result.samples.push({ path, issue: issues.join(','), detail: windows ? 'ACL' : modeString(info.mode) })
     if (!info.isDirectory()) return
     let entries
     try { entries = await readdir(path, { withFileTypes: true }) } catch (error) {
@@ -4317,6 +4349,11 @@ async function repairPermissions(ctx, dshHome, plans, planId) {
   const paths = plans.get(planId)
   if (paths === undefined) return undefined
   plans.delete(planId)
+  if (process.platform === 'win32') {
+    if (!paths.credential || paths.expires < Date.now()) return undefined
+    await repairCredential(dshHome, paths.credential)
+    return permissionSnapshot(ctx, dshHome, plans)
+  }
   const owner = `${process.getuid()}:${process.getgid()}`
   const roots = []
   for (const path of [...paths].sort((a, b) => a.length - b.length)) {
@@ -4377,7 +4414,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
 
   try {
     const info = await stat(dshHome)
-    add('dsh-home', info.isDirectory() ? 'ok' : 'error', modeString(info.mode))
+    add('dsh-home', info.isDirectory() ? 'ok' : 'error', process.platform === 'win32' ? 'ACL' : modeString(info.mode))
   } catch (error) { add('dsh-home', 'error', error?.code || error?.message || error) }
 
   try {
@@ -4392,7 +4429,7 @@ async function collectDiagnostics(ctx, dshHome, runtimeEnv, options = {}) {
     try { add('tar', 'ok', await subprocess.resolveExecutable('tar')) } catch (error) { add('tar', 'error', error?.message || error) }
   }
 
-  if (process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function') {
+  if (process.platform === 'win32' || (process.platform === 'linux' && typeof process.getuid === 'function' && typeof process.getgid === 'function')) {
     try {
       const snapshot = await permissionSnapshot(ctx, dshHome, new Map())
       const abnormal = snapshot.items.filter((item) => item.writable === false).length
@@ -6570,74 +6607,56 @@ async function quotaCredentialEndpoint(ctx, refreshQuotaConfig, throttle, payloa
 }
 
 const SERVICE_RPC_CHANNEL = '/dsh-service'
-const loopbackAddresses = new BlockList()
-loopbackAddresses.addSubnet('127.0.0.0', 8)
-loopbackAddresses.addAddress('::1', 'ipv6')
 
-function isLoopbackAddress(address) {
-  return typeof address === 'string' && loopbackAddresses.check(address, address.includes(':') ? 'ipv6' : 'ipv4')
+// 0.1.1-rc.2 has a Host fence but no authenticated browser session.
+const localPeers = new BlockList()
+localPeers.addSubnet('127.0.0.0', 8)
+localPeers.addAddress('::1', 'ipv6')
+function legacyLocalRequest(req) {
+  const address = req.socket?.remoteAddress
+  return typeof address === 'string' && localPeers.check(address, address.includes(':') ? 'ipv6' : 'ipv4')
+    && /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?$/i.test(req.headers?.host ?? '')
+    && ['forwarded', 'x-forwarded-for', 'x-real-ip'].every(key => req.headers[key] === undefined)
 }
 
-function isLoopbackHttpRequest(req) {
-  const host = req.headers?.host
-  if (typeof host !== 'string' || !/^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?$/i.test(host)) return false
-  return isLoopbackAddress(req.socket?.remoteAddress)
-}
-
-function loopbackHttpHandler(handler) {
-  return function (req, res, ...args) {
-    if (isLoopbackHttpRequest(req)) return handler.call(this, req, res, ...args)
-    res.writeHead(403)
-    res.end()
-  }
-}
-
-// Connection owns the RPC protocol and authentication. Interpose only on our own
-// route registration, without retaining a Context or touching other channels.
-// Older Connection reads owner.webServer through Cordis's property guard;
-// current Connection uses owner.get('webServer') and ignores the authority option.
-function mountLoopbackRpc(ctx, dispatch) {
-  const connection = ctx.get('connection') ?? ctx.connection
-  const proto = connection && Object.getPrototypeOf(connection)
-  if (!proto || typeof proto.register !== 'function') throw new Error('dsh-service: unsupported Connection RPC registration')
-  const originalRegister = proto.register
-  let guarded = false
-  proto.register = function (owner, channel, ...args) {
-    if (channel !== SERVICE_RPC_CHANNEL) return originalRegister.call(this, owner, channel, ...args)
-    const resolveServer = () => {
-      const server = owner.get?.('webServer') ?? ctx.get('webServer')
-      if (server === undefined) throw new Error('dsh-service: RPC requires a WebServer')
-      return new Proxy(server, {
-        get(target, prop) {
-          if (prop === 'register') return (route) => {
-            if (route.path !== SERVICE_RPC_CHANNEL || typeof route.handler !== 'function') {
-              throw new Error('dsh-service: unsupported RPC WebServer registration')
-            }
-            const dispose = target.register({ ...route, handler: loopbackHttpHandler(route.handler) })
-            guarded = true
-            return dispose
-          }
-          return Reflect.get(target, prop, target)
-        },
-      })
-    }
-    const guardedOwner = new Proxy(owner, {
-      get(target, prop, receiver) {
-        if (prop === 'webServer') return resolveServer()
-        if (prop === 'get') return (name, ...rest) => name === 'webServer' ? resolveServer() : target.get(name, ...rest)
-        return Reflect.get(target, prop, receiver)
-      },
-    })
-    return originalRegister.call(this, guardedOwner, channel, ...args)
-  }
-  try {
-    const dispose = connection.rpc.handle(SERVICE_RPC_CHANNEL, dispatch, { authority: 'loopback' })
-    if (!guarded) {
-      if (typeof dispose === 'function') void dispose()
-      throw new Error('dsh-service: Connection did not register a guarded WebServer route')
-    }
-  } finally {
-    proto.register = originalRegister
+function serviceAccess(connection) {
+  const oldAuth = typeof connection.requestRejection === 'function'
+  const admits = typeof connection.admit === 'function'
+  const legacy = !oldAuth && !admits && typeof connection.createPeer !== 'function'
+  // OperatorPeer predates principal. Never infer a legacy host from a missing request peer.
+  const needsOwner = typeof connection.createPeer === 'function' || (!oldAuth && admits)
+  const allowed = peer => peer?.principal?.kind === 'owner'
+    || (!needsOwner && peer?.principal === undefined)
+  return {
+    mount(ctx, server, dispatch) {
+      const handler = (endpoint, payload, signal, peer) => allowed(peer)
+        ? dispatch(endpoint, payload, signal) : rpcFailure(new Error('owner-required'))
+      if (!legacy) return connection.rpc.handle(SERVICE_RPC_CHANNEL, handler)
+      // Only this release requires options and reads owner.webServer directly.
+      // Scope the adapter to this registration, never mutate Connection's prototype.
+      const owner = {
+        effect: (...args) => ctx.effect(...args),
+        webServer: { register(route) {
+          if (route.path !== SERVICE_RPC_CHANNEL) throw new Error('unexpected legacy RPC route')
+          return server.register({ ...route, handler(req, res, ...args) {
+            if (legacyLocalRequest(req)) return route.handler(req, res, ...args)
+            res.writeHead(403)
+            res.end()
+          } })
+        } },
+      }
+      return connection.register(owner, SERVICE_RPC_CHANNEL, handler, { authority: 'loopback' })
+    },
+    downloadRejection(req, peer) {
+      if (legacy) return legacyLocalRequest(req) ? undefined : 403
+      if (!oldAuth) return allowed(peer) ? undefined : 403 // WebServer auth: required
+      try {
+        if (!admits) return connection.requestRejection(req) === undefined ? undefined : 403
+        const result = connection.admit(req)
+        if (result?.peer && !('rejection' in result) && allowed(result.peer)) return undefined
+        return result?.rejection === 401 ? 401 : 403
+      } catch { return 403 }
+    },
   }
 }
 
@@ -7531,7 +7550,7 @@ function apply(ctx, featureConfig) {
       },
     }), 'dsh-service restart command')
   }
-  const mountWebServerRoutes = (ownerCtx, webServer) => {
+  const mountWebServerRoutes = (ownerCtx, webServer, access) => {
     let healthzDispose = null
     const syncHealthzRoute = () => {
       if (healthzDispose !== null) {
@@ -7562,7 +7581,10 @@ function apply(ctx, featureConfig) {
     ownerCtx.effect(() => webServer.register({
       kind: 'exact',
       path: '/dsh-backup-download',
-      handler: loopbackHttpHandler(async (req, res) => {
+      auth: 'required',
+      handler: async (req, res, peer) => {
+        const rejection = access.downloadRejection(req, peer)
+        if (rejection !== undefined) { res.writeHead(rejection); res.end(); return }
         const url = new URL(req.url, 'http://localhost')
         const token = url.searchParams.get('token')
         if (!token) { res.writeHead(400); res.end(); return }
@@ -7577,7 +7599,7 @@ function apply(ctx, featureConfig) {
           res.writeHead(500)
           res.end()
         }
-      }),
+      },
     }), 'dsh-service backup download route')
   }
 
@@ -8092,9 +8114,10 @@ function apply(ctx, featureConfig) {
   // Always bind HTTP routes to the WebServer dependency's lifetime, regardless of startup order.
   ctx.inject(['webServer'], (webCtx) => {
     const webServer = webCtx.get('webServer')
-    mountWebServerRoutes(webCtx, webServer)
+    const access = serviceAccess(webCtx.get('connection') ?? webCtx.connection)
+    mountWebServerRoutes(webCtx, webServer, access)
     try {
-      mountLoopbackRpc(webCtx, dispatchRpc)
+      access.mount(webCtx, webServer, dispatchRpc)
     } catch (error) {
       // No direct route: a host without a compatible authenticated registration fails closed.
       webCtx.logger?.error?.(`dsh-service: connection RPC not mounted (${error?.message || error})`)

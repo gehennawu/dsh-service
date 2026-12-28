@@ -65,6 +65,7 @@ function createUpdateHost(t, home) {
   const routes = []
   const disposers = []
   class Connection {
+    requestRejection() { return undefined }
     constructor() {
       this.owner = null
     }

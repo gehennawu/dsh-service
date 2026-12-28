@@ -38,6 +38,7 @@ function createHealthHost({ services = {}, dshHome } = {}) {
     if (!serviceMap.has(name)) serviceMap.set(name, undefined)
   }
   class FixtureConnection {
+    requestRejection() { return undefined }
     get rpc() {
       return { handle: (...args) => this.register(this.owner, ...args) }
     }
