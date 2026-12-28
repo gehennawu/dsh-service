@@ -1302,9 +1302,9 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'overview.widget.status': '状态总览与提醒',
       'overview.widget.quota': '渠道额度',
       'overview.widget.quotaDesc': '只显示已有快照，不主动查询渠道',
-      'overview.widget.actions': '常用操作',
+      'overview.widget.actions': '常用入口',
       'overview.widget.actionsDesc': '前往已启用的模型、维护与配置子页面',
-      'overview.actions.menu': '自定义常用操作',
+      'overview.actions.menu': '自定义常用入口',
       'overview.actions.selected': '已添加',
       'overview.actions.available': '可添加的二级入口',
       'overview.actions.empty': '暂未选择快捷入口，可点右上角 ⋯ 添加或恢复默认。',
@@ -2941,9 +2941,9 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'overview.widget.status': 'Status & alerts',
       'overview.widget.quota': 'Provider quotas',
       'overview.widget.quotaDesc': 'Show cached snapshots without querying providers',
-      'overview.widget.actions': 'Quick actions',
+      'overview.widget.actions': 'Quick links',
       'overview.widget.actionsDesc': 'Open enabled model, maintenance, and configuration subpages',
-      'overview.actions.menu': 'Customize quick actions',
+      'overview.actions.menu': 'Customize quick links',
       'overview.actions.selected': 'Pinned',
       'overview.actions.available': 'More subpages',
       'overview.actions.empty': 'No shortcuts pinned yet. Click ⋯ above to add subpages or reset defaults.',
@@ -3942,7 +3942,7 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       trend: [['polyline', { points: '22 7 13.5 15.5 8.5 10.5 2 17' }], ['polyline', { points: '16 7 22 7 22 13' }]],
       // 仓库提交活跃度 = 提交节点（git-commit-horizontal）
       gitCommit: [['circle', { cx: '12', cy: '12', r: '3' }], ['line', { x1: '3', y1: '12', x2: '9', y2: '12' }], ['line', { x1: '15', y1: '12', x2: '21', y2: '12' }]],
-      // 常用操作 = 快捷闪电（zap）
+      // 常用入口 = 快捷闪电（zap）
       zap: [['path', { d: 'M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' }]],
     }
     // 左列 mask 的 data URI 体序列化：`<tag attr='val'/>` → %3Ctag%20attr=%27val%27/%3E。

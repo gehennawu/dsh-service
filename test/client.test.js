@@ -895,6 +895,10 @@ test('usage chart window switch redraws bars, summary card, and axis labels acro
   // 渲染替身把 map 结果作为单子节点嵌套一层：children[0] 才是逐日标签槽数组。
   const xLabels = () => renderer.findByTestId('usage-x-axis').children[0].map((child) => (child.children.length > 0 ? child.children[0] : ''))
   const assertActiveRange = (activeId) => {
+    const slots = renderer.findByTestId('usage-x-axis').children[0]
+    assert.equal(slots.at(-1).props.style.justifyContent, ['all', '30'].includes(activeId) ? 'flex-end' : 'center')
+    assert.equal(slots.at(-1).props.style.whiteSpace, 'nowrap')
+    assert.equal(slots[1].props.style.justifyContent, 'center')
     const gap = renderer.findByTestId('usage-x-axis').props.style.gap
     assert.equal(renderer.findByTestId('usage-plot').children[0].props.style.gap, gap)
     assert.equal(gap === 'clamp(8px, 4%, 40px)', activeId === '7')
@@ -8198,34 +8202,37 @@ test('overview quick actions card renders icons for every subpage and lets users
   await settle(renderer)
 
   const shortcutIds = () => renderer.findAllByTestIdPrefix('overview-shortcut-').map((node) => node.props['data-testid'].slice('overview-shortcut-'.length))
-  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart'])
-  // 每个默认快捷按钮都带 SVG 图标（含此前缺失图标的「健康诊断」以及区分于模型的「子代理路由」）。
+  const defaults = ['providers', 'subagent', 'sessions', 'cleanup', 'backup']
+  assert.deepEqual(shortcutIds(), defaults)
+  assert.equal(renderer.findByTestId('overview-actions-menu').props.title, '自定义常用入口')
+  // 每个默认入口都带 SVG 图标。
   for (const id of shortcutIds()) {
     const btn = renderer.findByTestId(`overview-shortcut-${id}`)
     assert.equal(btn.children[0]?.type, 'svg', `shortcut ${id} must render an SVG icon`)
   }
 
-  // 点右上角 ⋯ 展开自定义面板：添加诊断与备份、移除备份，并调整顺序。
+  // 添加告警和诊断、移除备份，并调整顺序。
   renderer.findByTestId('overview-actions-menu').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-actions-popover'), true)
+  renderer.findByTestId('overview-actions-toggle-alerts').props.onClick()
+  await renderer.flush()
   renderer.findByTestId('overview-actions-toggle-diagnostics').props.onClick()
   await renderer.flush()
-  renderer.findByTestId('overview-actions-toggle-backup').props.onClick()
-  await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart', 'diagnostics', 'backup'])
+  assert.deepEqual(shortcutIds(), [...defaults, 'alerts', 'diagnostics'])
   assert.equal(renderer.findByTestId('overview-shortcut-diagnostics').children[0]?.type, 'svg')
   assert.equal(renderer.findByTestId('overview-shortcut-backup').children[0]?.type, 'svg')
   renderer.findByTestId('overview-actions-toggle-backup').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart', 'diagnostics'])
+  assert.deepEqual(shortcutIds(), ['providers', 'subagent', 'sessions', 'cleanup', 'alerts', 'diagnostics'])
 
-  // 上移 diagnostics 到 restart 之前，并持久化到 localStorage 与后端。
+  // 上移 diagnostics 到 alerts 之前，并持久化到 localStorage 与后端。
   renderer.findByTestId('overview-actions-up-diagnostics').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
-  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
-  assert.deepEqual(writes.at(-1)?.shortcuts, ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'diagnostics', 'restart'])
+  const customized = ['providers', 'subagent', 'sessions', 'cleanup', 'diagnostics', 'alerts']
+  assert.deepEqual(shortcutIds(), customized)
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, customized)
+  assert.deepEqual(writes.at(-1)?.shortcuts, customized)
 
   renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
@@ -8242,7 +8249,7 @@ test('overview quick actions card renders icons for every subpage and lets users
   await renderer.flush()
   assert.equal(renderer.hasTest('config-alerts-page'), true)
 
-  // 返回概览，重置常用操作回到默认 6 项。
+  // 返回概览，重置常用入口回到默认 5 项。
   renderer.findButton('概览').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-actions-popover'), false, 'leaving overview closes the quick actions popover')
@@ -8250,7 +8257,7 @@ test('overview quick actions card renders icons for every subpage and lets users
   await renderer.flush()
   renderer.findByTestId('overview-actions-reset').props.onClick()
   await renderer.flush()
-  assert.deepEqual(shortcutIds(), ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart'])
+  assert.deepEqual(shortcutIds(), defaults)
   assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, undefined)
   renderer.disposeFactory()
 })
@@ -8665,6 +8672,16 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   // 2. 打开自定义卡片，把 zai-row 设为 2 格：两列下它独占整行，kimi-row 与 sf-row 在下一行并排。
   renderer.findByTestId('quota-reorder-toggle').props.onClick()
   await renderer.flush()
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], undefined)
+  for (const id of ['zai-row', 'kimi-row']) {
+    renderer.findByTestId(`quota-card-hide-${id}`).props.onClick()
+    await renderer.flush()
+  }
+  assert.equal(renderer.findByTestId('quota-surface-region').props['data-quota-cols'], '2')
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  renderer.findByTestId('quota-card-order-reset').props.onClick()
+  await renderer.flush()
   renderer.findByTestId('quota-card-span-2-zai-row').props.onClick()
   await renderer.flush()
   assert.equal(cardOf('zai-row').props['data-span-pref'], '2')
@@ -8678,7 +8695,7 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-quota-card-spans')), { 'zai-row': 2 })
   assert.deepEqual(writes.at(-1)?.spans, { 'zai-row': 2 })
 
-  // 3. 把 kimi-row 也设为 2 格：两张 2 格卡各自独占整行，孤卡 sf-row 自动补满整行并保留 1 格偏好。
+  // 3. 两张 2 格卡独占整行，孤卡 sf-row 仅退出编辑后补满。
   renderer.findByTestId('quota-card-span-2-kimi-row').props.onClick()
   await renderer.flush()
   assert.equal(cardOf('zai-row').props['data-span'], 'full')
@@ -8686,8 +8703,15 @@ test('quota cards support 1/2-column width toggle, auto-fill, live header drag w
   assert.equal(cardOf('kimi-row').props['data-span'], 'full')
   assert.equal(cardOf('kimi-row').props['data-span-auto'], undefined)
   assert.equal(cardOf('sf-row').props['data-span-pref'], '1')
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
+  assert.equal(cardOf('sf-row').props['data-span-auto'], undefined)
+  renderer.findByTestId('quota-card-order-done').props.onClick()
+  await renderer.flush()
   assert.equal(cardOf('sf-row').props['data-span'], 'full')
   assert.equal(cardOf('sf-row').props['data-span-auto'], 'true')
+  renderer.findByTestId('quota-reorder-toggle').props.onClick()
+  await renderer.flush()
+  assert.equal(cardOf('sf-row').props['data-span'], 'half')
 
   // 4. 键盘方向键（↑↓←→）移动手柄后保持回焦。
   renderer.findByTestId('quota-card-grip-kimi-row').props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} })

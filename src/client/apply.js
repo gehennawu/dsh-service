@@ -4698,12 +4698,13 @@
         // 额度页一行最多两格：1 格卡半行、2 格卡整行；宽屏不再切出第三列。
         const quotaMaxCols = quotaWidth >= 724 ? 2 : quotaWidth > 0 ? 1 : 0
         const hasSpan2Visible = visibleCardRows.some((row) => cardSpans[row.provider] === 2)
-        const quotaGridCols = quotaMaxCols >= 2
+        const editingWidths = reorderMode && canEdit
+        const quotaGridCols = !editingWidths && quotaMaxCols >= 2
           ? (!hasSpan2Visible && visibleCardRows.length > 0 && visibleCardRows.length < quotaMaxCols ? visibleCardRows.length : quotaMaxCols)
           : quotaMaxCols
         const isQuotaMultiCol = quotaGridCols >= 2
         // 逐行计算每张可见卡片的实际跨列：固定按两格栅格排布，1 格占半行、2 格占整行，
-        // 独占一行的孤卡自动补满整行（不改变用户保存的宽度偏好）；展开配置时始终整行铺满。
+        // 仅浏览时补满孤卡，编辑时保留空位；展开配置时始终整行铺满。
         const quotaSpanMap = new Map()
         const calcQuotaCols = 2
         const quotaRowsPlan = []
@@ -4711,7 +4712,7 @@
         let quotaUsedCols = 0
         const flushQuotaRow = () => {
           if (quotaCurrentRow.length === 0) return
-          if (quotaCurrentRow.length === 1) quotaCurrentRow[0].autoFull = true
+          if (!editingWidths && quotaCurrentRow.length === 1) quotaCurrentRow[0].autoFull = true
           quotaRowsPlan.push(quotaCurrentRow)
           quotaCurrentRow = []
           quotaUsedCols = 0
@@ -5719,9 +5720,9 @@
         quota: 'quota',
         actions: 'zap',
       }
-      // 概览「常用操作」快捷入口白名单与默认集合（对应模型、维护、配置三个主标签下的全部二级子页）。
+      // 概览「常用入口」白名单与默认集合（对应模型、维护、配置三个主标签下的全部二级子页）。
       const OVERVIEW_SHORTCUT_IDS = ['providers', 'subagent', 'fallback', 'diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart', 'features', 'notifications', 'alerts', 'navOrder']
-      const DEFAULT_OVERVIEW_SHORTCUTS = ['subagent', 'sessions', 'cleanup', 'providers', 'alerts', 'restart']
+      const DEFAULT_OVERVIEW_SHORTCUTS = ['providers', 'subagent', 'sessions', 'cleanup', 'backup']
       const OVERVIEW_SHORTCUT_ICONS = {
         providers: 'models',
         subagent: 'subagent',
@@ -8338,7 +8339,16 @@
                       React.createElement('div', { 'data-testid': 'usage-x-axis', style: { position: 'absolute', left: 0, right: 0, bottom: '0', height: '20px', display: 'flex', gap: plotGap, alignItems: 'end' } },
                         // 标签锚定右端抽稀：今天必标，向左每 stride 列标一次（7 天逐日、14 天隔 2 天、30 天每 5 天、
                         // 累计最多显示 8 个标签）；空槽仍占位，日期轴与柱列逐列对齐。
-                        usageDays.map((day, index) => React.createElement('div', { key: day.key, style: { flex: 1, minWidth: 0, textAlign: 'center', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, (usageDays.length - 1 - index) % rangeLabelStride === 0 ? day.label : ''))))),
+                        usageDays.map((day, index) => {
+                          const fromEnd = usageDays.length - 1 - index
+                          // 密集柱位比日期窄，边缘标签向图内展开，避免越过卡片边界。
+                          const dense = usageRange === 'all' || usageRange === '30'
+                          const justifyContent = dense && fromEnd === 0 ? 'flex-end' : dense && index === 0 ? 'flex-start' : 'center'
+                          return React.createElement('div', { key: day.key, style: {
+                            flex: 1, minWidth: 0, display: 'flex', justifyContent, whiteSpace: 'nowrap',
+                            fontSize: '12px', color: 'var(--dsw-alias-label-secondary)',
+                          } }, fromEnd % rangeLabelStride === 0 ? day.label : '')
+                        })))),
 
                   // 可访问的文本图表摘要：视觉上不可见，屏幕阅读器可见（v0.39 确认规格）。
                   React.createElement('div', { 'data-testid': 'usage-chart-summary', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } },
@@ -10846,7 +10856,7 @@
                     React.createElement('span', null, label)))
               })))
 
-          // 常用操作：聚合模型、维护、配置三个主标签下全部已启用的二级子页，支持经右上角 ⋯ 菜单自由勾选与排序。
+          // 常用入口：聚合模型、维护、配置三个主标签下全部已启用的二级子页，支持经右上角 ⋯ 菜单自由勾选与排序。
           const allShortcutItems = [
             ...visibleModelTabs.map((item) => ({ ...item, group: 'models' })),
             ...maintenanceTabs.map((item) => ({ ...item, group: 'maintenance' })),
