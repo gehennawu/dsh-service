@@ -26363,6 +26363,24 @@ test('batch model switches limit requests, respect search, and reconcile stale a
   assert.equal(renderer.hasTest('model-batch-actions'), false)
 })
 
+test('normal and batch model rows trim names and never repeat the ID as a name', async () => {
+  const models = [{ id: 'unique-id', name: '  unique-id  ' }, { id: 'other-id', name: '  Alias  ' }]
+  const opened = { ...MODELS3_OPEN_CPA, profile: { ...MODELS3_OPEN_CPA.profile, models } }
+  const { rpc } = models3Fixture({ 'models3-open': { ok: true, value: opened } })
+  const renderer = createRenderer(rpc)
+  await renderer.load(); await openModelsRoute(renderer, 'cpa')
+  const check = expectedAlias => {
+    for (const { id } of models) {
+      const copy = deepFind(renderer, node => node.props?.className === 'dsh-model-row-copy' && node.children?.[0]?.props?.title === id)
+      const text = copy.children.filter(Boolean).slice(0, 2).map(child => child.children?.[0]).filter(value => typeof value === 'string')
+      assert.deepEqual(text, id === 'unique-id' ? [id] : [id, expectedAlias])
+    }
+  }
+  check('Alias')
+  deepFindId(renderer, 'model-batch-enter').props.onClick(); await settle(renderer)
+  check(' Alias') // Inline batch labels supply the separator instead of a flex gap.
+})
+
 test('clear draft keeps the live list until saving a newly discovered selection', async () => {
   const { rpc, calls } = models3Fixture({
     'models3-remove-preview': ({ modelIds, allowReplacement }) => ({ ok: true, value: { planId: 'replace', replacement: allowReplacement, removableModelIds: modelIds, skippedModels: [] } }),

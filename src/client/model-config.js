@@ -204,6 +204,15 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
       el('span', { role: 'status', style: muted }, tr('models.smart.matches').replace('{count}', String(count)).replace('{total}', String(total))),
       query ? el(Button, { compact: true, id: id + '-clear', onClick: () => update('') }, tr('models.smart.clearSearch')) : null)
   }
+  function modelRowCopy(item, managing, tr) {
+    const name = item.name?.trim()
+    return el(managing ? 'span' : 'div', { className: 'dsh-model-row-copy',
+      style: managing ? undefined : { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
+      el('span', { className: 'dsh-model-row-name', title: item.id }, item.id),
+      name && name !== item.id ? el('span', { style: muted }, managing ? ' ' + name : name) : null,
+      managing ? null : modelCapabilities(item, tr))
+  }
+
   function modelCapabilities(item, tr) {
     const fields = item.reasoningEfforts
     const levels = Array.isArray(fields) ? fields.filter(v => typeof v === 'string' && v) : fields && typeof fields === 'object' ? Object.keys(fields).filter(k => fields[k] != null && fields[k] !== false) : []
@@ -1166,15 +1175,10 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
           managing ? el('label', { key: item.id + ':' + index, className: 'dsh-model-row dsh-model-choice', 'data-selected': selection.has(item.id) },
             el('input', { type: 'checkbox', checked: selection.has(item.id), disabled: busy, 'data-testid': 'model-pick-' + item.id,
               onChange: event => selectModels([item.id], event.target.checked) }),
-            el('span', { className: 'dsh-model-row-copy' }, el('span', { className: 'dsh-model-row-name', title: item.id }, item.id),
-              item.name?.trim() && item.name.trim() !== item.id ? el('span', { style: muted }, ' ' + item.name.trim()) : null),
+            modelRowCopy(item, managing, tr),
             el('span', { className: 'dsh-model-state', 'data-enabled': isModelEnabled(item.id) }, tr(isModelEnabled(item.id) ? 'models.smart.batchEnabled' : 'models.smart.batchDisabled'))
           ) : el('div', { key: item.id + ':' + (item.api ?? index), className: 'dsh-model-row' },
-            el('div', { className: 'dsh-model-row-copy', style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
-              el('span', { className: 'dsh-model-row-name', title: item.id }, item.id),
-              item.name?.trim() && item.name.trim() !== item.id ? el('span', { style: muted }, item.name.trim()) : null,
-              modelCapabilities(item, tr)
-            ),
+            modelRowCopy(item, managing, tr),
             el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
               el(Button, { id: 'model-test-' + item.id, compact: true, title: tr('models.smart.test'), 'aria-label': tr('models.smart.test') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, disabled: busy, onClick: () => {
                 // 可能计费的真实调用：先出确认卡（内容/预算/超时/费用），确认后才提交。

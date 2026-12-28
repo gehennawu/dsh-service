@@ -72,6 +72,20 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     for (const fallback of subagent?.fallbacks ?? []) if (fallback.provider === route && (!ids || ids.includes(fallback.model))) rows.push({ kind: 'subagent-fallback', provider: route, model: fallback.model })
     return rows
   }
+  function planModelRemoval(raw, ids, refs, skipReferenced, allowReplacement) {
+    const skippedModels = []
+    const removableIds = ids.filter(id => {
+      if (!skipReferenced) return true
+      const matches = refs.filter(ref => ref.model === id)
+      if (!matches.length) return true
+      skippedModels.push({ id, references: matches })
+      return false
+    })
+    const deleted = new Set(removableIds)
+    const models = raw.models.filter(model => !deleted.has(model.id))
+    if (!models.length && (allowReplacement !== true || !skipReferenced || refs.length)) error('last-model-undeletable')
+    return { removableIds, skippedModels, models }
+  }
   const storeLoad = async () => workbenchStore ? await workbenchStore.load() : {}
   const latest = (session, access = modelSettingsFor(ctx)) => {
     if (fingerprint(access) !== session.baseline) error('conflict')
@@ -609,22 +623,14 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const ids = skipReferenced ? [...new Set(payload.modelIds)] : payload.modelIds
       if (ids !== undefined && (!Array.isArray(ids) || !ids.length || ids.some((id) => !raw.models?.some((m) => m.id === id)))) error('unknown-model')
       const refs = await references(session.route, ids)
-      const skippedIds = skipReferenced ? new Set(refs.filter((ref) => ref?.provider === session.route).map((ref) => ref.model)) : new Set()
-      const skippedModels = skipReferenced
-        ? ids.filter((id) => skippedIds.has(id)).map((id) => ({ id, references: refs.filter((ref) => ref.provider === session.route && ref.model === id) }))
-        : []
-      const removableIds = skipReferenced ? ids.filter((id) => !skippedIds.has(id)) : ids
-      let next
-      if (ids !== undefined) {
-        const deleted = new Set(removableIds)
-        const models = raw.models.filter((x) => !deleted.has(x.id))
-        if (!models.length) {
-          if (payload.allowReplacement !== true || !skipReferenced || refs.length) error('last-model-undeletable')
-          const planId = remember(plans, { ...session, kind: 'replaceModels', sessionId: payload.sessionId, deletedIds: removableIds })
-          return { planId, route: session.route, replacement: true, removableModelIds: removableIds, skippedModels, remainingCount: 0, credentialRetained: true }
-        }
-        next = { ...raw, models }
+      const { removableIds, skippedModels, models } = ids === undefined
+        ? { skippedModels: [] }
+        : planModelRemoval(raw, ids, refs, skipReferenced, payload.allowReplacement)
+      if (models?.length === 0) {
+        const planId = remember(plans, { ...session, kind: 'replaceModels', sessionId: payload.sessionId, deletedIds: removableIds })
+        return { planId, route: session.route, replacement: true, removableModelIds: removableIds, skippedModels, remainingCount: 0, credentialRetained: true }
       }
+      const next = models ? { ...raw, models } : undefined
       const blocked = skipReferenced ? removableIds.length === 0 : refs.length > 0 || ids === undefined && access.inheritedRoute(session.route)
       const planId = remember(plans, { ...session, kind: 'remove', next, deletedIds: removableIds, remove: ids === undefined })
       return {

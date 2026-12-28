@@ -4330,6 +4330,26 @@
             : React.createElement('div', { className: 'dshsvc-oq-list', 'data-cols': items.length >= 2 ? '2' : '1' }, items))
       }
 
+      // 按显示顺序换行；编辑时保留空位，浏览时按本行实际格数等比铺满。
+      function cardRowWidths(ids, columns, editing, spanOf) {
+        const widths = new Map()
+        let row = []
+        let used = 0
+        function flush() {
+          for (const id of row) widths.set(id, editing ? columns : used)
+          row = []
+          used = 0
+        }
+        for (const id of ids) {
+          const span = Math.min(columns, spanOf(id))
+          if (used + span > columns) flush()
+          row.push(id)
+          used += span
+        }
+        flush()
+        return widths
+      }
+
       function RemoteQuotaCard({ editing, onEditingChange, onCanEditChange } = {}) {
         const translate = useTranslation()
         const { value: features } = useFeatures()
@@ -4705,40 +4725,8 @@
         const isQuotaMultiCol = quotaGridCols >= 2
         // 逐行计算每张可见卡片的实际跨列：固定按两格栅格排布，1 格占半行、2 格占整行，
         // 仅浏览时补满孤卡，编辑时保留空位；展开配置时始终整行铺满。
-        const quotaSpanMap = new Map()
-        const calcQuotaCols = 2
-        const quotaRowsPlan = []
-        let quotaCurrentRow = []
-        let quotaUsedCols = 0
-        const flushQuotaRow = () => {
-          if (quotaCurrentRow.length === 0) return
-          if (!editingWidths && quotaCurrentRow.length === 1) quotaCurrentRow[0].autoFull = true
-          quotaRowsPlan.push(quotaCurrentRow)
-          quotaCurrentRow = []
-          quotaUsedCols = 0
-        }
-        for (const row of visibleCardRows) {
-          const pref = cardSpans[row.provider] === 2 ? 2 : 1
-          const expanded = advancedOpen === row.provider
-          if (expanded) {
-            flushQuotaRow()
-            quotaRowsPlan.push([{ id: row.provider, pref, expanded: true, autoFull: false }])
-            continue
-          }
-          const need = Math.min(pref, calcQuotaCols)
-          if (quotaUsedCols + need > calcQuotaCols) flushQuotaRow()
-          quotaCurrentRow.push({ id: row.provider, pref, expanded: false, autoFull: false })
-          quotaUsedCols += need
-          if (quotaUsedCols >= calcQuotaCols) flushQuotaRow()
-        }
-        flushQuotaRow()
-        for (const planRow of quotaRowsPlan) {
-          for (const item of planRow) {
-            const isFull = item.expanded || item.autoFull || item.pref === 2
-            const isAutoFilled = !item.expanded && item.autoFull && item.pref < calcQuotaCols
-            quotaSpanMap.set(item.id, { pref: item.pref, isFull, isAutoFilled })
-          }
-        }
+        const quotaRowWidths = cardRowWidths(visibleCardRows.map(row => row.provider), 2, editingWidths,
+          id => advancedOpen === id || cardSpans[id] === 2 ? 2 : 1)
         // 仅用户点击触发。复用单渠道防重入与冷却，全部受理后只补读一次快照。
         const batchId = 'quota-batch'
         const batchPhase = refreshPhaseOf(batchId)
@@ -5292,7 +5280,9 @@
                    const refreshDisabled = !enabled || quotaCardPending === row.provider || batchPhase === 'spinning'
                    const staleWindows = windows.some((window) => window && window.stale === true)
                    const persistentTime = row.errorCode !== undefined || staleWindows
-                   const spanInfo = quotaSpanMap.get(row.provider) || { pref: 1, isFull: false, isAutoFilled: false }
+                   const pref = cardSpans[row.provider] === 2 ? 2 : 1
+                   const isAutoFilled = quotaRowWidths.get(row.provider) === 1
+                   const spanInfo = { pref, isAutoFilled, isFull: isAutoFilled || pref === 2 || advancedOpen === row.provider }
                    const cardLabel = row.displayName || row.provider
                    const stackNote = isQuotaMultiCol || quotaGridCols === 0 ? '' : translate('overview.card.spanStackNote')
                    const span1Title = translate(spanInfo.isAutoFilled && isQuotaMultiCol ? 'overview.card.span1AutoTitle' : 'overview.card.span1Title') + stackNote
@@ -11010,30 +11000,12 @@
             ? enabledWidgetIds
             : enabledWidgetIds.filter((id) => widgetNodes[id] != null)
           // 保持拖拽顺序，逐行装入；三列下用六条轨道兼容末行两张等宽卡。
-          const sizes = new Map()
-          let rowIds = []
-          let used = 0
-          const flushRow = () => {
-            // 编辑时保留空格；浏览时将本行已用格数等比铺满。
-            const rowColumns = overviewCustomizeOpen ? columns : used
-            for (const id of rowIds) {
-              const span = overviewWidgets.spans[id]
-              sizes.set(id, span >= rowColumns ? 'full' : rowColumns === 2 ? 'half'
-                : span === 2 ? 'two-thirds' : 'third')
-            }
-            rowIds = []
-            used = 0
-          }
-          for (const id of displayWidgetIds) {
-            const span = Math.min(columns, overviewWidgets.spans[id])
-            if (used + span > columns) flushRow()
-            rowIds.push(id)
-            used += span
-          }
-          flushRow()
+          const rowWidths = cardRowWidths(displayWidgetIds, columns, overviewCustomizeOpen, id => overviewWidgets.spans[id])
           const renderedWidgets = displayWidgetIds.map((id, index) => {
             const prefSpan = overviewWidgets.spans[id]
-            const size = sizes.get(id)
+            const rowColumns = rowWidths.get(id)
+            const size = prefSpan >= rowColumns ? 'full' : rowColumns === 2 ? 'half'
+              : prefSpan === 2 ? 'two-thirds' : 'third'
             const isAutoFilled = size === 'full' && prefSpan < columns
             const isPlaceholder = widgetNodes[id] == null
             const label = translate(`overview.widget.${id}`)

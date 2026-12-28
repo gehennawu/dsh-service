@@ -34,7 +34,6 @@ test('model names show IDs on hover and capability controls use stable horizonta
   assert.match(source, /className: 'dsh-model-row-name', title: item.id/)
   assert.match(source, /\.dsh-model-row-copy \{ flex:1 1 190px; min-width:0; overflow-wrap:anywhere; \}/)
   assert.match(source, /\.dsh-model-row-name \{ min-width:0; max-width:100%; overflow-wrap:anywhere;/)
-  assert.match(source, /item.name.trim\(\) !== item.id/)
   assert.match(source, /REASONING_LEVELS = \['minimal', 'low', 'medium', 'high', 'xhigh', 'max'\]/)
   assert.match(source, /gridTemplateColumns: 'minmax\(0, 2fr\) minmax\(0, 1fr\)'/)
   assert.match(source, /flex: '1 1 0'/)
