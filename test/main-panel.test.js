@@ -40,7 +40,7 @@ test('only the standalone body scrolls below the brand and primary tabs', async 
   assert.match(shell, /MAIN_PANEL_SELECTOR \+ '\{[^}]*flex-direction:column[^}]*overflow:clip/)
   assert.match(shell, /\.dshsvc-service-body\{[^}]*min-height:0;overflow-y:auto/)
   assert.match(source, /if \(settingsEntry\) return React.createElement\('div', rootProps, tabWarning, primaryNav, \.\.\.content\)/)
-  assert.match(source, /primaryList, \.\.\.secondaryLists\)/)
+  assert.match(source, /primaryList, customizeToggle\), \.\.\.secondaryLists\)/)
   assert.match(source, /rootProps, primaryNav,\s*React.createElement\('div', \{ className: 'dshsvc-service-body', key: visiblePrimaryTab \+ ':' \+ subPage \}/)
 })
 

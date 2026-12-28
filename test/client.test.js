@@ -2569,6 +2569,7 @@ test('overview groups new alerts, retries a network failure and links expiring c
   const customize = renderer.findByTestId('overview-customize-toggle')
   assert.equal(customize.props.title, '自定义卡片')
   assert.equal(customize.children[0].type, 'svg')
+  assert.deepEqual(customize.children[0].children.map(node => node.type), ['rect', 'rect', 'rect', 'rect'])
   assert.equal(renderer.hasTest('overview-review-quota'), false)
   renderer.findByTestId('overview-expand-alerts').props.onClick()
   await renderer.flush()
@@ -7795,10 +7796,10 @@ test('overview grid tier follows measured width and no container query wraps fix
   assert.doesNotMatch(applySource, /overview-widgets-container"\]\{[^}]*container/)
   assert.doesNotMatch(applySource, /@container dshsvc-overview\b/)
   assert.match(primitiveSource, /observer\.current\.disconnect\(\)/)
-  // 跨列由 data-span 统一控制（不再按组件名写死），宽屏双栏等宽 1:1；默认版本卡偏好为 2 格。
+  // 版本卡在所有断点均独占整行。
   assert.doesNotMatch(applySource, /\.dshsvc-overview-cell\[data-widget="version"\][^'{]*\{grid-column:1\/-1\}/)
-  assert.match(applySource, /\[data-tier="dual"\] \.dshsvc-overview-grid,\[data-dshsvc-root\] \[data-tier="wide"\] \.dshsvc-overview-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/)
-  for (const [width, tier] of [[390, 'compact'], [800, 'stack'], [1000, 'dual'], [1240, 'wide']]) {
+  assert.match(applySource, /\[data-tier="wide"\] \.dshsvc-overview-grid\{grid-template-columns:repeat\(6,minmax\(0,1fr\)\)\}/)
+  for (const [width, tier] of [[390, 'compact'], [723, 'stack'], [724, 'dual'], [1093, 'dual'], [1094, 'wide']]) {
     const renderer = createRenderer(async (channel, endpoint) => endpoint === 'version'
       ? { ok: true, value: { current: '0.3.0', instanceId: 'tier' } } : { ok: false }, {
       wireRefs: true,
@@ -7810,15 +7811,46 @@ test('overview grid tier follows measured width and no container query wraps fix
     assert.equal(renderer.findByTestId('overview-widgets-container').props['data-tier'], tier)
     const versionCell = renderer.findNode((node) => node.props?.['data-widget'] === 'version').node
     assert.equal(versionCell.props['data-span'], 'full')
-    assert.equal(versionCell.props['data-span-pref'], '2')
+    assert.equal(versionCell.props['data-span-pref'], '3')
     renderer.findByTestId('overview-customize-toggle').props.onClick()
     await renderer.flush()
     // 排序与宽度入口在卡片顶栏：自定义模式下每张卡片带手柄、1/2 格切换、前后移动与隐藏按钮。
     assert.equal(renderer.findByTestId('overview-widgets-container').props['data-arrange'], 'true')
     assert.equal(renderer.hasTest('overview-widget-up-status'), false)
     assert.match(renderer.findByTestId('overview-card-grip-status').props['aria-label'], /^拖动排序：状态总览与提醒$/)
-    assert.equal(renderer.findByTestId('overview-card-span-2-version').props['aria-pressed'], true)
-    assert.equal(renderer.findByTestId('overview-card-span-2-runtime').props['aria-pressed'], true)
+    assert.equal(renderer.hasTest('overview-card-span-2-runtime'), width >= 724)
+    assert.equal(renderer.hasTest('overview-card-span-3-runtime'), width >= 1094)
+    const cell = id => renderer.findNode(node => node.props?.['data-widget'] === id).node.props
+    assert.equal(cell('status')['data-span-pref'], '3')
+    for (const id of ['status', 'version']) {
+      assert.equal(cell(id)['data-span'], 'full')
+      assert.equal(renderer.hasTest(`overview-card-span-${id}`), false)
+      assert.equal(renderer.hasTest(`overview-card-move-next-${id}`), true)
+    }
+    if (tier === 'wide') {
+      assert.equal(cell('runtime')['data-span'], 'full')
+      assert.equal(cell('usage')['data-span'], 'two-thirds')
+      assert.equal(cell('storage')['data-span'], 'third')
+      assert.equal(cell('usageTrend')['data-span'], 'two-thirds')
+      assert.equal(cell('actions')['data-span'], 'third')
+      renderer.findByTestId('overview-card-span-1-runtime').props.onClick()
+      await renderer.flush()
+      renderer.findByTestId('overview-card-span-3-runtime').props.onClick()
+      await renderer.flush()
+      assert.equal(cell('runtime')['data-span'], 'full')
+      assert.equal(cell('version')['data-span'], 'full')
+      assert.equal(cell('version')['data-span-auto'], undefined)
+      assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.runtime, 3)
+      renderer.findByTestId('overview-card-span-2-runtime').props.onClick()
+      await renderer.flush()
+      assert.equal(cell('runtime')['data-span'], 'two-thirds')
+      renderer.findByTestId('overview-card-span-3-runtime').props.onClick()
+      await renderer.flush()
+      renderer.findByTestId('overview-customize-done').props.onClick()
+      await renderer.flush()
+      assert.equal(cell('version')['data-span'], 'full')
+      assert.equal(cell('version')['data-span-pref'], '3')
+    }
     renderer.disposeFactory()
   }
 })
@@ -7955,6 +7987,30 @@ test('moving an overview card by keyboard keeps focus on its handle and leaves o
   renderer.disposeFactory()
 })
 
+test('overview always shows status and version without hide controls even for previously hidden cards', async () => {
+  const layout = { ...LEGACY_OVERVIEW_LAYOUT, enabled: { status: false, version: false, runtime: true } }
+  const renderer = createRenderer(async () => ({ ok: false }), {
+    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify(layout) },
+  })
+  await renderer.load()
+  await settle(renderer)
+  for (const id of ['status', 'version']) assert.ok(renderer.findNode(node => node.props?.['data-widget'] === id))
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  for (const id of ['status', 'version']) {
+    assert.equal(renderer.hasTest(`overview-widget-toggle-${id}`), false)
+    assert.equal(renderer.hasTest(`overview-card-hide-${id}`), false)
+    assert.equal(renderer.hasTest(`overview-card-grip-${id}`), true)
+  }
+  renderer.findByTestId('overview-card-hide-runtime').props.onClick()
+  await renderer.flush()
+  const { enabled } = JSON.parse(localStorage.getItem('dsh-service-overview-widgets'))
+  assert.equal(enabled.status, true)
+  assert.equal(enabled.version, true)
+  assert.equal(enabled.runtime, false)
+  renderer.disposeFactory()
+})
+
 test('overview cards support 1/2-column width toggle, auto-fill when unpaired, bar controls, placeholder cards, and live drag preview with Escape cancel', async () => {
   const savedWrites = []
   const renderer = createRenderer(async (channel, endpoint, payload) => {
@@ -7968,7 +8024,7 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
     wireRefs: true,
     initialStorage: legacyOverviewStorage(),
     refElement: (node) => node.props?.['data-testid'] === 'overview-widgets-container'
-      ? { getBoundingClientRect: () => ({ width: 1200 }) } : {},
+      ? { getBoundingClientRect: () => ({ width: 1000 }) } : {},
   })
   await renderer.load()
   await settle(renderer)
@@ -7981,25 +8037,35 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   assert.equal(cellOf('errors')?.props['data-placeholder'], 'true')
   assert.equal(renderer.hasTest('overview-widget-placeholder-errors'), true)
 
-  // 2. 任意卡片可切 1 格 / 2 格：把 version 从默认 2 格改为 1 格后，与相邻 1 格卡 runtime 并排成 half。
-  assert.equal(cellOf('version').props['data-span'], 'full')
-  assert.equal(cellOf('version').props['data-span-pref'], '2')
-  renderer.findByTestId('overview-card-span-1-version').props.onClick()
+  // 2. 旧配置的两张必显卡回归默认宽度，其他卡片仍可切换。
+  assert.equal(cellOf('status').props['data-span-pref'], '3')
+  renderer.findByTestId('overview-card-span-2-runtime').props.onClick()
   await renderer.flush()
-  assert.equal(cellOf('version').props['data-span-pref'], '1')
-  assert.equal(cellOf('version').props['data-span'], 'half')
+  renderer.findByTestId('overview-card-span-1-runtime').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('version').props['data-span-pref'], '3')
+  assert.equal(cellOf('version').props['data-span'], 'full')
   assert.equal(cellOf('runtime').props['data-span'], 'half')
-  assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.version, 1)
-  assert.equal(savedWrites.at(-1)?.spans?.version, 1)
+  assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.version, 3)
+  assert.equal(savedWrites.at(-1)?.spans?.version, 3)
+  assert.equal(savedWrites.at(-1)?.spans?.runtime, 1)
 
-  // 3. 落单 1 格卡片自动补满整行，同时保留用户 1 格偏好（data-span-pref="1" + data-span-auto="true"）。
+  // 3. 编辑时落单的 1 格卡仍为半宽，退出编辑后才补满。
   renderer.findByTestId('overview-card-span-2-runtime').props.onClick()
   await renderer.flush()
   assert.equal(cellOf('runtime').props['data-span-pref'], '2')
   assert.equal(cellOf('runtime').props['data-span'], 'full')
-  assert.equal(cellOf('version').props['data-span-pref'], '1')
+  renderer.findByTestId('overview-card-span-2-actions').props.onClick()
+  await renderer.flush()
+  assert.equal(cellOf('quota').props['data-span'], 'half')
+  assert.equal(cellOf('quota').props['data-span-auto'], undefined)
+  renderer.findByTestId('overview-customize-done').props.onClick()
+  await renderer.flush()
   assert.equal(cellOf('version').props['data-span'], 'full')
-  assert.equal(cellOf('version').props['data-span-auto'], 'true')
+  assert.equal(cellOf('version').props['data-span-auto'], undefined)
+  assert.equal(cellOf('quota').props['data-span-auto'], 'true')
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
 
   // 4. 顶栏快捷前移/后移与快捷隐藏按钮：首卡前移禁用，点击后移/隐藏即时生效。
   assert.equal(renderer.findByTestId('overview-card-move-prev-status').props.disabled, true)
@@ -8476,9 +8542,13 @@ test('quota cards support manual reordering persisted in localStorage', async ()
   assert.equal(renderer.hasTest('quota-card-order-panel'), false)
   assert.equal(renderer.hasTest('quota-card-bar-zai-row'), false)
   assert.equal(renderer.hasTest('quota-reorder-toggle'), true)
+  const navRow = renderer.findNode(node => node.props?.className === 'dshsvc-nav-row').node
+  assert.equal(navRow.children.at(-1).props['data-testid'], 'quota-reorder-toggle')
+  assert.equal(renderer.hasTest('overview-customize-toggle'), false)
   renderer.findByTestId('quota-reorder-toggle').props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('quota-reorder-toggle').props['aria-expanded'], 'true')
+  assert.equal(renderer.findByTestId('quota-reorder-toggle').props.title, '完成')
   assert.deepEqual(panelOrder(), ['quota-card-order-item-zai-row', 'quota-card-order-item-kimi-row', 'quota-card-order-item-sf-row'])
   // 进入编辑态后：卡片顶栏提供前移/后移、1/2 格宽度与快捷隐藏；首卡前移禁用、末卡后移禁用。
   assert.equal(renderer.findByTestId('quota-card-move-prev-zai-row').props.disabled, true)
@@ -8531,6 +8601,15 @@ test('quota cards support manual reordering persisted in localStorage', async ()
   await renderer.flush()
   assert.equal(renderer.hasTest('quota-card-order-panel'), false)
   assert.equal(renderer.hasTest('quota-card-bar-kimi-row'), false)
+  assert.equal(renderer.findByTestId('quota-reorder-toggle').props.title, '自定义卡片')
+  renderer.findByTestId('quota-reorder-toggle').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('overview-customize-toggle').props['aria-expanded'], 'false')
+  await renderer.findButton('额度查询').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('quota-card-order-panel'), false)
   snapshotProviders = [snapshotProviders.find((row) => row.provider === 'kimi-row')]
   renderer.findByTestId('quota-refresh-kimi-row').props.onClick()
   await renderer.flush()
@@ -17977,8 +18056,8 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await renderer.flush()
   assert.ok(rpcCalls.some((c) => c.endpoint === 'config-get' && c.payload?.section === 'overviewWidgets'))
   assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
-  const defaultSpans = { status: 2, version: 2, runtime: 2, errors: 1, usage: 1, usageTrend: 1, storage: 1, gitActivity: 2, quota: 1, actions: 2 }
-  const upgraded = layout => ({ order: [...layout.order, 'actions', 'quota'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
+  const defaultSpans = { status: 3, version: 3, runtime: 3, errors: 1, usage: 2, usageTrend: 2, storage: 1, gitActivity: 3, quota: 1, actions: 1 }
+  const upgraded = layout => ({ order: [...layout.order, 'quota', 'actions'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
   assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), upgraded(remoteLayout))
   assert.equal(renderer.hasTest('overview-quota-snapshot'), false, 'legacy layouts must not silently gain new cards')
 
@@ -17992,6 +18071,7 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   const toggleCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
   assert.ok(toggleCall, 'widget toggle must persist to backend')
   assert.equal(toggleCall.payload.value.enabled.usage, false)
+  assert.equal(toggleCall.payload.value.spans.status, 3)
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
   const resetCall = rpcCalls.filter((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets').pop()
@@ -18007,7 +18087,9 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   assert.equal(resetLocal.enabled.gitActivity, true)
   assert.equal(resetLocal.enabled.usage, true)
   assert.equal(resetLocal.enabled.errors, false)
-  assert.equal(resetLocal.spans.runtime, 2)
+  assert.deepEqual(resetLocal.spans, defaultSpans)
+  assert.deepEqual(resetLocal.order, ['status', 'version', 'runtime', 'usage', 'storage', 'quota', 'usageTrend', 'actions', 'gitActivity', 'errors'])
+  assert.deepEqual(resetLocal.order.filter(id => !resetLocal.enabled[id]), ['quota', 'errors'])
   assert.equal(rpcCalls.some(c => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false)
   await renderer.advanceTimer(2500)
   assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), true)
@@ -18024,7 +18106,7 @@ test('overview widgets layout: backend wins over local, persists changes, and mi
   await rendererLegacyHost.load()
   await rendererLegacyHost.flush()
   const preserved = JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets'))
-  assert.equal(preserved.spans.version, 1)
+  assert.equal(preserved.spans.version, 3)
   assert.equal(preserved.spans.runtime, 2)
   rendererLegacyHost.disposeFactory()
 
@@ -18073,10 +18155,10 @@ test('overview layout ignores stale reads after edits and retries a failed reset
   await renderer.flush()
   await renderer.findByTestId('overview-widget-toggle-usageTrend').props.onClick({ stopPropagation() {} })
   await renderer.flush()
-  resolveRead({ ok: true, value: { order: [], enabled: { usageTrend: false } } })
+  resolveRead({ ok: true, value: { order: [], enabled: { usageTrend: true } } })
   await renderer.flush()
-  assert.equal(writes[0].enabled.usageTrend, true)
-  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usageTrend, true)
+  assert.equal(writes[0].enabled.usageTrend, false)
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usageTrend, false)
   fail = true
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
@@ -23998,6 +24080,7 @@ test('P1 buttons & surfaces: class-driven hover CSS, rectangular quota/permissio
     const reorderBtn = renderer.findByTestId('quota-reorder-toggle')
     assert.match(reorderBtn.props.className, /dshsvc-overview-customize-btn/)
     assert.equal(reorderBtn.children[0].type, 'svg')
+    assert.deepEqual(reorderBtn.children[0].children.map(node => node.type), ['rect', 'rect', 'rect', 'rect'])
     assert.equal(reorderBtn.props.style?.borderRadius, undefined)
     const advBtn = renderer.findByTestId('quota-actions-prov-a')
     assert.match(advBtn.props.className, /dshsvc-btn--ghost/)
@@ -24256,7 +24339,7 @@ test('overview graphical dashboard renders runtime sparkline, backup snapshots, 
   renderer.disposeFactory()
 })
 
-test('overview modular widgets support today-focused usage chart, opt-in cards, reordering, empty state, and reset', async () => {
+test('overview modular widgets support today-focused usage chart, opt-in cards, reordering, required cards, and reset', async () => {
   const calls = []
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
@@ -24365,8 +24448,9 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   await renderer.load()
   await renderer.flush()
 
-  // 默认态：今日用量、空间占用与仓库提交活跃度随默认布局开启；近 7 天走势等默认关闭。可点击的「有新版本」无边框。
-  for (const testId of ['overview-backup-card', 'overview-usage-trend-card', 'overview-subagent-card', 'overview-diagnostics-card']) {
+  // 默认态包含近 7 天走势。
+  assert.equal(renderer.hasTest('overview-usage-trend-card'), true)
+  for (const testId of ['overview-backup-card', 'overview-subagent-card', 'overview-diagnostics-card']) {
     assert.equal(renderer.hasTest(testId), false, `${testId} should be hidden by default`)
   }
   for (const testId of ['overview-usage-card', 'overview-storage-card', 'overview-git-card']) {
@@ -24386,7 +24470,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-status-meter'), false)
   assert.match(nodeText(renderer.findByTestId('overview-actionables')), /检测到新版本可用/)
 
-  // 打开自定义面板，开启默认关闭的近 7 天走势卡；排序直接拖网格里的卡片，把「版本信息」与「资源监控」互换。
+  // 打开自定义面板，直接拖网格里的卡片，把「版本信息」与「资源监控」互换。
   await renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
   const savedOrder = () => JSON.parse(localStorage.getItem('dsh-service-overview-widgets'))?.order.slice(0, 3)
@@ -24436,9 +24520,7 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   assert.equal(renderer.hasTest('overview-widget-item-diagnostics'), false, 'diagnostics overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-backup'), false, 'backup overview widget has been removed')
   assert.equal(renderer.hasTest('overview-widget-item-subagent'), false, 'subagent overview widget has been removed')
-  for (const id of ['usageTrend']) {
-    await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
-  }
+  assert.equal(renderer.findByTestId('overview-widget-toggle-usageTrend').props['aria-checked'], true)
   // 键盘等价：聚焦手柄后 ↑ 按顺序移动一位；手柄只在自定义模式下存在，完成后面板与手柄一并消失。
   renderer.findByTestId('overview-card-grip-runtime').props.onKeyDown({ key: 'ArrowUp', preventDefault() {} })
   await renderer.flush()
@@ -24597,19 +24679,20 @@ test('overview modular widgets support today-focused usage chart, opt-in cards, 
   const reorderedGridText = nodeText(renderer.findNode((node) => node.props?.className === 'dshsvc-overview-grid').node)
   assert.ok(reorderedGridText.indexOf('版本信息') > reorderedGridText.indexOf('资源监控'), 'reordered runtime card precedes version card')
 
-  // 关闭所有卡片 → 展示空态引导；点击恢复默认 → 回到初始卡片组合。
-  for (const id of ['status', 'version', 'runtime', 'usage', 'usageTrend', 'storage', 'gitActivity', 'actions']) {
+  // 关闭全部可选卡后仍保留状态和版本；恢复默认重新打开其余默认卡。
+  for (const id of ['runtime', 'usage', 'usageTrend', 'storage', 'gitActivity', 'actions']) {
     await renderer.findByTestId(`overview-widget-toggle-${id}`).props.onClick({ stopPropagation() {} })
   }
   await renderer.flush()
-  assert.equal(renderer.hasTest('overview-widgets-empty'), true)
+  const remaining = renderer.findNode(node => node.props?.className === 'dshsvc-overview-grid').node.children.flat(Infinity)
+  assert.deepEqual(remaining.map(node => node.props['data-widget']).sort(), ['status', 'version'])
 
   await renderer.findByTestId('overview-customize-reset').props.onClick()
   await renderer.flush()
   assert.equal(renderer.hasTest('overview-widgets-empty'), false)
   assert.equal(renderer.hasTest('version-card'), true)
   assert.equal(renderer.hasTest('overview-usage-card'), true)
-  assert.equal(renderer.hasTest('overview-usage-trend-card'), false)
+  assert.equal(renderer.hasTest('overview-usage-trend-card'), true)
   assert.equal(renderer.hasTest('overview-storage-card'), true)
   assert.equal(renderer.hasTest('overview-git-card'), true)
   assert.equal(renderer.hasTest('overview-subagent-card'), false)

@@ -5721,7 +5721,7 @@ function sanitizeOverviewWidgetsConfig(value) {
   if (value.spans && typeof value.spans === 'object' && !Array.isArray(value.spans)) {
     spans = {}
     for (const [rawId, span] of Object.entries(value.spans)) {
-      if ((span !== 1 && span !== 2) || !idOk(rawId)) continue
+      if ((span !== 1 && span !== 2 && span !== 3) || !idOk(rawId)) continue
       if (Object.keys(spans).length >= MAX_NAV_ITEMS) break
       spans[rawId.trim()] = span
     }

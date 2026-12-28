@@ -491,7 +491,11 @@
           '[data-dshsvc-root] .dshsvc-oq-window[data-text] b{grid-column:2/-1}',
           '[data-dshsvc-root] .dshsvc-oq-window[data-text][data-pair] b{grid-column:2/-1;justify-self:end;min-width:var(--oq-value-width);max-width:100%}',
           '[data-dshsvc-root] .dshsvc-oq-window[data-text][data-pair] b>span{color:var(--dsh-svc-text-muted);font-size:12px}',
-          '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid,[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '[data-dshsvc-root] [data-tier="dual"] .dshsvc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
+          '[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-grid{grid-template-columns:repeat(6,minmax(0,1fr))}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-span="third"]{grid-column:span 2}',
+          '[data-dshsvc-root] [data-tier="wide"] .dshsvc-overview-cell[data-span="half"]{grid-column:span 3}',
+          '[data-dshsvc-root] .dshsvc-overview-cell[data-span="two-thirds"]{grid-column:span 4}',
           '[data-dshsvc-root] .dshsvc-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,354px),1fr));gap:12px;align-items:stretch}',
           '[data-dshsvc-root] [data-quota-cols="1"] .dshsvc-quota-grid{grid-template-columns:minmax(0,1fr)}',
           '[data-dshsvc-root] [data-quota-cols="2"] .dshsvc-quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}',
@@ -694,6 +698,10 @@
           '[data-testid^="backup-row-"]:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,0.03))}',
           // 主导航与子导航：宽栏平铺、窄栏保持单行横向滚动标签（配边缘渐隐与选中项自动滚入），
           // 不再切为原生下拉弹窗。容器限制只施加在导航上，不改变图表浮层或固定弹窗的定位上下文。
+          '[data-dshsvc-root] .dshsvc-nav-row{display:flex;align-items:center;border-bottom:1px solid var(--dsh-svc-border)}',
+          '[data-dshsvc-root] .dshsvc-nav-row .dshsvc-tabs{min-width:0;flex:1;border-bottom:0}',
+          '[data-dshsvc-root] .dshsvc-nav-row .dshsvc-overview-customize-btn{flex:none;min-height:32px;margin-inline-start:6px}',
+          '@container dshsvc-nav (max-width:767px){.dshsvc-nav-row .dshsvc-overview-customize-btn span{display:none}}',
           '[data-dshsvc-root] .dshsvc-navigation{container:dshsvc-nav / inline-size;min-width:0}',
           '[data-dshsvc-root] .dshsvc-tabs{display:flex;align-items:stretch;flex-wrap:nowrap;gap:clamp(6px,2.5cqw,36px);width:100%;box-sizing:border-box;border-bottom:1px solid var(--dsh-svc-border);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}',
           '[data-dshsvc-root] .dshsvc-tabs::-webkit-scrollbar,.dshsvc-subtabs::-webkit-scrollbar,[data-dshsvc-root] .dshsvc-subtabs::-webkit-scrollbar{display:none}',
@@ -1106,7 +1114,7 @@
         React.createElement('path', { d: 'M12 3 2.6 20h18.8L12 3z' }),
         React.createElement('path', { d: 'M12 9v5' }),
         React.createElement('circle', { cx: 12, cy: 17.2, r: 0.9, fill: 'currentColor', stroke: 'none' }))
-      // 概览与额度页共用的「自定义卡片」四格图标。
+      // 概览和额度的自定义卡片入口共用四格图标。
       const customizeGridGlyph = () => React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: { display: 'block', flexShrink: 0 } },
         React.createElement('rect', { width: '7', height: '7', x: '3', y: '3', rx: '1.5' }),
         React.createElement('rect', { width: '7', height: '7', x: '14', y: '3', rx: '1.5' }),
@@ -4226,7 +4234,6 @@
 
       const overviewGlyphPaths = {
         jump: 'M7 17 17 7M7 7h10v10',
-        sliders: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
         more: 'M5 12h.01M12 12h.01M19 12h.01',
         up: 'm6 15 6-6 6 6', down: 'm6 9 6 6 6-6',
       }
@@ -4323,7 +4330,7 @@
             : React.createElement('div', { className: 'dshsvc-oq-list', 'data-cols': items.length >= 2 ? '2' : '1' }, items))
       }
 
-      function RemoteQuotaCard() {
+      function RemoteQuotaCard({ editing, onEditingChange, onCanEditChange } = {}) {
         const translate = useTranslation()
         const { value: features } = useFeatures()
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
@@ -4628,7 +4635,16 @@
         const [cardOrder, setCardOrder] = useState(readQuotaCardOrder)
         const [cardHidden, setCardHidden] = useState(readQuotaCardHidden)
         const [cardSpans, setCardSpans] = useState(readQuotaCardSpans)
-        const [reorderMode, setReorderMode] = useState(false)
+        const [localEditing, setLocalEditing] = useState(false)
+        const reorderMode = editing ?? localEditing
+        const setReorderMode = onEditingChange ?? setLocalEditing
+        // 已适配的暂停卡仍保留；未适配或已删除的卡收进底部「手动适配」行。
+        const rawAdaptedRows = providers.filter((row) => row.adapted === true)
+        const canEdit = rawAdaptedRows.length >= 2
+        useEffect(() => {
+          onCanEditChange?.(canEdit)
+          if (!canEdit) setReorderMode(false)
+        }, [canEdit])
         const [cardsSavedTip, setCardsSavedTip] = useState(false)
         const quotaDrag = useRef(null)
         const [quotaDragId, setQuotaDragId] = useState(null)
@@ -4675,8 +4691,6 @@
           window.addEventListener('keydown', onKeyDown)
           return () => window.removeEventListener('keydown', onKeyDown)
         }, [quotaDragId])
-        // 已适配的暂停卡仍保留；未适配或已删除的卡收进底部「手动适配」行。
-        const rawAdaptedRows = providers.filter((row) => row.adapted === true)
         const activeCardOrder = quotaDragOrder || cardOrder
         const adaptedRows = applyQuotaCardOrder(rawAdaptedRows, activeCardOrder)
         const hiddenCardSet = new Set(cardHidden)
@@ -4961,7 +4975,7 @@
                   onClick: refreshVisible,
                   translate,
                 }),
-                React.createElement('button', {
+                onEditingChange ? null : React.createElement('button', {
                   type: 'button',
                   'data-testid': 'quota-reorder-toggle',
                   'aria-expanded': String(reorderMode),
@@ -5677,21 +5691,22 @@
       ctx.effect(() => () => {
         for (const history of Object.values(runtimeHistory)) history.memory.length = history.performance.length = 0
       }, 'dsh-service overview runtime history')
-      // 概览组件化卡片配置：白名单定义、默认显隐（近期报错/近 7 天走势/渠道额度默认关）、默认列宽（1=半宽/2=整行）与 localStorage 持久化。
+      // 概览卡片白名单，同时定义首次使用和恢复默认时的顺序、显隐和格数。
       const OVERVIEW_WIDGETS_STORAGE_KEY = 'dsh-service-overview-widgets'
       const OVERVIEW_WIDGET_DEFS = [
-        { id: 'status', defaultEnabled: true, defaultSpan: 2, feature: null },
-        { id: 'version', defaultEnabled: true, defaultSpan: 2, feature: null },
-        { id: 'runtime', defaultEnabled: true, defaultSpan: 2, feature: null },
-        { id: 'usage', defaultEnabled: true, defaultSpan: 1, feature: 'modelUsage' },
+        { id: 'status', defaultEnabled: true, defaultSpan: 3, feature: null },
+        { id: 'version', defaultEnabled: true, defaultSpan: 3, feature: null },
+        { id: 'runtime', defaultEnabled: true, defaultSpan: 3, feature: null },
+        { id: 'usage', defaultEnabled: true, defaultSpan: 2, feature: 'modelUsage' },
         { id: 'storage', defaultEnabled: true, defaultSpan: 1, feature: 'spaceCleanup' },
-        { id: 'actions', defaultEnabled: true, defaultSpan: 2, feature: null },
         { id: 'quota', defaultEnabled: false, defaultSpan: 1, feature: 'quotaLookup' },
-        { id: 'usageTrend', defaultEnabled: false, defaultSpan: 1, feature: 'modelUsage' },
-        { id: 'gitActivity', defaultEnabled: true, defaultSpan: 2, feature: 'gitActivity' },
+        { id: 'usageTrend', defaultEnabled: true, defaultSpan: 2, feature: 'modelUsage' },
+        { id: 'actions', defaultEnabled: true, defaultSpan: 1, feature: null },
+        { id: 'gitActivity', defaultEnabled: true, defaultSpan: 3, feature: 'gitActivity' },
         { id: 'errors', defaultEnabled: false, defaultSpan: 1, feature: 'modelUsage' },
       ]
       const OVERVIEW_WIDGET_IDS = OVERVIEW_WIDGET_DEFS.map((item) => item.id)
+      const REQUIRED_OVERVIEW_WIDGETS = new Set(['status', 'version'])
       const OVERVIEW_WIDGET_ICONS = {
         status: 'health',
         version: 'tag',
@@ -5807,17 +5822,17 @@
         const enabled = Object.assign({}, fallback.enabled)
         // 旧用户可能主动收起了全部卡片。只有全新布局或显式重置才默认显示这些入口。
         if (seen.size || Object.keys(raw.enabled || {}).length) {
-          for (const id of ['usage', 'storage', 'gitActivity', 'quota', 'actions']) if (!seen.has(id)) enabled[id] = false
+          for (const id of ['usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions']) if (!seen.has(id)) enabled[id] = false
         }
         if (raw.enabled && typeof raw.enabled === 'object') {
           for (const id of OVERVIEW_WIDGET_IDS) {
-            if (typeof raw.enabled[id] === 'boolean') enabled[id] = raw.enabled[id]
+            if (!REQUIRED_OVERVIEW_WIDGETS.has(id) && typeof raw.enabled[id] === 'boolean') enabled[id] = raw.enabled[id]
           }
         }
         const spans = Object.assign({}, fallback.spans)
         if (raw.spans && typeof raw.spans === 'object' && !Array.isArray(raw.spans)) {
           for (const id of OVERVIEW_WIDGET_IDS) {
-            if (raw.spans[id] === 1 || raw.spans[id] === 2) spans[id] = raw.spans[id]
+            if (!REQUIRED_OVERVIEW_WIDGETS.has(id) && [1, 2, 3].includes(raw.spans[id])) spans[id] = raw.spans[id]
           }
         }
         const shortcuts = normalizeOverviewShortcuts(raw.shortcuts)
@@ -5912,7 +5927,7 @@
         const translate = useTranslation()
         // 概览宽窄档位由实测宽度驱动：compact ≤440、stack <960、dual 960–1119、wide ≥1120。
         const [overviewRef, overviewWidth] = useElementWidth()
-        const overviewTier = overviewWidth >= 1120 ? 'wide' : overviewWidth >= 960 ? 'dual' : overviewWidth > 0 && overviewWidth <= 440 ? 'compact' : 'stack'
+        const overviewTier = overviewWidth >= 1094 ? 'wide' : overviewWidth >= 724 ? 'dual' : overviewWidth > 0 && overviewWidth <= 440 ? 'compact' : 'stack'
         const { value: features } = useFeatures()
         const [health, setHealth] = useState(null)
         const [alertsExpanded, setAlertsExpanded] = useState(false)
@@ -6042,6 +6057,8 @@
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
         const [overviewLayoutReady, setOverviewLayoutReady] = useState(false)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
+        const [quotaCustomizeOpen, setQuotaCustomizeOpen] = useState(false)
+        const [quotaCanEdit, setQuotaCanEdit] = useState(false)
         const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
         const actionsMenuRef = useRef(null)
         useEffect(() => {
@@ -6804,6 +6821,10 @@
         }, [activeTab])
         useEffect(() => {
           if (activeTab !== 'overview') setOverviewCustomizeOpen(false)
+          if (activeTab !== 'quota') {
+            setQuotaCustomizeOpen(false)
+            setQuotaCanEdit(false)
+          }
         }, [activeTab])
         // 模型统计页图标兜底依赖 quotaStore（如手动适配的 CLIProxyAPI）：快照更新时触发重绘，不主动发 RPC。
         useEffect(() => {
@@ -10610,7 +10631,7 @@
           const activeWidgetOrder = widgetDragOrder || overviewWidgets.order
           const orderedAvailableIds = activeWidgetOrder.filter((id) => availableWidgetSet.has(id))
           const enabledAvailableCount = availableWidgetDefs.filter((def) => overviewWidgets.enabled[def.id] === true).length
-          const isDualTier = overviewTier === 'dual' || overviewTier === 'wide'
+          const columns = overviewTier === 'wide' ? 3 : overviewTier === 'dual' ? 2 : 1
           const commitOverviewWidgets = (next) => {
             const normalized = normalizeOverviewWidgetLayout(next)
             setOverviewWidgets(normalized)
@@ -10619,12 +10640,13 @@
             overviewWidgetsBackend.persist(normalized)
           }
           const toggleOverviewWidget = (id) => {
+            if (REQUIRED_OVERVIEW_WIDGETS.has(id)) return
             commitOverviewWidgets(Object.assign({}, overviewWidgets, {
               enabled: Object.assign({}, overviewWidgets.enabled, { [id]: overviewWidgets.enabled[id] !== true }),
             }))
           }
           const setOverviewWidgetSpan = (id, span) => {
-            if (!availableWidgetSet.has(id) || (span !== 1 && span !== 2)) return
+            if (REQUIRED_OVERVIEW_WIDGETS.has(id) || !availableWidgetSet.has(id) || ![1, 2, 3].includes(span)) return
             if (overviewWidgets.spans[id] === span) return
             commitOverviewWidgets(Object.assign({}, overviewWidgets, {
               spans: Object.assign({}, overviewWidgets.spans, { [id]: span }),
@@ -10799,7 +10821,7 @@
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-reset', onClick: resetOverviewWidgets, className: svcButtonClass('ghost', 'sm') }, translate('overview.customize.reset')),
                 React.createElement('button', { type: 'button', 'data-testid': 'overview-customize-done', onClick: () => setOverviewCustomizeOpen(false), className: svcButtonClass('primary', 'sm') }, translate('overview.customize.done')))),
             React.createElement('div', { 'data-testid': 'overview-customize-list', className: 'dshsvc-overview-widget-chips' },
-              availableWidgetDefs.map(({ id }) => {
+              availableWidgetDefs.filter(({ id }) => !REQUIRED_OVERVIEW_WIDGETS.has(id)).map(({ id }) => {
                 const isOn = overviewWidgets.enabled[id] === true
                 const label = translate(`overview.widget.${id}`)
                 const desc = translate(`overview.widget.${id}Desc`)
@@ -10977,32 +10999,39 @@
           const displayWidgetIds = overviewCustomizeOpen
             ? enabledWidgetIds
             : enabledWidgetIds.filter((id) => widgetNodes[id] != null)
-          // 实际跨列计算：用户设为 2 格的卡片整行铺满；设为 1 格的卡片两两并排，
-          // 夹在 2 格卡片之间或在末尾落单时自动补满整行（不改动用户保存的 1 格偏好）。
-          const effectiveFull = new Set()
-          let pending = null
-          for (const id of displayWidgetIds) {
-            if (overviewWidgets.spans[id] === 2) {
-              effectiveFull.add(id)
-              if (pending) effectiveFull.add(pending)
-              pending = null
-            } else pending = pending ? null : id
+          // 保持拖拽顺序，逐行装入；三列下用六条轨道兼容末行两张等宽卡。
+          const sizes = new Map()
+          let rowIds = []
+          let used = 0
+          const flushRow = () => {
+            // 编辑时保留空格；浏览时将本行已用格数等比铺满。
+            const rowColumns = overviewCustomizeOpen ? columns : used
+            for (const id of rowIds) {
+              const span = overviewWidgets.spans[id]
+              sizes.set(id, span >= rowColumns ? 'full' : rowColumns === 2 ? 'half'
+                : span === 2 ? 'two-thirds' : 'third')
+            }
+            rowIds = []
+            used = 0
           }
-          if (pending) effectiveFull.add(pending)
+          for (const id of displayWidgetIds) {
+            const span = Math.min(columns, overviewWidgets.spans[id])
+            if (used + span > columns) flushRow()
+            rowIds.push(id)
+            used += span
+          }
+          flushRow()
           const renderedWidgets = displayWidgetIds.map((id, index) => {
-            const prefSpan = overviewWidgets.spans[id] === 2 ? 2 : 1
-            const isFull = effectiveFull.has(id)
-            const isAutoFilled = prefSpan === 1 && isFull
+            const prefSpan = overviewWidgets.spans[id]
+            const size = sizes.get(id)
+            const isAutoFilled = size === 'full' && prefSpan < columns
             const isPlaceholder = widgetNodes[id] == null
             const label = translate(`overview.widget.${id}`)
-            const stackNote = isDualTier ? '' : translate('overview.card.spanStackNote')
-            const span1Title = translate(isAutoFilled && isDualTier ? 'overview.card.span1AutoTitle' : 'overview.card.span1Title') + stackNote
-            const span2Title = translate('overview.card.span2Title') + stackNote
             return React.createElement('div', Object.assign({
               key: id,
               className: 'dshsvc-overview-cell',
               'data-widget': id,
-              'data-span': isFull ? 'full' : 'half',
+              'data-span': size,
               'data-span-pref': String(prefSpan),
               'data-span-auto': isAutoFilled ? 'true' : undefined,
               'data-placeholder': isPlaceholder ? 'true' : undefined,
@@ -11021,28 +11050,20 @@
                 }, cardGripProps(id)), '⋮⋮'),
                 React.createElement('span', { className: 'dshsvc-overview-card-title' }, label),
                 React.createElement('div', { className: 'dshsvc-overview-card-actions' },
-                  React.createElement('div', {
-                    className: 'dshsvc-overview-span-group',
-                    role: 'group',
+                  columns > 1 && !REQUIRED_OVERVIEW_WIDGETS.has(id) ? React.createElement('div', {
+                    className: 'dshsvc-overview-span-group', role: 'group',
                     'aria-label': translate('overview.card.spanGroup', { name: label }),
                     'data-testid': `overview-card-span-${id}`,
-                  },
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'dshsvc-overview-span-btn',
-                      'data-testid': `overview-card-span-1-${id}`,
-                      'aria-pressed': prefSpan === 1,
-                      title: span1Title,
-                      onClick: () => setOverviewWidgetSpan(id, 1),
-                    }, translate('overview.card.span1')),
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'dshsvc-overview-span-btn',
-                      'data-testid': `overview-card-span-2-${id}`,
-                      'aria-pressed': prefSpan === 2,
-                      title: span2Title,
-                      onClick: () => setOverviewWidgetSpan(id, 2),
-                    }, translate('overview.card.span2'))),
+                  }, Array.from({ length: columns }, (_, i) => {
+                    const span = i + 1
+                    return React.createElement('button', {
+                      key: span, type: 'button', className: 'dshsvc-overview-span-btn',
+                      'data-testid': `overview-card-span-${span}-${id}`,
+                      'aria-pressed': Math.min(prefSpan, columns) === span,
+                      title: translate(`overview.card.span${span}`),
+                      onClick: () => setOverviewWidgetSpan(id, span),
+                    }, translate(`overview.card.span${span}`))
+                  })) : null,
                   React.createElement('button', {
                     type: 'button',
                     className: 'dshsvc-overview-card-action',
@@ -11061,7 +11082,7 @@
                     disabled: index === displayWidgetIds.length - 1,
                     onClick: () => moveOverviewWidget(id, 1),
                   }, '↓'),
-                  React.createElement('button', {
+                  REQUIRED_OVERVIEW_WIDGETS.has(id) ? null : React.createElement('button', {
                     type: 'button',
                     className: 'dshsvc-overview-card-action',
                     'data-testid': `overview-card-hide-${id}`,
@@ -11078,15 +11099,9 @@
 
           return React.createElement('div', { 'data-testid': 'overview-widgets-container', ref: overviewRef, 'data-tier': overviewTier, 'data-arrange': overviewCustomizeOpen ? 'true' : undefined },
             overviewCustomizePanel,
-            renderedWidgets.length === 0
-              ? React.createElement('div', { 'data-testid': 'overview-widgets-empty', style: Object.assign({}, displaySurface, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', padding: '24px 16px', textAlign: 'center' }) },
-                  React.createElement('p', { style: Object.assign({}, hint, { margin: 0 }) }, translate('overview.customize.empty')),
-                  React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-                    React.createElement('button', { type: 'button', onClick: () => setOverviewCustomizeOpen(true), className: svcButtonClass('brandGhost', 'sm') }, translate('overview.customize.button')),
-                    React.createElement('button', { type: 'button', onClick: resetOverviewWidgets, className: svcButtonClass('ghost', 'sm') }, translate('overview.customize.reset'))))
-              : React.createElement('div', { className: 'dshsvc-overview-grid',
-                  ...(overviewCustomizeOpen ? gridDragProps(widgetDragId, moveCardDrag, finishCardDrag) : {}),
-                }, renderedWidgets))
+            React.createElement('div', { className: 'dshsvc-overview-grid',
+              ...(overviewCustomizeOpen ? gridDragProps(widgetDragId, moveCardDrag, finishCardDrag) : {}),
+            }, renderedWidgets))
         }
 
         const renderNotifications = () => {
@@ -11199,23 +11214,27 @@
         useQuotaPageRefresh(visiblePrimaryTab === 'quota' || overviewNeedsQuota ? visiblePrimaryTab : null)
         const visibleMaintenanceTab = normalizeMaintenanceTab(maintenanceTab, features)
         const visibleModelsTab = visibleModelTabs.some((item) => item.id === modelsTab) ? modelsTab : (visibleModelTabs[0]?.id ?? null)
-        const pageHeaderSecondary = visiblePrimaryTab === 'overview'
+        const quotaTab = visiblePrimaryTab === 'quota'
+        const customizeOpen = quotaTab ? quotaCustomizeOpen : overviewCustomizeOpen
+        const setCustomizeOpen = quotaTab ? setQuotaCustomizeOpen : setOverviewCustomizeOpen
+        const customizeLabel = translate(customizeOpen ? 'overview.customize.done' : 'overview.customize.button')
+        const customizeToggle = visiblePrimaryTab === 'overview' || (quotaTab && quotaCanEdit)
           ? React.createElement('button', {
               type: 'button',
-              'data-testid': 'overview-customize-toggle',
-              'aria-expanded': String(overviewCustomizeOpen),
-              className: 'dshsvc-overview-link',
-              title: translate('overview.customize.button'),
-              'aria-label': translate('overview.customize.button'),
-              onClick: () => setOverviewCustomizeOpen((open) => !open),
-            }, overviewGlyph('sliders'))
+              'data-testid': quotaTab ? 'quota-reorder-toggle' : 'overview-customize-toggle',
+              'aria-expanded': String(customizeOpen),
+              className: 'dshsvc-overview-customize-btn',
+              title: customizeLabel,
+              'aria-label': customizeLabel,
+              onClick: () => setCustomizeOpen((open) => !open),
+            }, customizeGridGlyph(), React.createElement('span', null, customizeLabel))
           : null
         const tabContent = visiblePrimaryTab === 'overview'
           ? renderOverview()
           : visiblePrimaryTab === 'usage'
             ? renderUsage()
             : visiblePrimaryTab === 'quota'
-              ? React.createElement(RemoteQuotaCard, null)
+              ? React.createElement(RemoteQuotaCard, { editing: quotaCustomizeOpen, onEditingChange: setQuotaCustomizeOpen, onCanEditChange: setQuotaCanEdit })
             : visiblePrimaryTab === 'models'
               // SubagentSection 是 apply 内后置的函数声明；此处只在渲染期求值，不受声明顺序影响。
               ? React.createElement(ModelsSection, { SubagentSection, FallbackSection: mainModelFallback.SettingsSection, embedded: true, activeTab: visibleModelsTab, onTabChange: setModelsTab })
@@ -11300,13 +11319,12 @@
               : null,
         ].filter(Boolean)
         const primaryNav = React.createElement('nav', { className: 'dshsvc-navigation', 'aria-label': translate('nav.label') },
-          primaryList, ...secondaryLists)
+          React.createElement('div', { className: 'dshsvc-nav-row' }, primaryList, customizeToggle), ...secondaryLists)
         const content = [
           // 页面头部：标题随当前页切换（标签词条复用），描述见 PAGE_DESCRIPTIONS；
           React.createElement(SvcPageHeader, {
             title: settingsEntry ? translate(visiblePrimaryTab === 'maintenance' && visibleMaintenanceTab === 'backup' ? 'backup.title' : PRIMARY_TAB_LABELS[visiblePrimaryTab]) : null,
             description: PAGE_DESCRIPTIONS[visiblePrimaryTab] !== undefined ? translate(PAGE_DESCRIPTIONS[visiblePrimaryTab]) : null,
-            secondary: pageHeaderSecondary,
           }),
           React.createElement('div', { 'data-testid': 'tab-panel', style: tabPanel }, tabContent),
         ]

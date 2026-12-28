@@ -12956,7 +12956,7 @@ test('unified config：概览组件布局区块读写与其它区块互不干扰
     value: {
       order: ['status', 'version', 'runtime'],
       enabled: { status: true, version: true, runtime: true },
-      spans: { status: 1, version: 2, runtime: 3, bad: '2', zero: 0, '': 2, ['y'.repeat(65)]: 1 },
+      spans: { status: 1, version: 2, runtime: 3, extra: 4, bad: '2', zero: 0, '': 2, ['y'.repeat(65)]: 1 },
       shortcuts: ['diagnostics', 'alerts', 'diagnostics', '', 99, 'z'.repeat(65), 'cleanup'],
     },
   })
@@ -12964,7 +12964,7 @@ test('unified config：概览组件布局区块读写与其它区块互不干扰
   assert.deepEqual(savedWithSpans.value, {
     order: ['status', 'version', 'runtime'],
     enabled: { status: true, version: true, runtime: true },
-    spans: { status: 1, version: 2 },
+    spans: { status: 1, version: 2, runtime: 3 },
     shortcuts: ['diagnostics', 'alerts', 'cleanup'],
   })
   const capped = await host.handler('config-set', {
