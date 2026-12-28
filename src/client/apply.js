@@ -519,8 +519,9 @@
           '[data-dshsvc-root] .dshsvc-number-hint:hover{text-decoration:underline dotted;text-underline-offset:3px}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]:focus-visible::after{content:attr(title);position:absolute;right:0;top:100%;z-index:5;width:max-content;max-width:64vw;padding:4px 8px;background:var(--dsh-svc-raised-bg);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;pointer-events:none}',
           '[data-dshsvc-root] .dshsvc-overview-link[title]{position:relative}',
-          '[data-dshsvc-root] .dshsvc-overview-link:has(svg){display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px}',
-          '@media (pointer:coarse){[data-dshsvc-root] .dshsvc-overview-link:has(svg){min-width:36px;min-height:36px}}',
+          '[data-dshsvc-root] .dshsvc-overview-link{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:28px;min-height:28px}',
+          '[data-dshsvc-root] .dshsvc-overview-link[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsh-svc-brand)}',
+          '@media (pointer:coarse){[data-dshsvc-root] :is(.dshsvc-overview-link,.dshsvc-alert-menu-trigger){min-width:36px;min-height:36px}}',
           // 刷新入口（概览卡与额度卡共用）：15px 单色图标、桌面 28×28 / 粗指针 36×36，
           // 旋转/对勾/警示原位切换，宽度不随状态文本变化；键盘焦点可读完整提示。
           '[data-dshsvc-root] .dshsvc-refresh-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:0;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;cursor:pointer;transition:background var(--dsh-svc-dur-fast,120ms) ease,color var(--dsh-svc-dur-fast,120ms) ease}',
@@ -4212,15 +4213,23 @@
         return failed.length ? { ok: false, message: translate('quota.refreshAllFailed', { names: failed.map(row => row.displayName || row.provider).join(', ') }) } : { ok: true }
       }
 
-      function overviewLinkButton(testId, navigation, translate) {
-        const title = translate('overview.viewDetails')
+      const overviewGlyphPaths = {
+        jump: 'M7 17 17 7M7 7h10v10',
+        sliders: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+        more: 'M5 12h.01M12 12h.01M19 12h.01',
+        up: 'm6 15 6-6 6 6', down: 'm6 9 6 6 6-6',
+      }
+      function overviewGlyph(name) {
+        return React.createElement('svg', {
+          width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+          strokeWidth: name === 'more' ? 3 : 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+        }, React.createElement('path', { d: overviewGlyphPaths[name] }))
+      }
+      function overviewLinkButton(testId, navigation, title) {
         return React.createElement('button', {
           type: 'button', className: 'dshsvc-overview-link', 'data-testid': testId,
           title, 'aria-label': title, ...navigation,
-        }, React.createElement('svg', {
-          width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-          strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
-        }, React.createElement('path', { d: 'M7 17 17 7M7 7h10v10' })))
+        }, overviewGlyph('jump'))
       }
       function OverviewQuotaSnapshot({ translate, icons, navigation }) {
         const quota = useQuotaPageSnapshot()
@@ -4297,7 +4306,7 @@
               refreshButtonNode({ testId: refreshId, title: translate('quota.refreshAllHint'), translate, busy,
                 disabled: navigation.disabled || (adapted.length > 0 && !refreshable.length && !busy),
                 phase: feedback.phaseOf(refreshId), failureMessage: feedback.messageOf(refreshId), onClick: refresh }),
-              overviewLinkButton('overview-open-quota', navigation, translate)) }),
+              overviewLinkButton('overview-open-quota', navigation, translate('overview.openQuota'))) }),
           !items.length
             ? React.createElement('p', { style: { fontSize: '13px', color: 'var(--dsh-svc-text-muted)', margin: '4px 0 0' } }, translate(adapted.length ? 'quota.order.allHidden' : 'overview.quota.empty'))
             : React.createElement('div', { className: 'dshsvc-oq-list', 'data-cols': items.length >= 2 ? '2' : '1' }, items))
@@ -9611,17 +9620,12 @@
             const primary = page === 'usage' || page === 'quota'
             const modelPage = page === 'subagent' || page === 'providers'
             const label = modelPage ? (page === 'subagent' ? 'tabs.subagentRoute' : 'tabs.providers') : primary ? PRIMARY_TAB_LABELS[page] : MAINTENANCE_TAB_LABELS[page]
-            return React.createElement('button', {
-              type: 'button', className: svcButtonClass('ghost', 'sm'), style: { flex: 'none' },
-              'data-testid': 'overview-review-' + page,
-              'aria-label': translate('overview.review', { page: translate(label) }),
-              ...navigationProps(() => {
-                if (!canLeaveModelConfig()) return
-                if (modelPage) setModelsTab(page)
-                else if (!primary) selectMaintenanceTab(page)
-                setActiveTab(modelPage ? 'models' : primary ? page : 'maintenance')
-              }),
-            }, translate('overview.viewLink'))
+            return overviewLinkButton('overview-review-' + page, navigationProps(() => {
+              if (!canLeaveModelConfig()) return
+              if (modelPage) setModelsTab(page)
+              else if (!primary) selectMaintenanceTab(page)
+              setActiveTab(modelPage ? 'models' : primary ? page : 'maintenance')
+            }), translate('overview.review', { page: translate(label) }))
           }
           const priority = { error: 0, warning: 1, info: 2 }
           const suppressed = []
@@ -9634,6 +9638,8 @@
             return false
           }).sort((a, b) => priority[a.level] - priority[b.level])
           const hiddenCount = suppressed.length
+          const moreCount = Math.max(0, activeAlerts.length - 3)
+          const expandLabel = translate(alertsExpanded ? 'overview.lessAlerts' : 'overview.moreAlerts', { count: moreCount })
           const observation = {
             health, updateInfo, updateError, updateNetwork, version, installedVersion, backupLoaded,
             permissions, diagnostics, overviewLayoutReady, quotaEnabled: features.quotaLookup !== false,
@@ -9683,7 +9689,7 @@
                         'aria-label': `${translate('overview.alertActions')} · ${item.text}`,
                         title: translate('overview.alertActions'),
                         onClick: () => setAlertMenuKey(menuOpen ? null : menuId),
-                      }, React.createElement('span', { 'aria-hidden': 'true' }, '⋯')),
+                      }, overviewGlyph('more')),
                       menuOpen ? React.createElement('div', {
                         role: 'menu',
                         'aria-label': translate('overview.alertActions'),
@@ -9723,10 +9729,11 @@
                           }),
                         }, translate('alerts.title'))) : null))
                 }),
-                activeAlerts.length > 3 ? React.createElement('button', {
+                moreCount > 0 ? React.createElement('button', {
                   type: 'button', className: svcButtonClass('ghost', 'sm'), 'data-testid': 'overview-expand-alerts', 'aria-expanded': alertsExpanded,
-                  style: { width: '100%' }, onClick: () => setAlertsExpanded(!alertsExpanded),
-                }, translate(alertsExpanded ? 'overview.lessAlerts' : 'overview.moreAlerts', { count: activeAlerts.length - 3 })) : null)
+                  title: expandLabel, 'aria-label': expandLabel,
+                  style: { width: '100%', gap: '4px' }, onClick: () => setAlertsExpanded(!alertsExpanded),
+                }, overviewGlyph(alertsExpanded ? 'up' : 'down'), alertsExpanded ? null : `+${moreCount}`) : null)
           const fmtOverviewDayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
           const refreshTitle = (timestamp, scanned = false) => {
             const date = new Date(timestamp)
@@ -9734,7 +9741,7 @@
             const time = formatLocalDateTime(timestamp)
             return `${translate('overview.refresh')} · ${translate(scanned ? 'overview.storage.scannedAt' : 'overview.updatedAt', { time })}`
           }
-          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto, title, feedbackId = refreshTestId) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
+          const overviewCardActions = (refreshTestId, busy, onRefresh, gotoTestId, onGoto, title, destination, feedbackId = refreshTestId) => React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 } },
             onRefresh
               ? refreshButtonNode({
                   testId: refreshTestId,
@@ -9754,7 +9761,7 @@
                   },
                 })
               : null,
-            overviewLinkButton(gotoTestId, navigationProps(onGoto), translate))
+            overviewLinkButton(gotoTestId, navigationProps(onGoto), translate(destination)))
           // ── 可选概览组件：今日模型用量（开启后进概览自动同步最新用量，聚焦今日构成与模型排行）──
           const usageSummaryBlock = (features.modelUsage === false || overviewWidgets.enabled.usage !== true) ? null : (() => {
             const snap = usage
@@ -9803,7 +9810,7 @@
             return React.createElement('div', { key: 'overview-usage-card', 'data-testid': 'overview-usage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usage')),
-                overviewCardActions('overview-refresh-usage', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview-usage')),
+                overviewCardActions('overview-refresh-usage', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview.openUsage', 'overview-usage')),
               React.createElement('div', { style: overviewBody },
                 usageStale && snap !== null
                   ? React.createElement('p', { 'data-testid': 'overview-usage-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(snap?.updatedAt) || '—' }))
@@ -9900,7 +9907,7 @@
             return React.createElement('div', { key: 'overview-usage-trend-card', 'data-testid': 'overview-usage-trend-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.usageTrend')),
-                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview-usage')),
+                overviewCardActions('overview-refresh-usage-trend', usageBusy, () => usageSyncRef.current?.(true, false) ?? Promise.resolve({ ok: false, skipped: true }), 'overview-goto-usage-trend', () => { if (canLeaveModelConfig()) setActiveTab('usage') }, refreshTitle(snap?.updatedAt), 'overview.openUsage', 'overview-usage')),
               React.createElement('div', { style: overviewBody },
                 usageStale && snap !== null
                   ? React.createElement('p', { 'data-testid': 'overview-usage-trend-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(snap?.updatedAt) || '—' }))
@@ -10216,7 +10223,7 @@
             return React.createElement('div', { key: 'overview-storage-card', 'data-testid': 'overview-storage-card', style: card },
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' } },
                 React.createElement('div', { style: Object.assign({}, sectionTitle, { margin: 0 }) }, translate('overview.widget.storage')),
-                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => reloadOverviewStorage(), 'overview-goto-storage', () => jumpToMaintenance('cleanup'), refreshTitle(latest?.scannedAt, true))),
+                overviewCardActions('overview-refresh-storage', overviewStorageBusy, () => reloadOverviewStorage(), 'overview-goto-storage', () => jumpToMaintenance('cleanup'), refreshTitle(latest?.scannedAt, true), 'overview.openStorage')),
               React.createElement('div', { style: overviewBody },
                 overviewStorageError && system
                   ? React.createElement('p', { 'data-testid': 'overview-storage-stale', role: 'status', style: Object.assign({}, hint, { margin: '0 0 8px', color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('overview.refreshStale', { time: formatLocalDateTime(latest?.scannedAt) || '—' }))
@@ -10844,7 +10851,7 @@
                     'aria-label': translate('overview.actions.menu'),
                     title: translate('overview.actions.menu'),
                     onClick: () => setActionsMenuOpen((open) => !open),
-                  }, React.createElement('span', { 'aria-hidden': 'true' }, '⋯')),
+                  }, overviewGlyph('more')),
                   actionsMenuOpen ? React.createElement('div', {
                     role: 'dialog',
                     'aria-label': translate('overview.actions.menu'),
@@ -11154,11 +11161,11 @@
               type: 'button',
               'data-testid': 'overview-customize-toggle',
               'aria-expanded': String(overviewCustomizeOpen),
-              className: 'dshsvc-overview-customize-btn',
+              className: 'dshsvc-overview-link',
+              title: translate('overview.customize.button'),
+              'aria-label': translate('overview.customize.button'),
               onClick: () => setOverviewCustomizeOpen((open) => !open),
-            },
-              customizeGridGlyph(),
-              translate('overview.customize.button'))
+            }, overviewGlyph('sliders'))
           : null
         const tabContent = visiblePrimaryTab === 'overview'
           ? renderOverview()
