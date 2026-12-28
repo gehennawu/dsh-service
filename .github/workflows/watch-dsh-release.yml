@@ -1,0 +1,58 @@
+name: Watch DSH Upstream Releases
+
+on:
+  schedule:
+    # Run daily at 02:17 UTC (10:17 Asia/Shanghai)
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run only (preview report without creating issues)'
+        type: boolean
+        default: false
+      baseline_override:
+        description: 'Optional baseline override (e.g. 0.3.0-rc.5) for testing'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: watch-dsh-release
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    name: Check @deepseek-ai/dsh releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check upstream DSH versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          BASELINE_OVERRIDE: ${{ inputs.baseline_override }}
+        run: |
+          args=()
+          if [ "${DRY_RUN}" != "true" ]; then
+            args+=(--create-issues)
+          fi
+          if [ -n "${BASELINE_OVERRIDE}" ]; then
+            args+=(--baseline "${BASELINE_OVERRIDE}")
+          fi
+          node scripts/check-dsh-upstream.mjs "${args[@]}"

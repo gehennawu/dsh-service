@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24', '26']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read verified DSH baseline
+        id: baseline
+        run: |
+          version=$(node --input-type=module -e "import { VERIFIED_DSH_BASELINE } from './compat-self-check.js'; console.log(VERIFIED_DSH_BASELINE)")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache baseline DSH host package
+        id: dsh-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/dsh-host
+          key: dsh-host-${{ runner.os }}-node${{ matrix.node-version }}-${{ steps.baseline.outputs.version }}
+
+      - name: Install baseline DSH host package
+        if: steps.dsh-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf /tmp/dsh-host
+          npm install -g --prefix /tmp/dsh-host --no-audit --no-fund --ignore-scripts "@deepseek-ai/dsh@${{ steps.baseline.outputs.version }}"
+
+      - name: Link baseline DSH host to standard path
+        run: |
+          sudo mkdir -p /usr/local/lib/node_modules/@deepseek-ai
+          sudo ln -sfn /tmp/dsh-host/lib/node_modules/@deepseek-ai/dsh /usr/local/lib/node_modules/@deepseek-ai/dsh
+          if [ -e /tmp/dsh-host/bin/dsh ]; then
+            sudo ln -sfn /tmp/dsh-host/bin/dsh /usr/local/bin/dsh
+          fi
+
+      - name: Check client source lexically
+        run: npm run check:client
+
+      - name: Check host compatibility against verified baseline
+        run: npm run check:compat
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: Verify committed client.js matches built output
+        run: |
+          if ! git diff --exit-code -- client.js; then
+            echo "::error::client.js is out of sync with src/client/. Run 'npm run build:client' and commit client.js."
+            exit 1
+          fi
+
+      - name: Dry-run npm pack
+        run: npm pack --dry-run
