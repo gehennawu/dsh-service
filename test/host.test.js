@@ -3697,7 +3697,7 @@ test('system sampler excludes guest duplication and iowait, shares reads and res
   const { createSystemSampler } = await import('../index.js')
   let at = 0, reads = 0
   let cpu = 'cpu  100 0 20 80 0 0 0 0 10 0'
-  const sample = createSystemSampler({ now: () => at, read: async path => {
+  const sample = createSystemSampler({ platform: 'linux', now: () => at, read: async path => {
     reads++
     if (cpu === null) throw new Error('unavailable')
     return path === '/proc/stat' ? `${cpu}\ncpu0 1\ncpu1 2\n` : 'MemTotal: 1000 kB\nMemFree: 20 kB\nMemAvailable: 400 kB\nSwapTotal: 100 kB\nSwapFree: 70 kB\n'
@@ -3723,6 +3723,267 @@ test('system sampler excludes guest duplication and iowait, shares reads and res
   assert.equal(missing.cpuPercent, null)
   assert.equal(missing.usedBytes, null)
   assert.equal(missing.swapUsedBytes, null)
+})
+
+test('parseDarwinSwapUsage parses units and rejects invalid swapusage text', async () => {
+  const { parseDarwinSwapUsage } = await import('../index.js')
+  assert.deepEqual(
+    parseDarwinSwapUsage('total = 3072.00M  used = 1797.75M  free = 1274.25M  (encrypted)\n'),
+    { swapTotalBytes: 3072 * 1024 * 1024, swapUsedBytes: Math.round(1797.75 * 1024 * 1024) },
+  )
+  assert.deepEqual(
+    parseDarwinSwapUsage('total = 2.50G  used = 512.00K  free = 2.50G  (encrypted)'),
+    { swapTotalBytes: Math.round(2.5 * 1024 ** 3), swapUsedBytes: 512 * 1024 },
+  )
+  assert.deepEqual(
+    parseDarwinSwapUsage('total = 1.5t  used = 256b  free = 1.5t'),
+    { swapTotalBytes: Math.round(1.5 * 1024 ** 4), swapUsedBytes: 256 },
+  )
+  assert.deepEqual(
+    parseDarwinSwapUsage('total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)'),
+    { swapTotalBytes: 0, swapUsedBytes: 0 },
+  )
+  for (const invalid of [
+    '',
+    null,
+    undefined,
+    'garbage output',
+    'total = 100.00M  used = 200.00M  free = 0.00M',
+    'total = 100.00M',
+    'total = -10.00M  used = 0.00M',
+    'total = 100MB  used = 10MB',
+    'total = 99999999999999T  used = 1T',
+  ]) {
+    assert.deepEqual(parseDarwinSwapUsage(invalid), { swapTotalBytes: null, swapUsedBytes: null })
+  }
+})
+
+test('system sampler uses node:os and vm.swapusage on darwin without reading /proc', async () => {
+  const { createSystemSampler } = await import('../index.js')
+  let at = 0, procReads = 0, cpuReads = 0, swapReads = 0
+  let swapText = 'total = 3072.00M  used = 1797.75M  free = 1274.25M  (encrypted)\n'
+  let cpuList = [
+    { times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } },
+    { times: { user: 50, nice: 10, sys: 20, idle: 120, irq: 0 } },
+  ]
+  const totalMem = 16 * 1024 * 1024 * 1024
+  const freeMem = 6 * 1024 * 1024 * 1024
+  const sample = createSystemSampler({
+    platform: 'darwin',
+    now: () => at,
+    read: async () => {
+      procReads++
+      throw new Error('should not read /proc on darwin')
+    },
+    readCpus: () => {
+      cpuReads++
+      return cpuList
+    },
+    readTotalMem: () => totalMem,
+    readFreeMem: () => freeMem,
+    readDarwinSwap: async () => {
+      swapReads++
+      return swapText
+    },
+  })
+  const [first, other] = await Promise.all([sample(), sample()])
+  assert.equal(first, other)
+  assert.equal(await sample(), first)
+  assert.equal(procReads, 0)
+  assert.equal(cpuReads, 1)
+  assert.equal(swapReads, 1)
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.cores, 2)
+  assert.equal(first.totalBytes, totalMem)
+  assert.equal(first.availableBytes, freeMem)
+  assert.equal(first.usedBytes, totalMem - freeMem)
+  assert.equal(first.swapTotalBytes, 3072 * 1024 * 1024)
+  assert.equal(first.swapUsedBytes, Math.round(1797.75 * 1024 * 1024))
+  assert.ok(Array.isArray(first.load))
+  assert.equal(first.load.length, 3)
+  assert.ok(typeof first.uptimeSeconds === 'number' && first.uptimeSeconds >= 0)
+
+  at = 10000
+  swapText = 'total = 4.00G  used = 512.00K  free = 4.00G  (encrypted)\n'
+  cpuList = [
+    { times: { user: 120, nice: 0, sys: 25, idle: 155, irq: 0 } },
+    { times: { user: 65, nice: 15, sys: 25, idle: 195, irq: 0 } },
+  ]
+  const second = await sample()
+  assert.equal(second.cpuPercent, 25)
+  assert.equal(second.cores, 2)
+  assert.equal(second.swapTotalBytes, 4 * 1024 ** 3)
+  assert.equal(second.swapUsedBytes, 512 * 1024)
+  assert.equal(procReads, 0)
+
+  at += 31000
+  cpuList = [
+    { times: { user: 140, nice: 0, sys: 30, idle: 230, irq: 0 } },
+    { times: { user: 80, nice: 15, sys: 30, idle: 275, irq: 0 } },
+  ]
+  assert.equal((await sample()).cpuPercent, null)
+
+  at += 10000
+  cpuList = [
+    { times: { user: 190, nice: 0, sys: 30, idle: 280, irq: 0 } },
+    { times: { user: 130, nice: 15, sys: 30, idle: 325, irq: 0 } },
+  ]
+  assert.equal((await sample()).cpuPercent, 50)
+  assert.equal(procReads, 0)
+})
+
+test('system sampler uses node:os on win32 with null load and skips darwin swap', async () => {
+  const { createSystemSampler } = await import('../index.js')
+  let at = 0, procReads = 0, swapReads = 0
+  let cpuList = [
+    { times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } },
+    { times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } },
+    { times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } },
+    { times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } },
+  ]
+  const totalMem = 8 * 1024 * 1024 * 1024
+  const freeMem = 2 * 1024 * 1024 * 1024
+  const sample = createSystemSampler({
+    platform: 'win32',
+    now: () => at,
+    read: async () => {
+      procReads++
+      throw new Error('should not read /proc on win32')
+    },
+    readCpus: () => cpuList,
+    readTotalMem: () => totalMem,
+    readFreeMem: () => freeMem,
+    readDarwinSwap: async () => {
+      swapReads++
+      throw new Error('should not read darwin swap on win32')
+    },
+  })
+  const first = await sample()
+  assert.equal(procReads, 0)
+  assert.equal(swapReads, 0)
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.cores, 4)
+  assert.equal(first.totalBytes, totalMem)
+  assert.equal(first.availableBytes, freeMem)
+  assert.equal(first.usedBytes, totalMem - freeMem)
+  assert.equal(first.swapTotalBytes, null)
+  assert.equal(first.swapUsedBytes, null)
+  assert.equal(first.load, null)
+  assert.ok(typeof first.uptimeSeconds === 'number' && first.uptimeSeconds >= 0)
+
+  at = 10000
+  cpuList = [
+    { times: { user: 150, nice: 0, sys: 30, idle: 120, irq: 0 } },
+    { times: { user: 150, nice: 0, sys: 30, idle: 120, irq: 0 } },
+    { times: { user: 150, nice: 0, sys: 30, idle: 120, irq: 0 } },
+    { times: { user: 150, nice: 0, sys: 30, idle: 120, irq: 0 } },
+  ]
+  assert.equal((await sample()).cpuPercent, 60)
+
+  at += 31000
+  cpuList = [
+    { times: { user: 200, nice: 0, sys: 40, idle: 160, irq: 0 } },
+    { times: { user: 200, nice: 0, sys: 40, idle: 160, irq: 0 } },
+    { times: { user: 200, nice: 0, sys: 40, idle: 160, irq: 0 } },
+    { times: { user: 200, nice: 0, sys: 40, idle: 160, irq: 0 } },
+  ]
+  assert.equal((await sample()).cpuPercent, null)
+  assert.equal(procReads, 0)
+  assert.equal(swapReads, 0)
+})
+
+test('system sampler handles node:os and darwin swap errors safely', async () => {
+  const { createSystemSampler } = await import('../index.js')
+  let at = 0
+  let cpuFn = () => { throw new Error('cpus failed') }
+  let totalFn = () => { throw new Error('totalmem failed') }
+  let freeFn = () => { throw new Error('freemem failed') }
+  let swapFn = async () => { throw new Error('sysctl failed') }
+  const sample = createSystemSampler({
+    platform: 'darwin',
+    now: () => at,
+    readCpus: () => cpuFn(),
+    readTotalMem: () => totalFn(),
+    readFreeMem: () => freeFn(),
+    readDarwinSwap: () => swapFn(),
+  })
+
+  const thrown = await sample()
+  assert.equal(thrown.cpuPercent, null)
+  assert.equal(thrown.cores, null)
+  assert.equal(thrown.totalBytes, null)
+  assert.equal(thrown.availableBytes, null)
+  assert.equal(thrown.usedBytes, null)
+  assert.equal(thrown.swapTotalBytes, null)
+  assert.equal(thrown.swapUsedBytes, null)
+
+  at = 10000
+  cpuFn = () => [{ times: { user: 100, nice: 0, sys: 20, idle: 80, irq: 0 } }]
+  totalFn = () => 1000
+  freeFn = () => 1200
+  swapFn = async () => 'unexpected sysctl output'
+  const invalidMem = await sample()
+  assert.equal(invalidMem.cpuPercent, null)
+  assert.equal(invalidMem.cores, 1)
+  assert.equal(invalidMem.totalBytes, null)
+  assert.equal(invalidMem.availableBytes, null)
+  assert.equal(invalidMem.usedBytes, null)
+  assert.equal(invalidMem.swapTotalBytes, null)
+  assert.equal(invalidMem.swapUsedBytes, null)
+
+  at = 20000
+  cpuFn = () => [{ times: { user: -1, nice: 0, sys: 0, idle: 100, irq: 0 } }]
+  totalFn = () => 0
+  freeFn = () => -1
+  swapFn = async () => 'total = 100.00M  used = 200.00M  free = 0.00M'
+  const invalidCpu = await sample()
+  assert.equal(invalidCpu.cpuPercent, null)
+  assert.equal(invalidCpu.cores, 1)
+  assert.equal(invalidCpu.totalBytes, null)
+  assert.equal(invalidCpu.availableBytes, null)
+  assert.equal(invalidCpu.usedBytes, null)
+  assert.equal(invalidCpu.swapTotalBytes, null)
+  assert.equal(invalidCpu.swapUsedBytes, null)
+
+  at = 30000
+  cpuFn = () => [{ times: { user: 200, nice: 0, sys: 40, idle: 160, irq: 0 } }]
+  totalFn = () => 1000
+  freeFn = () => 400
+  swapFn = () => { throw new Error('sync sysctl throw') }
+  const freshBaseline = await sample()
+  assert.equal(freshBaseline.cpuPercent, null)
+  assert.equal(freshBaseline.totalBytes, 1000)
+  assert.equal(freshBaseline.availableBytes, 400)
+  assert.equal(freshBaseline.usedBytes, 600)
+  assert.equal(freshBaseline.swapTotalBytes, null)
+  assert.equal(freshBaseline.swapUsedBytes, null)
+
+  at = 40000
+  cpuFn = () => [{ times: { user: 250, nice: 0, sys: 50, idle: 200, irq: 0 } }]
+  totalFn = () => 1000
+  freeFn = () => 400
+  swapFn = async () => 'malformed swap text'
+  const swapErrorDoesNotBreakCpuOrMem = await sample()
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.cpuPercent, 60)
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.totalBytes, 1000)
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.availableBytes, 400)
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.usedBytes, 600)
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.swapTotalBytes, null)
+  assert.equal(swapErrorDoesNotBreakCpuOrMem.swapUsedBytes, null)
+
+  at = 50000
+  cpuFn = () => null
+  totalFn = () => NaN
+  freeFn = () => NaN
+  swapFn = async () => ''
+  const nonArray = await sample()
+  assert.equal(nonArray.cpuPercent, null)
+  assert.equal(nonArray.cores, null)
+  assert.equal(nonArray.totalBytes, null)
+  assert.equal(nonArray.availableBytes, null)
+  assert.equal(nonArray.usedBytes, null)
+  assert.equal(nonArray.swapTotalBytes, null)
+  assert.equal(nonArray.swapUsedBytes, null)
 })
 
 test('overview full and lightweight requests use system metrics without process data', async (t) => {

@@ -919,6 +919,40 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }
     const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
     const matching = models.filter(x => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
+    const isModelEnabled = (id) => opened.modelAvailability?.find((model) => model.id === id)?.enabled !== false
+    const allVisibleEnabled = matching.length > 0 && matching.every((item) => isModelEnabled(item.id))
+    const allVisibleDisabled = matching.length > 0 && matching.every((item) => !isModelEnabled(item.id))
+    const changeBatchAvailability = async (enabled) => {
+      if (busy || !writeAllowed(opened)) return
+      const targetIds = [...new Set(matching.filter((item) => isModelEnabled(item.id) !== enabled).map((item) => item.id))]
+      if (targetIds.length === 0) return
+      setEnabledHelp(null); setBusy(true); setError(''); setNotice('')
+      try {
+        const res = await rpcCall('models3-models-enabled-batch', { sessionId: opened.sessionId, modelIds: targetIds, enabled })
+        if (!res.ok) { await reportFailure(res.error, setActionError); return }
+        const updatedSet = new Set(res.value?.updated ?? [])
+        if (updatedSet.size > 0) {
+          setOpened((current) => {
+            if (!current) return current
+            const existing = current.modelAvailability ?? []
+            const seen = new Set()
+            const nextAvailability = existing.map((entry) => {
+              if (!updatedSet.has(entry.id)) return entry
+              seen.add(entry.id)
+              return { ...entry, enabled }
+            })
+            for (const id of updatedSet) {
+              if (!seen.has(id)) nextAvailability.push({ id, enabled })
+            }
+            return { ...current, modelAvailability: nextAvailability }
+          })
+        }
+        if ((res.value?.skipped?.length ?? 0) > 0) {
+          setNotice(tr('models.smart.batchSkippedRefs').replace('{updated}', String(updatedSet.size)).replace('{skipped}', String(res.value.skipped.length)))
+        }
+        reload()
+      } catch (_) { setActionError('operation-failed') } finally { setBusy(false) }
+    }
 
     return el('article', { ref: owner, style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
       model ? el(ModelDetail, { owner, key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
@@ -1046,6 +1080,36 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         // Models list search
         models.length > 5 || search ? modelFilter(tr, 'model-added-search', search, setSearch, matching.length, models.length) : null,
         search && !matching.length ? el('p', { role: 'status', style: muted, 'data-testid': 'model-added-no-match' }, tr('models.smart.noSearchMatch')) : null,
+        matching.length ? el('div', {
+          className: 'dsh-model-list-header',
+          'data-testid': 'model-list-header',
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '8px 0 6px',
+            borderBottom: '1px solid var(--dsw-alias-border-l2)',
+          },
+        },
+          el('span', { style: { ...muted, fontSize: '12px', fontWeight: 600 } }, tr('models.smart.modelNameColumn')),
+          el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+            el(Button, {
+              id: 'model-enable-all',
+              compact: true,
+              disabled: busy || !writable || allVisibleEnabled,
+              title: !writable ? blockedTitle : undefined,
+              onClick: () => { void changeBatchAvailability(true) },
+            }, tr('models.smart.enableAll')),
+            el(Button, {
+              id: 'model-disable-all',
+              compact: true,
+              disabled: busy || !writable || allVisibleDisabled,
+              title: !writable ? blockedTitle : undefined,
+              onClick: () => { void changeBatchAvailability(false) },
+            }, tr('models.smart.disableAll')),
+          )
+        ) : null,
         matching.length ? el('div', { className: 'dsh-model-list' }, matching.map((item, index) =>
           el('div', { key: item.id + ':' + (item.api ?? index), className: 'dsh-model-row' },
             el('div', { className: 'dsh-model-row-copy', style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' } },
@@ -1062,12 +1126,12 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
               el(Button, { id: 'model-open-' + item.id, compact: true, title: tr('models.smart.edit'), 'aria-label': tr('models.smart.edit') + ' ' + item.id, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (canLeave()) setModel(item) } }, el(RowIcon, { kind: 'edit' })),
               el(Button, { id: 'model-delete-' + item.id, compact: true, title: writable ? tr('models.smart.remove') : blockedTitle, 'aria-label': tr('models.smart.remove') + ' ' + item.id, disabled: !writable, style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', padding: '4px' }, onClick: () => { if (!writable) return; void prepare('models3-remove-preview', { sessionId: opened.sessionId, modelIds: [item.id] }, 'remove') } }, el(RowIcon, { kind: 'delete' })),
               el(SwitchControl, {
-                checked: opened.modelAvailability?.find((model) => model.id === item.id)?.enabled !== false,
+                checked: isModelEnabled(item.id),
                 ariaCheckedBoolean: true,
                 testId: 'model-enabled-' + item.id,
                 ariaLabel: tr('models.smart.modelEnabled') + ' ' + item.id,
                 disabled: busy || !writable,
-                 onClick: () => changeAvailability(opened.modelAvailability?.find((model) => model.id === item.id)?.enabled === false, item.id),
+                onClick: () => changeAvailability(!isModelEnabled(item.id), item.id),
               })
             )
           )

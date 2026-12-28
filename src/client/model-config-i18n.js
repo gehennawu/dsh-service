@@ -181,6 +181,10 @@ Object.assign(zh, {
   'models.smart.error.model-availability-preview-unsupported': '当前运行的宿主不支持按模型预览影响。未更改模型状态，请重载宿主后重试。',
   'models.smart.selectedCount': '已选择 {count} 项',
   'models.smart.hiddenPicks': '{count} 项不在当前列表中', 'models.smart.removeHiddenPicks': '移除筛选外选择',
+  'models.smart.modelNameColumn': '模型名',
+  'models.smart.enableAll': '全选',
+  'models.smart.disableAll': '取消全选',
+  'models.smart.batchSkippedRefs': '已更新 {updated} 个模型，{skipped} 个因仍被默认模型或子代理引用而保持启用。',
 })
 Object.assign(en, {
   'models.smart.error.bad-key': 'Invalid API key: control characters, newlines and non-ASCII characters are not allowed; maximum length is 4,096. Your draft remains.',
@@ -366,4 +370,8 @@ Object.assign(en, {
   'models.smart.error.model-availability-preview-unsupported': 'The running host does not support per-model previews. The model was not changed. Reload the host and try again.',
   'models.smart.selectedCount': '{count} selected',
   'models.smart.hiddenPicks': '{count} outside the current list', 'models.smart.removeHiddenPicks': 'Remove hidden selections',
+  'models.smart.modelNameColumn': 'Model name',
+  'models.smart.enableAll': 'Select all',
+  'models.smart.disableAll': 'Deselect all',
+  'models.smart.batchSkippedRefs': 'Updated {updated} model(s); {skipped} stayed enabled because they are still referenced.',
 })
