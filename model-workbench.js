@@ -240,9 +240,9 @@ function pathOf(url) {
  *
  * `off` 语义坑（pi-ai 目录与 llm-pi-ai 约定不一致）：llm-pi-ai 要求 dict 显式写 `off:`
  * （空值/null）才声明「支持关闭」，未声明会被钉成 null（= 不支持关闭）；而 pi-ai 目录里
- * off 缺省即「支持关闭」。故只要有任一非 off 档就补 `off: null`。
+ * off 缺省即「支持关闭」。通常补 `off: null`，但 Gemini 原生协议不接受该档。
  */
-export function piAiReasoningEfforts(thinkingLevelMap, reasoning) {
+export function piAiReasoningEfforts(thinkingLevelMap, reasoning, api) {
   if (reasoning !== true || !isPlainObject(thinkingLevelMap)) return undefined
   const map = {}
   let hasLevel = false
@@ -258,7 +258,8 @@ export function piAiReasoningEfforts(thinkingLevelMap, reasoning) {
     if (level !== 'off') hasLevel = true
   }
   if (!hasLevel) return undefined
-  if (!('off' in map)) map.off = null
+  if (api === 'google-generative-ai') delete map.off
+  else if (!('off' in map)) map.off = null
   return map
 }
 
@@ -285,7 +286,7 @@ export function buildPiAiIndex(texts) {
     }
     const seenHosts = new Set()
     let channelHasEntry = false
-    for (const group of Object.values(data ?? {})) {
+    for (const [groupApi, group] of Object.entries(data ?? {})) {
       if (!isPlainObject(group)) continue
       for (const entry of Object.values(group)) {
         if (!isPlainObject(entry)) continue
@@ -318,7 +319,7 @@ export function buildPiAiIndex(texts) {
           input: Array.isArray(entry.input) && entry.input.length > 0
             ? entry.input.filter((mode) => mode === 'text' || mode === 'image').slice(0, 2)
             : undefined,
-          reasoningEfforts: piAiReasoningEfforts(entry.thinkingLevelMap, entry.reasoning),
+          reasoningEfforts: piAiReasoningEfforts(entry.thinkingLevelMap, entry.reasoning, entry.api ?? groupApi),
         }
         if (!byModelId.has(id)) byModelId.set(id, [])
         byModelId.get(id).push(record)

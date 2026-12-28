@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createModelConfigRoutes } from '../model-config-routes.js'
+import { buildPiAiIndex } from '../model-workbench.js'
+import { buildPiEvidence } from '../model-smart-fill.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, ROUTE_READONLY_FIELDS, COMPAT_GATES, displayProfile, containsSensitive, sensitiveHeader, validateField, patchFields } from '../model-config-schema.js'
 import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
 
@@ -115,11 +117,31 @@ function host({ profiles, inherited = {}, schema, providerAvailability, secret =
     catalogCalls += 1
     return catalogLoader === undefined ? catalog : catalogLoader(catalogCalls)
   }
-  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, smartFill, loadPiCatalog, loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
+  const cleared = []
+  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
   const call = async (id, data) => routes[id].handle(data)
   const open = async () => (await call('models3-open', { route: 'relay' })).value
-  return { raw, state, calls, keys, credentialCalls, call, open, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
+  return { raw, state, calls, keys, credentialCalls, call, open, cleared, routes, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
 }
+
+test('model configuration audits writes and probes, not ordinary reads', () => {
+  const { routes } = host()
+  for (const [id, endpoint] of Object.entries(routes)) {
+    const audited = /-commit$|^models3-(model-enabled|bind-source|save-model|add-models|save-route|discover)$/.test(id)
+    assert.equal(endpoint.audit === true, audited, id)
+  }
+})
+
+test('provider disable and successful key replacement clear only the affected auth warning', async () => {
+  const env = host({ providerAvailability: { enabled: () => true, modelEnabled: () => true, set: async () => ({ enabled: false }) } })
+  const { sessionId } = await env.open()
+  const disable = await env.call('models3-enabled-preview', { sessionId, enabled: false })
+  assert.equal((await env.call('models3-enabled-commit', { planId: disable.value.planId })).ok, true)
+  assert.deepEqual(env.cleared, ['relay'])
+  const credential = await env.call('models3-credential-preview', { sessionId })
+  assert.equal((await env.call('models3-credential-commit', { planId: credential.value.planId, key: 'fixture' })).value.saved, true)
+  assert.deepEqual(env.cleared, ['relay', 'relay'])
+})
 
 test('advanced compat is gated by exact host schema, protocol, scope and enum', async () => {
   const schema = { uid: 1, refs: {
@@ -176,6 +198,49 @@ test('restoring inherited Google api cannot bypass unknown host capability', asy
   assert.equal(saved.error, 'protocol-unsupported')
   assert.equal(env.calls.length, 0)
 })
+test('Gemini catalog and smart fill omit off while keeping valid wires and other protocols unchanged', async () => {
+  const api = 'google-generative-ai'
+  const model = { api, id: 'one', baseUrl: 'https://example.org', reasoning: true, thinkingLevelMap: { off: null, low: 'low', high: 'high' } }
+  const texts = { builtin: JSON.stringify({ [api]: { one: model } }) }
+  const catalog = buildPiAiIndex(texts)
+  const expected = { low: 'low', high: 'high' }
+  assert.deepEqual(catalog.byModelId.get('one')[0].reasoningEfforts, expected)
+  assert.deepEqual(buildPiEvidence(texts).records[0].reasoningEfforts, expected)
+  const other = buildPiAiIndex({ vendor: JSON.stringify({ chat: { one: { ...model, api: 'openai-completions' } } }) })
+  assert.deepEqual(other.byModelId.get('one')[0].reasoningEfforts, model.thinkingLevelMap)
+  const env = host({ profiles: {}, catalog, smartFill: async () => ({ groups: [{ field: 'reasoningEfforts', candidates: [
+    { value: model.thinkingLevelMap, adoptable: true, source: {} },
+    { value: { off: null, high: 'bogus' }, adoptable: true, source: {} },
+  ] }] }) })
+  const result = await env.call('models3-fill', { route: 'builtin', modelId: 'one' })
+  assert.deepEqual(result.value.groups[0].candidates.map(c => c.value), [expected])
+  assert.equal(result.value.readonly[0].reason, 'gemini-reasoning-invalid')
+  assert.throws(() => validateField('reasoningEfforts', model.thinkingLevelMap, { api }), /gemini-reasoning-invalid/)
+})
+
+test('first builtin route edit snapshots only written fields and undo removes the override', async () => {
+  const env = host({ profiles: {} })
+  const opened = await env.call('models3-open', { route: 'builtin' })
+  const save = await env.call('models3-save-route', { sessionId: opened.value.sessionId, patch: { displayName: 'Custom' } })
+  assert.equal(save.ok, true, save.error)
+  assert.deepEqual(env.raw.providers.builtin, { displayName: 'Custom' })
+  const preview = await env.call('models3-restore-preview', { route: 'builtin' })
+  assert.equal(preview.ok, true, preview.error)
+  assert.equal((await env.call('models3-restore-commit', { planId: preview.value.planId })).ok, true)
+  assert.equal(env.raw.providers.builtin, undefined)
+})
+
+test('unwritten builtin supports credential setup and discovery still enforces HTTPS', async () => {
+  const env = host({ profiles: {}, catalog: { channelIds: new Set(['builtin']), channels: [{ id: 'builtin', api: 'openai-completions', baseUrl: 'http://example.org' }], byModelId: new Map() } })
+  const { sessionId } = (await env.call('models3-open', { route: 'builtin' })).value
+  assert.equal((await env.call('models3-discover', { sessionId })).error, 'probe-insecure')
+  const preview = await env.call('models3-credential-preview', { sessionId })
+  assert.equal(preview.ok, true, preview.error)
+  const commit = await env.call('models3-credential-commit', { planId: preview.value.planId, key: 'fixture' })
+  assert.equal(commit.value.saved, true)
+  assert.deepEqual(env.raw.providers.builtin, { apiKeyEnv: commit.value.ref })
+})
+
 test('Gemini smart fill never offers invalid wire mappings as adoptable', async () => {
   const env = host({ profiles: { relay: { api: 'google-generative-ai', models: [{ id: 'one' }] } }, smartFill: async () => ({ groups: [{ field: 'reasoningEfforts', candidates: [{ value: { max: 'maximum' }, adoptable: true, source: {} }] }] }) })
   const result = await env.call('models3-fill', { route: 'relay', modelId: 'one' })
@@ -502,6 +567,31 @@ test('new Profile editor: creation carries baseline and never writes credentials
   const save = await env.call('models3-create-commit', { planId: preview.value.planId })
   assert.equal(save.error, 'conflict'); assert.equal(env.calls.length, 0); assert.equal(env.credentialCalls.length, 0)
 })
+test('provider creation checks recovery, snapshot and revision before writing credentials', async () => {
+  for (const opts of [{ failSnapshot: true }, { storeMutate: async (_, __, controls) => controls.bump() }, { recovery: true }]) {
+    const env = host(opts)
+    if (opts.recovery) env.state.recovery.created = { pending: true }
+    const preview = await env.call('models3-create-preview', { route: 'created', key: 'NEVER_PRINT_SECRET', profile: { api: 'openai-completions', baseURL: 'https://example.org', models: [{ id: 'one' }] } })
+    const result = await env.call('models3-create-commit', { planId: preview.value.planId })
+    assert.equal(result.ok, false)
+    assert.equal(env.credentialCalls.length, 0)
+    assert.equal(env.calls.length, 0)
+  }
+})
+test('provider creation serializes duplicate commits and reports a retained credential if configuration fails', { timeout: 3000 }, async () => {
+  const env = host({ failSave: true })
+  const preview = await env.call('models3-create-preview', { route: 'created', key: 'NEVER_PRINT_SECRET', profile: { api: 'openai-completions', baseURL: 'https://example.org', models: [{ id: 'one' }] } })
+  const commit = () => env.call('models3-create-commit', { planId: preview.value.planId })
+  const [first, duplicate] = await Promise.all([commit(), commit()])
+  assert.equal(env.credentialCalls.length, 1)
+  assert.equal(duplicate.error, 'unknown-plan')
+  assert.equal(first.value.saved, false)
+  assert.equal(first.value.configurationFailed, true)
+  assert.equal(first.value.credentialStored, true)
+  assert.equal(env.keys[first.value.ref], 'NEVER_PRINT_SECRET')
+  assert.equal(env.state.providers.created, undefined)
+  assert.equal(JSON.stringify([first, duplicate, env.state]).includes('NEVER_PRINT_SECRET'), false)
+})
 test('new Profile editor: credential update is refused if baseline changes during snapshot persistence', async () => {
   let triggered = false
   const env = host({ storeMutate: async (_next, _state, controls) => { if (!triggered) { triggered = true; controls.bump() } } }); const opened = await env.open()
@@ -645,10 +735,13 @@ test('write scope: a profile-owned entry is reported editable and saves normally
 })
 
 test('write scope: a shared home override is read-only and every write is refused before side effects', async () => {
-  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } }, home: scopeHome() })
+  const env = host({ profiles: { relay: { api: 'openai-completions', models: [{ id: 'one' }] } }, home: scopeHome(), smartFill: async () => ({ groups: [] }) })
   const opened = await env.open()
   assert.equal(opened.writeScope, 'shared-home')
   assert.equal(opened.readOnly, true)
+  const filled = await env.call('models3-fill', { route: 'relay', modelId: 'one', enabled: true })
+  assert.equal((await env.call('models3-bind-source', { queryId: filled.value.queryId, sourceId: '' })).error, 'model-config-write-scope-shared-home')
+  assert.equal(env.state.bindings, undefined)
   const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { displayName: 'Mine' } })
   assert.equal(saved.error, 'model-config-write-scope-shared-home')
   assert.equal(env.calls.length, 0)

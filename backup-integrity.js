@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
-import { lstat, mkdir, open, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
@@ -808,6 +808,48 @@ async function fingerprintNode(path, logical, hash, summary, visit) {
   hash.update(`F\0${logical}\0${info.size}\0${await hashFile(path)}\0`)
 }
 
+// 目标和回滚目录必须能互相 rename。同设备的 bind mount 也不能跨挂载移动，
+// 且整棵替换的 sessions 内不能包含独立挂载；其他未覆盖的 profile 不参与裁决。
+async function assertRestoreLayout(dshHome, mapping, storageTargets, platform, planId) {
+  if (platform !== 'linux') return
+  const home = await realpath(dshHome)
+  const { dev } = await lstat(home)
+  const targets = ['backups', 'sessions', ...CONFIG_FILES]
+  for (const entry of mapping) {
+    if (entry.manifest) targets.push(join('profiles', entry.target, 'package.json'))
+    if (entry.patch) targets.push(join('profiles', entry.target, 'cordis.patch.yml'))
+  }
+  for (const name of storageTargets) targets.push(join('storages', name))
+  const paths = new Set()
+  for (const target of targets) {
+    let path = home
+    for (const part of target.split(sep)) {
+      path = join(path, part)
+      paths.add(path)
+    }
+  }
+  for (const path of paths) {
+    let info
+    try { info = await lstat(path) } catch (error) {
+      if (error.code === 'ENOENT') continue
+      throw error
+    }
+    if (info.isSymbolicLink()) throw domainError('restore-target-unsafe')
+    if (info.dev !== dev) throw domainError('restore-mount-unsupported')
+  }
+  const mounts = await readFile('/proc/self/mountinfo', 'utf8').catch(() => { throw domainError('restore-mount-unverified') })
+  const sessions = join(home, 'sessions') + sep
+  const staging = planId && join(home, 'backups', `.restore-plan-${planId}`)
+  const rollback = planId && join(home, 'backups', `.restore-rollback-${planId}`)
+  for (const line of mounts.split('\n')) {
+    const path = line.split(' ', 5)[4]?.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)))
+    if (paths.has(path) || path?.startsWith(sessions) ||
+        (planId && (path === staging || path?.startsWith(staging + sep) || path === rollback || path?.startsWith(rollback + sep)))) {
+      throw domainError('restore-mount-unsupported')
+    }
+  }
+}
+
 async function fingerprintTargets(dshHome, profileNames, platform, visit, storageNames = []) {
   try {
     return await readTargetFingerprint(dshHome, profileNames, visit, storageNames)
@@ -1093,6 +1135,11 @@ export function createBackupIntegrity(options) {
     return source
   }
 
+  async function checkPlanLayout(plan) {
+    try { await assertRestoreLayout(dshHome, plan.mapping, plan.storageTargets, platform, plan.planId) }
+    catch (error) { plan.state = 'used'; plan.cleanupUnsafe = true; throw error }
+  }
+
   async function prunePlans() {
     for (const [id, plan] of plans) {
       if (plan.state === 'planned' && now() > plan.expiresAt) {
@@ -1103,12 +1150,18 @@ export function createBackupIntegrity(options) {
     }
   }
 
+  // 创建和导入使用宿主提供的临时归档，不另启会重放恢复日志的实例。
+  async function inspectSource(source) {
+    await ensureRecovered()
+    return (await inspectArchive(source, { platform, dshHome })).report
+  }
+
   async function inspectBackup(id) {
     await ensureRecovered()
     await prunePlans()
     const source = await resolveSource(id)
     if (source === undefined) return undefined
-    const report = (await inspectArchive(source, { platform, dshHome })).report
+    const report = await inspectSource(source)
     if (report.validForRestore) {
       const currentStorages = await inspectStorages().catch(() => null)
       const safetyNotices = collectUpgradeSafetyNotices({
@@ -1183,6 +1236,7 @@ export function createBackupIntegrity(options) {
     }
     const targetView = { sessions: new Set(), config: new Set(), profiles: new Set(), storages: new Set() }
     const storageTargets = (inspected.report.sections?.storages?.files ?? []).map((file) => file.name).filter((name) => STORAGE_FILES.includes(name))
+    await assertRestoreLayout(dshHome, mapping, storageTargets, platform)
     const targetState = await fingerprintTargets(dshHome, targetProfiles, platform, (logical) => {
       const parts = logical.split('/')
       if (parts[0] === 'sessions' && parts.length >= 2) targetView.sessions.add(parts[1])
@@ -1281,6 +1335,7 @@ export function createBackupIntegrity(options) {
     if (plan === undefined) throw domainError('unknown-restore-plan')
     if (plan.state === 'expired') throw domainError('restore-plan-expired')
     if (plan.state !== 'planned') throw domainError('restore-plan-used')
+    await checkPlanLayout(plan)
     if (now() > plan.expiresAt) {
       plan.state = 'used'
       await rm(plan.staging, { recursive: true, force: true })
@@ -1332,6 +1387,8 @@ export function createBackupIntegrity(options) {
       if (!STORAGE_FILES.includes(file)) continue
       await addOperation(join(dshHome, 'storages', file), join(plan.staging, 'storages', file), `storages/${file}`)
     }
+    // 指纹读取可能耗时，紧贴事务开始复查挂载。此处拒绝时不能盲目递归删除可能已挂载的暂存树。
+    await checkPlanLayout(plan)
     const journalPath = join(dshHome, JOURNAL_FILE)
     try {
       await mkdir(rollbackDir, { recursive: true, mode: 0o700 })
@@ -1377,7 +1434,7 @@ export function createBackupIntegrity(options) {
   }
 
   async function dispose() {
-    for (const plan of plans.values()) await rm(plan.staging, { recursive: true, force: true })
+    for (const plan of plans.values()) if (!plan.cleanupUnsafe) await rm(plan.staging, { recursive: true, force: true })
     plans.clear()
   }
 
@@ -1386,7 +1443,7 @@ export function createBackupIntegrity(options) {
     return new Set([...plans.values()].map((plan) => plan.staging))
   }
 
-  return { inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, activeStagingDirs, dispose }
+  return { ensureRecovered, inspectSource, inspectBackup, verifyArchivedTree, prepareRestore, commitRestore, retryRestoreCleanup, activeStagingDirs, dispose }
 }
 
 export { COMMITTED_RESTORE_PREFIX, CONFIG_FILES, PLAN_TTL_MS, RESTORE_PLAN_ID_RE, STORAGE_FILES, collectPlatformNotices, collectUpgradeSafetyNotices, normalizeProfileMapping, restoreFailureCode }

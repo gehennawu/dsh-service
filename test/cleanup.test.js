@@ -466,6 +466,23 @@ test('shared pnpm store is reported once, never offered for cleanup, and unknown
   assert.deepEqual(calls, [])
 })
 
+test('macOS default shared pnpm store is reported once and never offered for cleanup', async t => {
+  const dshHome = await tempDir(t, 'cleanup-macos-')
+  const homeDir = '/Users/Administrator'
+  const storeDir = homeDir + '/Library/pnpm/store/v11'
+  const { spaceCleanup, calls } = makeCleanup({ dshHome, homeDir })
+  for (const profile of ['desktop', 'web']) {
+    const dir = join(dshHome, 'profiles', profile, 'node_modules')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, '.modules.yaml'), JSON.stringify({ storeDir }))
+  }
+  const scan = await spaceCleanup.scan()
+  assert.deepEqual(scan.warnings, [{ code: 'store-shared', profile: 'desktop, web' }])
+  assert.equal(itemById(scan.items, 'pnpm-store-prune'), undefined)
+  await assert.rejects(spaceCleanup.plan({ ids: ['pnpm-store-prune'] }))
+  assert.deepEqual(calls, [])
+})
+
 test('cleanup rejects store redirection, stale projection and restore eligibility, and late file additions', async t => {
   const { dshHome, profile, storeDir, uuidA } = await seedHome(t)
   const tmpDir = await tempDir(t, 'cleanup-external-')

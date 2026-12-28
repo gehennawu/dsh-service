@@ -63,6 +63,12 @@ test('inspect distinguishes unknown evidence from non-custom and confirmed healt
   }), issue('gone', 'x', 1), 'all providers missing is still conclusive')
 })
 
+test('route snapshot cannot resurrect a disabled provider when the live fallback lacks its model', () => {
+  const inspector = createSubagentRouteInspector()
+  inspector.observe({ models: [{ provider: 'gone', id: 'x' }, { provider: 'live', id: 'z' }] }, { complete: true })
+  assert.deepEqual(inspector.inspect({ llm: providers('live'), config: custom('gone', 'x', [['live', 'y']]) }), issue('gone', 'x', 1))
+})
+
 test('a complete successful local model-list snapshot detects deleted models and reuses it only in memory', () => {
   const inspector = createSubagentRouteInspector()
   const response = {

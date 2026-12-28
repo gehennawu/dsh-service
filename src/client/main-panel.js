@@ -2,7 +2,7 @@
 // 分片不是模块——按 scripts/client-source.mjs 清单拼接成同一个 factory 作用域；
 // 本段必须排在 apply.js 之前（工厂在 apply 内被调用，ServicePanel 由调用方按引用传入）。
 //
-// 形态：功能开关 sidebarPanel（默认关，宿主侧见 DEFAULT_FEATURE_SETTINGS）与两道能力门
+// 形态：功能开关 sidebarPanel（默认开，宿主侧见 DEFAULT_FEATURE_SETTINGS）与两道能力门
 // （layout 服务在位、宿主已声明 sidebar.panellist 槽）全部满足才**成对**注册：
 //   · main（key = dsh-service）：官方布局只挂载被选中的面板，离开即卸载；
 //   · sidebar.panellist（id = dsh-service）：侧栏全局面板行。按钮、无障碍名称与
@@ -35,8 +35,12 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
   // 页壳与内容列。官方 .mainPanel 是纯 flex 容器（无 padding/overflow），因此
   // 高度、滚动与顶部让位全部由这里给；左右留白用与官方入口页同源的算法。
   const MAIN_PANEL_CSS = [
-    MAIN_PANEL_SELECTOR + '{box-sizing:border-box;display:block;flex:1 1 auto;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0;-webkit-overflow-scrolling:touch}',
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;width:100%;max-width:1320px;margin-inline:auto;padding:0 clamp(24px,3vw,40px) 32px}',
+    MAIN_PANEL_SELECTOR + '{box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;overflow:clip;padding:calc(28px + var(--dsh-frame-top-clearance,0px)) 0 0}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{box-sizing:border-box;display:flex;flex-direction:column;flex:1;min-height:0;width:100%;max-width:1320px;margin-inline:auto;padding:0 clamp(24px,3vw,40px)}',
+    // 仅正文纵向滚动，品牌和主导航按实际高度占位，不依赖固定偏移或遮罩底色。
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner] > [data-dshsvc-root]{display:flex;flex-direction:column;flex:1;min-height:0}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-root] > .dshsvc-navigation{flex:none}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-service-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-bottom:32px}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-brand-row{display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:12px;border-bottom:1px solid var(--dsh-svc-border);font-size:17px;font-weight:650;color:var(--dsh-svc-text)}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn{margin-inline-start:auto;display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
     MAIN_PANEL_SELECTOR + ' .dshsvc-theme-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
@@ -50,7 +54,8 @@ function createMainPanel({ ctx, t, ServicePanel, ThemeToggle, featureEnabled }) 
     MAIN_PANEL_SELECTOR + '{--dshsvc-panel-top-gap:max(calc(12px + env(safe-area-inset-top,0px)),var(--dsh-frame-top-clearance,0px));flex:1 1 0%;height:auto;margin-block-start:var(--dshsvc-panel-top-gap);padding:0}',
     // 宿主的抽屉已为全局页面留出 48px（扣除 frame 顶部让位），只补不足的部分。
     '[data-sidebar-drawer] ' + MAIN_PANEL_SELECTOR + '{--dshsvc-panel-top-gap:max(12px,calc(12px + env(safe-area-inset-top,0px) - var(--dshsvc-panel-drawer-offset,0px)))}',
-    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{padding:0 max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}',
+    MAIN_PANEL_SELECTOR + ' [data-dshsvc-main-panel-inner]{padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}',
+    MAIN_PANEL_SELECTOR + ' .dshsvc-service-body{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}',
     // 该页已在滚动口上方留位，通用移动样式不必再把每个页标题推向右侧。
     'html[data-dshsvc-mobile] [data-dshsvc-center] ' + MAIN_PANEL_SELECTOR + ' .dshsvc-page-header{padding-left:0!important}',
     // 比公用桌面导航样式多一个页壳限定，避免后声明的 flex-wrap/overflow 盖掉窄屏规则。

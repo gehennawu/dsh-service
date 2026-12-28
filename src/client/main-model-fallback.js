@@ -523,7 +523,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
 
   const hintStyle = { margin: 0, color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere' }
   const errorStyle = { margin: 0, padding: '4px 8px', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere' }
-  const linkButtonStyle = { alignSelf: 'flex-start', margin: '0 2px', padding: '2px 8px', minHeight: '26px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: '12px', cursor: 'pointer' }
+  const linkButtonStyle = { alignSelf: 'flex-start', margin: '0 2px', padding: '2px 8px', minHeight: '26px', border: 0, borderRadius: 'var(--dsw-radius-md)', background: 'var(--dsw-alias-interactive-bg-hover)', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: '12px', cursor: 'pointer' }
   const saveErrorText = (translate, message) => {
     const key = SAVE_ERROR_KEYS[message]
     if (typeof key === 'string') return translate(key)

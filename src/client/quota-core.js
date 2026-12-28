@@ -363,20 +363,15 @@ function createQuotaCore({ serviceTimer, ctx, rpcCall, featureEnabled, getModelD
           || windows.find((w) => typeof w.text === 'string' && /^[¥$€£]|\b(CNY|USD|EUR|GBP)\b/.test(w.text))
         if (!candidate || typeof candidate.text !== 'string') return null
         const text = candidate.text.trim()
-        let currency = 'CNY'
-        let symbol = '¥'
-        if (text.startsWith('$') || candidate.label === 'USD' || text.toUpperCase().includes('USD')) {
-          currency = 'USD'
-          symbol = '$'
-        } else if (text.startsWith('€') || candidate.label === 'EUR' || text.toUpperCase().includes('EUR')) {
-          currency = 'EUR'
-          symbol = '€'
-        } else if (text.startsWith('£') || candidate.label === 'GBP' || text.toUpperCase().includes('GBP')) {
-          currency = 'GBP'
-          symbol = '£'
-        }
-        const numStr = text.replace(/[^0-9.]/g, '')
-        const amount = Number(numStr)
+        // 接受 -$12、¥-12 和 12 HKD；不可把多个数值拼接，或把空文本当作零。
+        const match = /^(-?)\s*([¥$€£]|[A-Z]{3,8})?\s*(-?)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([A-Z]{3,8})?$/.exec(text)
+        if (!match || (match[1] && match[3])) return null
+        const codes = { '¥': 'CNY', '$': 'USD', '€': 'EUR', '£': 'GBP' }
+        const label = /^[A-Z]{3,8}$/.test(candidate.label ?? '') ? candidate.label : null
+        const currency = match[5] || (match[2]?.length > 1 ? match[2] : label || codes[match[2]])
+        if (!currency) return null
+        const symbol = { CNY: '¥', USD: '$', EUR: '€', GBP: '£' }[currency] || currency + ' '
+        const amount = Number(match[4].replaceAll(',', '')) * (match[1] || match[3] ? -1 : 1)
         if (!Number.isFinite(amount)) return null
         return { amount, currency, symbol, rawText: text, window: candidate }
       }

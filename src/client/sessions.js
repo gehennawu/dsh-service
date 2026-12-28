@@ -1,8 +1,8 @@
     // 每次激活独立持有会话列表、大小缓存和详情操作状态。快捷入口和维护页共享同一实例。
     function createSessionsSection({
-        ctx, rpcCall, serviceTimer, useTranslation, sessionsNavToggle, sessionMarkdownText, sessionMarkdownLabels,
+        ctx, rpcCall, serviceTimer, useTranslation, sessionMarkdownText, sessionMarkdownLabels,
         browseTime, formatSessionTime, formatBytes, formatLocalDateTime, controlGlyph, refreshButtonNode,
-        SvcShortcutToggle, SvcSectionHeader, SvcPageHeader, SVC_TAB_PANEL_STYLE,
+        SvcPageHeader, SVC_TAB_PANEL_STYLE,
     }) {
       function sessionRowGlyph(kind) {
         const common = { 'aria-hidden': true, width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }
@@ -267,7 +267,6 @@
         const SESSION_RENDER_BATCH = 50
         // 范围分段控件的档位顺序（radiogroup 的 ←→ 遍历顺序与 DOM 顺序一致）。
         const SESSION_FILTER_KEYS = ['all', 'archived', 'deleted']
-        const [navEnabled, setNavEnabled] = sessionsNavToggle.useEnabled()
         // 列表状态
         // 测试替身 React 的 useState 只接受直接值（不接受初始化函数），模块缓存读取放表达式里。
         const cachedArchivedList = sessionPanelListCache.archived
@@ -2170,18 +2169,9 @@
               React.createElement('button', { type: 'button', 'data-testid': 'sessions-overview-chip-clear', onClick: clearOverviewFilters, style: { ...chipButton, fontSize: '12px', padding: '2px 8px', borderRadius: '999px', color: 'var(--dsw-alias-label-secondary)' } }, translate('sessions.overview.chipClear'))) : null)
         }
 
-        const navSwitch = React.createElement(SvcShortcutToggle, {
-          testId: 'sessions-nav-switch',
-          label: translate('sessions.navToggle'),
-          hint: translate('sessions.navToggleHint'),
-          checked: navEnabled,
-          onToggle: () => setNavEnabled(!navEnabled),
-        })
-
         // 根节点带 testid（与 remote-quota-card / restart-card / skills-section 一致），
         // 便于真机取证与结构断言定位这一块；此前是唯一没有根 testid 的顶层页块。
         const sectionNode = React.createElement('div', { 'data-testid': 'sessions-section', style: svcCardStyle() },
-          standalone === true ? null : React.createElement(SvcSectionHeader, { title: translate('sessions.title'), action: navSwitch }),
           // 工具栏位于总览之下：先看全局数字，再选范围 / 排序，最后落到对列表的动作。
           detail === null && filter !== 'deleted' && search.trim() === '' ? renderSessionsOverview() : null,
           React.createElement('div', { 'data-testid': 'sessions-toolbar', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', margin: '0 0 10px' } },
@@ -2310,7 +2300,7 @@
           renderClearModal())
         if (standalone === true) {
           return React.createElement('div', { 'data-dshsvc-root': '', className: 'dshsvc-page' },
-            React.createElement(SvcPageHeader, { title: translate('sessions.title'), secondary: navSwitch }),
+            React.createElement(SvcPageHeader, { title: translate('sessions.title') }),
             React.createElement('div', { style: SVC_TAB_PANEL_STYLE }, sectionNode))
         }
         return sectionNode

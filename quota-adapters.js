@@ -257,6 +257,7 @@ function createEndpointAdapter(options) {
       if (authorization === undefined) throw new Error('credential-missing')
       let lastError = null
       let parseFailure = null
+      let authFailure = null
       // 多候选链（zai 国内/国际双域、stepfun 双域）才有「哪个域失败了」的歧义；单候选的端点
       // 恒等于该 kind 唯一端点，附上只是噪音。状态码与上游原话由传输层挂在 error 上。
       const annotate = (error, endpoint) => {
@@ -303,13 +304,14 @@ function createEndpointAdapter(options) {
           const error = new Error(family === undefined || family === 'auth' ? 'bad-payload' : family)
           if (family === 'auth') error.status = 401
           if (detail !== undefined) error.detail = detail
-          parseFailure ??= annotate(error, endpoint)
-          lastError = parseFailure
+          // 双域凭据不互通；一个区域的鉴权未命中不能遮盖另一区域的套餐错误。
+          if (family === 'auth' || family === 'credential-rejected') authFailure ??= annotate(error, endpoint)
+          else parseFailure ??= annotate(error, endpoint)
           continue
         }
         return payload
       }
-      const failure = parseFailure ?? lastError ?? new Error('bad-payload')
+      const failure = parseFailure ?? authFailure ?? lastError ?? new Error('bad-payload')
       // 上游 401/403 = 凭据本身被拒（key 写错/已失效/不属于该账号），与 Cookie 类渠道同一语义：
       // 归入凭据类，行回 unconfigured 以便就地重新填写；上游原话与失败端点原样保留在详情里。
       if (failure?.status === 401 || failure?.status === 403) {
@@ -438,20 +440,21 @@ function normalizeOpenRouterCredits(payload) {
   return { windows: [{ id: 'credits', percent: Math.max(0, Math.min(100, Math.round((used / total) * 100))) }] }
 }
 
+function yuanBalance(raw) {
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return { windows: [] }
+  const amount = Number(raw)
+  if (!Number.isFinite(amount)) return { windows: [] }
+  return { windows: [{ id: 'balance', text: `¥${(Math.round(amount * 100) / 100).toFixed(2)}` }] }
+}
+
 function normalizeKimiBalance(payload) {
-  const raw = payload?.available_balance ?? payload?.balance ?? payload?.cash_balance ?? payload?.data?.available_balance
-  const fen = Number(raw)
-  if (!Number.isFinite(fen) || fen < 0) return { windows: [] }
-  const yuan = fen >= 100 ? fen / 100 : fen
-  return { windows: [{ id: 'balance', text: `¥${(Math.round(yuan * 100) / 100).toFixed(2)}` }] }
+  // Moonshot /v1/users/me/balance 的 data.available_balance 单位固定为人民币元。
+  return yuanBalance(payload?.data?.available_balance ?? payload?.available_balance ?? payload?.balance ?? payload?.cash_balance)
 }
 
 function normalizeSiliconFlowInfo(payload) {
   const data = payload?.data !== null && typeof payload?.data === 'object' ? payload.data : payload
-  const raw = data?.balance ?? data?.amount ?? data?.remain ?? data?.remaining
-  const amount = Number(raw)
-  if (!Number.isFinite(amount) || amount < 0) return { windows: [] }
-  return { windows: [{ id: 'balance', text: `¥${(Math.round(amount * 100) / 100).toFixed(2)}` }] }
+  return yuanBalance(data?.balance ?? data?.amount ?? data?.remain ?? data?.remaining)
 }
 
 function normalizeDeepseekMoney(value) {

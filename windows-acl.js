@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstat, realpath } from 'node:fs/promises'
+import { lstat, realpath, open, opendir } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -23,7 +23,9 @@ function Inspect($acl) {
   $simple = $null -ne $raw.DiscretionaryAcl -and $raw.DiscretionaryAcl.Count -eq $rules.Count -and $deny.Count -eq 0
   foreach ($ace in $raw.DiscretionaryAcl) { if ($ace.AceType -ne 'AccessAllowed') { $simple = $false } }
   $safe = $simple -and $owner -in $trusted -and !$other.Count -and $mine.Count -gt 0
-  return @{ owner=$owner; safe=$safe; repairable=(!$safe -and $simple -and $owner -in $trusted); sddl=$acl.GetSecurityDescriptorSddlForm($sections); extra=$other }
+  # Everyone, Authenticated Users or BUILTIN Users with ReadData, not metadata-only rights.
+  $readers = @($rules | Where-Object { $_.IdentityReference.Value -in @('S-1-1-0','S-1-5-11','S-1-5-32-545') -and !($_.PropagationFlags -band 2) -and ($_.FileSystemRights -band 1) })
+  return @{ owner=$owner; safe=$safe; exposed=($simple -and $readers.Count -gt 0); repairable=(!$safe -and $simple -and $owner -in $trusted); sddl=$acl.GetSecurityDescriptorSddlForm($sections); extra=$other }
 }
 if ($job.action -eq 'roots') {
   $items = @(foreach ($path in $job.paths) {
@@ -74,6 +76,29 @@ async function identity(path) {
   const info = await lstat(path, { bigint: true })
   if (!info.isFile() || info.nlink !== 1n || win32.relative(path, await realpath(path)) !== '') throw new Error('unsafe-credentials-path')
   return `${info.dev}:${info.ino}:${info.birthtimeNs}`
+}
+
+// Only report an actual access denial, not a lock, missing path or failed ACL query.
+// r+ opens an existing file without creating, truncating or writing it.
+export async function accessDenied(probe) {
+  let handle
+  try { handle = await probe() } catch (error) { return error.code === 'EACCES' }
+  await handle.close()
+  return false
+}
+
+export async function windowsPermissionRisks(home, credential) {
+  const risks = []
+  if (await accessDenied(() => opendir(home))) risks.push('homeDenied')
+  if (credential?.exposed) risks.push('credentialExposed')
+  const path = join(home, '.credentials.yaml')
+  if (await accessDenied(async () => {
+    // Even without PowerShell, check the same regular-file guard before opening.
+    const id = await identity(path)
+    if (credential && credential.id !== id) throw new Error('acl-plan-changed')
+    return open(path, 'r+')
+  })) risks.push('credentialDenied')
+  return risks
 }
 
 export async function inspectCredential(home) {

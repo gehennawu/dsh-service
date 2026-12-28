@@ -34,6 +34,16 @@ test('the card-look neutralisation is scoped to the page shell, never the existi
   assert.deepEqual(bareRootRule, [], 'no bare [data-dshsvc-root] rule may be introduced by this fragment')
 })
 
+test('only the standalone body scrolls below the brand and primary tabs', async () => {
+  const shell = await read('src/client/main-panel.js')
+  const source = await read('src/client/apply.js')
+  assert.match(shell, /MAIN_PANEL_SELECTOR \+ '\{[^}]*flex-direction:column[^}]*overflow:clip/)
+  assert.match(shell, /\.dshsvc-service-body\{[^}]*min-height:0;overflow-y:auto/)
+  assert.match(source, /if \(settingsEntry\) return React.createElement\('div', rootProps, tabWarning, primaryNav, \.\.\.content\)/)
+  assert.match(source, /primaryList, \.\.\.secondaryLists\)/)
+  assert.match(source, /rootProps, primaryNav,\s*React.createElement\('div', \{ className: 'dshsvc-service-body', key: visiblePrimaryTab \+ ':' \+ subPage \}/)
+})
+
 test('desktop width and narrow scrollable tabs use the actual service container', async () => {
   const shell = await read('src/client/main-panel.js')
   const source = await read('src/client/apply.js')
@@ -46,6 +56,9 @@ test('desktop width and narrow scrollable tabs use the actual service container'
   assert.match(source, /\.dshsvc-navigation \.dshsvc-subtabs\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto/)
   assert.match(source, /\[data-scroll-right="true"\]:not\(\[data-scroll-left="true"\]\)\{[^}]*mask-image:linear-gradient/)
   assert.match(source, /\.dshsvc-tab\[aria-selected="true"\]\{color:var\(--dsh-svc-brand\);border-bottom-color:currentColor/)
+  assert.match(source, /\.dshsvc-subtabs\{[^}]*border-bottom:1px solid var\(--dsh-svc-border\)/)
+  assert.match(source, /\.dshsvc-subtab\{[^}]*border-bottom:2px solid transparent;border-radius:0/)
+  assert.match(source, /\.dshsvc-subtab\[aria-selected="true"\]\{color:var\(--dsh-svc-brand\);border-bottom-color:currentColor;font-weight:650\}/)
 })
 
 test('the narrow standalone page reserves safe areas and keeps the scrollable navigation swipeable', async () => {
@@ -76,11 +89,11 @@ test('the factory guards construction, sync and dispose instead of throwing into
   assert.match(source, /try \{ panel\(\) \} catch \(_\) \{\}/)
 })
 
-test('both halves default the sidebarPanel feature to false and translate it', async () => {
+test('both halves default the sidebarPanel feature to true and translate it', async () => {
   const host = await read('index.js')
-  assert.match(host, /DEFAULT_FEATURE_SETTINGS = Object\.freeze\(\{[\s\S]*?sidebarPanel: false,/)
+  assert.match(host, /DEFAULT_FEATURE_SETTINGS = Object\.freeze\(\{[\s\S]*?sidebarPanel: true,/)
   const apply = await read('src/client/apply.js')
-  assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: false \}/)
+  assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: true \}/)
   assert.match(apply, /'fileEditor', 'sidebarPanel'\]/, 'the switch belongs to the interaction group')
 
   const dictionaries = await read('src/client.js')

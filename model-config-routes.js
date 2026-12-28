@@ -28,7 +28,7 @@ export function modelTestFailure(failure, fallback = 'stream-failed') {
 }
 
 /** No product write path uses normalized catalog/display values as a baseline. */
-export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, uuid = randomUUID }) {
+export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
   // 目录（1 MB 上下、单次解析约 30 ms）按进程缓存一次：models3 各端点每次点开都要它的
   // 能力字段，直连 loadPiCatalog 会让一次操作重复付 7 次解析钱。
   const ensurePiCatalog = createPiCatalogCache(loadPiCatalog)
@@ -160,8 +160,9 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (backup.previousRemoved === undefined) delete state.removed[route]; else state.removed[route] = backup.previousRemoved
     })
   }
-  const apply = async (session, next, { ops, deletedIds, renamedModelId, remove = false } = {}) => serialize(async () => {
-    const access = latestWritable(session)
+  const apply = (...args) => serialize(() => applyLocked(...args))
+  const applyLocked = async (session, next, { ops, deletedIds, renamedModelId, remove = false, createPlanId } = {}) => {
+    let access = latestWritable(session)
     if (access.revisionTracked !== true) error('model-config-revision-unavailable')
     const before = routeRaw(access, session.route)
     if (next?.api !== before?.api) requireProtocol(access, next?.api)
@@ -172,11 +173,32 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       await providerAvailability.loading
       if (!providerAvailability.modelEnabled(session.route, renamedModelId)) error('disabled-model-rename')
     }
+    const credential = createPlanId && session.key ? ctx.get('credentials') : null
+    if (createPlanId && session.key) {
+      if (!credential?.set) error('credential-rejected')
+      const info = await credential.describe?.(session.credentialRef)
+      if (info?.configured) error('credential-taken')
+      if (info?.writable === false) error('credential-rejected')
+    }
     const backup = await persistBefore(session.route, before, next, session.baseline)
+    if (credential) {
+      try {
+        access = latestWritable(session)
+        access.assertOwner?.()
+        try { await credential.set(session.credentialRef, session.key) } catch (_) { error('credential-rejected') }
+      } catch (failure) {
+        try { await rollbackSnapshot(session.route, backup) } catch (_) {}
+        throw failure
+      }
+      plans.delete(createPlanId)
+    }
     try {
+      if (credential) access = latestWritable(session)
       await access.mutate('llm-pi-ai', ops ?? [{ op: next === undefined ? 'unset' : 'set', path: ['providers', session.route], ...(next === undefined ? {} : { value: next }) }], access.revision)
     } catch (failure) {
       try { await rollbackSnapshot(session.route, backup) } catch (_) {}
+      // 与换密钥一致：引用可能已经被其他使用方采用，不能自动删除。
+      if (credential) return { route: session.route, saved: false, configurationFailed: true, ref: session.credentialRef, undoable: false }
       if (conflict(failure)) error('conflict')
       if (isWriteScopeError(failure)) throw failure
       // Host errors may embed configuration; return only a stable non-sensitive code.
@@ -184,8 +206,9 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     }
     let recoveryRecorded = true
     try { await workbenchStore.mutate((state) => { const row = (next === undefined ? state.removed : state.providers)?.[session.route]; if (row?.token === backup.token) row.status = 'applied' }) } catch (_) { recoveryRecorded = false }
+    if (!next || before?.apiKeyEnv !== next.apiKeyEnv || before?.baseURL !== next.baseURL) clearProviderAuth(session.route)
     return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false }
-  })
+  }
   // A forgettable record is exactly the sidecar's route-scoped removal snapshot:
   // no channel snapshot, no transaction (undo) snapshot, no credential data.
   const forgettable = (state, target) => {
@@ -240,6 +263,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
           ? await providerAvailability.set(plan.session.route, plan.enabled, plan.previous)
           : await providerAvailability.setModel(plan.session.route, plan.modelId, plan.enabled, plan.previous)
         plans.delete(planId)
+        if (!plan.enabled && plan.modelId === undefined) clearProviderAuth(plan.session.route)
         notifyProviderAvailability()
         return result
       })
@@ -263,7 +287,13 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         const options = group.options ?? group.candidates ?? []
         for (const option of options.filter((x) => x.readOnly === true || x.adoptable === false)) readonly.push({ field: group.field, value: option.value, source: option.sourceRef ?? option.source, kind: option.kind, evidence: option.evidence })
         for (const row of group.inexpressible ?? []) readonly.push({ field: group.field, ...row })
-        const adopted = options.filter((x) => {
+        // 跨协议参考候选可能带有其它协议自动补的 off:null，只在候选副本上剔除。
+        const adopted = options.map(x => {
+          if (api !== 'google-generative-ai' || group.field !== 'reasoningEfforts' || x.value?.off !== null) return x
+          const value = { ...x.value }
+          delete value.off
+          return { ...x, value }
+        }).filter((x) => {
           if (x.adoptable !== true || x.readOnly === true) return false
           if (api === 'google-generative-ai' && group.field === 'reasoningEfforts') {
             try { validateField('reasoningEfforts', x.value, { api }) } catch (_) {
@@ -307,11 +337,12 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
           }
       return { reasoningSupported: result.groups?.find((group) => group.field === 'reasoningEfforts')?.supported === true, groups: groups.filter((x) => x.candidates.length), readonly: redactSensitive(readonly), candidates: sourceCandidates, queryId, selectedSource: selectedSource ?? '', bindingNeedsReview, sources: (result.sources ?? []).map((x) => ({ ...x, id: x.sourceId ?? x.id })), mode: 'on', ...(identity !== undefined ? { identity } : {}) }
     }),
-    'models3-bind-source': route(async ({ queryId, sourceId }) => {
+    'models3-bind-source': route(async ({ queryId, sourceId }) => serialize(async () => {
       const query = get(queries, queryId)
       if (!workbenchStore) error('snapshot-unavailable')
       if (sourceId !== '' && !query.sourceCandidates.some((x) => x.id === sourceId)) error('unknown-source')
       const access = modelSettingsFor(ctx)
+      access.assertWritable()
       const raw = routeRaw(access, query.route)
       if (profileFingerprint({ route: query.route, api: raw?.api ?? query.api, modelId: query.modelId, baseURL: raw?.baseURL ?? null }) !== query.identity) error('conflict')
       await workbenchStore.mutate((state) => {
@@ -322,7 +353,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         else setOwn(byApi, query.modelId, { identity: query.identity, sourceId, referenceModelId: query.referenceModelId })
       })
       return { bound: !!sourceId, sourceId }
-    }),
+    })),
     'models3-snapshot': route(async () => {
       const access = modelSettingsFor(ctx)
       const providers = access.get('llm-pi-ai')?.providers ?? {}
@@ -389,7 +420,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const defaultEntry = catalog.channels?.find((c) => c.id === id) || [...catalog.byModelId.values()].flat().find((x) => x.channel === id)
       const effectiveRaw = raw ?? {
         displayName: defaultEntry?.name ?? id,
-        api: defaultEntry?.api ?? 'openai-completions',
+        api: defaultEntry?.api ?? uniqueCatalogApi(catalog, id) ?? 'openai-completions',
         baseURL: defaultEntry?.baseUrl ?? '',
         models: [],
       }
@@ -433,13 +464,8 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const session = get(sessions, payload.sessionId)
       const access = latestWritable(session)
       const catalog = await ensurePiCatalog()
-      const defaultEntry = catalog.channels?.find((c) => c.id === session.route) || [...catalog.byModelId.values()].flat().find((x) => x.channel === session.route)
-      const raw = routeRaw(access, session.route) ?? {
-        displayName: defaultEntry?.name ?? session.route,
-        api: defaultEntry?.api ?? 'openai-completions',
-        baseURL: defaultEntry?.baseUrl ?? '',
-        models: [],
-      }
+      const raw = routeRaw(access, session.route) ?? {}
+      const api = raw.api ?? uniqueCatalogApi(catalog, session.route) ?? catalog.channels?.find(c => c.id === session.route)?.api
       const models = clone(raw.models ?? [])
       const originalModelId = payload.add === true ? payload.modelId : payload.originalModelId ?? payload.modelId
       if (!validId(originalModelId) || !validId(payload.modelId)) error('bad-model-id')
@@ -449,14 +475,14 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (payload.add === true ? position !== -1 : position === -1) error(payload.add === true ? 'duplicate-model' : 'unknown-model')
       const previous = position === -1 ? { id: payload.modelId } : models[position]
       const inheritedModel = access.inherited?.()?.providers?.[session.route]?.models?.find((row) => row.id === originalModelId)
-      const compat = (routeRaw(access, session.route)?.api ?? uniqueCatalogApi(catalog, session.route)) === raw.api ? access.compat.model : undefined
-      payload = withCompatEdits(payload, previous.compat, raw.api, compat, inheritedModel?.compat)
-      const next = patchFields(previous, payload.patch ?? {}, payload.unset ?? [], MODEL_FIELDS, raw.api, {}, compat)
+      const compat = api ? access.compat.model : undefined
+      payload = withCompatEdits(payload, previous.compat, api, compat, inheritedModel?.compat)
+      const next = patchFields(previous, payload.patch ?? {}, payload.unset ?? [], MODEL_FIELDS, api, {}, compat)
       next.id = payload.modelId
       // Models are a replaced array in Profile composition, so deleting a field
       // from that array does not magically re-expose an inherited model row.
       for (const field of payload.unset ?? []) if (has(inheritedModel, field)) next[field] = clone(inheritedModel[field])
-      preserveUnknownCompat(previous, next, payload, raw.api, compat)
+      preserveUnknownCompat(previous, next, payload, api, compat)
       if (position === -1) models.push(next); else models[position] = next
       if (!selfCheckModelsPatch(models).ok) error('schema-invalid')
       const result = await apply(session, { ...(routeRaw(access, session.route) ?? {}), models }, { ops: [{ op: 'set', path: ['providers', session.route, 'models'], value: models }], ...(renamed ? { deletedIds: [originalModelId], renamedModelId: originalModelId } : {}) })
@@ -487,16 +513,12 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const session = get(sessions, payload.sessionId)
       const access = latestWritable(session)
       const catalog = await ensurePiCatalog()
-      const defaultEntry = catalog.channels?.find((c) => c.id === session.route) || [...catalog.byModelId.values()].flat().find((x) => x.channel === session.route)
-      const raw = routeRaw(access, session.route) ?? {
-        displayName: defaultEntry?.name ?? session.route,
-        api: defaultEntry?.api ?? 'openai-completions',
-        baseURL: defaultEntry?.baseUrl ?? '',
-        models: [],
-      }
+      // 目录只提供协议校验上下文，不把未写入的展示默认值混入撤销指纹。
+      const raw = routeRaw(access, session.route) ?? {}
+      const currentApi = raw.api ?? uniqueCatalogApi(catalog, session.route) ?? catalog.channels?.find(c => c.id === session.route)?.api
       const inherited = access.inherited?.()?.providers?.[session.route] ?? {}
       if (has(payload.patch, 'api')) requireProtocol(access, payload.patch.api)
-      const targetApi = payload.patch?.api ?? ((payload.unset ?? []).includes('api') ? inherited.api : raw.api)
+      const targetApi = payload.patch?.api ?? ((payload.unset ?? []).includes('api') ? inherited.api : currentApi)
       const compat = (has(payload.patch, 'api') ? targetApi : (payload.unset ?? []).includes('api') ? inherited.api : routeRaw(access, session.route)?.api ?? uniqueCatalogApi(catalog, session.route)) === targetApi ? access.compat.route : undefined
       payload = withCompatEdits(payload, raw.compat, targetApi, compat, inherited.compat)
       const next = patchFields(raw, payload.patch ?? {}, payload.unset ?? [], ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), targetApi, inherited, compat)
@@ -637,23 +659,18 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const planId = remember(plans, { kind: 'create', route: id, baseline: fingerprint(access), writeScope: access.writeScope, next: clone(profile), key: typeof key === 'string' && key.trim() ? key.trim() : null, credentialRef })
       return { planId, route: id, profile: displayProfile(profile), credentialStored: false }
     }),
-    'models3-create-commit': route(async ({ planId }) => {
+    'models3-create-commit': route(async ({ planId }) => serialize(async () => {
       const plan = get(plans, planId)
       if (plan.kind !== 'create') error('unknown-plan')
       const access = latestWritable(plan)
       requireProtocol(access, plan.next.api)
       validateField('compat', plan.next.compat, { api: plan.next.api, compat: access.compat.route })
       for (const row of plan.next.models) validateField('compat', row.compat, { api: plan.next.api, compat: access.compat.model })
-      if (plan.key && plan.credentialRef) {
-        const service = ctx.get('credentials')
-        if (!service?.set) error('credential-rejected')
-        await service.set(plan.credentialRef, plan.key)
-        plan.next.apiKeyEnv = plan.credentialRef
-      }
-      const result = await apply(plan, plan.next)
+      const next = plan.key ? { ...plan.next, apiKeyEnv: plan.credentialRef } : plan.next
+      const result = await applyLocked(plan, next, { createPlanId: planId })
       plans.delete(planId)
       return { ...result, credentialStored: !!plan.key }
-    }),
+    })),
     'models3-discover': route(async ({ sessionId, baseURL, api, key }) => {
       let routeName = ''
       let targetURL = baseURL
@@ -662,14 +679,14 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (sessionId) {
         const session = get(sessions, sessionId)
         const access = latest(session)
-        const raw = routeRaw(access, session.route)
+        const catalog = await ensurePiCatalog()
+        const raw = routeRaw(access, session.route) ?? (builtin(catalog, session.route) ? {} : undefined)
         if (!raw) error('route-gone')
         routeName = session.route
-        const catalog = await ensurePiCatalog()
         const catalogModel = [...catalog.byModelId.values()].flat().find((entry) => entry.channel === session.route && entry.api)
         const catalogChannel = catalog.channels?.find((entry) => entry.id === session.route)
         targetURL = raw.baseURL ?? catalogChannel?.baseUrl ?? catalogModel?.baseUrl
-        targetApi = raw.api ?? catalogModel?.api
+        targetApi = raw.api ?? catalogChannel?.api ?? catalogModel?.api
         requireProtocol(access, targetApi)
         if (raw.apiKeyEnv) {
           const credentials = ctx.get('credentials')
@@ -696,7 +713,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     'models3-credential-preview': route(async ({ sessionId, shared = false }) => {
       const session = get(sessions, sessionId)
       const access = latestPinned(session)
-      const raw = routeRaw(access, session.route)
+      const raw = routeRaw(access, session.route) ?? (builtin(await ensurePiCatalog(), session.route) ? {} : undefined)
       if (!raw) error('route-gone')
       const users = Object.entries(access.get('llm-pi-ai').providers ?? {}).filter(([, v]) => raw.apiKeyEnv && v.apiKeyEnv === raw.apiKeyEnv).map(([id]) => id)
       if (shared && !MODELS_KEY_REF_RE.test(raw.apiKeyEnv ?? '')) error('shared-ref-unavailable')
@@ -735,6 +752,12 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       let recoveryRecorded = true
       try { await workbenchStore.mutate((state) => { if (state.providers?.[plan.route]?.token === backup.token) state.providers[plan.route].status = 'applied' }) } catch (_) { recoveryRecorded = false }
+      clearProviderAuth(plan.route)
+      if (plan.shared) {
+        for (const [id, profile] of Object.entries(access.get('llm-pi-ai').providers ?? {})) {
+          if (id !== plan.route && profile?.apiKeyEnv === plan.credentialRef) clearProviderAuth(id)
+        }
+      }
       return { saved: true, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, undoable: true, recoveryRecorded }
     })),
     'models3-test-preview': route(async ({ sessionId, modelId }) => {
@@ -795,6 +818,11 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       return result
     }),
+  }
+  // 只记录端点、结果与耗时；不记录配置、凭据或探测请求内容。
+  for (const key of ['model-enabled', 'enabled-commit', 'bind-source', 'save-model', 'add-models', 'save-route',
+    'remove-commit', 'restore-commit', 'forget-commit', 'create-commit', 'discover', 'credential-commit', 'test-commit']) {
+    endpoints[`models3-${key}`].audit = true
   }
   return endpoints
 }

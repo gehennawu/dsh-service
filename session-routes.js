@@ -470,7 +470,8 @@ export function createSessionsRoutes({
         const now = Date.now()
         for (const [id, plan] of sessionDeletePlans) if (now >= plan.expires) sessionDeletePlans.delete(id)
         // 旧客户端仍按每个会话申请单项计划，不能让单项占用整批计划的配额。
-        if (batch && [...sessionDeletePlans.values()].filter(plan => plan.batch).length >= 100) return { ok: false, error: 'delete-busy' }
+        const sameKind = [...sessionDeletePlans.values()].filter(plan => plan.batch === batch)
+        if (sameKind.length >= (batch ? 100 : 1024)) return { ok: false, error: 'delete-busy' }
         const planId = randomUUID()
         const expiresAt = now + (batch ? planTtl(ids.length) : SESSIONS_DELETE_PLAN_TTL_MS)
         sessionDeletePlans.set(planId, { targets, batch, expires: expiresAt, backend, mode, registry })

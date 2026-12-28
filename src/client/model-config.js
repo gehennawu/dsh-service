@@ -1,6 +1,6 @@
 // Model editing owns three independent states: saved baseline, draft, suggestions.
 // Modern card-based layout matching DSH official UI & workbench specifications.
-function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, SvcShortcutToggle, useFeatures, modelsNavToggle, fetchVersionSnapshot, compareSemver, useElementWidth, refreshGlyph }) {
+function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, useFeatures, fetchVersionSnapshot, compareSemver, useElementWidth, refreshGlyph }) {
   const el = React.createElement
   const { useState, useEffect, useRef } = React
   function Modal({ children, ...props }) {
@@ -143,13 +143,18 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
 
   const dirtyGuards = new Set()
   const canLeave = () => [...dirtyGuards].every((check) => check())
-  function useLeaveGuard(dirty, tr) {
+  function useLeaveGuard(dirty, tr, owner) {
     const current = useRef({ dirty, tr }); current.current = { dirty, tr }
     useEffect(() => {
       const check = () => !current.current.dirty || typeof window !== 'undefined' && typeof window.confirm === 'function' && window.confirm(current.current.tr('models.smart.leave'))
       dirtyGuards.add(check)
       const beforeUnload = (event) => { if (current.current.dirty) { event.preventDefault(); event.returnValue = '' } }
       const escape = (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            event.target?.matches?.('[role="treeitem"][data-row-key^="session:"]')) {
+          shellLeave(event)
+          return
+        }
         if (event.key !== 'Escape' || !current.current.dirty) return
         if (event.target?.dataset?.modelFilter && (event.target.value || event.isComposing || event.keyCode === 229)) return
         const dialog = event.target?.closest?.('[role="dialog"][aria-modal="true"]')
@@ -160,7 +165,18 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
         if (!current.current.dirty || typeof document === 'undefined') return
         const panel = document.querySelector?.('[role="dialog"][data-shortcut-modal="settings"]')
         const target = event.target?.closest ? event.target : event.target?.parentElement
-        if (!panel || !target) return
+        if (!target) return
+        if (owner.current?.closest?.('[data-dshsvc-main-panel]')) {
+          // 仅拦截宿主侧栏的导航，不拦截设置弹窗或本面板内的普通点击。
+          const navigation = target.closest('nav button[class*="_panelRow"], button[class*="_newSession"], [role="treeitem"][data-row-key^="session:"]')
+          if (navigation?.matches?.('[role="treeitem"]') && target.closest('button, input, [role="button"]')) return
+          if (navigation && !navigation.closest('[data-dshsvc-main-panel]') &&
+              navigation.getAttribute('aria-current') !== 'page' && !check()) {
+            event.preventDefault(); event.stopImmediatePropagation?.()
+          }
+          return
+        }
+        if (!panel) return
         const close = target.closest('[class*="_close"]')
         const nav = target.closest('nav button')
         const mask = target.closest('[class*="_mask"]')
@@ -341,7 +357,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     }, el('input', { type: 'checkbox', 'aria-label': title, checked, disabled, onChange: onClick, style: { margin: 0, width: '16px', height: '16px', accentColor: 'var(--dsw-alias-button-primary-fill)' } }), text)
   }
 
-  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope }) {
+  function ModelDetail({ opened, model, isNew = false, onBack, onSaved, onScope, owner }) {
     const tr = useTranslation()
     const baseline = model
 
@@ -381,7 +397,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const sequence = useRef(0)
     // 只读页不参与脏判定：输入已禁用，留着「未保存」只会引出永远存不掉的离开确认。
     const dirty = currentWritable && (!equal(draft, initialTexts(currentBaseline, modelFields)) || modelId !== (currentBaseline.id ?? '') || Object.keys(compatEdits).length > 0)
-    useLeaveGuard(dirty, tr)
+    useLeaveGuard(dirty, tr, owner)
 
     // maxTokens 语义提示（不自动改值）：route 配置的是**单次请求输出预留**，不是模型能力上限。
     // DSH compaction（装机 0.2.1-rc.2，默认 thresholdRatio 0.8 / headroom 65536 / retainRatio 0.16）：
@@ -843,7 +859,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const writable = opened !== null && writeAllowed(opened)
     const routeDirty = writable && draft !== null && (!equal(draft, initialTexts(opened.profile, routeFields)) || Object.keys(compatEdits).length > 0)
     const dirty = writable && (routeDirty || key !== '' || manual !== '' || picked.length > 0)
-    useLeaveGuard(model === null && dirty, tr)
+    const owner = useRef(null)
+    useLeaveGuard(model === null && dirty, tr, owner)
 
     const load = async () => {
       const res = await rpcCall('models3-open', { route: row.route })
@@ -903,8 +920,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const models = (opened.profile?.models && opened.profile.models.length > 0) ? opened.profile.models : []
     const matching = models.filter(x => (x.id + ' ' + (x.name ?? '')).toLowerCase().includes(search.trim().toLowerCase()))
 
-    return el('article', { style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
-      model ? el(ModelDetail, { key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
+    return el('article', { ref: owner, style: { minWidth: 0 }, 'data-testid': 'model-route-detail' },
+      model ? el(ModelDetail, { owner, key: model.id ?? 'new', opened, model, isNew: model.isNew === true, onBack: () => setModel(null), onSaved: saved, onScope: updateScope }) : null,
       el(WriteScopeNotice, { value: opened }),
       el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' } },
         (() => {
@@ -1183,6 +1200,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     const [discovering, setDiscovering] = useState(false)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
+    const [retainedRef, setRetainedRef] = useState('')
     // Match models3-create-preview on the trimmed value sent to the host.
     const routeId = id.trim()
     const routeIdValid = routeId.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(routeId)
@@ -1190,7 +1208,8 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
       : (id && !routeIdValid) || error === 'bad-route' ? 'models.smart.routeIdInvalid' : null
     const routeIdErrorId = 'dshsvc-model-create-id-error'
     const dirty = writable && !!(id || name || url || key || ids || picked.length > 0 || api !== 'openai-completions')
-    useLeaveGuard(dirty, tr)
+    const owner = useRef(null)
+    useLeaveGuard(dirty, tr, owner)
 
     const changed = (fn) => (e) => { fn(e.target.value); setError('') }
     const onTemplateChange = (e) => {
@@ -1238,7 +1257,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     // 与渠道详情统一：全选只并集当前可见项，已勾但不可见的选择单独列出并可整体移除。
     const hiddenPicked = picked.filter((id) => !availableModels.some((m) => m.id === id))
 
-    return el('article', { style: card, 'data-testid': 'model-create-route' },
+    return el('article', { ref: owner, style: card, 'data-testid': 'model-create-route' },
       el(WriteScopeNotice, { value: snapshot }),
       el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' } },
         el(Button, { onClick: () => { if (canLeave()) onBack() } }, tr('models.smart.back')),
@@ -1354,9 +1373,14 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
           if (!prepared.ok) { setError(prepared.error); await refreshWriteScope(prepared.error, onScope); return }
           const res = await rpcCall('models3-create-commit', { planId: prepared.value.planId })
           if (!res.ok) { setError(res.error); await refreshWriteScope(res.error, onScope) }
+          else if (res.value?.configurationFailed) {
+            setKey('')
+            setRetainedRef(res.value.ref)
+          }
           else onCreated(routeId)
         } catch (_) { setError('operation-failed') } finally { setSaving(false) }
       } }, tr('models.smart.save')),
+      retainedRef ? el('p', { role: 'alert', style: errorStyle }, tr('models.smart.createKeyPartial').replace('{ref}', retainedRef)) : null,
       el(ErrorText, { error: error === 'route-id-required' || error === 'bad-route' ? '' : error === 'noModelsSelected' ? tr('models.smart.noModelsSelected') : error })
     )
   }
@@ -1607,7 +1631,6 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
   function ModelsSection({ SubagentSection, FallbackSection, embedded = false, activeTab: controlledTab, onTabChange }) {
     const tr = useTranslation()
     const { value: features } = useFeatures()
-    const [modelsNav, setModelsNav] = modelsNavToggle ? modelsNavToggle.useEnabled() : [false, () => {}]
     const [tab, setTab] = useState('providers')
     const items = [
       ...(features.modelCatalog !== false ? [{ id: 'providers', label: tr('tabs.providers') }] : []),
@@ -1631,19 +1654,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, Sv
     if (embedded === true) {
       return el('div', { 'data-testid': 'models-page' }, content)
     }
-    const navSwitch = modelsNavToggle
-      ? (SvcShortcutToggle
-          ? el(SvcShortcutToggle, { testId: 'models-nav-switch', label: tr('models.navToggle'), hint: tr('models.navToggleHint'), checked: modelsNav, onToggle: () => setModelsNav(!modelsNav) })
-          : el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexShrink: 0 } },
-              el('span', { style: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', textAlign: 'right' } }, tr('models.navToggleHint')),
-              el(SwitchControl, { testId: 'models-nav-switch', ariaLabel: tr('models.navToggle'), title: tr('models.navToggle'), checked: modelsNav, onClick: () => setModelsNav(!modelsNav) })))
-      : null
     const headerNode = SvcPageHeader
-      ? el(SvcPageHeader, { title: tr('tabs.models'), secondary: navSwitch })
+      ? el(SvcPageHeader, { title: tr('tabs.models') })
       : el('header', { 'data-testid': 'svc-page-header', className: 'dshsvc-page-header' },
           el('div', { className: 'dshsvc-page-header-row' },
-            el('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, tr('tabs.models')),
-            navSwitch !== null ? el('div', { className: 'dshsvc-page-secondary', style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, navSwitch) : null))
+            el('h2', { className: 'dshsvc-page-title', style: { margin: 0, fontSize: '18px', fontWeight: 700, lineHeight: 1.4, color: 'var(--dsh-svc-text)' } }, tr('tabs.models'))))
     return el('div', { 'data-testid': 'models-page', 'data-dshsvc-root': '', className: 'dshsvc-page' },
       headerNode,
       items.length > 1 ? el(SvcTabs, { items, activeId: active, onChange: selectTab, testIdPrefix: 'models-tab', variant: 'sub', ariaLabel: tr('tabs.models') }) : null,

@@ -135,9 +135,11 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
   const canList = () => typeof ctx.get('llm')?.listModels === 'function' && typeof ctx.get('llm')?.resolveModelInfo === 'function'
   const available = (agent) => featureGeneration() !== null && !disposed && agentSupported(agent) && canList()
 
+  const routeEnabled = (provider, model) => providerAvailability?.enabled?.(provider) !== false && providerAvailability?.modelEnabled(provider, model) !== false
+
   async function catalogModel(route, signal) {
     await providerAvailability?.loading
-    if (disposed || signal?.aborted || providerAvailability?.modelEnabled(route.provider, route.model) === false) return null
+    if (disposed || signal?.aborted || !routeEnabled(route.provider, route.model)) return null
     const llm = ctx.get('llm')
     if (!llm?.listProviders().some((entry) => entry.id === route.provider)) return null
     const models = await llm.listModels(route.provider)
@@ -152,7 +154,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
       && effective(config, session.id).selected === selected && effective(config, session.id).enabled
       && config.global === candidate.global && !pendingWrites.has(session.id) && !pendingWrites.has(null) && !isBlockedByGoal(agent)
       && sameSelection(agent.model.current(), candidate.selection)
-      && providerAvailability?.modelEnabled(selected.provider, selected.model) !== false
+      && routeEnabled(selected.provider, selected.model)
     await agent.whenIdle()
     if (!stillValid() || !resumableTurn(session, event.data.turn)) return
     await agent.runMaintenance(async (signal) => {
@@ -416,7 +418,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
           if (generation !== featureGeneration() || disposed) return { ok: false, error: 'feature-disabled' }
           const groups = new Map()
           for (const { provider, providerName, id, name, reasoning } of models) {
-            if (providerAvailability?.modelEnabled(provider, id) === false) continue
+            if (!routeEnabled(provider, id)) continue
             if (!groups.has(provider)) groups.set(provider, { id: provider, name: providerName, models: [] })
             groups.get(provider).models.push({ id, name, ...(reasoning ? { reasoning } : {}) })
           }

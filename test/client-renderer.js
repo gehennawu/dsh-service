@@ -117,8 +117,8 @@ export function createRenderer(rpcCall, options = {}) {
     modelProviderIcons: true,
     // v1.10：模型配置工作台默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
     modelCatalog: true,
-    // P1：侧栏运维面板默认关（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
-    sidebarPanel: false,
+    // P1：侧栏运维面板默认开（与宿主 DEFAULT_FEATURE_SETTINGS 同值）。
+    sidebarPanel: true,
     ...(options.featureSettings || {}),
   }
   const featureScope = {
@@ -163,6 +163,8 @@ export function createRenderer(rpcCall, options = {}) {
   let localeRevision = 0
   let currentComponent
   let currentSlot
+  let currentEntry
+  const entryPrefix = (slot, key) => `${slot}:${JSON.stringify(key)}:`
   let hookCursor = 0
   const hookCounts = new Map()
   const componentIds = new WeakMap()
@@ -234,6 +236,7 @@ export function createRenderer(rpcCall, options = {}) {
       if (typeof previousCleanup === 'function') previousCleanup()
       cleanups.delete(index)
       queueMicrotask(() => {
+        if (effectCleanups.get(component) !== cleanups) return
         const cleanup = effect()
         if (typeof cleanup === 'function') cleanups.set(index, cleanup)
       })
@@ -277,7 +280,7 @@ export function createRenderer(rpcCall, options = {}) {
       const previousCursor = hookCursor
       const epochSuffix = currentSlot === 'conversation.input.right' && options.strictSessionSlots === true ? ':' + sessionSlot.epoch : ''
       if (!componentIds.has(node.type)) componentIds.set(node.type, ++nextComponentId)
-      currentComponent = currentSlot === undefined ? node.type : currentSlot + ':' + componentIds.get(node.type) + epochSuffix
+      currentComponent = currentSlot === undefined ? node.type : entryPrefix(currentSlot, currentEntry) + componentIds.get(node.type) + epochSuffix
       hookCursor = 0
       // 真实 react-dom 语义：createElement 的第三参及之后会成为 props.children
       // （单子为值本身、多子为数组、无子为 undefined）。替身此前只转交 props，
@@ -321,7 +324,8 @@ export function createRenderer(rpcCall, options = {}) {
       if (!mountedSlots.has(slot)) continue
       currentSlot = slot
       const rendered = []
-      for (const { component, options: entryOptions } of entries.values()) {
+      for (const [entryKey, { component, options: entryOptions }] of entries) {
+        currentEntry = entryKey
         let occupantProps
         if (options.strictSessionSlots === true && slot === 'conversation.input.right') {
           // strict 语义：会话未就绪不渲染；同 (entry,binding) 缓存首次注入产物。
@@ -359,21 +363,25 @@ export function createRenderer(rpcCall, options = {}) {
     return roots
   }
 
+  function clearHooks(prefix) {
+    for (const key of hookCounts.keys()) {
+      if (!key.startsWith(prefix)) continue
+      const cleanups = effectCleanups.get(key)
+      effectCleanups.delete(key)
+      effectState.delete(key)
+      hookState.delete(key)
+      hookCounts.delete(key)
+      if (cleanups) for (const cleanup of cleanups.values()) cleanup()
+    }
+  }
+
   function unmountSlot(slot) {
+    mountedSlots.delete(slot)
     const component = renderedComponents.get(slot)
     if (component !== undefined) {
-      const prefix = slot + ':'
-      for (const [key, cleanups] of effectCleanups) {
-        if (typeof key !== 'string' || !key.startsWith(prefix)) continue
-        for (const cleanup of cleanups.values()) cleanup()
-        effectCleanups.delete(key)
-        effectState.delete(key)
-        hookState.delete(key)
-        hookCounts.delete(key)
-      }
+      clearHooks(slot + ':')
       renderedComponents.delete(slot)
     }
-    mountedSlots.delete(slot)
     renderAll()
   }
 
@@ -562,6 +570,7 @@ export function createRenderer(rpcCall, options = {}) {
               const live = slotComponents.get(name)
               if (live) {
                 live.delete(entryKey)
+                clearHooks(entryPrefix(name, entryKey))
                 if (live.size === 0) mountedSlots.delete(name)
               }
               // 本条目声明的子槽随之折叠（无其他声明者时）；通知同样批量派发。
@@ -572,9 +581,11 @@ export function createRenderer(rpcCall, options = {}) {
             }
           },
           entries(key) {
+            // 其他插件的槽位条目（如官方插件管理器在 main 上的 plugins 面板）由用例按需提供。
+            const external = options.slotEntries?.[key] ?? []
             const map = slotComponents.get(key)
-            if (!map) return []
-            return Array.from(map.values())
+            if (!map) return [...external]
+            return [...external, ...Array.from(map.values())]
           },
           spec(key) {
             return slotSpecs.get(key)
@@ -613,6 +624,7 @@ export function createRenderer(rpcCall, options = {}) {
           return () => { if (typeof disposer === 'function') disposer() }
         },
         get(service) {
+          if (service === 'slots') return this.slots
           if (service === (options.legacyRuntime ? 'timer' : 'std:timer')) return options.timerUnavailable ? undefined : ctx.timer
           if (service === 'sessions') return this.sessions
           if (service === 'modelDirectories') return activeModelDirectories

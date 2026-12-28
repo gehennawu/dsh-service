@@ -794,7 +794,7 @@ export function buildPiEvidence(texts, { maxRecords = MAX_PI_RECORDS } = {}) {
         const reasoningDeclared = entry.reasoning === true ? true : entry.reasoning === false ? false : undefined
         // reasoningEfforts 只在目录**明确声明 reasoning:true** 且有可表达档位时才产出 wire；
         // 缺席不等于 false，所以 reasoningDeclared===undefined 时既不产出 wire 也不产出 false。
-        const reasoningEfforts = reasoningDeclared === true ? piAiReasoningEfforts(thinkingLevelMap, true) : undefined
+        const reasoningEfforts = reasoningDeclared === true ? piAiReasoningEfforts(thinkingLevelMap, true, apiId) : undefined
         push({
           sourceId: 'pi-ai',
           channel,

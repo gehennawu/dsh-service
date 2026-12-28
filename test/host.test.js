@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Readable } from 'node:stream'
+import { Readable, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { EventEmitter } from 'node:events'
 import http from 'node:http'
@@ -20,7 +20,7 @@ import fsPromises from 'node:fs/promises'
 import pluginDefault from '../index.js'
 import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -537,6 +537,74 @@ test('permission deep check scans only host-planned roots and reports bounded an
   assert.equal((await stat(join(dshHome, '.credentials.yaml'))).mode & 0o777, 0o600)
   const forged = await handler('permissions-deep', { planId: 'forged' })
   assert.deepEqual(forged, { ok: false, error: 'unknown-permission-plan' })
+})
+
+test('permission plans pin canonical roots, reject relinking and repair only owned files as non-root', async t => {
+  const base = await makeHome(t)
+  const home = join(base, 'home')
+  const alias = join(base, 'alias')
+  const outside = join(base, 'outside')
+  await mkdir(home); await mkdir(outside); await symlink(home, alias)
+  const credential = join(home, '.credentials.yaml')
+  await writeFile(credential, 'fixture', { mode: 0o644 })
+  await chmod(credential, 0o644)
+  const argv = []
+  const subprocess = localSubprocess()
+  const spawn = subprocess.spawn
+  subprocess.spawn = spec => { argv.push(spec.argv); return spawn(spec) }
+  const { handler } = createHost({ env: { DSH_HOME: alias }, services: { subprocess } })
+  const plan = async () => (await handler('permissions-plan', {})).value
+  const initial = await plan()
+  assert.equal(initial.items[0].path, home)
+  const deep = await handler('permissions-deep', { planId: initial.planId })
+  assert.ok(deep.value.samples.some(s => s.path === credential))
+  await fs.promises.unlink(alias)
+  await symlink(outside, alias)
+  assert.equal((await handler('permissions-repair', { planId: initial.planId })).error, 'unknown-permission-plan')
+  assert.equal(argv.length, 0)
+  await fs.promises.unlink(alias)
+  await symlink(home, alias)
+  assert.equal((await handler('permissions-repair', { planId: (await plan()).planId })).ok, true)
+  assert.equal((await stat(credential)).mode & 0o777, 0o600)
+  if (process.getuid() !== 0) {
+    assert.ok(argv.every(command => !command.includes('chown')))
+    assert.ok(argv.filter(command => command[0] === 'find').every(command => command.includes('-uid')))
+  }
+})
+
+test('permission repair continues non-root file pass after a blocked directory but reports incomplete repair', { skip: process.getuid?.() === 0 || process.platform !== 'linux' }, async t => {
+  const home = await makeHome(t)
+  const file = join(home, 'owned')
+  await writeFile(file, 'fixture', { mode: 0o400 })
+  const subprocess = localSubprocess()
+  const spawn = subprocess.spawn
+  subprocess.spawn = spec => spec.argv.includes('u+rwx')
+    ? { done: Promise.resolve({ exitCode: 1, signal: null }), collected: { stdout: { readFrom: () => ({ text: '' }) }, stderr: { readFrom: () => ({ text: 'Permission denied' }) } } }
+    : spawn(spec)
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: { subprocess } })
+  const { planId } = (await handler('permissions-plan', {})).value
+  assert.equal((await handler('permissions-repair', { planId })).ok, false)
+  assert.equal((await stat(file)).mode & 0o777, 0o600)
+})
+
+test('permission deep check counts foreign owners and limits outstanding plans', async t => {
+  const home = await makeHome(t)
+  const { handler } = createHost({ env: { DSH_HOME: home } })
+  const plan = async () => (await handler('permissions-plan', {})).value
+  const { planId } = await plan()
+  const original = fs.promises.lstat
+  fs.promises.lstat = async (...args) => {
+    const info = await original(...args)
+    if (args[0] === home) info.uid++
+    return info
+  }
+  syncBuiltinESMExports()
+  try {
+    const result = await handler('permissions-deep', { planId })
+    assert.equal(result.value.ownerIssues, 1)
+  } finally { fs.promises.lstat = original; syncBuiltinESMExports() }
+  for (let i = 0; i < 64; i++) await plan()
+  assert.equal((await handler('permissions-deep', { planId })).error, 'unknown-permission-plan')
 })
 
 test('permission deep check scans nested workspace roots exactly once and skips git metadata', async (t) => {
@@ -2678,7 +2746,7 @@ test('RPC uses the authenticated host route, accepts remote peers and fails clos
   const download = routes.find((route) => route.path === '/dsh-backup-download')
   assert.equal(download.auth, 'required')
   let downloadStatus
-  await download.handler({ url: '/dsh-backup-download?token=invalid', headers: { host: '192.168.0.27:3081' }, socket: { remoteAddress: '192.168.0.28' } }, {
+  await download.handler({ method: 'GET', url: '/dsh-backup-download?token=invalid', headers: { host: '192.168.0.27:3081' }, socket: { remoteAddress: '192.168.0.28' } }, {
     writeHead(code) { downloadStatus = code }, end() {},
   }, ownerPeer)
   assert.equal(downloadStatus, 404, 'remote downloads still require a valid one-time token')
@@ -2722,6 +2790,57 @@ test('RPC uses the authenticated host route, accepts remote peers and fails clos
   assert.match(fallbackHost.logs.error.join('\n'), /completely-broken-transport/)
 })
 
+test('backup download streams once, preserves tokens on HEAD and rejects replaced archives', async t => {
+  const home = await makeHome(t)
+  const dir = join(home, 'backups')
+  await mkdir(dir)
+  const path = join(dir, 'dsh-backup-20250101-000000.tar.gz')
+  const data = randomBytes(512 * 1024)
+  await writeFile(path, data)
+  let download
+  const webServer = { register(route) {
+    if (route.path === '/dsh-backup-download') download = route.handler
+    return () => {}
+  } }
+  const host = createHost({ env: { DSH_HOME: home }, services: { webServer } })
+  t.after(() => host.dispose())
+  const id = (await host.handler('backup-list', {})).value.items[0].id
+  const issue = async () => (await host.handler('backup-export', { id })).value.url
+  const request = async (method, url) => {
+    const chunks = []
+    const res = new Writable({ highWaterMark: 1024, write(chunk, encoding, done) { chunks.push(chunk); setImmediate(done) } })
+    res.writeHead = (status, headers) => { res.status = status; res.headers = headers; res.headersSent = true }
+    await download({ method, url }, res)
+    return { status: res.status, headers: res.headers, chunks }
+  }
+  const url = await issue()
+  assert.equal((await request('POST', url)).status, 405)
+  const head = await request('HEAD', url)
+  assert.equal(head.status, 200)
+  assert.equal(head.headers['Content-Length'], data.length)
+  assert.equal(head.chunks.length, 0)
+  const [a, b] = await Promise.all([request('GET', url), request('GET', url)])
+  assert.equal(a.status, 200)
+  assert.equal(b.status, 404)
+  assert.ok(a.chunks.length > 1)
+  assert.deepEqual(Buffer.concat(a.chunks), data)
+  const interrupted = await issue()
+  const statuses = []
+  const sink = new Writable({ write(chunk, encoding, done) { done(new Error('client disconnected')) } })
+  sink.writeHead = status => { statuses.push(status); sink.headersSent = true }
+  await download({ method: 'GET', url: interrupted }, sink)
+  assert.deepEqual(statuses, [200])
+  assert.equal(sink.destroyed, true)
+  assert.equal((await request('GET', interrupted)).status, 404)
+  const stale = await issue()
+  await fs.promises.rename(path, path + '.moved')
+  await writeFile(path, 'replacement')
+  assert.equal((await request('GET', stale)).status, 404)
+  const oldest = await issue()
+  for (let i = 0; i < 64; i++) await issue()
+  assert.equal((await request('GET', oldest)).status, 404)
+})
+
 test('owner checks use host identity, not payload; legacy downloads authenticate before token lookup', async () => {
   const owner = { principal: { kind: 'owner' } }
   const guest = { principal: { kind: 'guest' } }
@@ -2748,7 +2867,7 @@ test('owner checks use host identity, not payload; legacy downloads authenticate
     if (expected === 403 && connection.admit) assert.equal(result.error.message, 'owner-required')
     else assert.equal(result.ok, true)
     let status
-    await download({ url: '/dsh-backup-download?token=bad' }, { writeHead(code) { status = code }, end() {} }, peer)
+    await download({ method: 'GET', url: '/dsh-backup-download?token=bad' }, { writeHead(code) { status = code }, end() {} }, peer)
     assert.equal(status, expected)
     host.dispose()
   }
@@ -2772,7 +2891,7 @@ test('pre-login Connection requires loopback Host and socket on both routes', as
     for (const path of ['/dsh-service', '/dsh-backup-download']) {
       let status
       const headers = { host: name, ...(forwarded ? { forwarded: 'for=example' } : {}) }
-      await routes.get(path)({ headers, socket: { remoteAddress: address }, url: path }, { writeHead(code) { status = code }, end() {} })
+      await routes.get(path)({ method: 'GET', headers, socket: { remoteAddress: address }, url: path }, { writeHead(code) { status = code }, end() {} })
       assert.equal(status, !local ? 403 : path === '/dsh-service' ? 200 : 400)
     }
   }
@@ -2944,7 +3063,7 @@ test('legacy settings section schema resolves to plain JSON booleans, never vola
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
 })
 
@@ -3029,7 +3148,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
   // schema 解析产物：0.1.7 语义下每个开关是 volatile 引用（get()），这里逐项解引用再比对
   // 默认值——与宿主 apply 的 readFeatureConfig 同一读法。
@@ -3054,7 +3173,7 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     fileEditor: true,
     modelProviderIcons: true,
     modelCatalog: true,
-    sidebarPanel: false,
+    sidebarPanel: true,
   })
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
@@ -3562,10 +3681,282 @@ test('health RPC reports process and service metrics without scanning the sessio
   assert.ok(result.value.uptimeSeconds <= process.uptime())
   assert.ok(Number.isInteger(result.value.rssBytes))
   assert.ok(result.value.rssBytes > 0)
+  assert.ok(result.value.heapUsedBytes > 0)
+  assert.ok(result.value.heapTotalBytes >= result.value.heapUsedBytes)
+  assert.ok(result.value.externalBytes >= 0)
+  assert.equal(result.value.cpuPercent, null, 'the first health call establishes the CPU baseline')
+  assert.ok(result.value.eventLoopDelayMs === null || (Number.isFinite(result.value.eventLoopDelayMs) && result.value.eventLoopDelayMs >= 0))
+  assert.equal(result.value.dshHomeBytes, null, 'regular health never scans DSH_HOME')
   // v0.17 静态进程事实：平台/arch/Node 版本随每次 health 轮询返回。
   assert.equal(result.value.platform, process.platform)
   assert.equal(result.value.arch, process.arch)
   assert.equal(result.value.nodeVersion, process.version)
+})
+
+test('system sampler excludes guest duplication and iowait, shares reads and resets after a gap', async () => {
+  const { createSystemSampler } = await import('../index.js')
+  let at = 0, reads = 0
+  let cpu = 'cpu  100 0 20 80 0 0 0 0 10 0'
+  const sample = createSystemSampler({ now: () => at, read: async path => {
+    reads++
+    if (cpu === null) throw new Error('unavailable')
+    return path === '/proc/stat' ? `${cpu}\ncpu0 1\ncpu1 2\n` : 'MemTotal: 1000 kB\nMemFree: 20 kB\nMemAvailable: 400 kB\nSwapTotal: 100 kB\nSwapFree: 70 kB\n'
+  } })
+  const [first, other] = await Promise.all([sample(), sample()])
+  assert.equal(first, other)
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.cores, 2)
+  assert.equal(first.usedBytes, 600 * 1024)
+  assert.equal(first.swapUsedBytes, 30 * 1024)
+  assert.equal(first.swapTotalBytes, 100 * 1024)
+  assert.equal(await sample(), first)
+  assert.equal(reads, 2)
+  at = 10000
+  cpu = 'cpu  120 0 25 145 10 0 0 0 21 0'
+  assert.equal((await sample()).cpuPercent, 25)
+  at += 31000
+  cpu = 'cpu  140 0 25 165 10 0 0 0 21 0'
+  assert.equal((await sample()).cpuPercent, null)
+  at += 10000
+  cpu = null
+  const missing = await sample()
+  assert.equal(missing.cpuPercent, null)
+  assert.equal(missing.usedBytes, null)
+  assert.equal(missing.swapUsedBytes, null)
+})
+
+test('overview full and lightweight requests use system metrics without process data', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  for (const mode of [undefined, 'runtime']) {
+    const result = await host.handler('health', { mode, system: true })
+    assert.equal(result.ok, true)
+    assert.equal('rssBytes' in result.value, false)
+    assert.equal('cpuPercent' in result.value, false)
+    assert.equal('disk' in result.value, !mode)
+    assert.ok(result.value.system.totalBytes > 0)
+    assert.equal(result.value.system.cpuPercent, null)
+  }
+})
+
+test('dual scope samples share one request without repeating checks on ticks', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  for (const mode of [undefined, 'runtime']) {
+    const result = await host.handler('health', { mode, system: true, includeProcess: true })
+    assert.equal(result.ok, true)
+    assert.ok(result.value.system.totalBytes > 0)
+    assert.ok(result.value.rssBytes > 0)
+    assert.equal('disk' in result.value, !mode)
+    assert.equal('scheduleFailures' in result.value, !mode)
+  }
+})
+
+test('runtime polling only samples process metrics, even with a storage flag', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  const result = await host.handler('health', { mode: 'runtime', includeStorage: true })
+  assert.equal(result.ok, true)
+  assert.deepEqual(Object.keys(result.value).sort(), ['cpuPercent', 'eventLoopDelayMs', 'externalBytes', 'heapTotalBytes', 'heapUsedBytes', 'rssBytes', 'uptimeSeconds'])
+  assert.ok(result.value.rssBytes > 0)
+})
+
+test('health tracks CPU between calls and returns valid delay samples', async (t) => {
+  const host = createHost()
+  t.after(host.dispose)
+  const first = await host.handler('health', {})
+  assert.equal(first.ok, true)
+  assert.equal(first.value.cpuPercent, null)
+  await new Promise((resolve) => setTimeout(resolve, 1050))
+  const second = await host.handler('health', {})
+  assert.equal(second.ok, true)
+  assert.ok(Number.isFinite(second.value.cpuPercent) && second.value.cpuPercent >= 0)
+  assert.ok(second.value.eventLoopDelayMs === null || (Number.isFinite(second.value.eventLoopDelayMs) && second.value.eventLoopDelayMs >= 0))
+  assert.equal(second.value.dshHomeBytes, null)
+})
+
+test('runtime sampler resets event-loop history after valid samples and throttles rapid requests', () => {
+  let enabled = 0
+  let disabled = 0
+  let resets = 0
+  let cpuCalls = 0
+  let now = 0
+  const cpuSamples = [
+    { user: 100, system: 0 },
+    { user: 10_000, system: 1_000 },
+    { user: 19_900, system: 2_000 },
+    { user: 90_000, system: 9_000 },
+  ]
+  const histogram = {
+    mean: NaN,
+    enable() { enabled++ },
+    disable() { disabled++ },
+    reset() { resets++ },
+  }
+  const runtime = createHealthRuntime('', {
+    now: () => now,
+    cpuUsage: () => cpuSamples[cpuCalls++],
+    monitorFactory(options) {
+      assert.equal(options.resolution, 20)
+      return histogram
+    },
+  })
+  const first = runtime.sample()
+  assert.equal(first.cpuPercent, null)
+  assert.equal(first.eventLoopDelayMs, null, 'first sample before a timer tick stays unknown')
+  histogram.mean = 20.5e6
+  now = 250
+  const rapid = runtime.sample()
+  assert.equal(rapid.cpuPercent, null)
+  assert.equal(rapid.eventLoopDelayMs, null)
+  assert.equal(cpuCalls, 1, 'rapid requests reuse the previous CPU interval')
+  assert.equal(resets, 0)
+  now = 1000
+  const sampled = runtime.sample()
+  assert.equal(sampled.cpuPercent, 1.09)
+  assert.equal(sampled.eventLoopDelayMs, 0.5)
+  assert.equal(resets, 1, 'valid sample resets the histogram for the next interval')
+  histogram.mean = 35e6
+  now = 1500
+  const cached = runtime.sample()
+  assert.equal(cached.cpuPercent, 1.09)
+  assert.equal(cached.eventLoopDelayMs, 0.5)
+  assert.equal(resets, 1, 'rapid requests neither reset the histogram nor change the displayed value')
+  now = 2000
+  const next = runtime.sample()
+  assert.equal(next.cpuPercent, 1.09)
+  assert.equal(next.eventLoopDelayMs, 15)
+  assert.equal(resets, 2)
+  runtime.dispose()
+  assert.equal(enabled, 1)
+  assert.equal(disabled, 1)
+  assert.equal(runtime.sample().cpuPercent, null)
+  assert.equal(runtime.sample().eventLoopDelayMs, null)
+  runtime.dispose()
+  assert.equal(disabled, 1, 'disposal is idempotent and does not restart the monitor')
+})
+
+test('DSH_HOME byte counting is bounded, ignores symlinks, caches and shares an in-flight scan', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  let reads = 0
+  let now = 0
+  const entries = {
+    '/home': [
+      { name: 'a.txt', type: 'file', bytes: 5 },
+      { name: 'sub', type: 'dir' },
+      { name: 'link.txt', type: 'symlink', bytes: 100 },
+    ],
+    '/home/sub': [{ name: 'b.txt', type: 'file', bytes: 7 }],
+  }
+  const paths = new Map([
+    ['/home', { type: 'dir', size: 0 }],
+    ['/home/a.txt', { type: 'file', size: 5 }],
+    ['/home/sub/b.txt', { type: 'file', size: 7 }],
+    ['/home/sub', { type: 'dir', size: 0 }],
+    ['/home/link.txt', { type: 'symlink', size: 100 }],
+  ])
+  const dirent = (entry) => ({
+    name: entry.name,
+    isSymbolicLink: () => entry.type === 'symlink',
+    isDirectory: () => entry.type === 'dir',
+    isFile: () => entry.type === 'file',
+  })
+  const info = (path) => {
+    const value = paths.get(path)
+    if (value === undefined) throw new Error('ENOENT')
+    return {
+      size: value.size,
+      isSymbolicLink: () => value.type === 'symlink',
+      isDirectory: () => value.type === 'dir',
+      isFile: () => value.type === 'file',
+    }
+  }
+  const counter = createDshHomeBytesCounter('/home', {
+    now: () => now,
+    cacheMs: 1000,
+    failureCacheMs: 100,
+    readdirImpl: async (path) => {
+      reads++
+      if (path === '/home' && reads === 1) await gate
+      if (entries[path] === undefined) throw new Error('ENOENT')
+      return entries[path].map(dirent)
+    },
+    lstatImpl: async (path) => info(path),
+  })
+
+  const first = counter.get()
+  const concurrent = counter.get()
+  release()
+  assert.deepEqual(await Promise.all([first, concurrent]), [12, 12], 'the linked target is not counted')
+  assert.equal(reads, 2, 'only the root and real subdirectory are scanned once')
+  now = 500
+  assert.equal(await counter.get(), 12)
+  assert.equal(reads, 2, 'cached results do not rescan the directory')
+
+  now = 1500
+  entries['/home'].push({ name: 'c.txt', type: 'file', bytes: 3 })
+  paths.set('/home/c.txt', { type: 'file', size: 3 })
+  assert.equal(await counter.get(), 15, 'expired cache refreshes the size')
+
+  const bounded = createDshHomeBytesCounter('/home', {
+    readdirImpl: async (path) => entries[path].map(dirent),
+    lstatImpl: async (path) => info(path),
+    maxEntries: 2,
+  })
+  assert.equal(await bounded.get(), null, 'budget exhaustion is unavailable, never a partial size')
+
+  let elapsed = 0
+  const timed = createDshHomeBytesCounter('/home', {
+    now: () => (elapsed += 300),
+    readdirImpl: async (path) => entries[path].map(dirent),
+    lstatImpl: async (path) => info(path),
+    maxDurationMs: 500,
+  })
+  assert.equal(await timed.get(), null, 'scan duration budget yields unavailable, never partial bytes')
+
+  let failReads = 0
+  now = 0
+  const failing = createDshHomeBytesCounter('/home', {
+    now: () => now,
+    failureCacheMs: 100,
+    cacheMs: 1000,
+    lstatImpl: async (path) => info(path),
+    readdirImpl: async () => { failReads++; throw new Error('EACCES') },
+  })
+  assert.equal(await failing.get(), null)
+  assert.equal(await failing.get(), null)
+  assert.equal(failReads, 1, 'failed scans are cached instead of retrying each poll')
+  now = 100
+  assert.equal(await failing.get(), null)
+  assert.equal(failReads, 2)
+})
+
+test('health includes DSH_HOME bytes only when requested and returns null on failure', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-health-home-'))
+  const outside = await mkdtemp(join(tmpdir(), 'dsh-service-health-outside-'))
+  t.after(() => Promise.all([
+    rm(dshHome, { recursive: true, force: true }),
+    rm(outside, { recursive: true, force: true }),
+  ]))
+  await mkdir(join(dshHome, 'nested'))
+  await writeFile(join(dshHome, 'a.txt'), '12345')
+  await writeFile(join(dshHome, 'nested', 'b.txt'), '1234567')
+  await writeFile(join(outside, 'outside.txt'), 'x'.repeat(100))
+  await symlink(join(outside, 'outside.txt'), join(dshHome, 'link.txt'))
+  const host = createHost({ env: { DSH_HOME: dshHome } })
+  t.after(host.dispose)
+
+  assert.equal((await host.handler('health', {})).value.dshHomeBytes, null)
+  const first = await host.handler('health', { includeStorage: true })
+  assert.equal(first.ok, true)
+  assert.equal(first.value.dshHomeBytes, 12, 'only files inside DSH_HOME count; symlink target is ignored')
+  await writeFile(join(dshHome, 'new.txt'), 'abc')
+  assert.equal((await host.handler('health', { includeStorage: true })).value.dshHomeBytes, 12, 'fresh cached value is reused')
+
+  const missing = createHost({ env: { DSH_HOME: join(dshHome, 'missing') } })
+  t.after(missing.dispose)
+  assert.equal((await missing.handler('health', { includeStorage: true })).value.dshHomeBytes, null)
 })
 
 test('health RPC uses zero for unavailable optional services', async () => {
@@ -4432,6 +4823,53 @@ function mockPluginRegistry(t, latest = '9.9.9') {
   }
   t.after(() => { https.get = originalGet })
 }
+
+test('upgrade shares one install, blocks forced restart and defers exit if work starts during installation', async t => {
+  mockPluginRegistry(t, '9.9.9')
+  const home = await makeHome(t)
+  await scaffoldProfile(home, { installedVersion: pluginVersion })
+  const { service: subprocess, spawned } = upgradeSubprocess({ dshHome: home })
+  const agents = { list: () => spawned.length ? [{ id: 'new-work', status: 'running' }] : [] }
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: home }, services: { subprocess, agents } })
+  const [first, second, restart] = await Promise.all([handler('upgrade', {}), handler('upgrade', {}), handler('web', { force: true })])
+  assert.equal(spawned.length, 1)
+  assert.equal(first.ok, true)
+  assert.deepEqual(first, second)
+  assert.equal(first.value.requiresManualRestart, true)
+  assert.equal(restart.error, 'active-work')
+  assert.equal(scheduled.length, 0)
+})
+
+test('upgrade never replaces a newer on-disk installation or repeats an installed update', async t => {
+  mockPluginRegistry(t, '9.9.9')
+  const home = await makeHome(t)
+  await scaffoldProfile(home, { installedVersion: '10.0.0' })
+  const { service: subprocess, spawned } = upgradeSubprocess({ dshHome: home })
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: home }, services: { subprocess } })
+  assert.equal((await handler('upgrade', {})).error, 'no-newer-version')
+  await scaffoldProfile(home, { installedVersion: '9.9.9' })
+  assert.equal((await handler('upgrade', {})).error, 'no-newer-version')
+  assert.equal(spawned.length, 0)
+  assert.equal(scheduled.length, 0)
+})
+
+test('restart and upgrade wait for maintenance writes even with force, then release after a rejected request', async t => {
+  const home = await makeHome(t)
+  const { handler, scheduled } = createHost({ env: { DSH_HOME: home } })
+  for (const endpoint of ['backup-delete', 'backup-restore-commit', 'sessions-delete', 'cleanup-commit']) {
+    const [write, restart, upgrade] = await Promise.all([
+      handler(endpoint, { id: 'missing', planId: 'missing' }), handler('web', { force: true }), handler('upgrade', {}),
+    ])
+    assert.equal(write.ok, false, endpoint)
+    assert.equal(restart.error, 'active-work', endpoint)
+    assert.equal(upgrade.error, 'active-work', endpoint)
+  }
+  // 清理扫描自带后台计时器，仅统计 500ms 的进程退出调度。
+  const exits = () => scheduled.filter(item => item.delay === 500).length
+  assert.equal(exits(), 0)
+  assert.equal((await handler('web', {})).ok, true)
+  assert.equal(exits(), 1)
+})
 
 test('upgrade refuses while active work exists', async (t) => {
   const home = await makeHome(t)
@@ -6222,9 +6660,20 @@ test('balance parsers map credits percent and text balances', () => {
     normalizeOpenRouterCredits({ data: { total_credits: 0, total_usage: 0 } }).windows,
     [{ id: 'credits', text: '$0.00' }],
   )
-  assert.deepEqual(normalizeKimiBalance({ available_balance: 1234 }).windows, [{ id: 'balance', text: '¥12.34' }])
+  assert.deepEqual(normalizeKimiBalance({ available_balance: 1234 }).windows, [{ id: 'balance', text: '¥1234.00' }])
   assert.deepEqual(normalizeKimiBalance({ balance: 88.5 }).windows, [{ id: 'balance', text: '¥88.50' }])
   assert.deepEqual(normalizeSiliconFlowInfo({ data: { balance: 12 } }).windows, [{ id: 'balance', text: '¥12.00' }])
+})
+
+test('Kimi balance uses yuan across 100 and distinguishes missing balances from zero', () => {
+  for (const [value, text] of [[0, '¥0.00'], [49.58894, '¥49.59'], [99.99, '¥99.99'], [100, '¥100.00'], ['1234.56', '¥1234.56']]) {
+    assert.deepEqual(normalizeKimiBalance({ data: { available_balance: value } }).windows, [{ id: 'balance', text }])
+  }
+  for (const value of [null, '', '  ', false, [], 'unknown']) {
+    assert.deepEqual(normalizeKimiBalance({ data: { available_balance: value } }).windows, [])
+    assert.deepEqual(normalizeSiliconFlowInfo({ data: { remaining: value } }).windows, [])
+  }
+  assert.equal(normalizeSiliconFlowInfo({ data: { balance: '0' } }).windows[0].text, '¥0.00')
 })
 
 test('deepseek balance parser maps currency windows and tolerates missing fields', () => {
@@ -6593,6 +7042,43 @@ test('quota RPC auto-adapts built-in channels that only carry an API key', async
     'https://opencode.ai/zen/go/v1/usage',
     'https://openrouter.ai/api/v1/credits',
   ])
+})
+
+test('quota config writes cannot overtake an in-flight cached reset card prune', { timeout: 5000 }, async t => {
+  const home = await makeHome(t)
+  const path = join(home, 'dsh-service-quota.json')
+  const base = Date.now()
+  let now = base
+  t.mock.method(Date, 'now', () => now)
+  await writeFile(path, JSON.stringify({ version: 1, kinds: {}, resetCards: [
+    { id: 'dying', provider: 'opencode-go', expiresAt: new Date(base + 1000).toISOString() },
+  ] }))
+  const host = createHost(quotaHostOverrides(home, QUOTA_PROVIDERS, 'k'))
+  await host.handler('health', { timezoneOffsetMinutes: 0 })
+  now += 2000
+  const original = fsPromises.rename
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  let writes = 0
+  fsPromises.rename = async (from, to) => {
+    if (to === path && ++writes === 1) { entered.resolve(); await release.promise }
+    return original(from, to)
+  }
+  syncBuiltinESMExports()
+  try {
+    const read = host.handler('health', { timezoneOffsetMinutes: 0 })
+    await entered.promise
+    const edit = host.handler('quota-config', { provider: 'opencode-go', kind: 'opencode-go' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const pendingWrites = writes
+    release.resolve()
+    const results = await Promise.all([read, edit])
+    assert.ok(results.every(r => r.ok))
+    assert.equal(pendingWrites, 1)
+    const saved = JSON.parse(await readFile(path, 'utf8'))
+    assert.equal(saved.kinds['opencode-go'], 'opencode-go')
+    assert.deepEqual(saved.resetCards, [])
+  } finally { release.resolve(); fsPromises.rename = original; syncBuiltinESMExports() }
 })
 
 test('concurrent quota-config writes are serialized without losing updates', async (t) => {
@@ -7043,6 +7529,61 @@ test('0.4 usage follows session ownership even with unchanged revisions and shar
   assert.deepEqual(await refresh(), [`cwd:${workspace}`, 'two'])
   owners.clear()
   assert.deepEqual(await refresh(), ['cwd:/elsewhere', `cwd:${workspace}`].sort())
+})
+
+test('skills-list rejects links at either project skill path component', async t => {
+  const { dshHome, workspace, agentsHome } = await createSkillFixture(t)
+  const other = join(workspace, 'other')
+  await mkdir(join(other, '.dsh'), { recursive: true })
+  await symlink(agentsHome, join(workspace, '.agents'))
+  await symlink(join(agentsHome, 'skills'), join(other, '.dsh', 'skills'))
+  const { handler } = createHost({ env: { DSH_HOME: dshHome }, services: { workspaceRegistry: { list: () => [{ path: workspace }, { path: other }] } } })
+  await withAgentsHome(agentsHome, async () => {
+    const entries = (await handler('skills-list', {})).value.entries
+    assert.deepEqual(entries.filter(row => row.name === 'beta').map(row => row.source), ['user-agents'])
+    assert.ok(entries.some(row => row.name === 'alpha' && row.source === 'project-dsh'))
+  })
+})
+
+test('skills-toggle serializes concurrent field edits and atomically preserves mode and body', async t => {
+  const { dshHome, agentsHome } = await createSkillFixture(t)
+  const { handler } = createHost({ env: { DSH_HOME: dshHome } })
+  await withAgentsHome(agentsHome, async () => {
+    const path = join(agentsHome, 'skills', 'beta.md')
+    await chmod(path, 0o640)
+    const before = await stat(path)
+    const { id } = (await handler('skills-list', {})).value.entries.find(row => row.name === 'beta')
+    const results = await Promise.all(['model', 'user'].map(field => handler('skills-toggle', { id, field, enable: false })))
+    assert.ok(results.every(result => result.ok))
+    const row = (await handler('skills-list', {})).value.entries.find(row => row.id === id)
+    assert.deepEqual(row.invocation, { model: false, user: false })
+    const after = await stat(path)
+    assert.notEqual(after.ino, before.ino)
+    assert.equal(after.mode & 0o777, 0o640)
+    assert.ok((await readFile(path, 'utf8')).endsWith('Beta body.\n'))
+    assert.deepEqual((await readdir(dirname(path))).sort(), ['alpha.md', 'beta.md', 'gamma.md'])
+  })
+})
+
+test('skills-toggle preserves the original on rename failure, cleans temp and releases the edit queue', async t => {
+  const { dshHome, agentsHome } = await createSkillFixture(t)
+  const { handler } = createHost({ env: { DSH_HOME: dshHome } })
+  await withAgentsHome(agentsHome, async () => {
+    const path = join(agentsHome, 'skills', 'beta.md')
+    const { id } = (await handler('skills-list', {})).value.entries.find(row => row.name === 'beta')
+    const toggle = () => handler('skills-toggle', { id, field: 'user', enable: false })
+    const original = fsPromises.rename
+    fsPromises.rename = async (from, to) => {
+      if (to === path) throw new Error('simulated-rename-failure')
+      return original(from, to)
+    }
+    syncBuiltinESMExports()
+    try { assert.equal((await toggle()).ok, false) }
+    finally { fsPromises.rename = original; syncBuiltinESMExports() }
+    assert.equal(await readFile(path, 'utf8'), SKILL_FILE_BETA)
+    assert.deepEqual((await readdir(dirname(path))).sort(), ['alpha.md', 'beta.md', 'gamma.md'])
+    assert.equal((await toggle()).ok, true)
+  })
 })
 
 test('skills-list scans roots, marks shadows and legacy entries; toggle round-trips the frontmatter key', async (t) => {
@@ -8173,9 +8714,51 @@ test('resetGates clears backoff and cooldown so a saved credential retries immed
   assert.equal(throttle.force('p', now + 4).ok, true)                  // 连硬冷却一并清
   assert.equal(throttle.attempt('p', now + 4).ok, true)                // 换凭据后自动快照直接重试
 
-  // 单飞在途不抢占，等本轮自然落定。
-  assert.equal(throttle.attempt('q', now).ok, true)
-  assert.equal(throttle.resetGates('q').reason, 'inflight')
+  const old = throttle.attempt('q', now)
+  assert.equal(old.ok, true)
+  assert.equal(throttle.resetGates('q').ok, true)
+  assert.equal(old.isCurrent(), false)
+  assert.equal(throttle.attempt('q', now + 1).ok, true)
+  assert.equal(throttle.attempt('q', now + 2).reason, 'inflight')
+})
+
+test('quota credential replacement accepts a new refresh and ignores the old late 401', async t => {
+  const home = await makeHome(t)
+  const provider = 'opencode-go'
+  let key = 'old'
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: {
+    settings: { get: ns => ns === 'llm-pi-ai' ? { providers: { [provider]: { baseURL: 'https://opencode.ai/zen/go/v1' } } } : undefined },
+    credentials: { resolve: async () => ({ value: key }), set: async (_, value) => { key = value } },
+  } })
+  const original = https.get
+  t.after(() => { https.get = original })
+  const replies = []
+  https.get = (_, options, callback) => {
+    const req = new EventEmitter()
+    req.destroy = () => {}
+    replies.push(statusCode => {
+      const res = Object.assign(new EventEmitter(), { statusCode, setEncoding() {}, resume() {} })
+      callback(res)
+      res.emit('data', JSON.stringify(OPENCODE_FIXTURE))
+      res.emit('end')
+    })
+    return req
+  }
+  await handler('quota', {})
+  await settleQuotaHostWork(10)
+  assert.equal(replies.length, 1)
+  assert.equal((await handler('quota-credential-set', { provider, name: 'OPENCODE_GO_API_KEY', value: 'new' })).ok, true)
+  assert.equal((await handler('quota-refresh', { provider })).ok, true)
+  await settleQuotaHostWork(10)
+  replies[1]?.(200)
+  await settleQuotaHostWork(10)
+  replies[0](401)
+  await settleQuotaHostWork(10)
+  assert.equal(replies.length, 2)
+  const row = (await handler('quota', {})).value.providers.find(item => item.provider === provider)
+  assert.equal(row.status, 'ok')
+  assert.ok(row.windows.length > 0)
+  assert.equal(row.errorCode, undefined)
 })
 
 test('saving a credential clears the gates and the next snapshot fires upstream right away', async (t) => {
@@ -9060,6 +9643,7 @@ test('quota credential hints and write endpoints round-trip through the DSH cred
   // 写入守卫：白名单外名字、空值、未知 provider 分别拒绝；合法值裁剪后落库。
   assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'EVIL_NAME', value: 'x' })).error, 'unknown-hint')
   assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: '   ' })).error, 'invalid-value')
+  for (const value of ['a\rb', 'a\nb', 'a\0b']) assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value })).error, 'invalid-value')
   assert.equal((await host.handler('quota-credential-set', { provider: 'nope', name: 'X', value: 'x' })).error, 'unknown-provider')
   const saved = await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: '  sk-live-1  ' })
   assert.equal(saved.ok, true)
@@ -11257,6 +11841,33 @@ test('session management view pages events with seq cursor and marks noise types
   const beyondEnd = await handler('sessions-view', { id: 'session-alpha', cursor: 999 })
   assert.deepEqual(beyondEnd.value.items, [], 'cursor beyond the final seq must not restart from page one')
   assert.equal(beyondEnd.value.nextCursor, undefined)
+})
+
+test('session management view pages sparse sequences without dropping the tail', async () => {
+  const events = Array.from({ length: 103 }, (_, index) => ({ seq: 1000 + index * 10, type: 'user/message' }))
+  const sessionQuery = { readSession: async id => ({ session: { id }, events }) }
+  const { handler } = createHost({ services: { sessionQuery }, featureSettings: { sessionManager: true } })
+  const view = async args => (await handler('sessions-view', { id: 'session-alpha', ...args })).value
+  const first = await view({})
+  assert.equal(first.nextCursor, 1990)
+  const last = await view({ cursor: first.nextCursor })
+  assert.deepEqual(last.items.map(item => item.seq), [2000, 2010, 2020])
+  assert.equal(last.nextCursor, undefined)
+  assert.deepEqual((await view({ cursor: 2020 })).items, [])
+})
+
+test('session management view locates sparse search hits and bounds missing sequences', async () => {
+  const events = Array.from({ length: 60 }, (_, index) => ({ seq: 1000 + index * 10, type: 'user/message' }))
+  const sessionQuery = { readSession: async id => ({ session: { id }, events }) }
+  const { handler } = createHost({ services: { sessionQuery }, featureSettings: { sessionManager: true } })
+  const view = async center => (await handler('sessions-view', { id: 'session-alpha', center })).value
+  const hit = await view(1300)
+  assert.equal(hit.centerSeq, 1300)
+  assert.equal(hit.items[15].seq, 1300)
+  assert.equal(hit.nextCursor, 1450)
+  assert.equal((await view(1297)).centerSeq, 1300)
+  assert.equal((await view(0)).centerSeq, 1000)
+  assert.equal((await view(2000)).centerSeq, 1590)
 })
 
 test('session management view centers a hit window around a seq with clamped bounds and paging', async (t) => {

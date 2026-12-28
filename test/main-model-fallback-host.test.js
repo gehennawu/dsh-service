@@ -23,6 +23,7 @@ async function fixture(t) {
   } }
   const ctx = { get: (key) => services[key], on: (event, callback) => { listeners.set(event, callback); return () => listeners.delete(event) }, effect: (fn) => fn() }
   const create = () => createMainModelFallback({ ctx, dir, featureGeneration: () => state.generation, rpcTechnicalFailure: () => ({ ok: false, error: 'technical' }),
+    providerAvailability: { enabled: provider => provider !== state.disabledProvider, modelEnabled: () => true },
     waitForSwap: () => new Promise((resolve) => { state.wake = resolve }), notifySwap: () => state.wake?.(true) })
   const fallback = create()
   t.after(fallback.install(ctx))
@@ -81,6 +82,20 @@ async function fixture(t) {
   }
   return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices, listeners }
 }
+
+test('fallback rechecks the entire provider after asynchronous model validation', async t => {
+  const h = await fixture(t)
+  const agent = h.add('main')
+  await h.save('main')
+  const gate = Promise.withResolvers()
+  h.state.validation = gate.promise
+  await h.fail(agent)
+  h.state.disabledProvider = 'backup'
+  gate.resolve({ inputModalities: ['text'] })
+  await setImmediate()
+  assert.deepEqual(agent.model.current(), primary)
+  assert.equal(agent.messages.length, 0)
+})
 
 test('0.4 request-finish only continues a confirmed terminal quota failure once', async (t) => {
   const h = await fixture(t)
