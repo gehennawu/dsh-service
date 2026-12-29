@@ -199,7 +199,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
       }
       if (!signal.aborted && stillValid(selected, afterSelect)) {
         contextFailures.delete(agent)
-        continuations.set(agent, { candidate, messageId: message.id, turn: event.data.turn + 1, admitted: false,
+        continuations.set(agent, { candidate, messageId: message.id, originalText: message.content[0].text, turn: event.data.turn + 1, admitted: false,
           local: config.sessions.get(session.id) })
         try { agent.followup(message) } catch (error) {
           // The inbox can commit before a synchronous observer throws. Never send twice or force a wake.
@@ -261,6 +261,21 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
       .finally(() => { if (pendingWrites.get(session.id) === pending) pendingWrites.delete(session.id) })
   }
 
+  // The host returns unadmitted claims to nextTurn before turn/end. Never clear or replay user input.
+  function withdrawPendingContinuation(agent, session, { messageId, originalText }) {
+    try {
+      if (disposed || agent.session !== session || getAgent(session.id) !== agent) return
+      const inbox = agent.inbox
+      const queue = inbox.nextTurn
+      const pending = Array.isArray(queue) && queue.find(message => message?.id === messageId)
+      // Queue edits retain the ID. A changed message belongs to the user, even if its ID matches.
+      if (!pending || pending.content?.length !== 1 || pending.content[0]?.type !== 'text'
+        || pending.content[0].text !== originalText) return
+      if (typeof inbox.remove === 'function' && inbox.remove(messageId)) return
+    } catch (_) { /* Keep the host queue intact if targeted removal is unavailable. */ }
+    ctx.logger?.warn?.('dsh-service: could not withdraw pending fallback message')
+  }
+
   function onEvent(session, event) {
     if (disposed || !config || !['turn/start', 'user/message', 'turn/end'].includes(event.type)) return
     const agent = getAgent(session.id)
@@ -278,6 +293,10 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
             contextFailures.set(agent, { code, route: continuation.candidate.selected, generation: continuation.candidate.generation })
           }
           candidates.delete(agent)
+          if (continuation.started && !continuation.admitted) {
+            // inbox.remove appends a session event; the host rejects reentrant appends during turn/end.
+            queueMicrotask(() => withdrawPendingContinuation(agent, session, continuation))
+          }
           finishContinuation(agent, event, continuation)
           return
         }

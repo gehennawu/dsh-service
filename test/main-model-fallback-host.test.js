@@ -60,7 +60,7 @@ async function fixture(t) {
     await setImmediate()
     return forwarded
   }
-  function completeContinuation(agent, { code, admitted = true, turn = 2 } = {}) {
+  function completeContinuation(agent, { code, admitted = true, turn = 2, reason } = {}) {
     const emit = (type, data) => {
       const event = { seq: agent.events.length, type, data }
       agent.events.push(event)
@@ -70,7 +70,7 @@ async function fixture(t) {
     if (admitted) emit('user/message', agent.messages.at(-1))
     if (code) listeners.get('agent/request-error')({ agent, turn, step: 1, provider: agent.model.current().provider,
       failure: { code }, signal: new AbortController().signal }, () => {})
-    emit('turn/end', { turn, reason: code ? { kind: 'error', error: { code } } : { kind: 'completed' } })
+    emit('turn/end', { turn, reason: reason ?? (code ? { kind: 'error', error: { code } } : { kind: 'completed' }) })
   }
   const get = (id, instance = fallback) => instance.routes['main-model-fallback'].handle({ sessionId: id })
   const save = (id, args = { enabled: true, ...backup }) => fallback.routes['main-model-fallback-save'].handle({ sessionId: id, ...args })
@@ -80,7 +80,7 @@ async function fixture(t) {
     const result = fallback.routes['main-model-fallback-notices'].handle(payload)
     return payload?.wait ? Promise.resolve(result).then((res) => res.value) : result.value
   }
-  return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices, listeners }
+  return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices, listeners, dispose: fallback.dispose }
 }
 
 test('fallback rechecks the entire provider after asynchronous model validation', async t => {
@@ -95,6 +95,78 @@ test('fallback rechecks the entire provider after asynchronous model validation'
   await setImmediate()
   assert.deepEqual(agent.model.current(), primary)
   assert.equal(agent.messages.length, 0)
+})
+
+test('failed preflight withdraws only the returned fallback, preserving queued user input in order', async t => {
+  const h = await fixture(t)
+  const agent = h.add('returned')
+  await h.save('returned')
+  await h.fail(agent)
+  const [own] = agent.messages
+  const first = { ...own, id: 'user-1' }
+  const next = { ...own, id: 'user-2' }
+  const queue = [first, own, next]
+  agent.inbox.nextTurn = queue
+  agent.inbox.hasPending = true
+  const removed = []
+  let publishing = true
+  agent.inbox.remove = id => {
+    if (publishing) throw new Error('session append cannot reenter publication')
+    removed.push(id)
+    const index = queue.findIndex(message => message.id === id)
+    if (index < 0) return false
+    queue.splice(index, 1)
+    return true
+  }
+  h.completeContinuation(agent, { admitted: false, code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+  publishing = false
+  await Promise.resolve()
+  assert.deepEqual(queue.map(message => message.id), ['user-1', 'user-2'])
+  assert.deepEqual(removed, [own.id])
+  assert.equal((await h.get('returned')).value.contextFailure, 'MODEL_SWITCH_COMPACTION_FAILED')
+  assert.equal(h.notices().sequence, 0)
+})
+
+test('deferred withdrawal respects user edits, agent replacement and plugin disposal', async t => {
+  for (const change of ['edit', 'replace', 'dispose']) {
+    const h = await fixture(t)
+    const agent = h.add(change)
+    await h.save(change)
+    await h.fail(agent)
+    const [own] = agent.messages
+    agent.inbox.nextTurn = [own]
+    const removed = []
+    agent.inbox.remove = id => removed.push(id)
+    h.completeContinuation(agent, { admitted: false, code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    if (change === 'edit') agent.inbox.nextTurn[0] = { ...own, content: [{ type: 'text', text: 'different user task' }] }
+    if (change === 'replace') h.add(change)
+    if (change === 'dispose') h.dispose()
+    await Promise.resolve()
+    assert.deepEqual(removed, [], change)
+  }
+})
+
+test('aborted continuations never clear the inbox or withdraw admitted, absent or foreign messages', async t => {
+  for (const mode of ['returned', 'admitted', 'absent', 'legacy', 'throws']) {
+    const h = await fixture(t)
+    const agent = h.add(mode)
+    await h.save(mode)
+    await h.fail(agent)
+    const [own] = agent.messages
+    const other = { ...own, id: 'different-id' }
+    const calls = []
+    agent.inbox.nextTurn = mode === 'absent' ? [other] : [other, structuredClone(own)]
+    agent.inbox.clear = () => calls.push('clear')
+    if (mode !== 'legacy') agent.inbox.remove = id => {
+      calls.push(id)
+      if (mode === 'throws') throw new Error('test inbox unavailable')
+      return true
+    }
+    h.completeContinuation(agent, { admitted: mode === 'admitted', reason: { kind: 'aborted' } })
+    await Promise.resolve()
+    assert.deepEqual(calls, ['returned', 'throws'].includes(mode) ? [own.id] : [], mode)
+    assert.equal(h.notices().sequence, 0)
+  }
 })
 
 test('selection observers cannot enqueue a stale fallback after a competing change', async t => {
