@@ -18,6 +18,17 @@ const selectRoute = ({ provider, model, reasoningEffort }) => ({ provider, model
 const ZHIPU_QUOTA_HINT = /(?:已达到|超过).{0,32}(?:使用上限|用量上限)|(?:额度|限额|配额)(?:已)?(?:耗尽|用完|用尽)/
 const SUBSCRIPTION_QUOTA_HINT = /(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)(?:已)?(?:耗尽|用完|用尽)|(?:达到|超过|用完).{0,12}(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)|\b(?:hit|reached|exceeded) (?:your |the )?(?:subscription|plan) (?:usage limit|quota|usage allowance)\b|\b(?:subscription|plan) (?:usage limit|quota|usage allowance) (?:has been |is )?(?:reached|exhausted|used up|exceeded)\b/i
 
+// Text-only rate limits must assert exhaustion, not deny it or report a usage milestone.
+const NEGATED_LIMIT = /(?:未|没有|并非|不是|不曾|不会|不)[^。！？；，\n]{0,12}(?:达到|超过|耗尽|用完|用尽)|(?:\b(?:not|never|no)\b|n['’]t\b)[^.!?;\n]{0,32}\b(?:hit|reached|exceeded|exhausted|used up)\b/i
+function hasPartialUsage(message) {
+  const text = message.normalize('NFKC')
+  if (text.includes('百分之')) return true
+  for (const match of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)/gi)) {
+    if (Number(match[1].replace(',', '.')) < 100) return true
+  }
+  return false
+}
+
 function isQuotaFailure(provider, failure) {
   if (QUOTA_CODES.has(failure?.code)) return true
   if (failure?.code !== 'RATE_LIMIT' || typeof failure.message !== 'string' || failure.message.length > 4096) return false
@@ -30,7 +41,7 @@ function isQuotaFailure(provider, failure) {
     vendorCode = error?.code
     message = error?.message
   }
-  if (typeof message !== 'string') return false
+  if (typeof message !== 'string' || NEGATED_LIMIT.test(message) || hasPartialUsage(message)) return false
   if (provider === 'zai-coding-cn') {
     return (vendorCode === '1308' || vendorCode === 1308) && ZHIPU_QUOTA_HINT.test(message)
   }

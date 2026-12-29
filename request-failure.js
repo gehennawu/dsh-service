@@ -40,11 +40,15 @@ export function listenRequestFailure(scope, onFailure, clearCandidate) {
 
   const stopFinish = scope.on('agent/request-finish', (payload, next) => {
     const { agent, reason, config, signal } = payload
-    clearCandidate?.(agent)
     if (reason?.kind !== 'error' || signal?.aborted || !reason.failure
       || typeof config?.provider !== 'string' || !config.provider
-      || typeof config.model !== 'string' || !config.model) return next()
+      || typeof config.model !== 'string' || !config.model) {
+      clearCandidate?.(agent)
+      return next()
+    }
+    // 重复的失败不是新的尝试，不能抹掉第一次派发登记的候选。
     if (alreadyHandled(agent, reason.failure)) return next()
+    clearCandidate?.(agent)
     return onFailure({ ...payload, provider: config.provider, failure: reason.failure }, next, config)
   }, { prepend: true })
 

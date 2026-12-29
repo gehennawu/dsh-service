@@ -118,6 +118,27 @@ test('0.4 request-finish only continues a confirmed terminal quota failure once'
   assert.equal(agent.messages.length, 0, 'a subsequent success invalidates the stale failure')
 })
 
+test('duplicate request failures preserve one continuation, but cancellation still invalidates it', async t => {
+  const h = await fixture(t)
+  for (const order of ['finish-finish', 'legacy-finish', 'finish-legacy', 'finish-abort']) {
+    const agent = h.add(order)
+    await h.save(order)
+    const failure = { code: 'ACCOUNT_QUOTA' }
+    const payload = { agent, turn: 1, step: 2, signal: agent.controller.signal }
+    const finish = { ...payload, config: primary, reason: { kind: 'error', failure } }
+    const dispatch = kind => kind === 'legacy'
+      ? h.listeners.get('agent/request-error')({ ...payload, provider: primary.provider, failure }, () => true)
+      : h.listeners.get('agent/request-finish')(kind === 'abort' ? { ...finish, signal: AbortSignal.abort() } : finish, () => true)
+    const [first, second] = order.split('-')
+    if (first === 'legacy') await dispatch(first)
+    await h.fail(agent, { finish, beforeEnd() {
+      if (first !== 'legacy') assert.equal(dispatch(second), true)
+    } })
+    assert.equal(agent.messages.length, second === 'abort' ? 0 : 1, order)
+    assert.deepEqual(agent.model.current(), second === 'abort' ? primary : backup, order)
+  }
+})
+
 test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the turn ends', async (t) => {
   const h = await fixture(t)
   const text = '已达到 5 小时的使用上限。您的限额将在 2026-11-27 00:57:36 重置。'
@@ -148,6 +169,28 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
   }
 })
 
+test('negated limits and usage warnings leave retries and the current model alone', async (t) => {
+  const h = await fixture(t)
+  for (const [name, message, provider = primary.provider] of [
+    ['negative-en', 'You have not reached your plan quota. Too many requests per minute.'],
+    ['negative-zh', '尚未达到套餐使用上限，请降低请求频率'],
+    ['warning', '已达到套餐额度的 80%，请降低并发'],
+    ['warning-en', 'You have reached 80% of your plan quota.'],
+    ['vendor', JSON.stringify({ code: 1308, message: '未超过使用上限，请稍后重试' }), 'zai-coding-cn'],
+  ]) {
+    for (const finish of [undefined, {}]) {
+      const id = `${name}-${finish ? 'finish' : 'legacy'}`
+      const agent = h.add(id)
+      const route = { ...primary, provider }
+      agent.model.select(route)
+      await h.save(id)
+      assert.equal(await h.fail(agent, { code: 'RATE_LIMIT', message, finish }), true, id)
+      assert.deepEqual(agent.model.current(), route, id)
+      assert.equal(agent.messages.length, 0, id)
+    }
+  }
+})
+
 test('subscription keywords require explicit exhaustion in the terminal rate limit error', async (t) => {
   const h = await fixture(t)
   const en = "429 You’ve reached your subscription usage limit. Resets at 2026-11-27T00:57:36Z."
@@ -160,6 +203,8 @@ test('subscription keywords require explicit exhaustion in the terminal rate lim
     ['generic-quota', '429 Quota exhausted. Resets at 2026-11-27T00:57:36Z.', false],
     ['relative-delay', en.replace('at 2026-11-27T00:57:36Z', 'in 5 seconds'), true],
     ['no-reset', '已达到套餐使用上限', true],
+    ['full-usage', '已达到套餐使用上限（100%）', true],
+    ['terminal-warning', zh, false, '已达到套餐额度的 ８０％'],
     ['mentioned-plan', '429 Too Many Requests. Check your subscription quota.', false],
     ['invalid-time', structured(zh.replace('11-27', '02-31')), true],
     ['changed-final', en, false, '429 Too Many Requests'],
