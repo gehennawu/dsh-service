@@ -52,8 +52,7 @@ window.__ModuleLoader__.load({
     // 只有同为 !important 的规则才压得住，写变量在那里不管用。
     const MODEL_ICON_OFFICIAL_VAR = '--dsh-composer-model-icon-display'
     // ── 模型选择弹窗「分组标题（厂家/渠道商）」前的同一枚图标 ──
-    // 官方 ModelSelect 的二级列表按 provider 分组，分组标题在 ≤0.2.0-rc.1 为 `_7KE1Ra_groupTitle`，
-    // 在 ≥0.2.0-rc.2 重构为 MenuGroup（`[data-menu-group-heading]`），
+    // 官方 ModelSelect 的二级列表按 provider 分组，分组标题由 MenuGroup 渲染，
     // 只渲染 group.name 一个文本节点，没有任何厂家标识。这里用同一套数据与渲染路径
     // 在其前画一枚图标：与 composer 座不同，菜单是**运行期才出现**的 DOM（官方在
     // 打开菜单时才 portal 一个 `<section role="group">` 列表），且每个分组是**不同**
@@ -70,13 +69,12 @@ window.__ModuleLoader__.load({
     // 分组标题的官方锚点：≥0.2.0-rc.2 的分组由官方 MenuGroup primitive 渲染——
     // `<section role="group" aria-labelledby data-menu-group><div data-menu-group-heading>渠道名`，
     // 该数据属性跨构建稳定（桌面端 0.2.0-rc.2 产物逐字如此，桌面端与发行包共用同一份
-    // primitive）；≤0.2.0-rc.1 只有旧类名哈希。
+    // primitive）。
     // **必须限定在模型菜单根之内**：MenuGroup 是官方通用 primitive，插件管理页、输入触发器
     // 等多处菜单都在用它，全局裸查会把厂家图标画到无关菜单的分组标题上。菜单根由触发钮的
     // `aria-controls` 指向的 portal 节点（官方 MenuSurface id）定位——该链路是 ARIA 语义，
     // 与类名哈希无关。
     const MENU_GROUP_TITLE_SELECTOR = '[data-menu-group-heading]'
-    const MENU_GROUP_TITLE_LEGACY_SELECTOR = '[class*="_7KE1Ra_groupTitle"]'
 
     // 离线图标规格固定；按实际命中编码，不以用户提供的渠道名作为缓存键。
     const iconUris = new WeakMap()
@@ -4109,9 +4107,9 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       }
     }
 
-    // 设置服务不在这里：0.1.7-alpha.1 移除了 settingsScope、0.1.6 及更早没有 configForms，
-    // 静态声明任一方都会在另一版本上阻断整个客户端激活。改为运行时能力探测
-    // （createFeatureSettings -> configForms / settingsScope / 内存兜底）。
+    // 设置服务不在这里：configForms 是可选服务（引导竞态/精简环境可能缺席），
+    // 静态声明会在缺席时阻断整个客户端激活。改为运行时能力探测
+    // （createFeatureSettings -> configForms / 内存兜底）。
     // 0.4.0-alpha.2 将 timer 改名为 std:timer，静态依赖任一键都会挡住另一代宿主。
     const inject = ['slots', 'connection', 'locale', 'sessions']
 

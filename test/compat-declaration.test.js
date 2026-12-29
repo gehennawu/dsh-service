@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 
-// 契约（2026-10-16 定稿）：`engines.dsh` 保持**开区间** `>=0.1.1-rc.2`，不设上界。
+// 契约：`engines.dsh` 使用单下界，不设上界。
 //
 // 背景：0.2.1-alpha.4 起宿主门禁改为「manifest 一旦声明 engines.dsh 就由它单独裁决、
 // peerDependencies 被忽略」，该字段因此是**唯一**决定插件装不装得上的字段。写死上界的
@@ -23,7 +23,7 @@ const README_ZH = read('README.md')
 const README_EN = read('README.en.md')
 
 const declared = manifest.engines?.dsh
-const FLOOR = '0.1.1-rc.2'
+const FLOOR = '0.2.0-rc.2'
 const VERIFIED = '0.4.0-rc.1'
 
 // —— 供本测试自证的最小 semver 子集 ——
@@ -78,19 +78,17 @@ function satisfiesOpenFloor(version, floor = FLOOR) {
 
 test('the declared range is a lower bound with no upper bound', () => {
   assert.equal(typeof declared, 'string', 'package.json must declare engines.dsh')
-  assert.equal(declared, `>=${FLOOR}`, 'engines.dsh must stay the open range >=0.1.1-rc.2')
+  assert.equal(declared, `>=${FLOOR}`)
   assert.doesNotMatch(declared, /</, 'engines.dsh must not carry an upper bound')
   assert.doesNotMatch(declared, /\|\||\s/, 'engines.dsh must stay a single open range')
 })
 
 test('the open range rejects versions below the floor and admits every later one', () => {
-  // 注意：`0.1.1` 是 `0.1.1-rc.2` 的**正式版**，在 semver 里大于任何同号预发布，
-  // 属于「下界之上」而非之下（预发布号存在时，无预发布号者更大）。
-  for (const version of ['0.0.9', '0.1.0', '0.1.1-rc.1']) {
+  for (const version of ['0.0.9', '0.1.0', '0.1.1-rc.1', '0.1.1-rc.2', '0.1.1', '0.1.5-rc.2', '0.1.7-rc.2', '0.2.0-rc.1']) {
     assert.equal(satisfiesOpenFloor(version), false, `${version} is below the floor and must be rejected`)
   }
   for (const version of [
-    '0.1.1-rc.2', '0.1.1', '0.1.5-rc.2', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0',
+    '0.2.0-rc.2', '0.2.0',
     '0.2.1-alpha.3', '0.2.1-alpha.4', '0.2.1-alpha.5', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.2-alpha.2', '0.2.2-alpha.3', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.1', '0.3.0-beta.1',
     '0.3.0', '1.0.0', '2.5.7',
   ]) {
@@ -98,18 +96,19 @@ test('the open range rejects versions below the floor and admits every later one
   }
 })
 
-// 期望矩阵（下界 `>=0.1.1-rc.2`，宿主门禁恒以 `{includePrerelease:true}` 求值）。
+// 期望矩阵（预发布版本参与比较）。
 // 这批期望值经 `semver@7.8.5`（与宿主门禁同一 major）逐条实测，不依赖本仓库安装 semver；
 // 若将来有人把声明改成带上界或放宽下界，这里会直接红。
 const EXPECTED = new Map([
   ['0.0.9', false],
   ['0.1.0', false],
   ['0.1.1-rc.1', false],
-  ['0.1.1-rc.2', true],
-  ['0.1.1', true], // 正式版 > 同号预发布
-  ['0.1.5-rc.2', true],
-  ['0.1.7-rc.2', true],
-  ['0.2.0-rc.1', true],
+  ['0.1.1-rc.2', false],
+  ['0.1.1', false],
+  ['0.1.5-rc.2', false],
+  ['0.1.7-rc.2', false],
+  ['0.2.0-rc.1', false],
+  ['0.2.0-rc.2', true],
   ['0.2.0', true],
   ['0.2.1-alpha.3', true],
   ['0.2.1-alpha.4', true],
@@ -175,6 +174,7 @@ test('package-lock.json mirrors the declared engines.dsh range', () => {
 test('README compatibility text matches the declaration (zh + en)', () => {
   for (const [name, text] of [['README.md', README_ZH], ['README.en.md', README_EN]]) {
     assert.ok(text.includes(declared), `${name} must state the declared range ${declared}`)
+    assert.ok(text.includes(`/badge/DSH-%E2%89%A5${FLOOR.replaceAll('-', '--')}-`), `${name} compatibility badge must mirror the floor`)
   }
 })
 

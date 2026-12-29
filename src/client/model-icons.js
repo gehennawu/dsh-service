@@ -30,14 +30,13 @@
 
         // ── 模型选择弹窗「分组标题（厂家/渠道商）」前的那一枚 ────────────────
         // 官方「模型」二级列表把每个 provider 渲染成
-        // `<section role="group"><div class="_7KE1Ra_groupTitle">渠道名</div>…</section>`（≤0.2.0-rc.1）
-        // 或 `<section role="group" data-menu-group><div data-menu-group-heading>渠道名</div>…</section>`（≥0.2.0-rc.2 MenuGroup），
+        // `<section role="group" data-menu-group><div data-menu-group-heading>渠道名</div>…</section>`，
         // 标题里没有任何厂家标识。
         // **范围限定（桌面端修复的要点之一）**：MenuGroup 是官方通用 primitive，别的菜单
         // （插件管理页、输入触发器…）也在用同一个 `data-menu-group-heading`，全局裸查会把
         // 厂家图标画到无关菜单的分组标题上。只认「模型菜单根之内的标题」——菜单根由触发钮
         // 的 `aria-controls` 指向的 portal 节点（官方 MenuSurface id）定位：ARIA 语义，
-        // 与类名哈希无关。旧类名哈希只在拿不到菜单根时兜底。
+        // 与类名哈希无关。拿不到菜单根时不装饰。
         // 分组顺序与渠道名**完全等于**目录快照的
         // groups[].id/name（宿主侧 buildModelCatalog 直接用 provider.id/name 构造），
         // 所以映射键就用标题文本，配同一套 resolveModelIcon 解析——不引入第二份映射表。
@@ -294,30 +293,13 @@
           } catch (_) { return null }
         }
 
-        /**
-         * 收集「模型菜单里的分组标题」：菜单根内优先（≥0.2.0-rc.2 的 `[data-menu-group-heading]`，
-         * 再退旧类名哈希），菜单根拿不到时回落旧类名哈希的全局扫描（0.1.x 外壳不保证
-         * `aria-controls → getElementById` 这条链可走，那里本来也只有旧哈希一种线索）。
-         * 菜单根内一旦取到标题就不再回落，避免两套路径同时插节点。
-         */
         const collectMenuGroupTitles = () => {
-          const doc = docOrNull()
-          if (doc === null || typeof doc.querySelectorAll !== 'function') return []
-          const collect = (scope, selector) => {
-            try {
-              return scope !== null && scope !== undefined && typeof scope.querySelectorAll === 'function'
-                ? Array.from(scope.querySelectorAll(selector))
-                : []
-            } catch (_) { return [] }
-          }
           const root = findMenuRoot(state.trigger)
-          if (root !== null && root !== undefined) {
-            const grouped = collect(root, MENU_GROUP_TITLE_SELECTOR).filter((heading) => !heading.closest?.('[data-dshsvc-main-model-fallback-pane]'))
-            if (grouped.length > 0) return grouped
-            const legacyInRoot = collect(root, MENU_GROUP_TITLE_LEGACY_SELECTOR)
-            if (legacyInRoot.length > 0) return legacyInRoot
-          }
-          return collect(doc, MENU_GROUP_TITLE_LEGACY_SELECTOR)
+          if (!root) return []
+          try {
+            return Array.from(root.querySelectorAll(MENU_GROUP_TITLE_SELECTOR))
+              .filter(heading => !heading.closest?.('[data-dshsvc-main-model-fallback-pane]'))
+          } catch (_) { return [] }
         }
 
         /** 把 provider 解析结果写到触发钮上（座上也留一份，供老宿主隐藏规则与排障直视）。 */

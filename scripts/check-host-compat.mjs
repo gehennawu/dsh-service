@@ -17,10 +17,7 @@ import { ROOT, readClientSource } from './client-source.mjs'
 
 // 明确登记的老宿主兼容兜底词干（现行 0.4.x 已由语义属性或新版组件取代，仅留给老宿主回退）。
 export const LEGACY_ONLY_STEMS = Object.freeze({
-  NDN2W_root: '老宿主底部统计条（现行由 data-composer-stat 替代）',
   bOPqQW_root: '0.2.1-alpha.1 移除的 composer 统计行根（已由 data-composer-stat 替代）',
-  Sh0Q9G_trigger: '0.1.6-alpha.1 漂移至 JObwrW_trigger 的旧触发钮',
-  _7KE1Ra_groupTitle: '0.2.0-rc.2 移除的模型分组标题（已由 data-menu-group-heading 替代）',
   _7KE1Ra_triggerEffort: '旧版模型触发钮内独立思考等级节点（老宿主紧凑态回退）',
   nArs4W_panel: '旧宿主工作区侧板容器（现行已改为官方右栏体系）',
   nArs4W_panelHidden: '旧工作区侧板的隐藏状态，仅与 nArs4W_panel 配套使用',
@@ -41,10 +38,8 @@ export const LEGACY_ONLY_STEMS = Object.freeze({
   ZKlsPq_trigger: '0.2.3-alpha.1 前头部子代理触发钮',
 })
 
-// 明确登记的历史无主槽位（0.1.6 起官方已改用 plugins.bundle.config，此键为无主 no-op 仅保老宿主兼容）。
-export const LEGACY_ONLY_SLOTS = Object.freeze({
-  'settings.plugin.item': '0.1.6 起已由 plugins.bundle.config 替代（保留老宿主兼容）',
-})
+// 当前无历史槽位豁免；保留报告字段及导出供预检使用。
+export const LEGACY_ONLY_SLOTS = Object.freeze({})
 
 export const REQUIRED_HOST_CONTRACTS = Object.freeze({
   services: ['std:timer', 'sessionPersistence', 'workspaceRegistry', 'subagents'],

@@ -347,8 +347,7 @@ html[data-dshsvc-mobile][data-dshsvc-native-mask] [data-dshsvc-backdrop] {
   display: none !important;
 }
 /* composer 底行单行紧凑：收紧间距与左右内边距，换出可用宽度。
-   类哈希 uV2eYG_/Sh0Q9G_/pXSMma_ 取自 dsh-client-ui-conversation composer
-   （rc.2，0.1.6-alpha.1 漂移至 JObwrW_ 并存），升级需复核。 */
+   类哈希 uV2eYG_/JObwrW_/pXSMma_ 取自官方 composer，升级需复核。 */
 /* 0.2.2-alpha.2 起官方 observeControlRow 用「行内容宽 ≥ 子项宽度和 + gap」判定
    模型钮是否收成 compact：expanded 状态差 4px 就整块收掉模型名（480 档实测
    available 437 / needed 441，模型名凭空消失只剩思考等级）。手机端把行内边距
@@ -366,7 +365,6 @@ html[data-dshsvc-mobile] [class*="uV2eYG_trailing"] { gap: 4px !important; min-w
    官方 gap:12px）。外层 trailing 的 gap 收紧管不到它，≤480px 时这 12px 会把整组顶出
    容器、触发换行错位。老宿主没有这个类，规则不命中，纯增量。 */
 html[data-dshsvc-mobile] [class*="uV2eYG_standardControls"] { gap: 4px !important; min-width: 0 !important; flex: 0 1 auto !important; }
-html[data-dshsvc-mobile] [class*="Sh0Q9G_trigger"],
 html[data-dshsvc-mobile] [class*="JObwrW_trigger"] { max-width: 38vw !important; }
 html[data-dshsvc-mobile] [class*="pXSMma_workspace"] { max-width: 30vw !important; }
 /* 模型选择按钮自适应形态（移动端零截断 + 思考程度常驻）：
@@ -410,8 +408,7 @@ html[data-dshsvc-mobile] [class*="nArs4W_toggleButton"] {
    justify-content 居中排开、flex-wrap:nowrap 保持一行；宽度不够时两枚按 shrink
    比例各让一点（比官方的固定截断少一个数量级），全程不换行、不横向滚动。
    注意「用满宽度」是靠**收窄行的内边距**换来的，不是靠子项 flex-grow——grow 会把
-   整组推向左侧（老宿主形态，见下方 bOPqQW_root 规则注）。
-   旧宿主（0.1.2-alpha.2 ~ 0.1.4）的单行横滑规则（NDN2W_root）原样保留。 */
+   整组推向左侧（老宿主形态，见下方 bOPqQW_root 规则注）。 */
 /* 统计条与外部上下文圆环的单行布局：
    0.1.6 官方把上下文圆环（JObwrW_root / JObwrW_trigger）移入输入框外部下方的
    uV2eYG_dock，与统计胶囊（bOPqQW_root）并列，挤占了移动端可用宽度。
@@ -421,8 +418,7 @@ html[data-dshsvc-mobile] [class*="nArs4W_toggleButton"] {
    独占第二行，官方条目之间仍不换行；
    ② 降低统计条与上下文圆环字号至 11px（≤375px 极窄视口阶梯降至 10px），行高 16px；
    ③ 收紧 pill 内边距、sep 间隔及 svg 尺寸（11px），上下文圆环内边距收至 1px 3px；
-   保证从 360px 起所有移动端视口下统计与上下文圆环均零截断、单行排开。
-   旧宿主（0.1.2-alpha.2 ~ 0.1.4）的单行横滑规则（NDN2W_root）原样保留。 */
+   保证从 360px 起所有移动端视口下统计与上下文圆环均零截断、单行排开。 */
 html[data-dshsvc-mobile] [class*="uV2eYG_root"] {
   padding-left: 8px !important;
   padding-right: 8px !important;
@@ -433,14 +429,6 @@ html[data-dshsvc-mobile] [class*="uV2eYG_dock"] {
   flex-wrap: wrap !important;
   justify-content: center !important;
 }
-html[data-dshsvc-mobile] [class*="NDN2W_root"] {
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
-  text-overflow: clip !important;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none !important;
-}
-html[data-dshsvc-mobile] [class*="NDN2W_root"]::-webkit-scrollbar { display: none !important; }
 /* 统计行在老宿主上是「整行宽 + 居中」，子项 flex-grow 一旦非 0 整组就会左偏：
    官方这条行的盒子随版本变过两次形态——
    · 0.1.5-rc.2：width:100% + padding:0 32px + justify-content:center，宽度

@@ -774,9 +774,9 @@
       // mobileAdaptation 默认关闭（v0.31 用户点名）：宿主与客户端默认值必须一致。
       const DEFAULT_FEATURES = { healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, taskNotifications: true, healthz: true, skillManager: true, subagentRoute: true, mainModelFallback: true, subagentModelsDock: true, mobileAdaptation: false, sessionManager: true, fileEditor: true, modelProviderIcons: true, modelCatalog: true, sidebarPanel: true }
       // 特性设置门面：静态 inject 不带任何设置服务，运行时按能力探测接入
-      // （configForms → settingsScope → 内存兜底；见 src/client/feature-settings.js）。
-      // 0.1.7-alpha.1 移除了 settingsScope，静态依赖它会在该版本阻断整个客户端激活；
-      // 反向静态依赖 configForms 又会在 0.1.5~0.1.6 上同样阻断，故只走动态探测。
+      // （configForms → 内存兜底；见 src/client/feature-settings.js）。
+      // configForms 是可选服务，静态依赖会在服务缺席的引导竞态/精简环境上阻断
+      // 整个客户端激活（Proxy 直接抛 cannot get property without inject），故只走动态探测。
       const { featureScope, featureSnapshot, featureValue, featureEnabled, useFeatures } = createFeatureSettings({
         ctx,
         namespace: NS,
@@ -11373,10 +11373,6 @@
         const unsubscribeBell = subscribeBellVisible(sync)
         return () => { unsubscribe(); unsubscribeBell(); if (dispose !== null) dispose() }
       })
-      ctx.slots.inject('settings.plugin.item', () => ctx.slots.register(
-        { name: 'settings.plugin.item', id: 'dsh-service', key: 'dsh-service', order: 40 },
-        () => React.createElement(FeatureSettingsCard, null),
-      ))
       ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register(
         { name: 'plugins.bundle.config', key: '@gehennawu/dsh-service' },
         (props) => props?.view === 'page' ? React.createElement(FeatureSettingsCard, null) : null,
@@ -12546,9 +12542,7 @@
       slotKey: MODEL_SLOT_KEY,
       ariaTriggerSelector: MODEL_TRIGGER_ARIA_SELECTOR,
       triggerLegacySelector: MODEL_TRIGGER_LEGACY_SELECTOR,
-      // 分组标题锚点：≥0.2.0-rc.2 的稳定数据属性 + ≤0.2.0-rc.1 的旧类名哈希兜底。
       groupTitleSelector: MENU_GROUP_TITLE_SELECTOR,
-      groupTitleLegacySelector: MENU_GROUP_TITLE_LEGACY_SELECTOR,
       sizeVar: MODEL_ICON_SIZE_VAR,
       basePx: MODEL_ICON_BASE_PX,
       // 模型选择弹窗分组标题（厂家/渠道商）前的同一枚图标：门属性 + 节点属性 + 基准尺寸。

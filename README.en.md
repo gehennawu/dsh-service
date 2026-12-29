@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/version-2.4.3-3b82f6.svg?style=flat-square)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/gehennawu/dsh-service/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/gehennawu/dsh-service/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-0.1.1--rc.2%20%E2%80%93%200.4.0--rc.1-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-%E2%89%A50.2.0--rc.2-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
 [![Cordis](https://img.shields.io/badge/Cordis-v4.x-f59e0b.svg?style=flat-square)](https://cordis.moe/)
 [![Platform](https://img.shields.io/badge/platform-DSH%20Web-ec4899.svg?style=flat-square)](https://github.com/gehennawu/dsh-service)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/gehennawu/dsh-service/issues)
@@ -478,7 +478,9 @@ Requirements: Node.js `>=22` (DSH `0.2.2` and later require Node.js `>=24.9` on 
 
 **Published v2.3.x support**: DSH `0.1.1-rc.2` through `0.3.0-rc.5`, inclusive. Before moving to DSH 0.4, upgrade the plugin to v2.4.0.
 
-**Installation constraint and test record**: `engines.dsh` is `>=0.1.1-rc.2` (**no upper bound**); v2.4.0 was verified through `0.4.0-rc.1`. Isolated Linux Docker checks on `0.4.0-rc.1` covered compatibility-gate admission, plugin activation, twelve read-only RPCs, zero drift across all 44 active host CSS stems, and the Service Control panel at 1440, 390, and 360 pixels with no errors or horizontal overflow (no new breaking changes relative to `0.4.0-alpha.2`; direct upgrade data migration from 0.3.0-rc.5 carries over from the alpha.2 isolated run). Live model calls, live cascading deletion, and remote-host file editing were not tested. Before upgrading, stop writes and snapshot all of DSH_HOME, external storage and linked plugins. Normal plugin backups exclude storages; rollback requires restoring data from the same point in time, not just the previous executable.
+**Minimum version and upgrade order**: This branch requires DSH `>=0.2.0-rc.2` (**no upper bound**). Older hosts may not block incompatible installs. On 0.1.x or 0.2.0-rc.1, upgrade DSH before upgrading the plugin. If you cannot upgrade DSH yet, keep your existing plugin. Published v2.4.3 still declares the previous minimum, but this does not guarantee all features work on older hosts.
+
+**Test record**: On `0.2.0-rc.2`, we verified authentication, four read-only RPCs, the main panel, six settings tabs, and narrow layouts. v2.4.0 was verified through `0.4.0-rc.1`. Isolated Linux Docker checks on `0.4.0-rc.1` covered compatibility-gate admission, plugin activation, twelve read-only RPCs, zero drift across all 44 active host CSS stems, and the Service Control panel at 1440, 390, and 360 pixels with no errors or horizontal overflow (no new breaking changes relative to `0.4.0-alpha.2`; direct upgrade data migration from 0.3.0-rc.5 carries over from the alpha.2 isolated run). Live model calls, live cascading deletion, and remote-host file editing were not tested. Before upgrading, stop writes and snapshot all of DSH_HOME, external storage and linked plugins. Normal plugin backups exclude storages; rollback requires restoring data from the same point in time, not just the previous executable.
 
 Starting with DSH `0.3.0-rc.3`, Computer Use is on by default on macOS and Windows. Restore preflight flags this change when the plan writes a profile patch or plugin manifest. Removing the old dependency does not turn the feature off. To keep it off, check before confirming that the restored configuration will explicitly set `ui-cua.enabled` to `false`.
 

@@ -252,7 +252,6 @@ const name = 'dsh-service'
 const inject = ['connection']
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const PLUGIN_PACKAGE = '@gehennawu/dsh-service'
-const SETTINGS_NAMESPACE = 'dsh-service'
 const DEFAULT_FEATURE_SETTINGS = Object.freeze({
   healthDiagnostics: true,
   modelUsage: true,
@@ -284,22 +283,10 @@ const DEFAULT_FEATURE_SETTINGS = Object.freeze({
 })
 /** 标记为「可热更新」的 Config 字段（0.1.7-alpha.1 的表单与原地热更新以此为准）。 */
 const volatileField = (schema) => (typeof schema?.extra === 'function' ? schema.extra('volatile', true) : schema)
-/** 特性开关字段表：以 DEFAULT_FEATURE_SETTINGS 为唯一事实源，两条设置协议各自据此建 schema，
- * 默认值不可能与运行期默认表漂移。 */
-const buildFeatureSettingsSchema = (wrapField) => z.object(Object.fromEntries(
-  Object.entries(DEFAULT_FEATURE_SETTINGS).map(([key, fallback]) => [key, wrapField(z.boolean().default(fallback))]),
+// 共用运行时默认表，并让宿主通过 loader/volatile-update 原地更新开关。
+const FeatureSettingsSchema = z.object(Object.fromEntries(
+  Object.entries(DEFAULT_FEATURE_SETTINGS).map(([key, fallback]) => [key, volatileField(z.boolean().default(fallback))]),
 ))
-/** 0.1.7-alpha.1 的插件 Config schema：字段声明 volatile，宿主据此原地提交新值 + 发
- * 实例局部的 `loader/volatile-update`，开关改动无需重启插件。 */
-const FeatureSettingsSchema = buildFeatureSettingsSchema(volatileField)
-/** 0.1.5~0.1.6 的 settings 命名空间 schema：**字段必须是普通值，绝不能带 volatile**。
- *
- * 该版本的设置面是 `settings.register` → `describe()` → 客户端 `settingsScope`，整条链路
- * 走 JSON 过线；而 volatile 字段解析出来是「不带自身可枚举数据的引用对象」，序列化即 `{}`。
- * 官方客户端 `SettingsScopeController.decode()` 会用回填的 schema 校验该值，`{}` 必然不合格，
- * 于是快照永远停在 `status='loading'`：开关全部 disabled、值退回 schema 默认（真机上表现为
- * 「所有开关变灰、点不动，且与 settings.yaml 里的实际值不符」）。故本协议另建普通 schema。 */
-const FeatureSettingsSectionSchema = buildFeatureSettingsSchema((schema) => schema)
 const NPM_REGISTRY = 'https://registry.npmjs.org/'
 // registry 两个数据源的响应上界分开设：dist-tags 路由只该回几百字节（实测 67 B），保留原
 // 256 KiB 已经极宽；完整 packument 是兜底路由、天生大——@deepseek-ai/dsh 2026-10-24 已
@@ -2594,7 +2581,7 @@ function copyQuotaConfig(config) {
   }
 }
 
-/** 一个 provider 配置对象 → 额度行的统一归一化（两代配置源共用同一形状契约）。 */
+/** 将 provider 配置归一为额度行。 */
 function normalizeLlmProviderEntries(providers) {
   if (typeof providers !== 'object' || providers === null || Array.isArray(providers)) return []
   return Object.entries(providers)
@@ -2628,21 +2615,8 @@ function readLlmProvidersFromDescribe(settings) {
   return normalizeLlmProviderEntries(entry.user?.providers)
 }
 
-/** settings llm-pi-ai 段 → provider 行；级联提取，任一代配置源不可用即安全降级为空表。
- * 旧版（0.1.5~0.1.6）读 `settings.get`；新版（0.1.7-alpha.1）无 get，改读 `describe()`。
- * 都没有时返回空表——调用方 `readQuotaProfiles` 会用运行时渠道别名兜底。 */
-function readLlmProviders(settings) {
-  try {
-    if (typeof settings?.get === 'function') {
-      const section = settings.get('llm-pi-ai')
-      const direct = normalizeLlmProviderEntries(section?.providers)
-      if (direct.length > 0) return direct
-    }
-  } catch (_) {
-    // 旧读法抛错（例如新版 services 的 get 已不可用）→ 继续尝试新版读法。
-  }
-  return readLlmProvidersFromDescribe(settings)
-}
+// 保留原有导出；描述符不可用时由 readQuotaProfiles 用运行时渠道兜底。
+const readLlmProviders = readLlmProvidersFromDescribe
 
 // 运行时 llm 渠道 → Adapter.recognize 判定是否形成额度行。listProviders() 真实契约是
 // [{id,name,…}] 对象数组（dsh-llm 源码核实），字符串条目仅向后兼容；渠道别名表由 Adapter 持有。
@@ -6952,29 +6926,14 @@ function apply(ctx, featureConfig) {
   const publishFeatureSettings = () => {
     for (const listener of featureSettingsListeners) listener(featureSettings)
   }
-  // 特性开关的宿主侧持久化接缝（跨版本能力探测，不做版本号分流）。两个来源按优先级叠放，
-  // 谁先/后到位都不互相覆盖：
-  //   • 0.1.5~0.1.6：`settings.register(ns, schema, {base})` → scope.get/watch（settings.yaml）。
-  //   • 0.1.7-alpha.1：`settings` 服务仍在但 register/get 已移除，配置改由当前 Profile 的
-  //     插件 Config 托管（`plugin.Config` + volatile 字段 + `loader/volatile-update`）。
-  // 注意 0.1.6 的 cordis 同样支持 `plugin.Config`，所以新老两条路可能同时存在；旧 register
-  // 才是该版本的权威来源，故它一旦注册成功就压过 Config 值（Config 只作新版兜底）。
-  // 两方都不在时（测试替身/精简环境）保持内存默认值，绝不抛非受控异常。
-  let legacyFeatureValue
-  let configFeatureValue
+  // 特性开关的宿主侧持久化接缝：插件 Config（volatile 字段）是唯一来源。Config 缺席
+  // （测试替身/精简环境/宿主不传第二实参）时保持内存默认值，绝不抛非受控异常。
   let fallbackGeneration = 0
-  const refreshFeatureSettings = () => {
-    const wasEnabled = featureSettings.mainModelFallback !== false
-    const next = legacyFeatureValue ?? configFeatureValue
-    featureSettings = next === undefined ? DEFAULT_FEATURE_SETTINGS : Object.assign({}, DEFAULT_FEATURE_SETTINGS, next)
-    if (wasEnabled !== (featureSettings.mainModelFallback !== false)) fallbackGeneration++
-    publishFeatureSettings()
-  }
   const readFeatureConfig = (config) => {
     if (config === null || typeof config !== 'object') return undefined
     const read = (key) => {
       const field = config[key]
-      // 0.1.7 的 volatile 字段是引用对象（get()）；0.1.6 的同一 schema 被解释成普通值。
+      // volatile 字段是引用对象（get()）；普通布尔值（如测试替身）原样读取。
       return field !== null && typeof field === 'object' && typeof field.get === 'function' ? field.get() : field
     }
     const next = {}
@@ -6988,39 +6947,19 @@ function apply(ctx, featureConfig) {
     }
     return present ? next : undefined
   }
-  // 旧协议（settings.register）的解析结果归一：正常情况就是普通布尔值，但若某代 schemastery
-  // 把字段解析成 volatile 引用（`.get()`），这里同样解引用——否则 `featureEnabled` 会因为
-  // 「引用对象 !== false」而把关闭的开关当成打开（真机曾以 /healthz 仍 200 的形式暴露）。
-  const readFeatureSection = (section) => readFeatureConfig(section)
-  ctx.inject(['settings'], (settingsCtx) => {
-    try {
-      const settings = settingsCtx.settings
-      // 新版 Host 的 SettingsForms 没有 register：配置由 plugin.Config 承载，跳过。
-      if (typeof settings?.register !== 'function') return
-      // 旧协议必须用**普通字段** schema：volatile 字段过线即 `{}`，会被官方客户端判为无效
-      // 表单而卡在 loading（见 FeatureSettingsSectionSchema 的注释）。
-      const scope = settings.register(SETTINGS_NAMESPACE, FeatureSettingsSectionSchema, { base: DEFAULT_FEATURE_SETTINGS })
-      legacyFeatureValue = readFeatureSection(scope.get())
-      refreshFeatureSettings()
-      if (typeof scope.watch === 'function') settingsCtx.effect(() => scope.watch((value) => {
-        legacyFeatureValue = readFeatureSection(value) ?? readFeatureSection(scope.get())
-        refreshFeatureSettings()
-      }), 'dsh-service feature settings watch')
-    } catch (error) {
-      ctx.logger?.warn?.(`dsh-service: feature settings unavailable: ${error?.message || error}`)
-    }
-  })
   const featureEnabled = (key) => featureSettings?.[key] !== false
   // 新版宿主的热更新入口：volatile Config 字段就地在引用上更新，事件只给路径；
   // 恒从 config 读取当前值（与内存缓存无关），保证开关即时生效、无需重启。
   const adoptFeatureConfig = (config) => {
     const next = readFeatureConfig(config)
     if (next === undefined) return
-    configFeatureValue = next
-    refreshFeatureSettings()
+    const wasEnabled = featureSettings.mainModelFallback !== false
+    featureSettings = Object.assign({}, DEFAULT_FEATURE_SETTINGS, next)
+    if (wasEnabled !== (featureSettings.mainModelFallback !== false)) fallbackGeneration++
+    publishFeatureSettings()
   }
-  // 新版宿主把插件 Config 作为 apply 的第二实参传入（cordis runtime.callback(ctx, config)）；
-  // 老宿主不传或传 undefined，此时只走 register 路径。
+  // 宿主把插件 Config 作为 apply 的第二实参传入（cordis runtime.callback(ctx, config)）；
+  // 缺席时开关保持默认值。
   if (featureConfig !== undefined && featureConfig !== null) {
     adoptFeatureConfig(featureConfig)
     ctx.on('loader/volatile-update', () => adoptFeatureConfig(featureConfig))
@@ -8587,10 +8526,8 @@ export {
   pickOpenRouterMatch,
   saveModelParamsSnapshot,
 }
-// 插件 Config：0.1.7-alpha.1 起宿主配置面由 Profile 的插件 Config 托管；声明它即可让
-// 功能开关出现在插件管理页，并让宿主经 `loader/volatile-update` 热更新（无需重启）。
-// 0.1.5~0.1.6 的 cordis 同样识别 Config，但该版本仍以 `settings.register` 的命名空间为准
-// （installSection 兼容层之外的第二来源），故两边共存、由 apply 内的优先级叠放消歧。
+// 插件 Config：宿主配置面由 Profile 的插件 Config 托管；声明它即可让功能开关出现在
+// 插件管理页，并让宿主经 `loader/volatile-update` 热更新（无需重启）。
 export default {
   name,
   inject,

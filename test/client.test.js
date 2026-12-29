@@ -63,7 +63,7 @@ async function openHealthPage(renderer) {
 }
 
 // 特性设置门面的隔离测试入口：工厂在模块加载时即挂上 exports（与 apply 无关），
-// 因此借一个一次性 renderer 取到它，再在自定义 ctx 上覆盖三条能力探测分支。
+// 因此借一个一次性 renderer 取到它，再在自定义 ctx 上覆盖服务缺席与晚到两种形态。
 // mountOnly: [] 不渲染任何槽——这里只验证门面本身，不牵动面板组件。
 const facadeReact = { useState: (value) => [value, () => {}], useEffect: () => {} }
 
@@ -78,45 +78,24 @@ async function featureSettingsFactory() {
 test('feature settings facade binds the static inject list to no settings service on any host version', async () => {
   const renderer = createRenderer(async () => ({ ok: true, value: {} }), { featureSettings: {}, mountOnly: [] })
   await renderer.load()
-  // 0.1.7-alpha.1 移除 settingsScope；静态声明它会在该版本阻断客户端激活。
-  // 0.1.5~0.1.6 没有 configForms，静态声明它在老宿主上同样阻断。
+  // 设置服务是可选服务：静态声明 configForms 会在服务缺席的引导竞态/精简环境上
+  // 阻断客户端激活（Cordis Proxy 直接抛 cannot get property without inject）。
   assert.deepEqual(renderer.moduleExports().inject, ['slots', 'connection', 'locale', 'sessions'])
-  // 真实 apply 路径确实做了能力探测（老宿主命中 settingsScope，configForms 缺席）。
-  assert.ok(renderer.settingsProbes().settingsScope > 0, 'the facade must probe settingsScope')
+  // 真实 apply 路径确实做了能力探测（现行宿主命中 configForms）。
+  assert.ok(renderer.settingsProbes().configForms > 0, 'the facade must probe configForms')
   renderer.disposeFactory()
 })
 
-test('feature settings facade reads and writes through settingsScope on 0.1.5-0.1.6 hosts', async () => {
+test('feature settings facade reads and writes through configForms on current hosts', async () => {
   const renderer = createRenderer(async (channel, endpoint) => {
     if (endpoint === 'check-update') return { ok: false, error: 'offline' }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }, { featureSettings: { modelUsage: true } })
   await renderer.load()
-  assert.equal(renderer.settingsBackend(), 'settingsScope')
-  assert.ok(renderer.settingsProbes().settingsScope > 0, 'the facade must bind the settingsScope backend')
-  // configForms 会被探测（新版优先）但在老宿主上缺席——探测不等于接入，实际接入方是 settingsScope。
-  assert.ok(renderer.settingsScopeBinds() > 0)
-  assert.equal(renderer.configFormsBinds(), 0)
-
-  // 老宿主路径照常读写：开关落回同一个 scope。
-  await renderer.setFeature('modelUsage', false)
-  assert.equal(renderer.featureSettings().modelUsage, false)
-  await renderer.setFeature('modelUsage', true)
-  assert.equal(renderer.featureSettings().modelUsage, true)
-  renderer.disposeFactory()
-})
-
-test('feature settings facade reads and writes through configForms on 0.1.7-alpha.1 hosts', async () => {
-  const renderer = createRenderer(async (channel, endpoint) => {
-    if (endpoint === 'check-update') return { ok: false, error: 'offline' }
-    throw new Error(`unexpected endpoint ${endpoint}`)
-  }, { featureSettings: { modelUsage: true }, settingsBackend: 'configForms' })
-  await renderer.load()
   assert.equal(renderer.settingsBackend(), 'configForms')
-
-  // 新版路径：settingsScope 缺席时仍激活、仍能读写（get('dsh-service') 命中同一形态快照）。
   assert.ok(renderer.configFormsBinds() > 0, 'the facade must bind the configForms backend')
-  assert.equal(renderer.settingsScopeBinds(), 0)
+
+  // 现行路径照常读写：开关落回同一个 scope（get('dsh-service') 命中同一形态快照）。
   await renderer.setFeature('modelUsage', false)
   assert.equal(renderer.featureSettings().modelUsage, false)
   await renderer.setFeature('modelUsage', true)
@@ -143,7 +122,7 @@ test('feature settings facade falls back to an in-memory machine when no setting
   assert.equal(facade.featureScope.getSnapshot().status, 'ready')
 })
 
-test('feature settings facade upgrades to a late settings service and prefers configForms over settingsScope', async () => {
+test('feature settings facade upgrades to a late configForms service and ignores it after dispose', async () => {
   const create = await featureSettingsFactory()
   const listeners = []
   const services = new Map()
@@ -158,23 +137,28 @@ test('feature settings facade upgrades to a late settings service and prefers co
   const facade = create({ ctx, namespace: 'dsh-service', defaults: { modelUsage: true }, React: facadeReact })
   assert.equal(facade.featureScope.kind(), 'memory')
 
-  // settingsScope 晚到：平滑接入并读取其快照。
-  const scopeSnapshot = { status: 'ready', value: { modelUsage: false }, revision: 0, writable: true, mode: 'host' }
-  const scope = { getSnapshot: () => scopeSnapshot, subscribe: () => () => {}, set: async () => {} }
-  services.set('settingsScope', { bind: () => scope })
-  for (const listener of listeners.filter((entry) => entry.name === 'settingsScope')) listener.callback({ settingsScope: services.get('settingsScope') })
-  assert.equal(facade.featureScope.kind(), 'settingsScope')
-  assert.equal(facade.featureEnabled('modelUsage'), false)
-
-  // configForms 随后出现：接管（新版优先），此后不再被 settingsScope 覆盖。
-  const forms = { getSnapshot: () => ({ status: 'ready', value: { modelUsage: true }, revision: 0, writable: true, mode: 'host' }), subscribe: () => () => {}, set: async () => {} }
+  // configForms 晚到：平滑接入并读取其快照。
+  let subscriptions = 0
+  const forms = { getSnapshot: () => ({ status: 'ready', value: { modelUsage: false }, revision: 0, writable: true, mode: 'host' }), subscribe: () => { subscriptions++; return () => { subscriptions-- } }, set: async () => {} }
   services.set('configForms', { get: () => forms })
-  for (const listener of listeners.filter((entry) => entry.name === 'configForms')) listener.callback({ configForms: services.get('configForms') })
+  const attach = () => listeners.find(entry => entry.name === 'configForms').callback({ configForms: services.get('configForms') })
+  const withdraw = attach()
   assert.equal(facade.featureScope.kind(), 'configForms')
-  assert.equal(facade.featureEnabled('modelUsage'), true)
+  assert.equal(facade.featureEnabled('modelUsage'), false)
+  assert.equal(subscriptions, 1)
+  withdraw()
+  assert.equal(subscriptions, 0)
+  assert.equal(facade.featureScope.kind(), 'memory')
+  assert.equal(facade.featureSnapshot().writable, false)
+  attach()
 
-  for (const listener of listeners.filter((entry) => entry.name === 'settingsScope')) listener.callback({ settingsScope: services.get('settingsScope') })
-  assert.equal(facade.featureScope.kind(), 'configForms', 'configForms must not be displaced by a later settingsScope')
+  // 销毁后不再接入新的服务通知（dispose 收口，不产生半开订阅）。
+  facade.featureScope.dispose()
+  assert.equal(subscriptions, 0)
+  services.set('configForms', { get: () => ({ getSnapshot: () => ({ status: 'ready', value: { modelUsage: true }, revision: 0, writable: true, mode: 'host' }), subscribe: () => () => {} }) })
+  for (const listener of listeners.filter((entry) => entry.name === 'configForms')) listener.callback({ configForms: services.get('configForms') })
+  assert.equal(facade.featureScope.kind(), 'configForms', 'dispose must not change the bound kind')
+  assert.equal(facade.featureEnabled('modelUsage'), false, 'dispose must stop adopting new snapshots')
 })
 
 test('service overview stays mounted without a Cordis timer', async (t) => {
@@ -205,21 +189,23 @@ test('plugin configuration card saves feature switches and disabled features dis
     throw new Error(`unexpected endpoint ${endpoint}`)
   }, {
     featureSettings: { modelUsage: false, quotaLookup: false, backupMaintenance: false, taskNotifications: false },
+    slotProps: { 'plugins.bundle.config': { view: 'page' } },
     notificationPermission: 'granted',
   })
 
   await renderer.load()
-  assert.ok(renderer.registrations()['settings.plugin.item'].some((entry) => entry.key === 'dsh-service'))
-  renderer.mount('settings.plugin.item')
-  assert.match(renderer.text('settings.plugin.item'), /服务控制（dsh-service）.*控制可选功能和外部能力.*立即生效，无需重启/)
-  assert.doesNotMatch(renderer.text('settings.plugin.item'), /模型统计|额度查询|备份维护|任务通知|\/healthz 探活端点/)
+  assert.equal(renderer.registrations()['settings.plugin.item'], undefined)
+  assert.ok(renderer.registrations()['plugins.bundle.config'].some((entry) => entry.key === '@gehennawu/dsh-service'))
+  renderer.mount('plugins.bundle.config')
+  assert.match(renderer.text('plugins.bundle.config'), /服务控制（dsh-service）.*控制可选功能和外部能力.*立即生效，无需重启/)
+  assert.doesNotMatch(renderer.text('plugins.bundle.config'), /模型统计|额度查询|备份维护|任务通知|\/healthz 探活端点/)
   const featureCardToggle = renderer.findByTestId('feature-card-toggle')
   assert.equal(featureCardToggle.props['aria-expanded'], 'false')
   featureCardToggle.props.onClick()
   await renderer.flush()
   assert.equal(renderer.findByTestId('feature-card-toggle').props['aria-expanded'], 'true')
   // 卡片开关体 = 分组式 FeatureGroups（运行与观测/模型/维护/交互/外部能力）。
-  assert.match(renderer.text('settings.plugin.item'), /服务控制（dsh-service）.*运行与观测.*模型统计.*额度查询.*模型.*模型配置.*子代理模型.*主模型限额回退.*维护.*健康诊断.*会话管理.*技能管理.*备份维护.*交互.*任务通知.*移动端适配.*外部能力.*\/healthz 探活端点/)
+  assert.match(renderer.text('plugins.bundle.config'), /服务控制（dsh-service）.*运行与观测.*模型统计.*额度查询.*模型.*模型配置.*子代理模型.*主模型限额回退.*维护.*健康诊断.*会话管理.*技能管理.*备份维护.*交互.*任务通知.*移动端适配.*外部能力.*\/healthz 探活端点/)
   // v0.39：通知不再是顶层标签（配置→通知 常驻，功能关闭时仅置灰标注），
   // 所以这里只断言被关功能对应的内容不出现。
   assert.doesNotMatch(renderer.text('settings.section'), /模型统计|额度查询|备份维护/)
@@ -294,7 +280,7 @@ test('health diagnostics switch hides the tab, gates diagnostics RPCs, and hot-r
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'web') return { ok: true, value: { instanceId: 'new-instance' } }
     throw new Error(`unexpected endpoint ${endpoint}`)
-  }, { featureSettings: { healthDiagnostics: false } })
+  }, { featureSettings: { healthDiagnostics: false }, slotProps: { 'plugins.bundle.config': { view: 'page' } } })
 
   await renderer.load()
   // 关闭态：维护子页不渲染健康诊断，权限浅检查与完整诊断都不发请求（真门控，不是只隐藏）。
@@ -308,7 +294,7 @@ test('health diagnostics switch hides the tab, gates diagnostics RPCs, and hot-r
   await renderer.flush()
 
   // 插件配置卡的胶囊开关：默认关，点击立即恢复子页并发起权限浅检查。
-  renderer.mount('settings.plugin.item')
+  renderer.mount('plugins.bundle.config')
   renderer.findByTestId('feature-card-toggle').props.onClick()
   await renderer.flush()
   const healthSwitch = renderer.findByTestId('feature-switch-healthDiagnostics')
@@ -12709,7 +12695,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     // alpha.3：抽屉自身也是 role="dialog"，其 nav（侧栏面板列表）不得被设置页
     // 「竖列 → 顶部横滑条」规则命中（真机复现：插件/自动化任务/更多 被压成一行并裁切）
     assert.match(styleTag.textContent, /\[role="dialog"\]:not\(\[data-shortcut-modal="sidebar"\]\) nav \{[^}]*flex-direction: row !important/s)
-    assert.match(styleTag.textContent, /\[class\*="NDN2W_root"\] \{[^}]*overflow-x: auto !important/s)
+    assert.doesNotMatch(styleTag.textContent, /NDN2W_root|Sh0Q9G_trigger/)
     // 自有上箭头 right 已由 JS 按官方按钮实测右缘计算：只移动官方回底按钮，
     // 不得再把自有箭头纳入同一 translateX，否则两者最终右缘会差一个平移量。
     assert.match(styleTag.textContent, /\[class\*="_toBottom"\]:not\(\[class\*="Slot"\]\):not\(\[data-dshsvc-user-jump\]\) \{[^}]*translateX/s)
@@ -12790,7 +12776,7 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_row"\] \{[^}]*column-gap: 2px !important/s)
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_trailing"\] \{ gap: 4px !important; min-width: 0 !important; margin-left: auto !important; \}/)
     assert.doesNotMatch(styleTag.textContent, /\[class\*="uV2eYG_row"\] \{[^}]*flex-wrap: nowrap/s)
-    assert.match(styleTag.textContent, /\[class\*="Sh0Q9G_trigger"\],\s*html\[data-dshsvc-mobile\] \[class\*="JObwrW_trigger"\] \{ max-width: 38vw !important; \}/)
+    assert.match(styleTag.textContent, /html\[data-dshsvc-mobile\] \[class\*="JObwrW_trigger"\] \{ max-width: 38vw !important; \}/)
     // 真机第八轮：设置关闭钮圆形底衬随钮置顶；工作区侧板开关浮在面板上方。
     assert.match(styleTag.textContent, /\[class\*="VOzbGW_close"\] \{[^}]*border-radius: 999px !important/s)
     assert.match(styleTag.textContent, /\[class\*="nArs4W_toggleButton"\] \{[^}]*z-index: 45 !important/s)
@@ -12817,7 +12803,6 @@ test('mobile adaptation engine mounts drawer furniture on narrow viewport, wires
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_root"\] \{[^}]*padding-left: 8px !important/s)
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_dock"\] \{[^}]*gap: 0 3px !important/s)
     assert.match(styleTag.textContent, /\[class\*="uV2eYG_dock"\] \{[^}]*flex-wrap: wrap !important/s)
-    assert.match(styleTag.textContent, /\[class\*="NDN2W_root"\] \{[^}]*overflow-x: auto !important/s)
     assert.match(styleTag.textContent, /\[class\*="bOPqQW_root"\] \{[^}]*flex-wrap: nowrap !important/s)
     assert.match(styleTag.textContent, /\[class\*="bOPqQW_root"\] \{[^}]*padding-left: 2px !important/s)
     assert.match(styleTag.textContent, /\[class\*="bOPqQW_root"\] \{[^}]*column-gap: 3px !important/s)
@@ -19294,6 +19279,11 @@ test('model provider icons: model menu group titles get the provider mark before
   }
   const titles = ['DeepSeek', 'cpa', 'openrouter-f'].map((name) => makeNode(name))
   const titled = (name) => titles.find((t) => t.textContent === name)
+  const trigger = makeNode('')
+  trigger.setAttribute('aria-controls', 'model-menu')
+  trigger.setAttribute('aria-label', '选择模型')
+  seat.querySelectorAll = sel => sel.includes('aria-haspopup') ? [trigger] : []
+  const menu = { querySelectorAll: sel => sel === '[data-menu-group-heading]' ? titles : [] }
   // 菜单关闭 = 官方 portal 卸载，标题整体从文档消失（真机行为）。替身用这个开关模拟。
   let menuClosed = false
   globalThis.document = {
@@ -19306,9 +19296,9 @@ test('model provider icons: model menu group titles get the provider mark before
       icon.matches = (sel) => sel.includes('data-dshsvc-model-group-icon')
       return icon
     },
+    getElementById: id => !menuClosed && id === 'model-menu' ? menu : null,
     querySelector: (sel) => (sel === '[data-composer-seat]' ? seat : null),
     querySelectorAll: (sel) => {
-      if (sel.includes('groupTitle')) return menuClosed ? [] : titles
       if (sel.includes('data-dshsvc-model-group-icon')) return titles.flatMap((t) => t.children)
       if (sel.includes('data-dshsvc-model-group')) return titles.filter((t) => t.hasAttribute('data-dshsvc-model-group'))
       if (sel.includes('model-icon-seat') && attrs.has('data-dshsvc-model-icon-seat')) return [seat]
@@ -19420,7 +19410,7 @@ test('model provider icons: model menu group titles survive official class-hash 
   // 而旧实现把查询写成 `[class*="_7KE1Ra_groups"] [data-menu-group-heading]`——那个祖先类名
   // 哈希在桌面端不命中（桌面端 0.2.0-rc.2 是 `wq12jW_`），于是弹窗里的分组图标在桌面端全灭。
   // 修法：用**触发钮 aria-controls 指向的菜单根**限定范围（ARIA 语义、与类名哈希无关），
-  // 根内先查稳定数据属性 `[data-menu-group-heading]`、再退旧类名哈希。
+  // 只在菜单根内查稳定数据属性 `[data-menu-group-heading]`。
   // 本用例同时锁死范围限定：MenuGroup 是官方通用 primitive，别的菜单（插件管理页、
   // 输入触发器）也用同一个 data-menu-group-heading——全局裸查会把厂家图标画到无关菜单上。
   const makeNode = (text) => {
@@ -19484,7 +19474,6 @@ test('model provider icons: model menu group titles survive official class-hash 
   const menu = makeNode('')
   menu.querySelectorAll = (sel) => {
     if (sel.includes('data-menu-group-heading')) return menuOpen ? inMenu : []
-    if (sel.includes('groupTitle')) return []
     return []
   }
 
@@ -19510,7 +19499,7 @@ test('model provider icons: model menu group titles survive official class-hash 
     querySelectorAll: (sel) => {
       // 故意把**无关菜单**的分组标题也返给全局查询：一旦引擎退化成全局裸查，它就会被误伤。
       if (sel.includes('data-menu-group-heading')) return [...(menuOpen ? inMenu : []), unrelated]
-      if (sel.includes('groupTitle')) return []
+      if (sel.includes('groupTitle')) return [unrelated]
       if (sel.includes('data-dshsvc-model-group-icon')) return [...inMenu, unrelated].flatMap((node) => node.children)
       if (sel.includes('data-dshsvc-model-group')) return [...inMenu, unrelated].filter((node) => node.hasAttribute('data-dshsvc-model-group'))
       if (sel.includes('data-dshsvc-model-icon-trigger')) return [trigger]
@@ -23174,7 +23163,8 @@ test('sidebar main panel: the switch shows in the plugin config card, defaults o
   const renderer = createRenderer(mainPanelRpc, {
     services: { layout: gate.layout },
     slotSpecs: { 'sidebar.panellist': MAIN_PANEL_SLOT_SPEC },
-    mountOnly: ['settings.plugin.item'],
+    mountOnly: ['plugins.bundle.config'],
+    slotProps: { 'plugins.bundle.config': { view: 'page' } },
   })
   await renderer.load()
 
@@ -23184,14 +23174,14 @@ test('sidebar main panel: the switch shows in the plugin config card, defaults o
   assert.equal(dictionaries.zh['features.sidebarPanel'], '侧栏运维面板')
   assert.equal(dictionaries.en['features.sidebarPanel'], 'Sidebar ops panel')
 
-  renderer.mount('settings.plugin.item')
+  renderer.mount('plugins.bundle.config')
   renderer.findByTestId('feature-card-toggle').props.onClick()
   await renderer.flush()
   const row = renderer.findByTestId('feature-switch-sidebarPanel')
   assert.equal(row.props['aria-checked'], 'true', 'the switch defaults on')
-  assert.match(renderer.text('settings.plugin.item'), /侧栏运维面板/)
+  assert.match(renderer.text('plugins.bundle.config'), /侧栏运维面板/)
   renderer.setLocale('en')
-  assert.match(renderer.text('settings.plugin.item'), /Sidebar ops panel/)
+  assert.match(renderer.text('plugins.bundle.config'), /Sidebar ops panel/)
 
   row.props.onClick()
   await renderer.flush()

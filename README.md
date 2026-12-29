@@ -12,7 +12,7 @@
 [![Version](https://img.shields.io/badge/version-2.4.3-3b82f6.svg?style=flat-square)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/gehennawu/dsh-service/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/gehennawu/dsh-service/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
-[![DSH Compatibility](https://img.shields.io/badge/DSH-0.1.1--rc.2%20%E2%80%93%200.4.0--rc.1-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH Compatibility](https://img.shields.io/badge/DSH-%E2%89%A50.2.0--rc.2-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
 [![Cordis](https://img.shields.io/badge/Cordis-v4.x-f59e0b.svg?style=flat-square)](https://cordis.moe/)
 [![Platform](https://img.shields.io/badge/platform-DSH%20Web-ec4899.svg?style=flat-square)](https://github.com/gehennawu/dsh-service)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/gehennawu/dsh-service/issues)
@@ -480,7 +480,9 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 **已发布 v2.3.x 支持范围**：DSH `0.1.1-rc.2` 至 `0.3.0-rc.5`（含）。如需使用 DSH 0.4，请先将插件升级到 v2.4.0。
 
-**安装声明与实测记录**：`engines.dsh` 为 `>=0.1.1-rc.2`（**无上界**），v2.4.0 已验证至 `0.4.0-rc.1`。Linux Docker 隔离实例验证了 `0.4.0-rc.1` 门禁放行、插件加载、12 个只读接口、44 个现行官方样式词干零漂移以及 1440、390、360 像素宽度下的服务控制面板无报错无横溢（相对 `0.4.0-alpha.2` 零新增破坏；0.3.0-rc.5 直升数据迁移承接自 alpha.2 隔离样本）。未验证真实模型调用、真实级联删除与远端主机文件编辑。升级前停写并完整快照 DSH_HOME、外部存储及链接插件；插件普通备份不含 storages，降级需恢复同一时点的数据，不可只换回旧程序。
+**最低版本与升级顺序**：本分支要求 DSH `>=0.2.0-rc.2`（**无上界**）。旧宿主不一定会拦截不兼容的安装。使用 0.1.x 或 0.2.0-rc.1 时，请先升级 DSH，再升级插件。暂不能升级宿主时，可保留原插件；已发布的 v2.4.3 仍声明旧下限，但这不保证所有旧版功能可用。
+
+**实测记录**：在最低版本 `0.2.0-rc.2` 上已验证登录鉴权、4 个只读 RPC、主面板、设置页六个标签及窄屏布局。v2.4.0 已验证至 `0.4.0-rc.1`。Linux Docker 隔离实例验证了 `0.4.0-rc.1` 门禁放行、插件加载、12 个只读接口、44 个现行官方样式词干零漂移以及 1440、390、360 像素宽度下的服务控制面板无报错无横溢（相对 `0.4.0-alpha.2` 零新增破坏；0.3.0-rc.5 直升数据迁移承接自 alpha.2 隔离样本）。未验证真实模型调用、真实级联删除与远端主机文件编辑。升级前停写并完整快照 DSH_HOME、外部存储及链接插件；插件普通备份不含 storages，降级需恢复同一时点的数据，不可只换回旧程序。
 
 从 DSH `0.3.0-rc.3` 起，macOS 和 Windows 默认开启自动电脑操作。恢复预检在计划写入 profile 补丁或插件清单时会提示此变化。移除旧依赖不等于关闭该功能；如需保持关闭，请在确认恢复前核对恢复后的配置是否会显式设置 `ui-cua.enabled: false`。
 

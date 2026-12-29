@@ -98,13 +98,13 @@ export function createRenderer(rpcCall, options = {}) {
   let focuses = 0
   const storage = new Map(Object.entries(options.initialStorage || {}))
   const featureListeners = new Set()
-  // 设置服务拓扑替身：默认 'settingsScope'（0.1.5~0.1.6），可切 'configForms'（0.1.7+，
-  // settingsScope 缺席）或 'memory'（两方皆无），用于覆盖门面的三条能力探测分支。
-  // 计数用于证明门面「按能力探测」真的consulted 了对应服务，而不是兜底到内存。
-  const settingsBackend = options.settingsBackend ?? 'settingsScope'
-  const settingsProbes = { settingsScope: 0, configForms: 0 }
+  // 设置服务拓扑替身：默认 'configForms'（现行宿主），可切 'memory'（服务缺席的引导
+  // 竞态/精简环境），用于覆盖门面的两条能力探测分支。
+  // 计数用于证明门面「按能力探测」真的询问了对应服务，而不是兜底到内存。
+  const settingsBackend = options.settingsBackend ?? 'configForms'
+  const settingsProbes = { configForms: 0 }
   // 实际发生的绑定次数：与探测次数分开，证明「探测到了」之后确实接入了该服务。
-  const settingsBinds = { settingsScope: 0, configForms: 0 }
+  const settingsBinds = { configForms: 0 }
   let featureSettings = {
     modelUsage: true,
     quotaLookup: true,
@@ -628,10 +628,8 @@ export function createRenderer(rpcCall, options = {}) {
           if (service === (options.legacyRuntime ? 'timer' : 'std:timer')) return options.timerUnavailable ? undefined : ctx.timer
           if (service === 'sessions') return this.sessions
           if (service === 'modelDirectories') return activeModelDirectories
-          // 设置服务：门面按能力探测读取，故这里也走 get。默认老版路径（settingsScope），
-          // `settingsBackend: 'configForms'` 模拟 0.1.7-alpha.1（只有 configForms），
-          // `settingsBackend: 'memory'` 模拟两方皆无的引导竞态/精简环境。
-          if (service === 'settingsScope') { settingsProbes.settingsScope += 1; return settingsBackend === 'settingsScope' ? { bind: (spec) => { assert.equal(spec.namespace, 'dsh-service'); settingsBinds.settingsScope += 1; return featureScope } } : undefined }
+          // 设置服务：门面按能力探测读取，故这里也走 get。默认现行宿主路径（configForms），
+          // `settingsBackend: 'memory'` 模拟服务缺席的引导竞态/精简环境。
           if (service === 'configForms') { settingsProbes.configForms += 1; return settingsBackend === 'configForms' ? { get: (entryId) => { assert.equal(entryId, 'dsh-service'); settingsBinds.configForms += 1; return featureScope } } : undefined }
           if (service === 'uiSession' || service === 'uiSession.sessionStatus') {
             if (options.legacyRuntime) return undefined
@@ -675,8 +673,8 @@ export function createRenderer(rpcCall, options = {}) {
       }
       // 真实 Cordis 运行时行为守卫：对未在 inject 声明的服务进行直接属性访问必须抛错，
       // 防止写出看似安全却在真机触发 cannot get property without inject 的代码。
-      // 设置服务**不在**其中：它们是可选服务，只能经 ctx.get / ctx.inject 动态探测
-      // （0.1.7 移除了 settingsScope，静态声明会阻断整个客户端激活）。
+      // 设置服务**不在**其中：configForms 是可选服务，只能经 ctx.get / ctx.inject 动态探测
+      // （静态声明会在服务缺席时阻断整个客户端激活）。
       const declaredInjectedServices = new Set([
         'slots', 'connection', 'locale', 'sessions',
         'effect', 'on', 'inject', 'get', 'baseUrl', 'logger',
@@ -700,9 +698,6 @@ export function createRenderer(rpcCall, options = {}) {
     },
     settingsProbes() {
       return { ...settingsProbes }
-    },
-    settingsScopeBinds() {
-      return settingsBinds.settingsScope
     },
     configFormsBinds() {
       return settingsBinds.configForms

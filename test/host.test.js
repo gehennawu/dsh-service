@@ -160,7 +160,6 @@ function createHost(overrides = {}) {
   const scheduled = []
   const disposers = []
   const registeredCommands = []
-  const registeredSettings = []
   const eventHandlers = new Map()
   const logs = { info: [], warn: [], error: [] }
   let updateFeatureSettings = async () => {}
@@ -181,14 +180,12 @@ function createHost(overrides = {}) {
   }
   const fixtureConnection = new FixtureConnection()
   let settingsService
-  // 新版 Config 实参（settingsKind: 'forms'）：键为开关名，值为返回 { get() } 的引用对象
-  // （与真机 volatile 字段同形）；setters 用于模拟宿主就地提交新值。
+  // 插件 Config 实参：键为开关名，值为返回 { get() } 的引用对象（与真机 volatile 字段同形）；
+  // setters 用于模拟宿主就地提交新值。
   let formsConfig
   const formsConfigSetters = {}
   const formsWatchers = new Set()
-  // settingsService 的形态：'legacy'（0.1.5~0.1.6，有 register/get）或 'forms'
-  // （0.1.7-alpha.1，register 与 get 均已移除，只留 describe/mutate 等表单面）。
-  const settingsKind = overrides.settingsKind ?? 'legacy'
+  // 设置服务替身只有新版 SettingsForms 一种形态（无 register/get，只留 describe/mutate 表单面）。
   if (overrides.featureSettings !== undefined) {
     let current = {
       healthDiagnostics: true,
@@ -202,42 +199,13 @@ function createHost(overrides = {}) {
       mainModelFallback: true,
       ...overrides.featureSettings,
     }
-    // 已注册 schema 的解析口径（真机 SettingsProvider.resolve：base 与用户层并层后过 schema）。
-    // 替身原来直接把裸 section 当解析结果返回，跳过了 schema —— 于是「schema 解析出来的值过不了
-    // 线」这类缺陷（volatile → {}）在单测里完全不可见。下面统一补上解析步骤。
-    const resolveSection = () => {
-      const registration = registeredSettings.find((entry) => entry.namespace === 'dsh-service')
-      if (registration === undefined) return current
-      return registration.schema({ ...(registration.options?.base ?? {}), ...current })
-    }
-    const legacyService = {
-      register(namespace, schema, options) {
-        registeredSettings.push({ namespace, schema, options })
-        const watchers = new Set()
-        updateFeatureSettings = async (patch) => {
-          const previous = current
-          current = { ...current, ...patch }
-          for (const watcher of watchers) await watcher(resolveSection(), previous)
-        }
-        return {
-          get: resolveSection,
-          watch(callback) { watchers.add(callback); return () => watchers.delete(callback) },
-          update: updateFeatureSettings,
-          replace: async (section) => { current = { ...section } },
-        }
-      },
-      get(namespace) {
-        return namespace === 'dsh-service' ? resolveSection() : undefined
-      },
-      describe() {
-        return registeredSettings.map(({ namespace, schema, options }) => ({ ns: namespace, schema: schema.toJSON(), value: schema({ ...(options?.base ?? {}), ...current }), revision: 0 }))
-      },
-    }
-    // 新版 SettingsForms：无 register/get（宿主读配置走 configEditor/describe，写走 mutate）。
+    // register 是哨兵：统一 Config 后任何旧协议调用都必须炸出来，而不是静默失效。
+    // describe 返回宿主配置面分节；替身不承载分节数据，额度渠道读取走各自的服务替身。
     const formsService = {
       writable: true,
+      register() { throw new Error('legacy settings.register must not be used; feature switches come from plugin Config') },
       describe() {
-        return registeredSettings.map(({ namespace, schema }) => ({ ns: namespace, schema: schema.toJSON(), value: current, revision: 0 }))
+        return []
       },
       async mutate(namespace, ops) {
         const patch = {}
@@ -248,16 +216,18 @@ function createHost(overrides = {}) {
         return { ok: true, value: { ns: namespace, revision: (updateFeatureSettings.revision = (updateFeatureSettings.revision ?? 0) + 1) } }
       },
     }
-    settingsService = settingsKind === 'forms' ? formsService : legacyService
-    if (settingsKind === 'forms') {
-      // 新版 apply 的第二实参：volatile Config 引用对象。这里用与真机同形的
-      // { get() } 引用，验证宿主按引用读值 + 事件热更新。
-      formsConfig = {}
-      for (const key of Object.keys(current)) {
-        let value = current[key]
-        Object.defineProperty(formsConfig, key, { enumerable: true, get: () => ({ get: () => value }) })
-        formsConfigSetters[key] = (next) => { value = next }
-      }
+    settingsService = formsService
+    // apply 的第二实参：与真机同形的 { get() } 引用，验证宿主按引用读值 + 事件热更新。
+    formsConfig = {}
+    for (const key of Object.keys(current)) {
+      let value = current[key]
+      Object.defineProperty(formsConfig, key, { enumerable: true, get: () => ({ get: () => value }) })
+      formsConfigSetters[key] = (next) => { value = next }
+    }
+    // 开关热更新与真机同走 volatile 通道（pushVolatileConfig 定义见 createHost 尾部）。
+    updateFeatureSettings = async (patch) => {
+      updateFeatureSettings.revision = (updateFeatureSettings.revision ?? 0) + 1
+      await pushVolatileConfig(patch)
     }
     if (overrides.settingsInitiallyAvailable !== false) services.set('settings', settingsService)
   }
@@ -349,9 +319,9 @@ function createHost(overrides = {}) {
     },
   }
 
-  // 新版宿主把插件 Config 作为 apply 的第二实参传入（cordis 4 的 runtime.callback(ctx, config)）。
+  // 宿主把插件 Config 作为 apply 的第二实参传入（cordis 4 的 runtime.callback(ctx, config)）。
   const activate = overrides.activate ?? apply
-  activate(ctx, settingsKind === 'forms' ? formsConfig : undefined)
+  activate(ctx, formsConfig)
   for (const [key, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
@@ -397,16 +367,15 @@ function createHost(overrides = {}) {
     }
     return result
   }
-  return { handler: publicHandler, rawHandler: activeHandler.handler, rpcRegistration: activeHandler, logs, scheduled, emitted, registeredCommands, registeredSettings, updateFeatureSettings: (...args) => updateFeatureSettings(...args), provideSettings, provideService, withdrawService, fire, emit: (event, ...args) => ctx.emit(event, ...args), dispose: () => disposers.splice(0).reverse().forEach((fn) => fn()),
-    // 新版（settingsKind: 'forms'）热更新替身：就地改 Config 引用值再发 loader/volatile-update，
-    // 与真机 Entry._commitVolatile 的事件形态一致（监听器只关心「变了」，值从引用读）。
-    pushVolatileConfig: async (patch) => {
-      for (const [key, value] of Object.entries(patch)) {
-        if (formsConfigSetters[key] !== undefined) formsConfigSetters[key](value)
-      }
-      await fire('loader/volatile-update', [Object.keys(patch).map((key) => [key])])
-    },
+  // 热更新替身：就地改 Config 引用值再发 loader/volatile-update，
+  // 与真机 Entry._commitVolatile 的事件形态一致（监听器只关心「变了」，值从引用读）。
+  const pushVolatileConfig = async (patch) => {
+    for (const [key, value] of Object.entries(patch)) {
+      if (formsConfigSetters[key] !== undefined) formsConfigSetters[key](value)
+    }
+    await fire('loader/volatile-update', [Object.keys(patch).map((key) => [key])])
   }
+  return { handler: publicHandler, rawHandler: activeHandler.handler, rpcRegistration: activeHandler, logs, scheduled, emitted, registeredCommands, updateFeatureSettings: (...args) => updateFeatureSettings(...args), provideSettings, provideService, withdrawService, fire, emit: (event, ...args) => ctx.emit(event, ...args), dispose: () => disposers.splice(0).reverse().forEach((fn) => fn()), pushVolatileConfig }
 }
 
 test('permission RPC signs a frozen Linux plan, rejects forged ids, and repairs directory and file modes', async (t) => {
@@ -2980,7 +2949,7 @@ test('RPC channel waits for webServer when connection activates before it (DSH 0
 })
 
 test('main model quota fallback endpoints remain private and follow the feature switch', async () => {
-  const host = createHost({ featureSettings: {}, settingsKind: 'forms' })
+  const host = createHost({ featureSettings: {} })
   assert.deepEqual(await host.handler('main-model-fallback', { sessionId: 'not-a-live-agent' }), {
     ok: true, value: { available: false, enabled: false },
   })
@@ -3022,20 +2991,22 @@ test('RPC dispatcher preserves failure extras and audits operations without payl
   assert.deepEqual(host.logs.error, [])
 })
 
-test('feature settings namespace registers when the settings service appears after plugin startup', () => {
-  const { registeredSettings, provideSettings } = createHost({
-    featureSettings: {},
+test('plugin Config alone drives feature switches; a later settings service does not override it', async () => {
+  // 统一 Config 后开关不再依赖 settings 服务：宿主不提供 settings 时照常生效，
+  // settings 服务晚到也不接管开关（没有旧的命名空间注册，更没有优先级叠放）。
+  const { handler, logs, provideSettings } = createHost({
+    featureSettings: { healthDiagnostics: false },
     settingsInitiallyAvailable: false,
   })
 
-  assert.equal(registeredSettings.length, 0)
+  assert.deepEqual(await handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
   provideSettings()
-  assert.equal(registeredSettings.length, 1)
-  assert.equal(registeredSettings[0].namespace, 'dsh-service')
+  assert.deepEqual(await handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
+  assert.deepEqual(logs.warn, [])
 })
 
-test('plugin Config declares one hot-updatable field per feature switch, portable to both host generations', () => {
-  // 0.1.7-alpha.1 把配置面搬到 Profile 的插件 Config；此处以 schema 事实钉住契约：
+test('plugin Config declares one hot-updatable field per feature switch', () => {
+  // 配置面由 Profile 的插件 Config 承载；此处以 schema 事实钉住契约：
   // 每个开关都是可热更新字段（.extra('volatile', true)），且默认值与运行期默认表逐项一致。
   assert.ok(pluginConfig, 'the plugin must export its Config schema')
   const json = pluginConfig.toJSON()
@@ -3051,62 +3022,16 @@ test('plugin Config declares one hot-updatable field per feature switch, portabl
   assert.deepEqual(plain, DEFAULT_FEATURE_SETTINGS)
 })
 
-test('legacy settings section schema resolves to plain JSON booleans, never volatile references', () => {
-  // 回归护栏（真机缺陷：所有开关变灰且点不动、值与 settings.yaml 不符）：
-  // 0.1.5~0.1.6 的开关值要经 settings.register → describe() → JSON 过线 → 客户端
-  // settingsScope.decode() 用 schema 校验。volatile 字段解析出来是「无可枚举数据的引用
-  // 对象」，JSON.stringify 即 `{}`，官方 decode 校验必然失败 → 快照永远停在 status='loading'
-  // → 开关全 disabled、值退回 schema 默认。
-  //
-  // 这里走 createHost 的**注册替身**（不是另取的副本），并断言 JSON 往返后的形状：
-  // 只有过线形状才能暴露引用对象被序列化成 {} 这一类缺陷。真机取证见
-  // docs/knowledge/settings-slots.md。
-  const host = createHost({ featureSettings: {} })
-  assert.equal(host.registeredSettings.length, 1)
-  const schema = host.registeredSettings[0].schema
-
-  const json = schema.toJSON()
-  const fields = Object.values(json.refs ?? {}).filter((row) => row?.type === 'boolean')
-  assert.equal(fields.length, Object.keys(DEFAULT_FEATURE_SETTINGS).length)
-  for (const field of fields) assert.notEqual(field.meta?.volatile, true, 'the legacy section must not declare volatile fields')
-
-  // 用户改动（含被显式打开的默认关闭项）必须原样过线，而不是退化成 {}。
-  const resolved = schema({ healthz: false, mobileAdaptation: true })
-  assert.equal(resolved.healthz, false)
-  assert.equal(resolved.mobileAdaptation, true)
-  assert.deepEqual(JSON.parse(JSON.stringify(resolved)), {
-    healthDiagnostics: true,
-    modelUsage: true,
-    quotaLookup: true,
-    backupMaintenance: true,
-    spaceCleanup: true,
-    gitActivity: true,
-    taskNotifications: true,
-    healthz: false,
-    skillManager: true,
-    subagentRoute: true,
-    mainModelFallback: true,
-    subagentModelsDock: true,
-    mobileAdaptation: true,
-    sessionManager: true,
-    fileEditor: true,
-    modelProviderIcons: true,
-    modelCatalog: true,
-    sidebarPanel: true,
-  })
-})
-
-test('feature switches activate from the plugin Config on 0.1.7-alpha.1 hosts without settings.register', async () => {
+test('feature switches activate from the plugin Config; the legacy namespace never registers', async () => {
   const routes = []
   const host = createHost({
     featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, healthz: false },
-    settingsKind: 'forms',
     services: { webServer: { register(route) { routes.push(route); return () => {} } } },
   })
 
-  // 新版 SettingsForms 没有 register：旧的命名空间注册不该发生，也不该报错。
-  assert.deepEqual(host.registeredSettings, [])
+  // 设置替身的 register 是哨兵：任何旧命名空间注册尝试都会立刻炸出来。
   assert.deepEqual(host.logs.error, [])
+  assert.deepEqual(host.logs.warn, [])
   // 关闭的开关经 Config 生效（apply 第二实参读入），对应端点回 feature-disabled。
   assert.deepEqual(await host.handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
   assert.deepEqual(await host.handler('usage', {}), { ok: false, error: 'feature-disabled' })
@@ -3116,7 +3041,6 @@ test('feature switches activate from the plugin Config on 0.1.7-alpha.1 hosts wi
 test('plugin Config edits reach the Host through loader/volatile-update without a restart', async () => {
   const host = createHost({
     featureSettings: { healthDiagnostics: false, modelUsage: false },
-    settingsKind: 'forms',
   })
 
   assert.deepEqual(await host.handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
@@ -3128,24 +3052,9 @@ test('plugin Config edits reach the Host through loader/volatile-update without 
   assert.notDeepEqual(await host.handler('usage', {}), { ok: false, error: 'feature-disabled' })
 })
 
-test('legacy settings.register stays authoritative when a host exposes both registration and plugin Config', async () => {
-  // 0.1.6 的 cordis 同样识别 plugin.Config：若把 Config 当权威，老宿主上 settings.yaml 里
-  // 用户改过的开关会被 schema 默认值压回去。契约：register 一旦成功，压过 Config 值。
-  const host = createHost({
-    featureSettings: { healthDiagnostics: false },
-    settingsKind: 'legacy',
-  })
-  assert.equal(host.registeredSettings.length, 1)
-  assert.deepEqual(await host.handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
-
-  // 旧路径热更新照常生效（命名空间 watch）。
-  await host.updateFeatureSettings({ healthDiagnostics: true })
-  assert.notDeepEqual(await host.handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
-})
-
-test('feature settings namespace defaults on and disabled capabilities hot-enable through public Host seams', async () => {
+test('feature switch defaults come from the Config schema and disabled capabilities hot-enable through public Host seams', async () => {
   const routes = []
-  const { handler, registeredSettings, updateFeatureSettings } = createHost({
+  const { handler, updateFeatureSettings } = createHost({
     featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, gitActivity: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
     services: {
       webServer: {
@@ -3157,53 +3066,6 @@ test('feature settings namespace defaults on and disabled capabilities hot-enabl
     },
   })
 
-  assert.equal(registeredSettings.length, 1)
-  assert.equal(registeredSettings[0].namespace, 'dsh-service')
-  assert.deepEqual(registeredSettings[0].options?.base, {
-    healthDiagnostics: true,
-    modelUsage: true,
-    quotaLookup: true,
-    backupMaintenance: true,
-    spaceCleanup: true,
-    gitActivity: true,
-    taskNotifications: true,
-    healthz: true,
-    skillManager: true,
-    subagentRoute: true,
-    mainModelFallback: true,
-    subagentModelsDock: true,
-    mobileAdaptation: false,
-    sessionManager: true,
-    fileEditor: true,
-    modelProviderIcons: true,
-    modelCatalog: true,
-    sidebarPanel: true,
-  })
-  // schema 解析产物：0.1.7 语义下每个开关是 volatile 引用（get()），这里逐项解引用再比对
-  // 默认值——与宿主 apply 的 readFeatureConfig 同一读法。
-  const schemaDefaults = registeredSettings[0].schema({})
-  assert.deepEqual(Object.fromEntries(Object.entries(schemaDefaults).map(([key, value]) => [
-    key, value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value,
-  ])), {
-    healthDiagnostics: true,
-    modelUsage: true,
-    quotaLookup: true,
-    backupMaintenance: true,
-    spaceCleanup: true,
-    gitActivity: true,
-    taskNotifications: true,
-    healthz: true,
-    skillManager: true,
-    subagentRoute: true,
-    mainModelFallback: true,
-    subagentModelsDock: true,
-    mobileAdaptation: false,
-    sessionManager: true,
-    fileEditor: true,
-    modelProviderIcons: true,
-    modelCatalog: true,
-    sidebarPanel: true,
-  })
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
 
@@ -5482,19 +5344,23 @@ test('pruneExpiredResetCards drops only expired cards and reports whether anythi
   assert.equal(pruneExpiredResetCards(undefined, Date.now(), 0), false)
 })
 
-test('readLlmProviders cascades from the legacy settings.get to the 0.1.7 describe face', () => {
+function quotaSettings(providers) {
+  return { describe: () => [{ ns: 'llm-pi-ai', value: { providers } }] }
+}
+
+test('readLlmProviders uses the resolved descriptor without consulting legacy settings.get', () => {
   const providers = { cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } }
   const expected = [{ name: 'cpa', displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' }]
 
-  // 旧路径（0.1.5~0.1.6）照常命中，且不依赖 describe。
-  let describeCalls = 0
+  let getCalls = 0
   assert.deepEqual(readLlmProviders({
-    get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined),
-    describe: () => { describeCalls += 1; return [] },
+    get: () => { getCalls++; return { providers: { stale: {} } } },
+    ...quotaSettings(providers),
   }), expected)
-  assert.equal(describeCalls, 0, 'a working legacy read must not fall through to describe')
+  assert.equal(getCalls, 0)
+  assert.deepEqual(readLlmProviders({ describe: () => [{ ns: 'llm-pi-ai', user: { providers } }] }), expected)
 
-  // 新版（0.1.7-alpha.1）：无 get，只有 describe；user 层覆盖 value 层。
+  // 已解析的 value 优先，避免用户层覆盖掉其他 provider。
   const descriptors = [{
     ns: 'llm-pi-ai',
     schema: {},
@@ -5511,7 +5377,7 @@ test('readLlmProviders cascades from the legacy settings.get to the 0.1.7 descri
     ...expected,
   ])
 
-  // 两代都不可用 / 形状不符 / describe 抛错：一律安全降级为空表，不抛。
+  // 形状不符或 describe 抛错时安全降级为空表。
   assert.deepEqual(readLlmProviders({}), [])
   assert.deepEqual(readLlmProviders({ get: () => { throw new Error('removed') } }), [])
   assert.deepEqual(readLlmProviders({ get: () => { throw new Error('removed') }, describe: () => { throw new Error('boom') } }), [])
@@ -5544,16 +5410,10 @@ test('readLlmProviders normalizes profiles and tolerates missing settings servic
   assert.deepEqual(readLlmProviders({ get: () => undefined }), [])
   assert.deepEqual(readLlmProviders({ get: () => { throw new Error('boom') } }), [])
   assert.deepEqual(
-    readLlmProviders({
-      get: (ns) => (ns === 'llm-pi-ai'
-        ? {
-            providers: {
-              a: { displayName: 'A 供应商', baseURL: 'https://a.example///', apiKeyEnv: 'A_KEY' },
-              b: { models: [] },
-            },
-          }
-        : undefined),
-    }),
+    readLlmProviders(quotaSettings({
+      a: { displayName: 'A 供应商', baseURL: 'https://a.example///', apiKeyEnv: 'A_KEY' },
+      b: { models: [] },
+    })),
     [
       { name: 'a', displayName: 'A 供应商', baseURL: 'https://a.example', apiKeyEnv: 'A_KEY' },
       { name: 'b', displayName: 'b', baseURL: '', apiKeyEnv: '' },
@@ -5808,7 +5668,7 @@ function quotaHostOverrides(dshHome, providers, credentialValue) {
   return {
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined) },
+      settings: quotaSettings(providers),
       ...(credentialValue === undefined ? {} : { credentials: { resolve: async () => (credentialValue === null ? undefined : { value: credentialValue }) } }),
     },
   }
@@ -6087,7 +5947,7 @@ test('a rejected API key surfaces the upstream reason and keeps the credential e
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { 'ds-key': { baseURL: '', apiKeyEnv: 'DEEPSEEK_API_KEY' } } } : undefined) },
+      settings: quotaSettings({ 'ds-key': { baseURL: '', apiKeyEnv: 'DEEPSEEK_API_KEY' } }),
       credentials: {
         resolve: async () => ({ value: 'sk-wrong-key' }),
         describe: async () => ({ configured: true, writable: true }),
@@ -6247,7 +6107,7 @@ test('quota-config pause keeps auto-adapted rows visible after the credential di
   t.after(() => rm(dshHome, { recursive: true, force: true }))
   const providers = { 'ds-key': { baseURL: 'https://api.deepseek.com/v1', apiKeyEnv: 'DEEPSEEK_API_KEY' } }
   stubQuotaUpstream(t, { status: 401, payload: { error: { message: 'invalid key' } } })
-  const host = createHost({ env: { DSH_HOME: dshHome }, services: { settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined) } } })
+  const host = createHost({ env: { DSH_HOME: dshHome }, services: { settings: quotaSettings(providers) } })
   // 无凭据时 deepseek 是自动识别行：默认被凭据门整行隐藏。
   const hidden = (await host.handler('quota', { scope: 'all' })).value.providers
   assert.equal(hidden.some((row) => row.provider === 'ds-key'), false)
@@ -6322,7 +6182,7 @@ test('deleting a quota card (kind:null) clears pause and cached data while prese
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers } : undefined) },
+      settings: quotaSettings(providers),
       credentials,
     },
   })
@@ -6530,7 +6390,7 @@ test('quota merges runtime llm channels via the alias table (deepseek-official) 
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { 'relay-unknown': { apiKeyEnv: 'OPENROUTER_API_KEY' } } } : undefined) },
+      settings: quotaSettings({ 'relay-unknown': { apiKeyEnv: 'OPENROUTER_API_KEY' } }),
       // 真实契约：listProviders() 下发 [{id,name}] 对象数组（dsh-llm 源码核实）；字符串条目兼容容忍。
       llm: { listProviders: () => [{ id: 'pi-catalog-noise', name: 'Noise' }, { id: 'deepseek-official', name: 'DeepSeek' }, 'legacy-string'] },
       // 最小凭据服务：resolve 走环境变量，describe 只回「未配置」——供凭据填写窗口的数据源断言。
@@ -8396,7 +8256,7 @@ test('cliproxy RPC merges per-account windows via the management plane without t
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } } } : undefined) },
+      settings: quotaSettings({ cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } }),
       // 凭据服务按名字区分：管理密钥线索命中 mgmt-secret；代理 key 线索若被误试则记录下来。
       credentials: { resolve: async (name) => {
         resolvedNames.push(name)
@@ -8453,7 +8313,7 @@ test('cliproxy RPC merges Antigravity accounts when upstream fetchAvailableModel
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } } } : undefined) },
+      settings: quotaSettings({ cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } }),
       credentials: { resolve: async (name) => (name === 'CPA_MANAGEMENT_KEY' ? { value: 'mgmt-secret' } : undefined) },
     },
   })
@@ -8509,7 +8369,7 @@ test('cliproxy RPC falls back to auth-file quota signals when Codex wham/usage i
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } } } : undefined) },
+      settings: quotaSettings({ cpa: { displayName: 'CPA', baseURL: 'https://cli.example.org/api', apiKeyEnv: 'CPA_API_KEY' } }),
       credentials: { resolve: async (name) => (name === 'CPA_MANAGEMENT_KEY' ? { value: 'mgmt-secret' } : undefined) },
     },
   })
@@ -8603,7 +8463,7 @@ test('cliproxy management key rejection counts as a credential error and keeps t
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { cpa: { displayName: 'CPA', apiKeyEnv: 'CPA_PROXY_KEY', baseURL: 'https://cli.example.org' } } } : undefined) },
+      settings: quotaSettings({ cpa: { displayName: 'CPA', apiKeyEnv: 'CPA_PROXY_KEY', baseURL: 'https://cli.example.org' } }),
       credentials: {
         resolve: async () => ({ value: 'wrong-management-key' }),
         describe: async () => ({ configured: true, source: 'file', writable: true }),
@@ -8642,7 +8502,7 @@ test('cliproxy fail2ban ban gets its own error code and stops automatic retries'
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { cpa: { displayName: 'CPA', apiKeyEnv: 'CPA_PROXY_KEY', baseURL: 'https://cli.example.org' } } } : undefined) },
+      settings: quotaSettings({ cpa: { displayName: 'CPA', apiKeyEnv: 'CPA_PROXY_KEY', baseURL: 'https://cli.example.org' } }),
       credentials: { resolve: async () => ({ value: 'mgmt-secret' }), describe: async () => ({ configured: true, source: 'file', writable: true }) },
     },
   })
@@ -8764,7 +8624,7 @@ test('quota credential replacement accepts a new refresh and ignores the old lat
   const provider = 'opencode-go'
   let key = 'old'
   const { handler } = createHost({ env: { DSH_HOME: home }, services: {
-    settings: { get: ns => ns === 'llm-pi-ai' ? { providers: { [provider]: { baseURL: 'https://opencode.ai/zen/go/v1' } } } : undefined },
+    settings: quotaSettings({ [provider]: { baseURL: 'https://opencode.ai/zen/go/v1' } }),
     credentials: { resolve: async () => ({ value: key }), set: async (_, value) => { key = value } },
   } })
   const original = https.get
@@ -8808,7 +8668,7 @@ test('saving a credential clears the gates and the next snapshot fires upstream 
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { mimo: { displayName: 'MiMo', baseURL: '', apiKeyEnv: 'MIMO_TP_KEY' } } } : undefined) },
+      settings: quotaSettings({ mimo: { displayName: 'MiMo', baseURL: '', apiKeyEnv: 'MIMO_TP_KEY' } }),
       credentials: {
         resolve: async () => ({ value: cookieValue }),
         describe: async (name) => ({ name, configured: name === 'XIAOMI_MIMO_CONSOLE_COOKIE' }),
@@ -9185,7 +9045,7 @@ test('xiaomi-token-plan-cn RPC auto-infers from the CN gateway host and keeps th
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { mimo: { displayName: 'MiMo', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1', apiKeyEnv: 'MIMO_TP_KEY' } } } : undefined) },
+      settings: quotaSettings({ mimo: { displayName: 'MiMo', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1', apiKeyEnv: 'MIMO_TP_KEY' } }),
       credentials: { resolve: async (name) => {
         resolvedNames.push(name)
         return { value: 'session-cookie-value' }
@@ -9240,7 +9100,7 @@ test('xiaomi token plan card stays fillable after the console cookie is rejected
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { mimo: { displayName: 'MiMo', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1', apiKeyEnv: 'MIMO_TP_KEY' } } } : undefined) },
+      settings: quotaSettings({ mimo: { displayName: 'MiMo', baseURL: 'https://token-plan-cn.xiaomimimo.com/v1', apiKeyEnv: 'MIMO_TP_KEY' } }),
       credentials: {
         resolve: async () => ({ value: 'stale-cookie' }),
         describe: async (name) => { describedNames.push(name); return { configured: true, source: 'file' } },
@@ -9434,10 +9294,10 @@ test('stepfun auto-infers balance from the API host; step-plan adapts without a 
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: {
+      settings: quotaSettings({
         sf: { displayName: 'StepFun', baseURL: 'https://api.stepfun.com/v1', apiKeyEnv: 'SF_API_KEY' },
         sfplan: { displayName: 'StepPlan', baseURL: 'https://api.stepfun.com/step_plan/v1', apiKeyEnv: 'SF_API_KEY' },
-      } } : undefined) },
+      }),
       credentials: {
         resolve: async (name) => {
           resolvedNames.push(name)
@@ -9517,9 +9377,9 @@ test('command-goat adapts from the api host and renders credits, plan and usage 
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: {
+      settings: quotaSettings({
         'command-goat': { displayName: 'command-goat', baseURL: 'https://api.commandcode.ai/provider/v1', apiKeyEnv: 'COMMAND_GOAT_API_KEY' },
-      } } : undefined) },
+      }),
       credentials: { resolve: async (name) => { resolvedNames.push(name); return { value: 'user_live_key' } } },
     },
   })
@@ -9572,9 +9432,9 @@ test('command-goat adapts from the api host and renders credits, plan and usage 
   const orgHost = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: {
+      settings: quotaSettings({
         'command-goat': { displayName: 'command-goat', baseURL: '', apiKeyEnv: 'COMMAND_GOAT_API_KEY' },
-      } } : undefined) },
+      }),
       credentials: { resolve: async () => ({ value: 'user_org_key' }) },
     },
   })
@@ -9612,9 +9472,9 @@ test('command-goat reports a rejected key as a credential failure and keeps the 
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: {
+      settings: quotaSettings({
         'command-goat': { displayName: 'command-goat', baseURL: 'https://api.commandcode.ai/provider/v1', apiKeyEnv: 'COMMAND_GOAT_API_KEY' },
-      } } : undefined) },
+      }),
       credentials: {
         resolve: async () => ({ value: 'user_wrong' }),
         describe: async (name) => ({ name, configured: false, writable: true }),
@@ -9659,7 +9519,7 @@ test('quota credential hints and write endpoints round-trip through the DSH cred
   const host = createHost({
     env: { DSH_HOME: dshHome },
     services: {
-      settings: { get: (ns) => (ns === 'llm-pi-ai' ? { providers: { 'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1' } } } : undefined) },
+      settings: quotaSettings({ 'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1' } }),
       credentials,
     },
   })
