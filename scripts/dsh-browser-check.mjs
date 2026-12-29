@@ -9,7 +9,7 @@ export const NARROW_WIDTHS = Object.freeze([390, 360])
 const SWITCH = '[data-testid="feature-switch-healthz"]'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function validateTarget(origin, cookie) {
+export function validateTarget(origin, cookie) {
   if (typeof origin !== 'string' || typeof cookie !== 'string') throw new Error('invalid')
   let parsed
   try { parsed = new URL(origin) } catch (_) { throw new Error('invalid') }
@@ -23,7 +23,7 @@ function validateTarget(origin, cookie) {
   return { origin: parsed.origin, cookie: { name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: parsed.origin } }
 }
 
-async function dismissOnboarding(page) {
+export async function dismissOnboarding(page) {
   for (let round = 0; round < 5; round += 1) {
     let acted = false
     for (const locator of [

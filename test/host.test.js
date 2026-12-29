@@ -20,7 +20,7 @@ import fsPromises from 'node:fs/promises'
 import pluginDefault from '../index.js'
 import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, fileWriteOptionsFor, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -12483,7 +12483,8 @@ function createFileEditorFs(workspace, options = {}) {
       if (options.binary === true || text.includes('\u0000')) throw Object.assign(new Error('not text'), { code: 'FS_NOT_TEXT' })
       return text
     },
-    async writeText(target, content, expected, signal, policy) {
+    async writeText(target, content, options, signal, policy) {
+      const expected = options?.createMode === undefined ? options : options.expected
       written.push({ path: target.displayPath, content, expected, policy })
       if (policy !== undefined && policy.mode === 'read-only') throw Object.assign(new Error('sandbox denied'), { code: 'FS_SANDBOX_DENIED' })
       let before
@@ -12685,6 +12686,39 @@ test('file-write guards the version, fenced by sandbox policy, and broadcasts th
   assert.equal(readOnlyRead.ok, true)
   assert.deepEqual(await readOnlyHost.handler('file-write', { address: fileAddress('note.md'), text: 'nope\n', version: readOnlyRead.value.version }), { ok: false, error: 'file-forbidden' })
   assert.equal(await readFile(join(readOnlyWorkspace, 'note.md'), 'utf8'), 'keep\n')
+})
+
+// fs.writeText 第三参契约分界（0.4.1-alpha.1 起）：旧宿主直接传守卫或 undefined；
+// 新宿主用必填的 { createMode, expected? }。两种形态互不兼容：旧守卫在新宿主被
+// FS_INVALID_ARGUMENT 拒写；新对象在旧宿主却会**绕过版本守卫**（真实 npm 包实测，
+// rc.2 对嵌套的过期 version 照样覆盖）。所以必须按宿主可信版本选形态，且版本
+// 未知时拒写而不是猜——绝不能试写探测或在用户文件上回退重试。
+test('fileWriteOptionsFor picks the legacy guard shape before 0.4.1-alpha.1', () => {
+  const save = fileWriteOptionsFor('0.4.0-rc.2', { version: 'v1', force: false })
+  assert.deepEqual(save, { ok: true, value: { kind: 'replaceIfVersion', version: 'v1' } })
+  const force = fileWriteOptionsFor('0.4.0-rc.2', { version: 'v1', force: true })
+  assert.deepEqual(force, { ok: true, value: undefined })
+  // 下界附近的旧宿主同样走旧形态（开区间最低版 0.2.0-rc.2 也要覆盖）。
+  assert.deepEqual(fileWriteOptionsFor('0.2.0-rc.2', { version: 'v1' }), { ok: true, value: { kind: 'replaceIfVersion', version: 'v1' } })
+})
+
+test('fileWriteOptionsFor nests the guard in FsWriteOptions from 0.4.1-alpha.1', () => {
+  const save = fileWriteOptionsFor('0.4.1-alpha.1', { version: 'v1', force: false })
+  assert.equal(save.ok, true)
+  assert.equal(Number.isInteger(save.value.createMode), true, 'createMode must be an explicit integer')
+  assert.equal(save.value.createMode, 0o644, 'workspace text files default to 0644, matching upstream guidance')
+  assert.deepEqual(save.value.expected, { kind: 'replaceIfVersion', version: 'v1' })
+  const force = fileWriteOptionsFor('0.4.1-alpha.1', { version: 'v1', force: true })
+  assert.deepEqual(force, { ok: true, value: { createMode: 0o644 } }, 'forced write keeps createMode but drops the guard')
+  // 只有 createMode / expected 两个键：多余键在 alpha.1 会被 FS_INVALID_ARGUMENT 拒绝。
+  assert.deepEqual(Object.keys(save.value).sort(), ['createMode', 'expected'])
+})
+
+test('fileWriteOptionsFor refuses instead of guessing when the host version is unknown', () => {
+  for (const version of ['unknown', '', 'garbage', '0.x', undefined]) {
+    assert.deepEqual(fileWriteOptionsFor(version, { version: 'v1' }), { ok: false, error: 'file-failed' }, String(version))
+    assert.equal(fileWriteOptionsFor(version, { force: true }).ok, false)
+  }
 })
 
 test('unified config：统一配置文件读写、白名单校验与单功能隔离更新', async (t) => {

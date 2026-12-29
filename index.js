@@ -1299,6 +1299,18 @@ function fileEditorErrorCode(error, fallback = 'file-failed') {
   return FILE_EDITOR_ERROR_CODES[code] ?? fallback
 }
 
+// 旧宿主会静默忽略嵌套守卫，不能试写探测或换格式重试。版本只取自宿主。
+const FILE_WRITE_OPTIONS_MIN_DSH = '0.4.1-alpha.1'
+
+function fileWriteOptionsFor(dshVersion, { version, force } = {}) {
+  if (!parseSemver(dshVersion)) return { ok: false, error: 'file-failed' }
+  if (force !== true && (typeof version !== 'string' || !version)) return { ok: false, error: 'invalid-payload' }
+  const expected = force === true ? undefined : { kind: 'replaceIfVersion', version }
+  if (!atLeastSemver(dshVersion, FILE_WRITE_OPTIONS_MIN_DSH)) return { ok: true, value: expected }
+  // 与 rc.2 工作区文本新建一致；替换已有文件时宿主保留其权限。
+  return { ok: true, value: { createMode: 0o644, ...(expected ? { expected } : {}) } }
+}
+
 function fileEditorFailure(code) {
   const error = new Error(code)
   error.code = code
@@ -8246,8 +8258,10 @@ function apply(ctx, featureConfig) {
       const resolved = await resolveFileEditorTarget(ctx, payload?.address)
       if (resolved.ok !== true) return resolved.failure
       const { fs, target, policy } = resolved
+      const options = fileWriteOptionsFor(dshVersion, { version, force })
+      if (options.ok !== true) return fileEditorFailure(options.error)
       try {
-        const outcome = await fs.writeText(target, text, force ? undefined : { kind: 'replaceIfVersion', version }, undefined, policy)
+        const outcome = await fs.writeText(target, text, options.value, undefined, policy)
         // 广播观察：官方预览的「文件已变化」提示与文件变动视图都挂在这条链路上；
         // 监听器抛错只影响它自己，绝不能反过来把已落盘的保存报成失败。
         try { ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, undefined) } catch (_) {}
@@ -8412,6 +8426,7 @@ export {
   fetchStepFunStepPlanUsage,
   fetchXiaomiTokenPlanUsage,
   fileEditorErrorCode,
+  fileWriteOptionsFor,
   fixLegacySkillInvocationKeys,
   inferQuotaKind,
   inject,
@@ -8552,6 +8567,7 @@ export default {
   fetchStepFunStepPlanUsage,
   fetchXiaomiTokenPlanUsage,
   fileEditorErrorCode,
+  fileWriteOptionsFor,
   fixLegacySkillInvocationKeys,
   inferQuotaKind,
   inject,

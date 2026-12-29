@@ -11826,23 +11826,41 @@
         const lineTarget = Number.isSafeInteger(rawLine) && rawLine >= 1 ? rawLine : null
         const lineRevision = navigation?.revision
 
-        const load = () => {
+        const load = (refresh = false) => {
           // 写盘在途时禁止重读：重读会作废在途保存回调，磁盘结果与界面从此对不上。
           if (busyRef.current === true) return
           const id = beginRequest()
-          setDocValue({ phase: 'loading', text: '', version: '', path: '', bytes: 0, error: '' })
-          setDraftValue(null)
-          setConflict(null)
-          setUndoValue(null)
-          setNotice('')
-          setBusyValue(false)
+          const previous = docRef.current
+          const background = refresh === true && previous.phase === 'ready'
+          // 官方刷新也可能是本次保存的回声。先比较版本，再决定是否替换当前编辑状态。
+          if (!background) {
+            setDocValue({ phase: 'loading', text: '', version: '', path: '', bytes: 0, error: '' })
+            setDraftValue(null)
+            setConflict(null)
+            setUndoValue(null)
+            setNotice('')
+          }
+          const canApply = () => isCurrent(id) && (!background || draftRef.current === null || draftRef.current === previous.text)
+          const failed = (error) => {
+            if (!canApply()) return
+            if (background) { setNotice(error); return }
+            setDocValue({ phase: 'error', text: '', version: '', path: '', bytes: 0, error })
+          }
           rpcCall('file-read', { address }).then((result) => {
-            if (!isCurrent(id)) return
+            if (!canApply()) return
             if (!result || result.ok !== true) {
-              setDocValue({ phase: 'error', text: '', version: '', path: '', bytes: 0, error: typeof result?.error === 'string' ? result.error : 'internal' })
+              failed(typeof result?.error === 'string' ? result.error : 'internal')
               return
             }
             const value = result.value || {}
+            if (background) {
+              if (value.version === previous.version && value.text === previous.text) return
+              setDraftValue(null)
+              setConflict(null)
+              setUndoValue(null)
+              setConfirm(null)
+              setNotice('')
+            }
             setDocValue({
               phase: 'ready',
               text: typeof value.text === 'string' ? value.text : '',
@@ -11851,10 +11869,7 @@
               bytes: Number.isFinite(value.bytes) ? value.bytes : 0,
               error: '',
             })
-          }).catch(() => {
-            if (!isCurrent(id)) return
-            setDocValue({ phase: 'error', text: '', version: '', path: '', bytes: 0, error: 'internal' })
-          })
+          }).catch(() => failed('internal'))
         }
 
         /**
@@ -11922,6 +11937,8 @@
         // 挂载 / 换文件：首次读取。地址变化必须重读，否则会拿旧文件的版本去写新文件。
         React.useEffect(() => {
           contentRef.current = officialContent
+          setBusyValue(false)
+          setConfirm(null)
           load()
           return () => { requestRef.current += 1 }
         }, [address])
@@ -11935,7 +11952,7 @@
           if (busyRef.current === true) return
           const latestDraft = draftRef.current
           if (latestDraft !== null && latestDraft !== docRef.current.text) return
-          load()
+          load(true)
         }, [officialContent])
 
         // 行定位：正文就绪后把目标行滚进视野。只滚不读——不重发 file-read、不动草稿、
@@ -12153,7 +12170,8 @@
               extensions: FILE_EDITOR_EXTENSIONS,
               priority: 'builtin',
               title: () => t('editor.viewer'),
-              loading: 'text-pages',
+              // 正文自行通过 file-read 加载。text-pages 在外部改动时会卸载正文，丢失本地草稿。
+              loading: 'renderer',
               wrap: true,
             })
           } catch (_) {

@@ -225,6 +225,10 @@ export function formatUpstreamIssueBody({
       `- 认证 /healthz（初始、关闭、刷新、恢复、再刷新）：${statuses.join(' → ') || '未完成'}`,
       `- 通过的窄屏宽度（px）：${widths.join('、') || '无'}`)
   }
+  if (runtime?.fileWrite) {
+    lines.push('', '### 右栏文件保存', '', `${verdict?.fileWriteOk ? '✅' : '⚠️'} ${runtime.fileWrite.detail}`,
+      `- 已完成：${runtime.fileWrite.steps.join(' → ') || '无'}`)
+  }
   if (runUrl) lines.push('', `[工作流日志与预检报告](${runUrl})`)
   if (diff) lines.push('', diff)
   if (checksOnly) return lines.join('\n')

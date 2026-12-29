@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { VERIFIED_DSH_BASELINE } from '../compat-self-check.js'
 import { sourceDiff } from './dsh-source-diff.mjs'
 import { browserCheck, HEALTH_SEQUENCE, NARROW_WIDTHS } from './dsh-browser-check.mjs'
+import { fileWriteCheck, FILE_WRITE_STEPS } from './dsh-file-write-check.mjs'
 import { legacyProfile, runtimeSmoke } from './dsh-runtime-smoke.mjs'
 import {
   WATCHED_DIST_TAGS, compareSemver, createRepoIssue, fetchDshRegistryMetadata,
@@ -12,6 +13,8 @@ import {
   listAllRepoIssues, resolveOptionalTriageLabels, runCompatPrecheckForVersion,
 } from './check-dsh-upstream.mjs'
 
+// The right-sidebar editor probe must complete exactly these steps, in order, on disk.
+export { FILE_WRITE_STEPS }
 const floor = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).engines.dsh.slice(2)
 const env = process.env
 const github = { repo: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN }
@@ -78,7 +81,7 @@ async function plan() {
 export async function probe(version) {
   exact(version)
   const { compatReport, runtime, installError } = await runCompatPrecheckForVersion(version,
-    options => runtimeSmoke({ ...options, checkBrowser: browserCheck }))
+    options => runtimeSmoke({ ...options, checkBrowser: browserCheck, checkFileWrite: fileWriteCheck }))
   const result = { version, compatReport, runtime, installError: installError ? 'npm 安装失败，请检查发布件依赖、Node 版本及网络。' : null }
   writeFileSync(`probe-${version}.json`, JSON.stringify(result, null, 2))
   return result
@@ -97,12 +100,21 @@ export function readProbe(version, dir = 'reports') {
     }
     const status = n => Number.isInteger(n) && n >= 100 && n <= 599 ? n : null
     const browser = data.runtime?.browser
+    const fileWrite = data.runtime?.fileWrite
     const runtime = {
       browser: browser && {
         ok: browser.ok === true,
         detail: String(browser.detail || '').replace(/[^\p{L}\p{N} .:，。、；（）/-]/gu, '').slice(0, 150),
         statuses: Array.isArray(browser.statuses) && browser.statuses.length <= HEALTH_SEQUENCE.length ? browser.statuses.map(status) : [],
         widths: Array.isArray(browser.widths) && browser.widths.length <= NARROW_WIDTHS.length ? browser.widths.filter(Number.isInteger) : [],
+      },
+      fileWrite: fileWrite && {
+        ok: fileWrite.ok === true,
+        detail: String(fileWrite.detail || '').replace(/[^\p{L}\p{N} .:，。、；（）/-]/gu, '').slice(0, 150),
+        // Only the fixed step vocabulary survives; never paths, cookies or page text.
+        steps: Array.isArray(fileWrite.steps) && fileWrite.steps.length <= FILE_WRITE_STEPS.length && fileWrite.steps.every(step => FILE_WRITE_STEPS.includes(step))
+          ? fileWrite.steps
+          : [],
       },
       ok: data.runtime?.ok === true,
       auth: {
@@ -148,7 +160,12 @@ export function assess(version, { compatReport: c, runtime, installError, missin
   const ui = runtime?.browser
   const matches = (values, expected) => Array.isArray(values) && values.length === expected.length && expected.every((v, i) => v === values[i])
   const browserOk = ui?.ok === true && matches(ui.statuses, HEALTH_SEQUENCE) && matches(ui.widths, NARROW_WIDTHS)
-  const verdict = (label, failed, reason) => ({ label, failed, reason, known, unexpected, authOk, browserOk })
+  const fw = runtime?.fileWrite
+  // Legacy 0.1.x hosts cannot be driven to the editor over the Web at all; every other
+  // version must complete the real save round trip.
+  const fileWriteRequired = !legacyProfile(version)
+  const fileWriteOk = !fileWriteRequired || (fw?.ok === true && matches(fw.steps, FILE_WRITE_STEPS))
+  const verdict = (label, failed, reason) => ({ label, failed, reason, known, unexpected, authOk, browserOk, fileWriteOk })
   if (missing) return verdict('🟠 需要复核', true, '报告缺失或格式不正确')
   if (installError) return verdict('🔴 安装失败', true, '未完成安装，不能判定插件是否兼容')
   if (runtime?.unsupported) return verdict('🟠 需要复核', true, '旧版 Web 未验证')
@@ -157,10 +174,11 @@ export function assess(version, { compatReport: c, runtime, installError, missin
   }
   if (!runtime?.ok) return verdict('🔴 运行失败', true, runtime?.detail || '运行结果缺失')
   if (!browserOk) return verdict('🔴 配置验证失败', true, ui?.ok === false ? ui.detail : '缺少完整的开关状态与窄屏验证记录')
+  if (!fileWriteOk) return verdict('🔴 文件保存失败', true, fw?.ok === false ? fw.detail : '缺少完整的右栏编辑器写盘记录')
   if (!c || !c.openCeiling || c.ok !== (gaps.length === 0)) return verdict('🟠 需要复核', true, '静态报告缺失、声明异常或结果不一致')
   if (unexpected.length) return verdict('🟠 需要复核', true, '发现未登记的静态差异')
   if (known.length) return verdict('🔵 兼容降级', false, '仅命中已登记的历史差异')
-  return verdict('🟢 预检通过', false, '静态契约、隔离运行、鉴权和浏览器配置检查均通过')
+  return verdict('🟢 预检通过', false, '静态契约、隔离运行、鉴权、浏览器配置和真实文件保存检查均通过')
 }
 
 export async function report({ mode, entries, baseline }, { publish = false, load = readProbe, compare = sourceDiff } = {}) {
@@ -168,7 +186,7 @@ export async function report({ mode, entries, baseline }, { publish = false, loa
   const issues = publish ? await listAllRepoIssues(github) : []
   const runUrl = github.repo && env.GITHUB_RUN_ID ? `https://github.com/${github.repo}/actions/runs/${env.GITHUB_RUN_ID}` : ''
   let failed = false
-  const rows = ['## DSH 自动适配预检', '', '| 版本 | 来源 | 已知 / 未登记差异 | 匿名 / 认证 | 配置与窄屏 | 结论 |', '|---|---|---|---|---|---|']
+  const rows = ['## DSH 自动适配预检', '', '| 版本 | 来源 | 已知 / 未登记差异 | 匿名 / 认证 | 配置与窄屏 | 文件保存 | 结论 |', '|---|---|---|---|---|---|---|']
   const details = []
   for (const release of entries) {
     const version = exact(release.version)
@@ -177,7 +195,8 @@ export async function report({ mode, entries, baseline }, { publish = false, loa
     const auth = result.runtime?.auth
     const gaps = result.compatReport ? `${verdict.known.length} / ${verdict.unexpected.length}` : '—'
     const ui = verdict.browserOk ? '通过' : result.runtime?.browser ? '失败' : '未完成'
-    rows.push(`| ${version} | ${release.tags.join(' / ')} | ${gaps} | ${auth?.unauthorizedStatus ?? '—'} / ${auth?.authenticatedStatus ?? '—'} | ${ui} | ${verdict.label} |`)
+    const fw = verdict.fileWriteOk ? (legacyProfile(version) ? '不适用' : '通过') : result.runtime?.fileWrite ? '失败' : '未完成'
+    rows.push(`| ${version} | ${release.tags.join(' / ')} | ${gaps} | ${auth?.unauthorizedStatus ?? '—'} / ${auth?.authenticatedStatus ?? '—'} | ${ui} | ${fw} | ${verdict.label} |`)
     failed ||= verdict.failed
     if (result.missing) {
       details.push(`${version}：无报告或格式异常，请检查探测任务。`)

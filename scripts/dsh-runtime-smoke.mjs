@@ -196,7 +196,7 @@ function setCookies(response) {
   return header ? [header] : []
 }
 
-async function verifyWeb(entryUrl, version, checkBrowser) {
+async function verifyWeb(entryUrl, version, checkBrowser, checkFileWrite, workspaceDir) {
   const auth = await fetchWithTimeout(entryUrl, { redirect: 'manual', headers: { Accept: 'text/html' } })
   const authStatus = auth.status
   const cookie = setCookies(auth)
@@ -273,10 +273,18 @@ async function verifyWeb(entryUrl, version, checkBrowser) {
       verified.browser = { ok: false, detail: '浏览器探针异常', statuses: [], widths: [] }
     }
   }
+  if (checkFileWrite) {
+    // The real save path: argument-shape breaks in fs.writeText pass every static probe.
+    try {
+      verified.fileWrite = await checkFileWrite({ origin, cookie, workspaceDir })
+    } catch {
+      verified.fileWrite = { ok: false, detail: '文件写盘探针异常', steps: [] }
+    }
+  }
   return verified
 }
 
-export async function runtimeSmoke({ prefix, version, checkBrowser } = {}) {
+export async function runtimeSmoke({ prefix, version, checkBrowser, checkFileWrite } = {}) {
   if (typeof prefix !== 'string' || !prefix.trim() || typeof version !== 'string' || !SEMVER_RE.test(version)) {
     return result(false, '参数无效：需要安装前缀和精确版本号。')
   }
@@ -332,7 +340,8 @@ export async function runtimeSmoke({ prefix, version, checkBrowser } = {}) {
     if (!url && legacy) return unsupportedResult('旧版 Web 未取得认证入口，无法验证插件 RPC；请复核宿主依赖和启动日志。')
     if (!url) return result(false, '隔离 Web 启动失败或超时。')
 
-    return await verifyWeb(url, version, checkBrowser)
+    // The isolated Host runs with cwd = work, which it records as every new Session's cwd.
+    return await verifyWeb(url, version, checkBrowser, checkFileWrite, work)
   } catch (_) {
     return result(false, '隔离运行预检异常。')
   } finally {

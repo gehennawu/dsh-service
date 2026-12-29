@@ -16798,7 +16798,7 @@ test('right-Sidebar editor registers a builtin-band renderer that never claims t
   assert.equal(definition.id, '@gehennawu/dsh-service/editor')
   // builtin 档 = 官方渲染器仍是各后缀默认：编辑器只出现在下拉里，不夺默认位。
   assert.equal(definition.priority, 'builtin')
-  assert.equal(definition.loading, 'text-pages')
+  assert.equal(definition.loading, 'renderer')
   assert.equal(definition.wrap, true)
   assert.ok(Array.isArray(definition.extensions))
   for (const extension of ['md', 'json', 'ts', 'py', 'sh', 'txt']) assert.ok(definition.extensions.includes(extension), extension)
@@ -16887,6 +16887,52 @@ test('right-Sidebar editor loads through its own RPC, tracks dirtiness, saves wi
   assert.equal(renderer.findByTestId('file-editor-textarea').props.value, 'hello\n')
   // 撤销不再挂新的撤销项：不做「撤销的撤销」。
   assert.equal(renderer.hasTest('file-editor-undo'), false)
+})
+
+test('right-Sidebar editor keeps undo on self-refresh and protects drafts during a late external read', async () => {
+  const props = { resourceAddress: FILE_EDITOR_ADDRESS, content: { kind: 'renderer' } }
+  let disk = { text: 'original', version: 'v1' }
+  let release
+  const writes = []
+  const { renderer } = createFileEditorRenderer(async (_, endpoint, payload) => {
+    if (endpoint === 'file-read') {
+      if (disk.version === 'v3') await new Promise(resolve => { release = resolve })
+      return { ok: true, value: { ...disk } }
+    }
+    if (endpoint === 'file-write') {
+      writes.push(payload)
+      if (payload.version !== disk.version) return { ok: false, error: 'file-stale' }
+      const before = disk.text
+      disk = { text: payload.text, version: 'v2' }
+      return { ok: true, value: { ...disk, before } }
+    }
+  }, { slotProps: { 'sidebar.right.tab.document': props } })
+  await renderer.load()
+  await renderer.flush()
+  const edit = value => renderer.findByTestId('file-editor-textarea').props.onChange({ target: { value } })
+  const refresh = async () => {
+    props.content = { kind: 'renderer' }
+    await renderer.setFeature('fileEditor', true)
+    await renderer.flush()
+  }
+  edit('saved')
+  await renderer.flush()
+  renderer.findByTestId('file-editor-save').props.onClick()
+  await renderer.flush()
+  await refresh()
+  assert.equal(renderer.hasTest('file-editor-undo'), true)
+  disk = { text: 'external', version: 'v3' }
+  await refresh()
+  edit('draft')
+  release()
+  await renderer.flush()
+  await refresh()
+  assert.equal(renderer.findByTestId('file-editor-textarea').props.value, 'draft')
+  renderer.findByTestId('file-editor-save').props.onClick()
+  await renderer.flush()
+  assert.equal(writes.at(-1).version, 'v2')
+  assert.equal(renderer.hasTest('file-editor-conflict'), true)
+  assert.equal(disk.text, 'external')
 })
 
 test('right-Sidebar editor turns a stale save into a conflict banner with reload and overwrite exits', async () => {
