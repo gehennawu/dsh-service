@@ -160,11 +160,11 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
 
   async function resume(agent, event, candidate, selected, revision) {
     const { session } = agent
-    const stillValid = () => available(agent) && featureGeneration() === candidate.generation && !candidate.signal.aborted && agent.status === 'idle'
-      && getAgent(session.id) === agent && session.seq === revision && !agent.inbox.hasPending
+    const stillValid = (expected = candidate.selection, expectedSeq = revision) => available(agent) && featureGeneration() === candidate.generation && !candidate.signal.aborted && agent.status === 'idle'
+      && getAgent(session.id) === agent && session.seq === expectedSeq && !agent.inbox.hasPending
       && effective(config, session.id).selected === selected && effective(config, session.id).enabled
       && config.global === candidate.global && !pendingWrites.has(session.id) && !pendingWrites.has(null) && !isBlockedByGoal(agent)
-      && sameSelection(agent.model.current(), candidate.selection)
+      && sameSelection(agent.model.current(), expected)
       && routeEnabled(selected.provider, selected.model)
     await agent.whenIdle()
     if (!stillValid() || !resumableTurn(session, event.data.turn)) return
@@ -190,11 +190,24 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
         content: [{ type: 'text', text: `主模型额度耗尽，已切换到 ${selected.provider}/${selected.model}。请接着完成上一轮任务，保留已有进展，不要重复执行已经成功的操作。\nThe main model ran out of quota. Continue the unfinished task using existing progress; do not repeat successful operations.` }],
       }
       agent.model.select(selectRoute(selected))
-      if (!signal.aborted && !agent.inbox.hasPending && sameSelection(agent.model.current(), selected)) {
+      // Selection can synchronously notify observers. Only our own selection may advance the session.
+      const afterSelect = session.seq
+      if (afterSelect !== revision) {
+        if (afterSelect !== revision + 1) return
+        const [change] = session.snapshotEvents(revision)
+        if (change?.type !== 'model/selection' || !sameSelection(change.data, selected)) return
+      }
+      if (!signal.aborted && stillValid(selected, afterSelect)) {
         contextFailures.delete(agent)
         continuations.set(agent, { candidate, messageId: message.id, turn: event.data.turn + 1, admitted: false,
           local: config.sessions.get(session.id) })
         try { agent.followup(message) } catch (error) {
+          // The inbox can commit before a synchronous observer throws. Never send twice or force a wake.
+          const queue = agent.inbox.nextTurn
+          if (Array.isArray(queue) && queue.some(item => item?.id === message.id)) {
+            ctx.logger?.warn?.('dsh-service: fallback message queued but wakeup unconfirmed')
+            return
+          }
           continuations.delete(agent)
           throw error
         }

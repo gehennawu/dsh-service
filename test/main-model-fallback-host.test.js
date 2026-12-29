@@ -97,6 +97,53 @@ test('fallback rechecks the entire provider after asynchronous model validation'
   assert.equal(agent.messages.length, 0)
 })
 
+test('selection observers cannot enqueue a stale fallback after a competing change', async t => {
+  for (const change of ['none', 'goal', 'disabled', 'input', 'cancel', 'manual', 'new-event']) {
+    const h = await fixture(t)
+    const agent = h.add(change)
+    await h.save(change)
+    const select = agent.model.select
+    const manual = { ...backup, model: 'three' }
+    agent.model.select = route => {
+      select(route)
+      agent.events.push({ type: 'model/selection', data: route })
+      if (change === 'goal') h.state.goal = { phase: 'active' }
+      if (change === 'disabled') h.state.generation = null
+      if (change === 'input') agent.inbox.hasPending = true
+      if (change === 'cancel') agent.controller.abort()
+      if (change === 'manual') select(manual)
+      if (change === 'new-event') agent.events.push({ type: 'user/message', data: { source: { kind: 'user' } } })
+    }
+    await h.fail(agent)
+    assert.equal(agent.messages.length, change === 'none' ? 1 : 0, change)
+    assert.deepEqual(agent.model.current(), change === 'manual' ? manual : backup, change)
+  }
+})
+
+test('a throwing followup never retries and only tracks its own queued continuation until completion', async t => {
+  for (const phase of ['before', 'other', 'queued']) {
+    const h = await fixture(t)
+    const agent = h.add(phase)
+    await h.save(phase)
+    agent.inbox.nextTurn = []
+    let attempts = 0
+    agent.followup = message => {
+      attempts++
+      agent.messages.push(message)
+      if (phase !== 'before') agent.inbox.nextTurn.push(phase === 'queued' ? message : { id: 'other' })
+      throw new Error('simulated enqueue failure')
+    }
+    await h.fail(agent)
+    assert.equal(attempts, 1)
+    assert.deepEqual(agent.model.current(), backup)
+    assert.equal(h.notices().sequence, 0)
+    agent.inbox.nextTurn = []
+    h.completeContinuation(agent)
+    assert.equal((await h.get(phase)).value.model, phase === 'queued' ? primary.model : backup.model, phase)
+    assert.equal(h.notices().sequence, phase === 'queued' ? 1 : 0)
+  }
+})
+
 test('0.4 request-finish only continues a confirmed terminal quota failure once', async (t) => {
   const h = await fixture(t)
   for (const [id, finish] of Object.entries({
