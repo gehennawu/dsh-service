@@ -248,10 +248,7 @@ import {
 
 const require = createRequire(import.meta.url)
 const name = 'dsh-service'
-// 插件硬依赖仅 connection。0.1.5-rc.1 官方在 connection.rpc.handle 中误加了
-// owner.webServer 直接访问（见 ensureConnectionRpcWebServerSeam 防御补丁）；
-// 补丁已通过 target.get('webServer') 消除属性守卫拦截，故无需将 webServer 提升为硬依赖，
-// 保持其为纯可选服务（仅用于 /healthz、备份下载及 RPC 路由承载）。
+// 仅硬依赖 connection；HTTP 路由与 RPC 注册归属动态注入 webServer 的子上下文。
 const inject = ['connection']
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const PLUGIN_PACKAGE = '@gehennawu/dsh-service'
@@ -6902,8 +6899,18 @@ function serviceAccess(connection) {
     mount(ctx, server, dispatch) {
       const handler = (endpoint, payload, signal, peer) => allowed(peer)
         ? dispatch(endpoint, payload, signal) : rpcFailure(new Error('owner-required'))
-      if (!legacy) return connection.rpc.handle(SERVICE_RPC_CHANNEL, handler)
-      // Only this release requires options and reads owner.webServer directly.
+      if (!legacy) {
+        try {
+          return connection.rpc.handle(SERVICE_RPC_CHANNEL, handler)
+        } catch (error) {
+          // 0.2.0-rc.2 的 rpc.handle 捕获了未注入 webServer 的 owner。
+          // 仅对此守卫改传已注入的子上下文，仍由原生 Connection 注册、鉴权和回收。
+          if (!oldAuth || !admits || typeof connection.register !== 'function'
+            || !String(error?.message).includes('cannot get property "webServer" without inject')) throw error
+          return connection.register(ctx, SERVICE_RPC_CHANNEL, handler)
+        }
+      }
+      // The pre-login release requires explicit loopback options.
       // Scope the adapter to this registration, never mutate Connection's prototype.
       const owner = {
         effect: (...args) => ctx.effect(...args),

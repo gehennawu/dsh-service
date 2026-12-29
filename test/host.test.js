@@ -307,6 +307,7 @@ function createHost(overrides = {}) {
       const names = Array.isArray(required) ? required : [required]
       const entry = { names, effects: [], active: false }
       const scope = Object.create(ctx)
+      if (names.includes('webServer')) Object.defineProperty(scope, 'webServer', { get: () => services.get('webServer') })
       scope.effect = (setup) => {
         const dispose = setup()
         if (typeof dispose === 'function') entry.effects.push(dispose)
@@ -2870,6 +2871,34 @@ test('owner checks use host identity, not payload; legacy downloads authenticate
     await download({ method: 'GET', url: '/dsh-backup-download?token=bad' }, { writeHead(code) { status = code }, end() {} }, peer)
     assert.equal(status, expected)
     host.dispose()
+  }
+})
+
+test('authenticated RPC retries only the old webServer injection guard with the injected owner', async () => {
+  const routes = new Map()
+  const webServer = { register(route) {
+    routes.set(route.path, route)
+    return () => routes.delete(route.path)
+  } }
+  for (const error of ['duplicate channel', 'cannot get property "webServer" without inject']) {
+    const connection = {
+      requestRejection() {}, admit() {},
+      rpc: { handle() { throw new Error(error) } },
+      register(owner, path, handler) {
+        return owner.effect(() => owner.webServer.register({ path, handler, native: true }))
+      },
+    }
+    const host = createHost({ services: { webServer, connection } })
+    try {
+      const route = routes.get('/dsh-service')
+      if (error === 'duplicate channel') assert.equal(route, undefined)
+      else {
+        assert.equal(route?.native, true)
+        assert.equal((await route.handler('version', {}, undefined, {})).ok, true)
+        assert.equal((await route.handler('version', {}, undefined, { principal: { kind: 'guest' } })).error.message, 'owner-required')
+      }
+    } finally { host.dispose() }
+    assert.equal(routes.size, 0)
   }
 })
 
