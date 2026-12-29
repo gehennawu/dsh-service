@@ -6172,6 +6172,7 @@ test('deleting a quota card (kind:null) clears pause and cached data while prese
   const storedCaps = { cpa: { daily: 500 } }
   await writeFile(storedPath, JSON.stringify({ version: 1, kinds: {}, resetCards: storedCards, realmCaps: storedCaps }))
   const requests = stubQuotaUpstream(t, { status: 500, payload: { message: 'boom' } })
+  const managementRequests = stubHttpsRequest(t, () => ({ status: 500 }))
   let credentialWrites = 0
   const credentials = {
     resolve: async () => ({ value: 'mgmt-secret' }),
@@ -6211,6 +6212,7 @@ test('deleting a quota card (kind:null) clears pause and cached data while prese
   assert.equal(removed.enabled, undefined)
   await settleQuotaHostWork()
   assert.equal(requests.length, 0, 'a deleted card performs no upstream requests')
+  assert.equal(managementRequests.length, 0, 'a deleted card does not query the management plane')
 
   // 再添加：暂停状态不被继承（默认启用），pin 重新派生，其余配置仍原样。
   assert.equal((await host.handler('quota-config', { provider: 'cpa', kind: 'cliproxy' })).ok, true)
@@ -6221,10 +6223,11 @@ test('deleting a quota card (kind:null) clears pause and cached data while prese
   assert.deepEqual(config.realmCaps, storedCaps)
   assert.deepEqual(providers, providersSnapshot)
   assert.equal(credentialWrites, 0)
-  const added = (await host.handler('quota', { scope: 'all' })).value.providers.find((row) => row.provider === 'cpa')
+  // 只读取重新添加后的配置，不启动会跨越测试边界的异步管理面请求。
+  const added = (await host.handler('quota', { providers: [] })).value.providers.find((row) => row.provider === 'cpa')
   assert.equal(added.adapted, true)
   assert.equal(added.enabled, true)
-  await settleQuotaHostWork()
+  assert.equal(managementRequests.length, 0)
 })
 
 test('quotaQuerySuperseded cancels queued work after pause, delete, or kind change', () => {

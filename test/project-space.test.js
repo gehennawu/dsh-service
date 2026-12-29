@@ -153,7 +153,10 @@ test('project scan reports totals, categories, relative largest files, hardlink 
   assert.ok(report.tree.children.some((child) => child.name === 'src'))
   assert.equal(report.largest.length, 11)
   assert.ok(report.largest.every((entry) => !entry.path.startsWith('/') && !entry.path.startsWith('..')))
-  assert.equal(report.largest.some((entry) => entry.path === 'b.bin'), false)
+  // opendir 不保证遍历顺序；同一 inode 必须恰好保留一个名字。
+  const aliases = report.largest.filter((entry) => entry.path === 'a.bin' || entry.path === 'b.bin')
+  assert.equal(aliases.length, 1)
+  assert.equal(aliases[0].size, 10)
   assert.equal(report.largest.some((entry) => entry.path.includes('outside')), false)
   assert.ok(report.largest.every((entry) => typeof entry.mtime === 'number'))
   assert.equal(report.largest.reduce((sum, entry) => sum + entry.size, 0), report.bytes)
