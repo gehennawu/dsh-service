@@ -2,10 +2,11 @@ name: Watch DSH Upstream Releases
 
 on:
   schedule:
-    # Daily at 10:17, 15:17, 20:17 and 01:17 Asia/Shanghai (cron uses UTC)
-    - cron: '17 2,7,12,17 * * *'
-    # Saturday 08:37 Asia/Shanghai: full read-only matrix
-    - cron: '37 0 * * 6'
+    # Daily upstream watch and Saturday's read-only compatibility matrix.
+    - cron: '17 1,10,15,20 * * *'
+      timezone: 'Asia/Shanghai'
+    - cron: '37 8 * * 6'
+      timezone: 'Asia/Shanghai'
   workflow_dispatch:
     inputs:
       mode:
@@ -54,12 +55,15 @@ jobs:
       - id: resolve
         name: Resolve DSH versions and skip tracked releases
         env:
-          MODE: ${{ github.event.schedule == '37 0 * * 6' && 'matrix' || inputs.mode || 'watch' }}
-          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || !inputs.dry_run) }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MODE: ${{ github.event.schedule == '37 8 * * 6' && 'matrix' || inputs.mode || 'watch' }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event.schedule == '17 1,10,15,20 * * *' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) }}
           BASELINE: ${{ inputs.baseline_override }}
           TARGET: ${{ inputs.target_version }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/dsh-matrix.mjs plan
+        run: |
+          printf '触发来源：`%s` · 调度：`%s` · 模式：`%s`\n\n' "$GITHUB_EVENT_NAME" "${SCHEDULE:-手动}" "$MODE" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/dsh-matrix.mjs plan
 
   probe:
     needs: plan
@@ -87,7 +91,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Install Chromium for isolated configuration checks
         run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
-      - name: Check contracts, RPC authentication and plugin settings in Chromium
+      - name: Check contracts, RPC authentication, settings and file editing in Chromium
         env:
           VERSION: ${{ matrix.version }}
         run: node scripts/dsh-matrix.mjs probe
