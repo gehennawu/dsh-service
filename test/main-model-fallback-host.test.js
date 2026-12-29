@@ -266,6 +266,10 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
   for (const [name, provider, error, final = error] of [
     ['flat', 'zai-coding-cn', `429 ${JSON.stringify({ code: '1308', message: text })}`],
     ['nested', 'zai-coding-cn', quota],
+    ['full', 'zai-coding-cn', message(1308, '套餐额度已使用100%')],
+    ['empty', 'zai-coding-cn', message(1308, '套餐额度剩余0%')],
+    ['already', 'zai-coding-cn', message(1308, '套餐额度已经耗尽')],
+    ['wrong-code', 'zai-coding-cn', message(1302, '套餐额度已使用100%')],
     ['raw-json', 'zai-coding-cn', JSON.stringify({ code: 1308, message: '套餐额度已用完' })],
     ['colon', 'zai-coding-cn', `429: ${JSON.stringify({ code: '1308', message: text })}`],
     ['colon-rate-limit', 'zai-coding-cn', '429: Too Many Requests'],
@@ -281,7 +285,7 @@ test('only confirmed Zhipu Coding 1308 window exhaustion falls back after the tu
     agent.model.select(route)
     await h.save(name)
     const forwarded = await h.fail(agent, { code: 'RATE_LIMIT', message: error, endMessage: final })
-    const expected = ['flat', 'nested', 'colon', 'raw-json', 'no-reset', 'invalid-reset'].includes(name)
+    const expected = ['flat', 'nested', 'full', 'empty', 'already', 'colon', 'raw-json', 'no-reset', 'invalid-reset'].includes(name)
     assert.equal(forwarded, !expected && name !== 'changed-final-error', name)
     assert.deepEqual(agent.model.current(), expected ? backup : route, name)
     assert.equal(agent.messages.length, expected ? 1 : 0, name)
@@ -293,6 +297,32 @@ test('negated limits and usage warnings leave retries and the current model alon
   for (const [name, message, provider = primary.provider] of [
     ['negative-en', 'You have not reached your plan quota. Too many requests per minute.'],
     ['negative-zh', '尚未达到套餐使用上限，请降低请求频率'],
+    ['not-empty', '套餐额度尚未耗尽'],
+    ['soon', '即将达到套餐使用上限'],
+    ['near', '订阅额度即将耗尽'],
+    ['almost', 'You have almost reached your plan quota.'],
+    ['question', 'Have you reached your plan quota?'],
+    ['question-zh', '套餐额度已耗尽？'],
+    ['question-full', '套餐额度已使用 100%？'],
+    ['about', 'You are about to hit your plan quota.'],
+    ['not-actually', 'You have not actually reached your plan quota.'],
+    ['denied', '并非套餐额度已耗尽'],
+    ['not-really', '您还没有真正达到套餐使用上限'],
+    ['unable', '未能达到套餐使用上限'],
+    ['prohibited', '不得超过套餐使用上限'],
+    ['forecast', '预计达到套餐使用上限'],
+    ['hypothetical', '当套餐额度耗尽，请稍后再试'],
+    ['on-exhaustion', '套餐额度耗尽时请稍后再试'],
+    ['after-exhaustion', '套餐额度耗尽后将自动切换'],
+    ['future-switch', '达到套餐使用上限将自动切换'],
+    ['not-even', 'You have not even reached your plan quota.'],
+    ['cannot', 'You cannot have reached your plan quota.'],
+    ['impossible', 'It is not possible that you reached your plan quota.'],
+    ['not-exhausted', 'You have not yet exhausted your plan quota.'],
+    ['contradiction', '已达到套餐使用上限。剩余 20%。'],
+    ['conditional', 'If you have reached your plan quota, check settings.'],
+    ['conditional-zh', '如果套餐额度已耗尽，请升级套餐'],
+    ['vendor-warning', JSON.stringify({ error: { code: 1308, message: '若已达到 5 小时的使用上限，请等待' } }), 'zai-coding-cn'],
     ['warning', '已达到套餐额度的 80%，请降低并发'],
     ['warning-en', 'You have reached 80% of your plan quota.'],
     ['vendor', JSON.stringify({ code: 1308, message: '未超过使用上限，请稍后重试' }), 'zai-coding-cn'],
@@ -310,6 +340,68 @@ test('negated limits and usage warnings leave retries and the current model alon
   }
 })
 
+test('rate limits distinguish full usage from remaining quota in both request and terminal errors', async t => {
+  const h = await fixture(t)
+  for (const [message, exhausted] of [
+    ['已达到套餐使用上限，剩余 0%', true],
+    ['套餐额度已耗尽，剩余 0%', true],
+    ['套餐额度已耗尽，已使用百分之百', true],
+    ['已达到百分之百的套餐使用上限', true],
+    ['套餐额度已使用 １００％', true],
+    ['套餐额度使用100%', true],
+    ['套餐使用上限已达到100%', true],
+    ['套餐额度：已使用100%', true],
+    ['套餐额度：剩余0%', true],
+    ['套餐额度已使用百分百', true],
+    ['Your plan quota: 100% used.', true],
+    ['Your subscription quota: 0% remaining.', true],
+    ['0% remaining on your plan quota.', true],
+    ["You've reached 100% of your plan quota.", true],
+    ['套餐额度剩余百分之零', true],
+    ['套餐额度已使用百分之百，请充值', true],
+    ['套餐额度已耗尽，升级套餐享 20% 折扣', true],
+    ['Your plan quota has 0% remaining.', true],
+    ['尚未使用百分之百的套餐额度', false],
+    ['并非已使用百分之百的套餐额度', false],
+    ['套餐额度已耗尽，剩余 0.1%', false],
+    ['已达到套餐额度的 1,000%', false],
+    ['已使用百分之一百的套餐额度', true],
+    ['You have used 100% of your plan quota.', true],
+    ['Your subscription quota is exhausted, 0 percent remaining.', true],
+    ['已达到套餐使用上限，剩余 100%', false],
+    ['已达到套餐使用上限，80%', false],
+    ['已达到套餐使用上限，已使用 100%，剩余 0%', true],
+    ['已达到套餐使用上限，剩余 10%，已使用 90%', false],
+    ['套餐额度已耗尽，已使用百分之八十', false],
+    ['套餐额度已耗尽，剩余百分之一', false],
+    ['已达到套餐额度的百分之八十', false],
+    ['已达到套餐额度的百分之九十九点九', false],
+    ['已达到套餐使用上限，已使用 0%', false],
+    ['Your plan quota is exhausted, 10% left.', false],
+    ['已达到套餐使用上限（99,9%）', false],
+    ['若套餐额度剩余 0%，请充值', false],
+    ['订阅额度即将使用 100%', false],
+    ['429 100% used', false],
+  ]) {
+    const agent = h.add(message)
+    await h.save(message)
+    assert.equal(await h.fail(agent, { code: 'RATE_LIMIT', message, finish: {} }), true, message)
+    assert.deepEqual(agent.model.current(), exhausted ? backup : primary, message)
+    assert.equal(agent.messages.length, exhausted ? 1 : 0, message)
+  }
+})
+
+test('structured quota codes take priority over ambiguous warning text', async t => {
+  const h = await fixture(t)
+  for (const code of ['ACCOUNT_QUOTA', 'QUOTA']) {
+    const agent = h.add(code)
+    await h.save(code)
+    await h.fail(agent, { code, message: '若即将达到套餐额度的百分之八十', finish: {} })
+    assert.deepEqual(agent.model.current(), backup)
+    assert.equal(agent.messages.length, 1)
+  }
+})
+
 test('subscription keywords require explicit exhaustion in the terminal rate limit error', async (t) => {
   const h = await fixture(t)
   const en = "429 You’ve reached your subscription usage limit. Resets at 2026-11-27T00:57:36Z."
@@ -322,6 +414,16 @@ test('subscription keywords require explicit exhaustion in the terminal rate lim
     ['generic-quota', '429 Quota exhausted. Resets at 2026-11-27T00:57:36Z.', false],
     ['relative-delay', en.replace('at 2026-11-27T00:57:36Z', 'in 5 seconds'), true],
     ['no-reset', '已达到套餐使用上限', true],
+    ['already-empty', '套餐额度已经耗尽', true],
+    ['already-used', '套餐额度已经用完', true],
+    ['its-limit', 'Your subscription has reached its usage limit.', true],
+    ['its-quota', 'Your plan quota has reached its limit.', true],
+    ['exhausted', 'You have exhausted your plan quota.', true],
+    ['used-up', 'You have used up your plan quota.', true],
+    ['unrelated-not', 'Your request was not completed because you have reached your plan usage limit', true],
+    ['unrelated-zh', '当前账号不支持此模型已达到套餐使用上限', true],
+    ['later-condition', 'Your plan quota is exhausted. If needed, check settings.', true],
+    ['terminal-condition', zh, false, '若已达到套餐使用上限，请稍后再试'],
     ['full-usage', '已达到套餐使用上限（100%）', true],
     ['terminal-warning', zh, false, '已达到套餐额度的 ８０％'],
     ['mentioned-plan', '429 Too Many Requests. Check your subscription quota.', false],

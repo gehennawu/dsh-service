@@ -16,17 +16,43 @@ const effortSupported = (model, effort) => effort === undefined || (Array.isArra
 const selectRoute = ({ provider, model, reasoningEffort }) => ({ provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
 
 const ZHIPU_QUOTA_HINT = /(?:已达到|超过).{0,32}(?:使用上限|用量上限)|(?:额度|限额|配额)(?:已)?(?:耗尽|用完|用尽)/
-const SUBSCRIPTION_QUOTA_HINT = /(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)(?:已)?(?:耗尽|用完|用尽)|(?:达到|超过|用完).{0,12}(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)|\b(?:hit|reached|exceeded) (?:your |the )?(?:subscription|plan) (?:usage limit|quota|usage allowance)\b|\b(?:subscription|plan) (?:usage limit|quota|usage allowance) (?:has been |is )?(?:reached|exhausted|used up|exceeded)\b/i
+const SUBSCRIPTION_QUOTA_HINT = /(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)已?(?:耗尽|用完|用尽)|(?:达到|超过|用完).{0,12}(?:订阅|套餐).{0,12}(?:额度|限额|配额|使用上限|用量上限)/
+const PLAN_LIMIT = /\b(?:hit|reached|exceeded|exhausted|used up) (?:your |the )?(?:subscription|plan) (?:usage limit|quota|usage allowance)\b/i
+const PLAN_STATUS = /\b(?:subscription|plan) (?:usage limit|quota|usage allowance) (?:has been |is )?(?:reached|exhausted|used up|exceeded)\b|\b(?:subscription|plan)(?: quota)? has reached its (?:usage )?limit\b/i
 
 // Text-only rate limits must assert exhaustion, not deny it or report a usage milestone.
-const NEGATED_LIMIT = /(?:未|没有|并非|不是|不曾|不会|不)[^。！？；，\n]{0,12}(?:达到|超过|耗尽|用完|用尽)|(?:\b(?:not|never|no)\b|n['’]t\b)[^.!?;\n]{0,32}\b(?:hit|reached|exceeded|exhausted|used up)\b/i
-function hasPartialUsage(message) {
-  const text = message.normalize('NFKC')
-  if (text.includes('百分之')) return true
-  for (const match of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)/gi)) {
-    if (Number(match[1].replace(',', '.')) < 100) return true
+const CONDITIONAL = /如果|假如|假设|若|一旦|是否|当(?=您|你|已|套餐|订阅)|(?:耗尽|用完|用尽|上限|额度|配额|限额|%)\s*(?:时|后|将|则)|\b(?:if|unless|whether|when|once)\b/i
+const UNCONFIRMED_ZH = /(?:并非|不是|可能|或许|预计)\s*(?:您的?|你的?)?(?:套餐|订阅|额度|限额|配额)|(?:未|没有|并非|不是|不曾|不会|不|无需|将要?|快要?|可能|或许|预计|接近|差点|尚差)\s*(?:能|得|已经?|会|真正|实际|完全){0,2}\s*(?:达到|超过|耗尽|用完|用尽|使用|用|消耗|剩余)/
+const UNCONFIRMED_EN = /\bnot possible that\b|(?:\b(?:not|never|no|cannot|almost|nearly|soon|possibly|may|might|could|would|will|about to)\b|n['’]t\b)(?:\s+(?:yet|even|already|quite|been|have|be|fully|actually|really|soon))*\s+(?:hit|reached|exceeded|exhausted|used(?: up)?)\b/i
+// Only the two endpoints can confirm exhaustion. Keep intermediate or ambiguous values conservative.
+const PERCENTAGE = /百分之\s*([零〇一二两三四五六七八九十百千万点\d]+(?:[.,]\d+)?)|(?<!\d)(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)/gi
+function normalizePercentage(_, chinese, numeric) {
+  const value = chinese ?? numeric
+  if (/^(?:一?百|100)(?:[点.,][零〇0]+)?$/.test(value)) return '100%'
+  if (/^[零〇0]+(?:[点.,][零〇0]+)?$/.test(value)) return '0%'
+  return 'partial%'
+}
+
+function contradictsExhaustion(clause) {
+  for (const match of clause.matchAll(/partial%|100%|0%/g)) {
+    const before = clause.slice(0, match.index)
+    const after = clause.slice(match.index + match[0].length)
+    const remaining = /(?:剩余|还剩|仅剩|剩下|remaining|left)\s*[:为]?\s*$/i.test(before)
+      || /^\s*(?:remaining|left)\b/i.test(after)
+    if (match[0] !== (remaining ? '0%' : '100%')) return true
   }
   return false
+}
+
+const FULL_SUBSCRIPTION = /(?:套餐|订阅)(?:额度|限额|配额|使用上限|用量上限)\s*:?\s*(?:已?(?:使用|用|消耗|达到)\s*100%|(?:剩余|还剩|仅剩)\s*0%)|已(?:使用|用|消耗)\s*100%\s*的?(?:套餐|订阅)(?:额度|限额|配额)/
+const FULL_PLAN = /\b(?:(?:you have|you['’]ve) (?:used|reached) 100% of|0% remaining on) (?:your |the )?(?:plan|subscription) (?:quota|usage limit)\b/i
+const PLAN_PERCENT = /\b(?:plan|subscription) (?:quota|usage limit):? (?:has )?(?:0% (?:remaining|left)|100% used)\b/i
+
+function assertsQuotaLimit(clause, zhipu) {
+  if (FULL_SUBSCRIPTION.test(clause)) return true
+  if (zhipu) return ZHIPU_QUOTA_HINT.test(clause)
+  return SUBSCRIPTION_QUOTA_HINT.test(clause) || PLAN_LIMIT.test(clause) || PLAN_STATUS.test(clause)
+    || FULL_PLAN.test(clause) || PLAN_PERCENT.test(clause)
 }
 
 function isQuotaFailure(provider, failure) {
@@ -41,11 +67,22 @@ function isQuotaFailure(provider, failure) {
     vendorCode = error?.code
     message = error?.message
   }
-  if (typeof message !== 'string' || NEGATED_LIMIT.test(message) || hasPartialUsage(message)) return false
-  if (provider === 'zai-coding-cn') {
-    return (vendorCode === '1308' || vendorCode === 1308) && ZHIPU_QUOTA_HINT.test(message)
+  if (typeof message !== 'string') return false
+  const zhipu = provider === 'zai-coding-cn'
+  if (zhipu && vendorCode !== '1308' && vendorCode !== 1308) return false
+  let confirmed = false
+  const text = message.normalize('NFKC').replaceAll('已经', '已').replaceAll('百分百', '100%')
+    .replace(PERCENTAGE, normalizePercentage)
+  for (const sentence of text.split(/[。!;\n]|\.(?!\d)|(?<=\?)/)) {
+    if (sentence.endsWith('?')) continue
+    for (const clause of sentence.split(',')) {
+      const explicit = assertsQuotaLimit(clause, zhipu)
+      const usage = /^\s*(?:partial|100|0)%\s*$|剩余|还剩|仅剩|剩下|已用|使用|消耗|\b(?:used|remaining|left)\b/i.test(clause)
+      if ((explicit || usage) && contradictsExhaustion(clause)) return false
+      if (explicit && !CONDITIONAL.test(clause) && !UNCONFIRMED_ZH.test(clause) && !UNCONFIRMED_EN.test(clause)) confirmed = true
+    }
   }
-  return SUBSCRIPTION_QUOTA_HINT.test(message)
+  return confirmed
 }
 
 function decodeConfig(text) {
