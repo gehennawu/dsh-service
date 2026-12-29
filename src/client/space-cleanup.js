@@ -54,6 +54,30 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.rescan': '开始扫描',
     'cleanup.clearSelection': '清空',
     'cleanup.selectLow': '勾选低风险',
+    'cleanup.table.asc': '升序',
+    'cleanup.table.desc': '降序',
+    'cleanup.table.name': '项目',
+    'cleanup.table.category': '分类',
+    'cleanup.table.scope': '范围',
+    'cleanup.table.bytes': '可释放',
+    'cleanup.table.dirs': '{count} 个文件夹',
+    'cleanup.table.store': '缓存与临时文件',
+    'cleanup.table.group': '选择整组',
+    'cleanup.table.deselect': '取消本组',
+    'cleanup.table.count': '已选 {selected}/{total}',
+    'cleanup.table.share': '占可清理总量',
+    'cleanup.table.total': '共约 {size}',
+    'cleanup.table.current': '当前清单',
+    'cleanup.table.afterAdd': '加入后',
+    'cleanup.table.afterRemove': '移出后',
+    'cleanup.table.gain': '预计释放空间',
+    'cleanup.table.impact': '清理影响',
+    'cleanup.table.add': '加入清单',
+    'cleanup.table.remove': '移出清单',
+    'cleanup.table.yes': '已加入清单',
+    'cleanup.table.no': '未加入清单',
+    'cleanup.table.unavailable': '暂不可用',
+    'cleanup.table.used': '占用',
     'cleanup.selectAll': '全选',
     'cleanup.details.show': '详情',
     'cleanup.details.hide': '收起',
@@ -272,6 +296,30 @@ const SPACE_CLEANUP_I18N = {
     'cleanup.rescan': 'Start scan',
     'cleanup.clearSelection': 'Clear',
     'cleanup.selectLow': 'Select low risk',
+    'cleanup.table.asc': 'Ascending',
+    'cleanup.table.desc': 'Descending',
+    'cleanup.table.name': 'Item',
+    'cleanup.table.category': 'Category',
+    'cleanup.table.scope': 'Scope',
+    'cleanup.table.bytes': 'Reclaimable',
+    'cleanup.table.dirs': '{count} folders',
+    'cleanup.table.store': 'Cache and temp files',
+    'cleanup.table.group': 'Select group',
+    'cleanup.table.deselect': 'Clear group',
+    'cleanup.table.count': '{selected}/{total} selected',
+    'cleanup.table.share': 'of total',
+    'cleanup.table.total': 'Total: ~{size}',
+    'cleanup.table.current': 'Current selection',
+    'cleanup.table.afterAdd': 'After adding',
+    'cleanup.table.afterRemove': 'After removing',
+    'cleanup.table.gain': 'Estimated savings',
+    'cleanup.table.impact': 'Impact',
+    'cleanup.table.add': 'Add to selection',
+    'cleanup.table.remove': 'Remove from selection',
+    'cleanup.table.yes': 'Selected',
+    'cleanup.table.no': 'Not selected',
+    'cleanup.table.unavailable': 'Unavailable',
+    'cleanup.table.used': 'Size',
     'cleanup.selectAll': 'Select all',
     'cleanup.details.show': 'Details',
     'cleanup.details.hide': 'Hide',
@@ -463,17 +511,19 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
   }
 
   const h = React.createElement
-  const palette = { low: ['#159669', '✓'], review: ['#d68b12', '△'], keep: ['#dc5252', '◆'], unknown: ['#8994a4', '?'] }
   const itemRisk = item => item.available === false ? 'unknown' : ['modelsdev-cache', 'market-catalog-served', 'market-discovery-legacy', 'projcache-orphans'].includes(baseId(item.id)) ? 'low' : 'review'
   function risk(t, level) {
-    const [color, symbol] = palette[level] || palette.review
-    return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 550, borderRadius: 10, padding: '1px 6px', background: color + '1c', whiteSpace: 'nowrap' } },
-      h('b', { 'aria-hidden': true, style: { color, fontSize: 12 } }, symbol), t('cleanup.risk.' + (palette[level] ? level : 'review')))
+    const low = level === 'low'
+    const unknown = level === 'unknown'
+    const color = unknown ? 'var(--dsh-svc-text-muted)' : low ? 'var(--cleanup-mint)' : 'var(--cleanup-amber)'
+    return h('span', { className: 'dshsvc-cleanup-risk', style: { color } },
+      h('svg', { 'aria-hidden': true, viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        unknown ? h('circle', { cx: 12, cy: 12, r: 9.5 }) : h('path', { d: low
+          ? 'M12 2 3.5 5.5v6c0 5 4 8.3 8.5 10.5 4.5-2.2 8.5-5.5 8.5-10.5v-6Z'
+          : 'M10.26 4a2 2 0 0 1 3.48 0l8 14A2 2 0 0 1 20 21H4a2 2 0 0 1-1.74-3Z' }),
+        h('path', { d: low ? 'm8 12 2.7 2.7 5.5-5.6' : unknown ? 'M8 12h8' : 'M12 9v4.2M12 17h.01' })),
+      t('cleanup.risk.' + level))
   }
-  function tag(label) {
-    return h('span', { style: { display: 'inline-flex', alignItems: 'center', fontSize: 11, borderRadius: 10, padding: '1px 6px', background: 'var(--dsh-svc-page-bg)', border: '1px solid var(--dsh-svc-border)', color: 'var(--dsh-svc-text-muted)', whiteSpace: 'nowrap' } }, label)
-  }
-
   const sumBytes = rows => rows.reduce((sum, row) => sum + (row.bytes || 0), 0)
   const SYSTEM_CATEGORY_NAMES = ['plugins', 'store', 'sessions', 'backups', 'attachments', 'temp', 'pluginData', 'logs', 'other']
   const legacyEligibleTotal = (items) => {
@@ -825,7 +875,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const [open, setOpen] = useState(false)
     const [sort, setSort] = useState('byTotal')
     if (!plugins.length) return null
-    const colors = ['#518ded', '#9775da', palette.low[0], palette.review[0]]
+    const colors = ['#518ded', '#9775da', '#159669', '#d68b12']
     const labels = ['install', 'data', 'cache', 'history'].map(key => t('cleanup.rank.' + key))
     const rows = plugins.map(row => {
       const related = items.filter(i => i.available !== false && row.cleanupIds.includes(i.id))
@@ -976,7 +1026,18 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const [history, setHistory] = useState([])
     const [baselineIndex, setBaselineIndex] = useState(0)
     const [selected, setSelected] = useState(() => new Set())
-    const [expanded, setExpanded] = useState(() => new Set())
+    const [focusedId, setFocusedId] = useState(null)
+    const [folded, setFolded] = useState({})
+    const [order, setOrder] = useState({ key: 'bytes', direction: -1 })
+    const listRef = React.useRef(null)
+    const [inlineDetails, setInlineDetails] = useState(false)
+    useEffect(() => {
+      const list = listRef.current
+      if (!list || typeof ResizeObserver !== 'function') return
+      const observer = new ResizeObserver(entries => setInlineDetails(entries[0].contentRect.width <= 810))
+      observer.observe(list)
+      return () => observer.disconnect()
+    }, [target, scan.status, scan.system])
     const [plan, setPlan] = useState(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState(null)
@@ -1024,7 +1085,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
         if (!res?.ok || !res.value) throw new Error()
         if (!res.value.latest) { setError(translate('cleanup.noLatest')); return }
         setSelected(new Set())
-        setExpanded(new Set())
+        setFocusedId(null)
         setResults(null)
         setNewResult(false)
         showSaved(res.value)
@@ -1180,7 +1241,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
         if (!mounted.current) return
         setEstimate(res.value?.estimate ?? null)
         setSelected(new Set())
-        setExpanded(new Set())
+        setFocusedId(null)
         setPlan(null)
         setResults(null)
         setActiveRun(null)
@@ -1237,29 +1298,24 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       else projectSpace.loadFolders()
     }
 
-    const toggle = (id) => {
-      setSelected((previous) => {
-        const next = new Set(previous)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return next
-      })
+    const toggled = (ids, id) => {
+      const next = new Set(ids)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
     }
-    const toggleDetails = (id) => {
-      setExpanded((previous) => {
-        const next = new Set(previous)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return next
-      })
-    }
+    const toggle = id => setSelected(previous => toggled(previous, id))
 
     // 主清单只展示真正可管理的系统/插件缓存项（不含只读 /tmp 临时目录）。
     const mainItems = scan.items
       .filter(item => item.group !== 'tmp')
       .sort((a, b) => Number(b.available !== false) - Number(a.available !== false) || (Number(b.bytes) || 0) - (Number(a.bytes) || 0) || a.id.localeCompare(b.id))
-    const selectedItems = mainItems.filter((item) => selected.has(item.id) && item.available !== false && !(item.id === 'projcache-orphans' && selected.has('projcache-all')))
-    const selectedBytes = selectedItems.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0)
+    // 清单、增量预估与预检共用同一套包含关系，保留用户手动勾选的子项。
+    const effectiveItems = ids => mainItems.filter(item => ids.has(item.id) && item.available !== false &&
+      !(item.id === 'projcache-orphans' && ids.has('projcache-all')))
+    const bytesOf = rows => rows.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0)
+    const selectedItems = effectiveItems(selected)
+    const selectedBytes = bytesOf(selectedItems)
 
     const preview = async () => {
       if (selectedItems.length === 0 || busy || scanBusy) return
@@ -1289,7 +1345,7 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
         setPlan(null)
         if (!allFailed) {
           setSelected(new Set())
-          setExpanded(new Set())
+          setFocusedId(null)
           setScan({ status: 'idle', items: [], warnings: [] })
         }
       } catch (failure) {
@@ -1315,13 +1371,12 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
       if (typeof detail.profiles === 'string' && detail.profiles !== '') parts.push(translate('cleanup.detail.profiles', { profiles: detail.profiles }))
       return parts.join(' · ')
     }
-    const shortSummary = (item) => {
-      const detail = item.detail ?? {}
-      if (item.available === false) return translate('cleanup.unavailable.' + (item.unavailableReason || 'active-work'))
-      if (item.kind === 'pnpm-prune') return translate('cleanup.detail.store', { orphan: formatSize(detail.orphanBytes), referenced: formatSize(detail.referencedBytes), tmp: formatSize(detail.tmpBytes) })
-      if (item.id === 'restore-plan-orphans') return translate('cleanup.detail.dirs', { count: detail.directories ?? 0, hours: detail.oldestAgeHours ?? 0 })
-      return translate('cleanup.itemCount', { count: item.count ?? 0 })
-    }
+    const tableText = (key, values) => translate('cleanup.table.' + key, values)
+    const unavailableText = item => translate('cleanup.unavailable.' + (item.unavailableReason || 'active-work'))
+    const itemName = item => translate('cleanup.item.' + baseId(item.id))
+    const scopeText = item => item.kind === 'pnpm-prune' ? tableText('store')
+      : item.id === 'restore-plan-orphans' ? tableText('dirs', { count: item.detail?.directories ?? 0 })
+        : translate('cleanup.itemCount', { count: item.count ?? 0 })
     const groupTagLabel = (item) => {
       const key = 'cleanup.tag.' + (item.group || 'residue')
       const text = translate(key)
@@ -1333,60 +1388,105 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
     const eligibleIds = eligibleItems.map(item => item.id)
     const lowRiskIds = eligibleItems.filter(item => itemRisk(item) === 'low').map(item => item.id)
     const allEligibleSelected = eligibleIds.length > 0 && eligibleIds.every(id => selected.has(id))
-    const maxItemBytes = mainItems.reduce((max, item) => Math.max(max, Number(item.bytes) || 0), 0)
     const eligibleTotalBytes = resolveEligibleTotal(scan)
-
-    const renderCompactRow = (item) => {
+    const visible = mainItems.filter(item => !folded[itemRisk(item)])
+    const focused = visible.find(item => item.id === focusedId) || (inlineDetails ? null : visible[0])
+    const muted = { ...hint, margin: 0, color: 'var(--dsh-svc-text-muted)' }
+    const rule = '1px solid var(--dsh-svc-border)'
+    const brand = 'var(--cleanup-mint)'
+    const covered = item => item.id === 'projcache-orphans' && selected.has('projcache-all') && item.available !== false
+    const sortColumn = key => {
+      const active = order.key === key
+      return h('button', {
+        type: 'button', 'data-testid': 'cleanup-sort-' + key,
+        'aria-label': tableText(key) + (active ? ' · ' + tableText(order.direction > 0 ? 'asc' : 'desc') : ''),
+        onClick: () => setOrder({ key, direction: active ? -order.direction : 1 }),
+      }, tableText(key), active ? (order.direction > 0 ? ' ↑' : ' ↓') : null)
+    }
+    const compareRows = (a, b) => {
+      const label = order.key === 'category' ? groupTagLabel : itemName
+      return order.direction * (order.key === 'bytes' ? (Number(a.bytes) || 0) - (Number(b.bytes) || 0) : label(a).localeCompare(label(b)))
+    }
+    const renderCompactRow = item => {
       const disabled = item.available === false
-      const checked = selected.has(item.id) && !disabled
-      const coveredByAll = item.id === 'projcache-orphans' && selected.has('projcache-all') && !disabled
-      const isOpen = expanded.has(item.id)
-      const level = itemRisk(item)
-      const [barColor] = palette[level] || palette.review
-      const categoryLabel = groupTagLabel(item)
-      const widthPct = maxItemBytes > 0 ? Math.max(2, Math.min(100, ((Number(item.bytes) || 0) / maxItemBytes) * 100)) : 0
-      return h('div', {
-        key: item.id,
-        className: 'dshsvc-cleanup-row',
-        'data-testid': 'cleanup-item-' + item.id,
-        style: {
-          borderTop: '1px solid var(--dsh-svc-border)',
-          padding: '11px 14px',
-          opacity: disabled ? 0.56 : 1,
-          background: checked ? 'color-mix(in srgb,var(--dsh-svc-brand) 10%,transparent)' : undefined,
-          boxShadow: checked ? 'inset 3px 0 0 var(--dsh-svc-brand)' : undefined,
-        },
-      },
-        h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '10px', minWidth: 0 } },
-          h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '10px', flex: '1 1 auto', minWidth: 0, cursor: disabled ? 'not-allowed' : 'pointer' } },
-            h('input', { type: 'checkbox', 'data-testid': 'cleanup-check-' + item.id, checked, disabled: disabled || busy, onChange: () => toggle(item.id), style: { marginTop: '3px', width: '15px', height: '15px', flex: '0 0 auto', accentColor: 'var(--dsh-svc-brand)', cursor: disabled ? 'not-allowed' : 'pointer' } }),
-            h('span', { style: { minWidth: 0, flex: '1 1 auto', display: 'grid', gap: '4px', overflowWrap: 'anywhere' } },
-              h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '13px', fontWeight: 650, color: 'var(--dsh-svc-text)' } },
-                h('span', null, translate('cleanup.item.' + baseId(item.id))),
-                risk(translate, level),
-                categoryLabel ? tag(categoryLabel) : null,
-                coveredByAll ? tag(translate('cleanup.includedInAll')) : null),
-              h('span', {
-                role: disabled ? 'status' : undefined,
-                'data-testid': 'cleanup-summary-' + item.id,
-                style: { ...hint, margin: 0, fontSize: '12px', color: disabled ? 'var(--dsh-svc-warning)' : 'var(--dsh-svc-text-muted)' },
-              }, shortSummary(item)),
-              h('span', { 'aria-hidden': true, style: { display: 'flex', height: '4px', marginTop: '2px', overflow: 'hidden', borderRadius: '4px', background: 'var(--dsh-svc-border)' } },
-                h('span', { style: { width: widthPct + '%', background: barColor, borderRadius: '4px', opacity: checked ? 1 : 0.72 } })))),
-          h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px', flex: '0 0 auto' } },
-            h('span', { 'data-testid': 'cleanup-bytes-' + item.id, style: { fontVariantNumeric: 'tabular-nums', fontWeight: 700, fontSize: '14px', whiteSpace: 'nowrap', color: checked ? 'var(--dsh-svc-brand)' : 'var(--dsh-svc-text)' } }, formatSize(item.bytes)),
-            h('button', {
-              type: 'button',
-              'data-testid': 'cleanup-detail-toggle-' + item.id,
-              'aria-expanded': isOpen,
-              onClick: () => toggleDetails(item.id),
-              className: svcButtonClass('neutral', 'sm'),
-              style: { borderRadius: '999px', padding: '2px 8px', whiteSpace: 'nowrap' },
-            }, translate(isOpen ? 'cleanup.details.hide' : 'cleanup.details.show'), isOpen ? ' ▴' : ' ▾'))),
-        isOpen ? h('div', { 'data-testid': 'cleanup-details-' + item.id, style: { marginTop: '10px', marginLeft: '25px', padding: '9px 11px', borderRadius: '8px', border: '1px solid var(--dsh-svc-border)', background: 'var(--dsh-svc-page-bg)', display: 'grid', gap: '4px' } },
-          h('div', { 'data-testid': 'cleanup-hint-' + item.id, style: { ...hint, margin: 0, color: 'var(--dsh-svc-text)' } }, translate('cleanup.hint.' + baseId(item.id))),
-          h('div', { 'data-testid': 'cleanup-detail-' + item.id, style: { ...hint, margin: 0, fontSize: '12px' } }, detailText(item)),
-          item.detail?.displayPath ? h('code', { style: { fontSize: '12px', color: 'var(--dsh-svc-text-muted)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, item.detail.displayPath) : null) : null)
+      const current = focused === item
+      return h('div', { key: item.id, className: 'dshsvc-cleanup-row', 'data-testid': 'cleanup-item-' + item.id,
+        style: { display: 'flex', flexWrap: 'wrap', borderTop: rule, background: current ? 'color-mix(in srgb,var(--cleanup-mint) 10%,transparent)' : undefined,
+          boxShadow: current ? 'inset 3px 0 var(--cleanup-mint)' : undefined } },
+        h('label', { style: { display: 'grid', placeItems: 'center', flex: '0 0 44px', cursor: disabled ? 'not-allowed' : 'pointer' } },
+          h('input', { type: 'checkbox', 'aria-label': itemName(item), 'data-testid': 'cleanup-check-' + item.id,
+            checked: !disabled && selected.has(item.id), disabled: disabled || busy, onChange: () => toggle(item.id),
+            style: { width: 16, height: 16, margin: 0, accentColor: brand } })),
+        h('button', { type: 'button', className: 'dshsvc-cleanup-cells', 'aria-current': current,
+          'data-testid': 'cleanup-detail-toggle-' + item.id,
+          'aria-expanded': inlineDetails ? current : undefined,
+          'aria-label': [itemName(item), groupTagLabel(item), scopeText(item), disabled ? unavailableText(item) : formatSize(item.bytes),
+            translate(inlineDetails && current ? 'cleanup.details.hide' : 'cleanup.details.show')].join(' · '),
+          onClick: () => setFocusedId(inlineDetails && current ? null : item.id) },
+        h('span', { style: { fontWeight: 550 } }, itemName(item),
+            covered(item) ? h('span', { style: { ...muted, display: 'block' } }, translate('cleanup.includedInAll')) : null,
+            disabled ? h('span', { style: { ...muted, display: 'block', color: 'var(--dsh-svc-warning)' } }, unavailableText(item)) : null),
+          h('span', { style: muted }, groupTagLabel(item)),
+          h('span', { style: muted, 'data-testid': 'cleanup-summary-' + item.id }, scopeText(item)),
+          h('b', { 'data-testid': 'cleanup-bytes-' + item.id, style: { color: current ? brand : undefined } }, disabled ? '—' : formatSize(item.bytes)),
+          h('span', { 'aria-hidden': true }, inlineDetails && current ? '▾' : '›')),
+        inlineDetails && current ? renderInspector(item) : null)
+    }
+    const renderGroup = level => {
+      const rows = mainItems.filter(item => itemRisk(item) === level).sort(compareRows)
+      if (!rows.length) return null
+      const ids = rows.filter(item => item.available !== false).map(item => item.id)
+      const count = ids.filter(id => selected.has(id)).length
+      const all = count === ids.length
+      return h('section', { key: level },
+        h('div', { style: { ...lineStyle, background: 'var(--dsh-svc-raised-bg)', borderTop: rule, padding: '0 10px' } },
+          h('button', { type: 'button', className: 'dshsvc-cleanup-fold', 'aria-expanded': !folded[level], 'data-testid': 'cleanup-fold-' + level,
+            onClick: () => setFolded(prev => ({ ...prev, [level]: !prev[level] })) },
+            folded[level] ? '▸' : '▾', level === 'unknown' ? tableText('unavailable') : risk(translate, level),
+            h('span', { style: muted }, ids.length ? tableText('count', { selected: count, total: ids.length }) : rows.length)),
+          ids.length ? h('b', null, formatSize(bytesOf(rows))) : null,
+          ids.length ? h('button', { type: 'button', className: svcButtonClass('ghost', 'xs'), disabled: busy,
+            'data-testid': 'cleanup-group-select-' + level, onClick: () => setSelected(prev => {
+              const next = new Set(prev)
+              for (const id of ids) { if (all) next.delete(id); else next.add(id) }
+              return next
+            }) }, tableText(all ? 'deselect' : 'group')) : null),
+        folded[level] ? null : rows.map(renderCompactRow))
+    }
+    const renderInspector = item => {
+      const disabled = item.available === false
+      const checked = selected.has(item.id)
+      const after = bytesOf(effectiveItems(toggled(selected, item.id)))
+      const share = eligibleTotalBytes ? Math.min(100, 100 * (Number(item.bytes) || 0) / eligibleTotalBytes) : 0
+      const ratio = share > 0 && share < 0.1 ? '<0.1%' : share.toFixed(1) + '%'
+      const measure = (label, value, color) => h('div', { style: { display: 'grid', gap: 5 } },
+        h('div', { style: lineStyle }, h('span', { style: muted }, tableText(label)), h('b', null, formatSize(value))),
+        bar([[value, color]], eligibleTotalBytes, 7))
+      return h('aside', { className: 'dshsvc-cleanup-inspector', 'data-testid': 'cleanup-details-' + item.id },
+        h('div', { style: lineStyle }, risk(translate, itemRisk(item)), h('span', { style: muted }, tableText(disabled ? 'unavailable' : checked ? 'yes' : 'no'))),
+        h('h4', { style: sectionTitle }, itemName(item)),
+        h('span', { style: muted }, groupTagLabel(item)),
+        h('div', { style: { ...lineStyle, justifyContent: 'space-evenly' } },
+          !disabled && eligibleTotalBytes > 0 ? h('svg', { viewBox: '0 0 160 160', width: 142, height: 142, role: 'img', 'aria-label': tableText('share') + ' ' + ratio },
+            h('circle', { cx: 80, cy: 80, r: 76, fill: 'none', stroke: 'var(--dsh-svc-text-muted)', strokeDasharray: '1 9', pathLength: 600, strokeWidth: 4 }),
+            h('circle', { cx: 80, cy: 80, r: 63, fill: 'none', stroke: 'var(--dsh-svc-border)', strokeWidth: 11 }),
+            h('circle', { cx: 80, cy: 80, r: 63, fill: 'none', stroke: brand, strokeWidth: 11, pathLength: 100, strokeDasharray: share + ' 100', transform: 'rotate(-90 80 80)' }),
+            h('text', { x: 80, y: 82, textAnchor: 'middle', fill: 'currentColor', fontSize: 23 }, ratio),
+            h('text', { x: 80, y: 102, textAnchor: 'middle', fill: 'var(--dsh-svc-text-muted)', fontSize: 11 }, tableText('share'))) : null,
+          h('div', { style: { display: 'grid', gap: 4 } }, h('span', { style: muted }, tableText(disabled ? 'used' : 'bytes')),
+            h('strong', { style: { fontSize: 20, color: disabled ? undefined : brand } }, formatSize(item.bytes)),
+            disabled ? null : h('span', { style: muted }, tableText('total', { size: formatSize(eligibleTotalBytes) })))),
+        disabled ? h('span', { style: { color: 'var(--dsh-svc-warning)' } }, unavailableText(item)) : h('div', {
+          'data-testid': 'cleanup-comparison', 'aria-live': 'polite', style: { display: 'grid', gap: 10, borderTop: rule, paddingTop: 12 } },
+          h('div', { style: lineStyle }, h('strong', null, tableText('gain')), h('b', { style: { color: brand } }, formatSignedSize(after - selectedBytes))),
+          measure('current', selectedBytes, 'var(--dsh-svc-text-muted)'), measure(checked ? 'afterRemove' : 'afterAdd', after, brand),
+          covered(item) ? translate('cleanup.includedInAll') : null),
+        h('strong', { style: { borderTop: rule, paddingTop: 12 } }, tableText('impact')),
+        h('div', { 'data-testid': 'cleanup-hint-' + item.id }, translate('cleanup.hint.' + baseId(item.id))),
+        h('div', { 'data-testid': 'cleanup-detail-' + item.id, style: muted }, detailText(item)),
+        item.detail?.displayPath ? h('code', { style: { ...muted, whiteSpace: 'normal' } }, item.detail.displayPath) : null,
+        disabled ? null : h('button', { type: 'button', className: svcButtonClass('neutral', 'sm'), disabled: busy,
+          'data-testid': 'cleanup-toggle-current', onClick: () => toggle(item.id) }, tableText(checked ? 'remove' : 'add')))
     }
 
     const applyIds = (ids) => {
@@ -1422,7 +1522,8 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
             ? translate('cleanup.previewWithSize', { size: formatSize(selectedBytes) })
             : translate('cleanup.preview')))
 
-    const cleanupListCard = scan.status !== 'ready' ? null : h('section', { 'data-testid': 'cleanup-list-card', style: { ...surface, padding: 0, overflow: 'hidden' } },
+    const cleanupListCard = scan.status !== 'ready' ? null : h('div', { ref: listRef, className: 'dshsvc-cleanup-split', style: !focused || inlineDetails ? { gridTemplateColumns: 'minmax(0,1fr)' } : undefined },
+      h('section', { 'data-testid': 'cleanup-list-card', style: { ...surface, padding: 0, overflow: 'hidden' } },
       h('div', { style: { padding: '12px 14px', display: 'grid', gap: '8px' } },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' } },
@@ -1432,11 +1533,14 @@ function createSpaceCleanup({ serviceTimer, rpcCall, useTranslation, SvcPageHead
             lowRiskIds.length > 0 ? h('button', { type: 'button', className: svcButtonClass('ghost', 'xs'), 'data-testid': 'cleanup-select-low', disabled: busy, onClick: () => applyIds(lowRiskIds) }, translate('cleanup.selectLow')) : null,
             eligibleIds.length > 0 ? h('button', { type: 'button', className: svcButtonClass('ghost', 'xs'), 'data-testid': 'cleanup-select-all', disabled: busy || allEligibleSelected, onClick: () => applyIds(eligibleIds) }, translate('cleanup.selectAll')) : null,
             selectedItems.length > 0 ? h('button', { type: 'button', className: svcButtonClass('ghost', 'xs'), 'data-testid': 'cleanup-clear', disabled: busy, onClick: () => setSelected(new Set()) }, translate('cleanup.clearSelection')) : null) : null),
-        eligibleTotalBytes > 0 ? bar([[selectedBytes, 'var(--dsh-svc-brand)']], eligibleTotalBytes, 4) : null),
+      ),
       mainItems.length === 0
         ? h('p', { 'data-testid': 'cleanup-empty', role: 'status', style: { ...hint, padding: '12px 14px', margin: 0, borderTop: '1px solid var(--dsh-svc-border)' } }, translate('cleanup.empty'))
-        : h('div', null, mainItems.map(renderCompactRow)),
-      actionBar)
+        : h('div', null,
+          h('div', { className: 'dshsvc-cleanup-cells' }, sortColumn('name'), sortColumn('category'), h('span', null, tableText('scope')), sortColumn('bytes')),
+          ['review', 'low', 'unknown'].map(renderGroup)),
+      actionBar),
+      focused && !inlineDetails ? renderInspector(focused) : null)
 
     const isSystem = target === 'system'
     const scanActive = isSystem && scanBusy
