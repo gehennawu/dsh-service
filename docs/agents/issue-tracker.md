@@ -2,26 +2,20 @@
 
 Issues and specs for this repo live as GitHub issues. Repo inferred from `git remote -v`: `gehennawu/dsh-service`.
 
-## 本环境工作流（gh CLI 缺席时的替代）
+## GitHub CLI 工作流
 
-本容器**未安装 gh CLI**。所有 issue 操作统一用 curl + 存量凭据调 GitHub REST API：
+在仓库内执行下列命令；从其他目录或 fork 操作时加 `-R gehennawu/dsh-service`。先用 `gh auth status --hostname github.com` 核对活动账号。将 `123` 换成目标 Issue 编号。
 
 ```bash
-TOK=$(grep -oP '(?<=://)[^:@]+:[^@]+(?=@github.com)' ~/.git-credentials | cut -d: -f2 | head -1)
-curl -s -H "Authorization: token $TOK" https://api.github.com/...
+gh issue list --state open
+gh issue view 123 --json title,body,state,labels,assignees,comments
+gh issue edit 123 --add-label needs-info --remove-label needs-triage
+gh issue edit 123 --add-assignee @me
+gh issue comment 123 --body "关闭说明" && gh issue close 123
+gh issue reopen 123
 ```
 
-token 不回显、不落日志（存进 shell 变量再引用）。
-
-常用操作：
-
-- **读 issue**：`GET /repos/gehennawu/dsh-service/issues/<n>`（含 body 与 labels）；评论列表 `GET .../issues/<n>/comments`
-- **建 issue**：`POST /repos/gehennawu/dsh-service/issues`，JSON body `{"title":"...","body":"..."}`
-- **评论**：`POST .../issues/<n>/comments`，JSON body `{"body":"..."}`
-- **标签增删**：`POST .../issues/<n>/labels` body `{"labels":["needs-info"]}`；删除 `DELETE .../issues/<n>/labels/<name>`
-- **关闭/重开**：`PATCH .../issues/<n>`，JSON body `{"state":"closed"}`（关闭说明先发一条 comment）
-
-GitHub API 的 JSON 用 python3 解析即可（环境无 jq 保证）：`| python3 -c "import json,sys; d=json.load(sys.stdin); ..."`。
+以上是独立示例，按需选用。关闭前先评论说明结论。原生命令未覆盖时用 `gh api`，例如 `gh api repos/gehennawu/dsh-service/issues/123 --jq .id` 获取依赖操作所需的数据库 ID。仅在 `gh` 不可用时，才通过已有安全认证的客户端调用 GitHub REST API；若认证失败，停下确认账号及权限，不手动提取或记录 token。
 
 ## Pull requests as a triage surface
 
@@ -29,11 +23,11 @@ GitHub API 的 JSON 用 python3 解析即可（环境无 jq 保证）：`| pytho
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue（用上面的 `POST .../issues` 端点）。
+用 `gh issue create --title "标题" --body-file "$notes"` 创建 Issue（`$notes` 为正文文件路径），返回创建后的 URL。
 
 ## When a skill says "fetch the relevant ticket"
 
-`GET /repos/gehennawu/dsh-service/issues/<n>`，需要讨论上下文时追加 `GET .../issues/<n>/comments`。
+用 `gh issue view 123` 读取正文和标签，需要讨论上下文时加 `--comments`。
 
 ## Wayfinding operations
 
