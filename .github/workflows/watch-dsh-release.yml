@@ -2,57 +2,125 @@ name: Watch DSH Upstream Releases
 
 on:
   schedule:
-    # Run daily at 02:17 UTC (10:17 Asia/Shanghai)
-    - cron: '17 2 * * *'
+    # Daily at 10:17, 15:17, 20:17 and 01:17 Asia/Shanghai (cron uses UTC)
+    - cron: '17 2,7,12,17 * * *'
+    # Saturday 08:37 Asia/Shanghai: full read-only matrix
+    - cron: '37 0 * * 6'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'watch: newer releases only; matrix: read-only compatibility checks'
+        type: choice
+        options: [watch, matrix]
+        default: watch
       dry_run:
-        description: 'Dry run only (preview report without creating issues)'
+        description: 'Preview watch report without creating issues'
         type: boolean
-        default: false
+        default: true
       baseline_override:
-        description: 'Optional baseline override (e.g. 0.3.0-rc.5) for testing'
+        description: 'Optional comparison baseline for watch/diff (e.g. 0.3.0-rc.5)'
+        type: string
+        default: ''
+      target_version:
+        description: 'Matrix only: one exact DSH version; empty runs the full matrix'
         type: string
         default: ''
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: watch-dsh-release
   cancel-in-progress: false
 
 jobs:
-  check-upstream:
-    name: Check @deepseek-ai/dsh releases
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      plan: ${{ steps.resolve.outputs.plan }}
+      versions: ${{ steps.resolve.outputs.versions }}
+      publish: ${{ steps.resolve.outputs.publish }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Check upstream DSH versions
+      - id: resolve
+        name: Resolve DSH versions and skip tracked releases
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          BASELINE_OVERRIDE: ${{ inputs.baseline_override }}
-        run: |
-          args=()
-          if [ "${DRY_RUN}" != "true" ]; then
-            args+=(--create-issues)
-          fi
-          if [ -n "${BASELINE_OVERRIDE}" ]; then
-            args+=(--baseline "${BASELINE_OVERRIDE}")
-          fi
-          node scripts/check-dsh-upstream.mjs "${args[@]}"
+          MODE: ${{ github.event.schedule == '37 0 * * 6' && 'matrix' || inputs.mode || 'watch' }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || !inputs.dry_run) }}
+          BASELINE: ${{ inputs.baseline_override }}
+          TARGET: ${{ inputs.target_version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/dsh-matrix.mjs plan
+
+  probe:
+    needs: plan
+    if: needs.plan.outputs.versions != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+    name: DSH ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # DSH plugin add --offline link: invokes pnpm even for local sources.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.20.0'
+      - run: npm ci --ignore-scripts
+      - name: Install Chromium for isolated configuration checks
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Check contracts, RPC authentication and plugin settings in Chromium
+        env:
+          VERSION: ${{ matrix.version }}
+        run: node scripts/dsh-matrix.mjs probe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-${{ matrix.version }}
+          path: probe-${{ matrix.version }}.json
+          retention-days: 14
+          if-no-files-found: error
+
+  report:
+    needs: [plan, probe]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.versions != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dsh-*
+          path: reports
+          merge-multiple: true
+      - name: Summarize results and track new upstream versions
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          PUBLISH: ${{ needs.plan.outputs.publish }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/dsh-matrix.mjs report
