@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 import {
@@ -10,6 +12,13 @@ import {
   issueTitleFor,
   parseSemver,
 } from '../scripts/check-dsh-upstream.mjs'
+
+test('old preview CLI refuses to publish without matrix checks', () => {
+  const cli = fileURLToPath(new URL('../scripts/check-dsh-upstream.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [cli, '--skip-compat', '--create-issues'], { encoding: 'utf8', env: {} })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /--create-issues 已停用/)
+})
 
 test('compareSemver orders stable and prerelease versions accurately', () => {
   assert.equal(compareSemver('0.4.0-rc.1', '0.4.0-rc.1'), 0)
