@@ -25,7 +25,6 @@
   <a href="#-automatic-restart">Automatic restart</a> •
   <a href="#-platform-support">Platform support</a> •
   <a href="#-security-design">Security design</a> •
-  <a href="#-faq">FAQ</a> •
   <a href="#-contributing">Contributing</a> •
   <a href="#-license">License</a>
 </p>
@@ -36,17 +35,9 @@
 
 Manage DSH Web services, models and sessions. Check usage and quotas, diagnose issues, back up data, upgrade and restart.
 
-**Windows (experimental)**: repair affects only the credentials file and disables permission inheritance. Back up its permissions first.
+![DSH Service: seven views of the dashboard](./screenshots/preview-dark_en.webp)
 
-**[What's new in v2.4.0](https://github.com/gehennawu/dsh-service/releases/tag/v2.4.0)**
-
-- Reorder and resize overview and quota cards. Compare usage, share and calls in separate columns.
-- View yearly usage and download, archive or restore sessions.
-- **Before upgrading to DSH 0.4**, install plugin v2.4.0, stop writes and snapshot all of `DSH_HOME`, external storage and linked plugins.
-
-![Overview](./screenshots/overview_en.png)
-
-*Some screenshots show an earlier layout.*
+**Full-size screenshots** · [Overview](./screenshots/overview-dark_en.png) · [Model usage](./screenshots/model-usage-dark_en.png) · [Quota lookup](./screenshots/quota-lookup-dark_en.png) · [Providers & Models](./screenshots/model-configuration-dark_en.png) · [Sessions](./screenshots/session-manager-dark_en.png) · [Space cleanup](./screenshots/space-cleanup-dark_en.png) · [Features](./screenshots/configuration-dark_en.png)
 
 ## 📑 Contents
 
@@ -57,15 +48,13 @@ Manage DSH Web services, models and sessions. Check usage and quotas, diagnose i
   - [Session manager](#session-manager) · [Mobile adaptation](#mobile-adaptation) · [Model provider icons](#model-provider-icons) · [Right-Sidebar file editing](#right-sidebar-file-editing) · [External liveness probe](#external-liveness-probe)
 - [🏗️ Architecture](#-architecture)
 - [⚡ Installation](#-installation) · [🔄 Automatic restart](#-automatic-restart) · [🖥️ Platform support](#-platform-support)
-- [🔒 Security design](#-security-design) · [❓ FAQ](#-faq) · [🤝 Contributing](#-contributing) · [📄 License](#-license)
+- [🔒 Security design](#-security-design) · [🤝 Contributing](#-contributing) · [📄 License](#-license)
 
 ## 🚀 Features
 
 Open **Settings → Service Control** to get started. Optional sidebar shortcuts are available for restart, quotas and sessions.
 
 Choose features under **Plugins → Plugin configuration**. All except mobile adaptation start enabled. Overview and restart are always available.
-
-![Plugin configuration](./screenshots/plugin-config_en.png)
 
 ### Overview
 
@@ -77,10 +66,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Adjust alert thresholds. You can dismiss reminders but not errors.
 
 ### Maintenance and Configuration pages
-
-![Maintenance page](./screenshots/maintenance_en.png)
-
-![Configuration page](./screenshots/configuration_en.png)
 
 - Maintenance groups diagnostics, sessions, skills, backups, cleanup and restart.
 - Return to Maintenance where you left off.
@@ -97,8 +82,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 
 ### Safe restart
 
-![Safe restart](./screenshots/restart_en.png)
-
 - Restart from Maintenance or enable a sidebar shortcut.
 - Review active agents, jobs and terminals before confirming.
 - Send `/restart` in chat. Active work blocks the command.
@@ -106,8 +89,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - The page refreshes when the service returns.
 
 ### Health diagnostics
-
-![Health diagnostics](./screenshots/health-diagnostics_en.png)
 
 - Inspect the runtime, memory, sessions and background jobs.
 - Check session storage, workspaces, backups and file permissions.
@@ -118,8 +99,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 
 ### Model statistics
 
-![Model statistics](./screenshots/model-usage_en.png)
-
 - Filter input, output and cache usage by project and period.
 - Compare call counts, usage shares and trends across models.
 - Spot peaks in a yearly heatmap or explore activity by weekday and hour.
@@ -127,8 +106,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Deleting sessions or projects does not reduce historical totals.
 
 ### Quota lookup
-
-![Quota lookup](./screenshots/quota-lookup_en.png)
 
 - Check balances, usage and reset times by provider and account.
 - Click the ring beside the composer to see which limit is closest.
@@ -138,8 +115,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Pause to stop refreshing temporarily. To require confirmation next time, choose **Quota card → Configuration → Turn off lookup**.
 
 ### Backup management
-
-![Backup management](./screenshots/backup-management_en.png)
 
 - Each backup includes sessions, settings and plugin manifests but **excludes attachments and credentials**.
 - Backup filenames include the DSH version (for example, `dsh-backup-YYYYMMDD-HHmmss-dsh0.4.0.tar.gz`). The archive’s `meta/backup.json` records the DSH version, plugin version and creation time.
@@ -160,8 +135,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 
 ### Skills management
 
-![Skills management](./screenshots/skill-manager_en.png)
-
 - Search by name or filter by source, availability or description status.
 - Control automatic and manual invocation separately. Built-in skills are read-only.
 - Detect and repair outdated settings that prevent skills from loading.
@@ -169,8 +142,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Approved descriptions are stored separately without editing the skill text.
 
 ### Model configuration
-
-![Model configuration](./screenshots/model-configuration_en.png)
 
 - Manage built-in and custom providers, endpoints, credentials and custom protocols.
 - Enter model IDs manually or click **Fetch model list** to search. You can add, enable, disable or delete models in bulk. Check the server before using a saved key for the first time.
@@ -182,8 +153,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Check which providers share a key before replacing it. You’ll need to confirm again when using the new key with those other providers.
 
 ### Subagent model
-
-![Subagent model](./screenshots/subagent-model_en.png)
 
 - Keep default behavior, follow the main model or select a dedicated model.
 - Choose a reasoning level and a separate agent preset where supported.
@@ -203,8 +172,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 
 ### Task notifications
 
-![Task notifications](./screenshots/task-notifications_en.png)
-
 - Enable browser notifications when the main conversation finishes a turn.
 - Get alerts for approvals, plan reviews and questions.
 - Subagent completions stay quiet, but requests for your input still trigger alerts.
@@ -212,8 +179,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Toggle alerts with the bell. Click a notification to return to the conversation page.
 
 ### Session manager
-
-![Session manager](./screenshots/session-manager_en.png)
 
 - Filter by project, month or status, or show only subagent sessions.
 - Search transcripts and jump directly to matching text.
@@ -223,8 +188,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - **Only archived sessions can be deleted**, excluding running sessions. Review the list before bulk actions.
 
 ### Mobile adaptation
-
-![Mobile adaptation](./screenshots/mobile-adaptation_en.png)
 
 - Off by default. Only narrow screens are affected.
 - Navigation, panels and model pickers adapt to phones.
@@ -382,11 +345,13 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 **Runtime**: the plugin requires Node.js `>=22`. Follow DSH’s requirements if stricter.
 
-**Older plugins**: update the plugin before moving to DSH 0.4.
+**Before upgrading to DSH 0.4**, update the plugin to v2.4.0 or later.
 
 **Current release**: DSH `>=0.2.0-rc.2` (**no upper bound**). Older hosts may not enforce this minimum. Upgrade DSH first or keep your existing plugin.
 
 **Testing**: verified through `0.4.0-rc.2` for [loading, authentication, saved settings and narrow layouts](https://github.com/gehennawu/dsh-service/actions/runs/52531515655).
+
+**Windows (experimental)**: repair affects only the credentials file and disables permission inheritance. Back up its permissions first.
 
 **Linux permissions**: forced saves may recreate deleted files. Restrict directory access and check permissions for sensitive files.
 
@@ -410,92 +375,6 @@ Computer Use may be enabled by default on macOS and Windows. Check the target se
 | Actions | Restarts, deletions and permission repairs require two-step confirmation. |
 | Credentials | Saved keys are never displayed. Turning off quota lookup or resetting model fetch confirmation does not delete the key or affect normal model calls. |
 | Process isolation | The plugin runs in the same process as DSH and can read plaintext keys when making requests. |
-
-## ❓ FAQ
-
-<details>
-<summary><strong>It does not come back after restart?</strong></summary>
-
-Plugin only exits; a process manager respawns it ("Automatic restart"). Flagged manual launches exit `dsh web` permanently — use Docker Compose / systemd / pm2.
-</details>
-
-<details>
-<summary><strong>What is the yellow "no restart assurance" caution in Health?</strong></summary>
-
-Likely manual launch detected: no process manager. Managed by NSSM/WinSW or redirection? Set `DSH_SERVICE_RUNTIME_ENV=managed`.
-</details>
-
-<details>
-<summary><strong>Why do task notifications not appear on DSH Desktop?</strong></summary>
-
-Enable task notifications, grant browser and system permissions, then check the conversation’s notification settings.
-</details>
-
-<details>
-<summary><strong>A quota card shows "credential missing"?</strong></summary>
-
-Open the quota card settings and enter the requested credentials. CLIProxyAPI requires the management key, not the proxy key.
-</details>
-
-<details>
-<summary><strong>A CLIProxyAPI card shows "Temporarily banned by CLIProxyAPI"?</strong></summary>
-
-Repeated authentication failures trigger a temporary ban. Wait for it to expire before retrying with the correct management key.
-</details>
-
-<details>
-<summary><strong>Command Code shows "credential rejected by upstream"?</strong></summary>
-
-Copy or regenerate the official key in Command Code. Relay keys cannot query official quotas.
-</details>
-
-<details>
-<summary><strong>Xiaomi shows "credential rejected by upstream"?</strong></summary>
-
-Sign back in to the Xiaomi console and update the console cookie on the quota card.
-</details>
-
-<details>
-<summary><strong>StepFun Step Plan card shows "credential missing"?</strong></summary>
-
-Step Plan requires a web session token rather than an API key. Enter the console token on the quota card.
-</details>
-
-<details>
-<summary><strong>StepFun Step Plan card shows "credential rejected by upstream"?</strong></summary>
-
-The token may have expired or belong to a different session. Sign in again and update it.
-</details>
-
-<details>
-<summary><strong>What does restoring a backup do?</strong></summary>
-
-Check integrity and review the restore plan. Restoring replaces all sessions and updates the listed settings, leaving credentials and attachments untouched.
-</details>
-
-<details>
-<summary><strong>Why is a skill switch greyed out?</strong></summary>
-
-Built-in skills are read-only. Only writable project and user skills can be toggled.
-</details>
-
-<details>
-<summary><strong>Saving a skill switch says "the skill file just changed"?</strong></summary>
-
-Concurrency guard: SKILL.md changed externally (version mismatch). Refresh and retry.
-</details>
-
-<details>
-<summary><strong>The plugin page installed the plugin, but the version is an older one?</strong></summary>
-
-Your package manager may delay new releases. Try again later or specify `@gehennawu/dsh-service@2.4.6`.
-</details>
-
-<details>
-<summary><strong>Does a failed update check affect other features?</strong></summary>
-
-No. Read-only npm registry request; failures silent, other features unaffected.
-</details>
 
 ## 🤝 Contributing
 

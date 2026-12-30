@@ -1,10 +1,9 @@
 [
-  "screenshots/overview.png",
-  "screenshots/quota-lookup.png",
-  "screenshots/model-usage.png",
-  "screenshots/session-manager.png",
-  "screenshots/health-diagnostics.png",
-  "screenshots/skill-manager.png",
-  "screenshots/backup-management.png",
-  "screenshots/mobile-adaptation.png"
+  "screenshots/overview-dark.png",
+  "screenshots/model-usage-dark.png",
+  "screenshots/quota-lookup-dark.png",
+  "screenshots/model-configuration-dark.png",
+  "screenshots/session-manager-dark.png",
+  "screenshots/space-cleanup-dark.png",
+  "screenshots/configuration-dark.png"
 ]

@@ -25,7 +25,6 @@
   <a href="#-自动重启配置">自动重启配置</a> •
   <a href="#-平台支持">平台支持</a> •
   <a href="#-安全设计">安全设计</a> •
-  <a href="#-常见问题-faq">常见问题 FAQ</a> •
   <a href="#-参与贡献">参与贡献</a> •
   <a href="#-许可证">许可证</a>
 </p>
@@ -36,17 +35,9 @@
 
 在 DSH Web 中管理服务、模型和会话，查看用量与额度，完成诊断、备份、升级和重启。
 
-**Windows（实验性）**：仅修复凭据文件权限。修复会关闭权限继承，请先备份原权限。
+![DSH Service 七个功能页面轮播](./screenshots/preview-dark.webp)
 
-**[v2.4.0 更新亮点](https://github.com/gehennawu/dsh-service/releases/tag/v2.4.0)**
-
-- 概览和额度卡片可排序、调宽。用量、占比和调用次数分列显示。
-- 按自然年查看用量，直接下载、归档或恢复会话。
-- **升级 DSH 0.4 前**，先将插件升至 v2.4.0，再停写并完整快照 `DSH_HOME`、外部存储及链接插件。
-
-![概览](./screenshots/overview.png)
-
-*部分截图为旧版界面。*
+**高清原图** · [服务概览](./screenshots/overview-dark.png) · [模型统计](./screenshots/model-usage-dark.png) · [额度查询](./screenshots/quota-lookup-dark.png) · [供应商与模型](./screenshots/model-configuration-dark.png) · [会话管理](./screenshots/session-manager-dark.png) · [空间清理](./screenshots/space-cleanup-dark.png) · [功能开关](./screenshots/configuration-dark.png)
 
 ## 📑 目录
 
@@ -57,15 +48,13 @@
   - [会话管理](#会话管理) · [移动端适配](#移动端适配) · [模型厂家图标](#模型厂家图标) · [右栏文件编辑](#右栏文件编辑) · [外部探活](#外部探活)
 - [🏗️ 架构](#-架构)
 - [⚡ 安装](#-安装) · [🔄 自动重启配置](#-自动重启配置) · [🖥️ 平台支持](#-平台支持)
-- [🔒 安全设计](#-安全设计) · [❓ 常见问题 FAQ](#-常见问题-faq) · [🤝 参与贡献](#-参与贡献) · [📄 许可证](#-许可证)
+- [🔒 安全设计](#-安全设计) · [🤝 参与贡献](#-参与贡献) · [📄 许可证](#-许可证)
 
 ## 🚀 功能
 
 从**设置 → 服务控制**进入。重启、额度查询和会话管理还可添加到设置侧栏。
 
 在**插件 → 插件配置**中选择要启用的功能。除移动端适配外，其他功能默认开启；概览和重启始终可用。
-
-![插件配置](./screenshots/plugin-config.png)
 
 ### 概览
 
@@ -77,10 +66,6 @@
 - 在告警规则中调整阈值。一般提醒可忽略，错误不能关闭。
 
 ### 维护与配置聚合页
-
-![维护页](./screenshots/maintenance.png)
-
-![配置页](./screenshots/configuration.png)
 
 - 「维护」集中管理诊断、会话、技能、备份、清理和重启。
 - 再次进入「维护」时，回到上次打开的页面。
@@ -97,8 +82,6 @@
 
 ### 安全重启
 
-![安全重启](./screenshots/restart.png)
-
 - 从维护页发起重启，也可开启侧栏快捷入口。
 - 确认前查看活跃的智能体、后台任务和终端。
 - 也可在对话中发送 `/restart`，有任务运行时会拒绝重启。
@@ -106,8 +89,6 @@
 - 服务恢复后页面自动刷新。
 
 ### 健康诊断
-
-![健康诊断](./screenshots/health-diagnostics.png)
 
 - 查看运行环境、内存占用、会话和后台任务。
 - 检查会话存储、工作区、备份和文件权限。
@@ -118,8 +99,6 @@
 
 ### 模型统计
 
-![模型统计](./screenshots/model-usage.png)
-
 - 按项目和时间查看输入、输出及缓存用量。
 - 比较各模型的调用次数、用量占比和变化趋势。
 - 通过年度热力图找出使用高峰，也可按星期和时段查看。
@@ -127,8 +106,6 @@
 - 删除会话或项目不会扣减历史用量。
 
 ### 额度查询
-
-![额度查询](./screenshots/quota-lookup.png)
 
 - 按供应商和账号查看余额、用量进度及重置时间。
 - 点击输入框旁的额度圆环，查看当前模型最接近上限的额度。
@@ -138,8 +115,6 @@
 - 只想暂时停止刷新，选择暂停即可。要让下次启用时重新确认，选择**额度卡片 → 配置 → 停用查询**。
 
 ### 备份管理
-
-![备份管理](./screenshots/backup-management.png)
 
 - 备份会话、配置和插件清单，**不含附件和凭据**。
 - 备份文件名包含 DSH 版本（如 `dsh-backup-YYYYMMDD-HHmmss-dsh0.4.0.tar.gz`）。归档内的 `meta/backup.json` 记录 DSH 版本、插件版本和创建时间。
@@ -160,8 +135,6 @@
 
 ### 技能管理
 
-![技能管理](./screenshots/skill-manager.png)
-
 - 按名称搜索，按来源、调用状态或说明完整度筛选。
 - 分别控制模型自动调用和用户手动调用，内置技能只读。
 - 识别并修复可能导致技能无法加载的旧版配置。
@@ -169,8 +142,6 @@
 - 确认后单独保存说明，不改写技能原文。
 
 ### 模型配置
-
-![模型配置](./screenshots/model-configuration.png)
 
 - 管理内置和自定义渠道，修改地址、凭据和自定义协议。
 - 手填模型 ID，或点击**获取模型列表**后搜索模型。支持批量添加、启停和删除。首次使用已保存的密钥时，先核对服务器。
@@ -182,8 +153,6 @@
 - 更换共享密钥前，请核对受影响的渠道。其他渠道再次使用新密钥时需要重新确认。
 
 ### 子代理模型
-
-![子代理模型](./screenshots/subagent-model.png)
 
 - 保留默认行为、跟随主模型，或指定独立模型。
 - 可为子代理选择推理等级和独立预设。
@@ -203,8 +172,6 @@
 
 ### 任务通知
 
-![任务通知](./screenshots/task-notifications.png)
-
 - 开启浏览器通知，在主会话完成一轮任务时收到提醒。
 - 需要授权、审阅计划或回答问题时也会通知。
 - 子代理完成不单独提醒，但需要你操作时仍会通知。
@@ -212,8 +179,6 @@
 - 点击铃铛快速开关通知，点击通知返回对话页面。
 
 ### 会话管理
-
-![会话管理](./screenshots/session-manager.png)
 
 - 按项目、月份或会话状态筛选，也可只看子代理会话。
 - 搜索会话正文，直接跳转到匹配内容。
@@ -223,8 +188,6 @@
 - **仅已归档会话可删除**，运行中除外。批量操作前请核对清单。
 
 ### 移动端适配
-
-![移动端适配](./screenshots/mobile-adaptation.png)
 
 - 默认关闭，开启后只调整窄屏界面。
 - 导航、面板和模型选择弹窗适配手机屏幕。
@@ -382,11 +345,13 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 **运行环境**：插件要求 Node.js `>=22`。若 DSH 要求更高版本，请以 DSH 为准。
 
-**旧版插件**：升级到 DSH 0.4 前，请先升级插件。
+**升级 DSH 0.4 前**，请先将插件升级至 v2.4.0 或更高版本。
 
 **当前版本**：要求 DSH `>=0.2.0-rc.2`（**无上界**）。旧宿主可能不拦截安装，请先升级 DSH；无法升级时保留原插件。
 
 **实测**：已验证至 `0.4.0-rc.2`，涵盖[加载、鉴权、设置保存和窄屏布局](https://github.com/gehennawu/dsh-service/actions/runs/52531515655)。
+
+**Windows（实验性）**：仅修复凭据文件权限。修复会关闭权限继承，请先备份原权限。
 
 **Linux 权限**：强制覆盖可能重新创建已删除的文件。处理敏感文件时，请限制目录访问并复核权限。
 
@@ -410,92 +375,6 @@ macOS 和 Windows 可能默认开启自动电脑操作。若要保持关闭，�
 | 操作 | 重启、删除、权限修复均需两步确认。 |
 | 凭据 | 已保存的密钥不回显。停用额度查询或重置模型列表确认不会删除密钥，也不影响正常模型调用。 |
 | 进程隔离 | 插件与 DSH 在同一进程运行，发起请求时可读取明文密钥。 |
-
-## ❓ 常见问题 FAQ
-
-<details>
-<summary><strong>重启后没有自动起来？</strong></summary>
-
-插件只发退出信号，由进程管理器拉起（见「自动重启配置」）；手动启动 `dsh web` 会退出，改用 Compose/systemd/pm2 托管。
-</details>
-
-<details>
-<summary><strong>健康诊断里的黄色「重启无保障」警告是什么？</strong></summary>
-
-「疑似终端手动启动」表示未发现进程管理器。若由 NSSM/WinSW 或重定向托管，可设 `DSH_SERVICE_RUNTIME_ENV=managed`。
-</details>
-
-<details>
-<summary><strong>桌面端（DSH Desktop）收不到任务通知？</strong></summary>
-
-先开启任务通知，并允许浏览器和系统发送通知。再检查当前会话的通知设置。
-</details>
-
-<details>
-<summary><strong>额度卡片显示「凭据未配置」？</strong></summary>
-
-打开额度卡片的「配置」，按提示填写凭据。CLIProxyAPI 使用管理密钥，不是代理密钥。
-</details>
-
-<details>
-<summary><strong>CLIProxyAPI 卡片显示「已被 CLIProxyAPI 暂时封禁」？</strong></summary>
-
-连续认证失败会触发临时封禁。请等封禁解除后再用正确的管理密钥重试。
-</details>
-
-<details>
-<summary><strong>Command Code 卡片显示「凭据被上游拒绝」？</strong></summary>
-
-请在 Command Code 控制台重新生成或复制官方密钥。中转密钥不能查询官方额度。
-</details>
-
-<details>
-<summary><strong>小米卡片显示「凭据被上游拒绝」？</strong></summary>
-
-重新登录小米控制台，在额度卡片中更新控制台 Cookie。
-</details>
-
-<details>
-<summary><strong>StepFun Step Plan 卡片显示「凭据未配置」？</strong></summary>
-
-Step Plan 需要网页登录令牌，不能用普通 API 密钥。请在额度卡片中填写控制台令牌。
-</details>
-
-<details>
-<summary><strong>StepFun Step Plan 卡片显示「凭据被上游拒绝」？</strong></summary>
-
-令牌可能已过期或与当前登录不匹配。请重新登录控制台并更新令牌。
-</details>
-
-<details>
-<summary><strong>恢复备份会怎样？</strong></summary>
-
-先检查完整性，再核对恢复清单。恢复会整体替换会话，并按清单更新配置。凭据和附件不受影响。
-</details>
-
-<details>
-<summary><strong>技能开关为什么置灰不可点？</strong></summary>
-
-内置技能只读。只有可写的项目技能和用户技能支持切换。
-</details>
-
-<details>
-<summary><strong>保存技能开关提示「技能文件刚刚发生变化」？</strong></summary>
-
-并发保护：SKILL.md 被外部改动（版本比对失败），点「刷新」重试。
-</details>
-
-<details>
-<summary><strong>插件管理页装了插件，版本却停在旧版？</strong></summary>
-
-包管理器可能暂缓安装新版本。可以稍后再试，或明确指定 `@gehennawu/dsh-service@2.4.6`。
-</details>
-
-<details>
-<summary><strong>更新检查失败会影响其他功能吗？</strong></summary>
-
-不会。更新检查是只读 npm 请求，失败静默忽略。
-</details>
 
 ## 🤝 参与贡献
 

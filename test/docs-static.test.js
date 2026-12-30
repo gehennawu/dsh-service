@@ -33,6 +33,22 @@ function localSection(path, heading) {
 }
 
 test('README image references exist and screenshots ship in the npm package', () => {
+  const slides = JSON.parse(read('screenshots.json'))
+  assert.equal(new Set(slides).size, 7)
+  assert.equal(slides.length, 7)
+  const gallery = read('screenshots/README.md')
+  for (const [path, suffix] of [['README.md', ''], ['README.en.md', '_en']]) {
+    const doc = read(path)
+    const preview = `preview-dark${suffix}.webp`
+    assert.deepEqual(imageTargets(doc).filter(url => url.startsWith('./screenshots/')), [`./screenshots/${preview}`])
+    assert.ok(gallery.includes(`](./${preview})`))
+    for (const slide of slides) {
+      const target = slide.replace(/-dark\.png$/, `-dark${suffix}.png`)
+      assert.ok(existsSync(resolve(root, target)), target)
+      assert.ok(doc.includes(`](./${target})`), `${path}: ${target}`)
+      assert.ok(gallery.includes(`](./${target.slice('screenshots/'.length)})`), target)
+    }
+  }
   for (const path of ['README.md', 'README.en.md', 'screenshots/README.md']) {
     for (const target of imageTargets(read(path))) {
       if (/^[a-z]+:/i.test(target)) continue
@@ -50,7 +66,7 @@ test('README install examples pin the version that package.json ships', () => {
   const version = JSON.parse(read('package.json')).version
   for (const path of ['README.md', 'README.en.md']) {
     const pins = [...read(path).matchAll(/@gehennawu\/dsh-service@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((match) => match[1])
-    assert.ok(pins.length >= 3, `${path} must show the exact install version in both install sections and the FAQ`)
+    assert.ok(pins.length >= 3, `${path} must show the exact install version in the plugin manager and command-line installation examples`)
     assert.deepEqual([...new Set(pins)], [version], `${path} pins @gehennawu/dsh-service@${pins.join('/')} but package.json ships ${version}`)
   }
 })
