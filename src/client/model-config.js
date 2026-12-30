@@ -12,6 +12,11 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
   const inputStyle = { width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: 'var(--dsh-svc-control-h, 36px)', padding: '6px 10px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid var(--dsh-svc-border-strong)', background: 'var(--dsh-svc-content-bg)', color: 'var(--dsh-svc-text)', font: 'inherit', fontSize: '13px', lineHeight: '20px' }
   const muted = { fontSize: '12px', color: 'var(--dsh-svc-text-muted)' }
   const labelStyle = { display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)', marginBottom: '4px' }
+  const confirmationStyle = { display: 'grid', gap: '12px', minWidth: 0, fontSize: '14px', lineHeight: '22px', overflowWrap: 'anywhere' }
+  const confirmationDetails = (rows) => el('dl', { style: { margin: 0, display: 'grid', gridTemplateColumns: 'fit-content(38%) minmax(0, 1fr)', gap: '8px 12px', fontSize: '13px', lineHeight: '20px' } },
+    ...rows.map(([label, value]) => el(React.Fragment, { key: label },
+      el('dt', { style: { color: muted.color } }, label),
+      el('dd', { style: { margin: 0, minWidth: 0 } }, el('code', { style: { whiteSpace: 'normal', fontSize: 'inherit' } }, value)))))
   const grid2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '12px', marginBottom: '12px' }
   const actions = { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }
   const modelFields = ['name', 'contextWindow', 'maxTokens', 'input', 'reasoningEfforts', 'compat']
@@ -841,6 +846,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     const [error, setError] = useState('')
     const [actionError, setActionError] = useState('')
     const [notice, setNotice] = useState('')
+    const [resetStatus, setResetStatus] = useState('')
     const [testRunning, setTestRunning] = useState(null)
     const [testElapsed, setTestElapsed] = useState(0)
     useEffect(() => {
@@ -950,9 +956,29 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }
     const discoverRoute = async () => {
       if (discovering || busy) return
-      setDiscovering(true); setError('')
+      setDiscovering(true); setError(''); setResetStatus('')
       try { await requestDiscovery() }
       catch (_) { setError('operation-failed') } finally { setDiscovering(false) }
+    }
+    const prepareDiscoveryReset = async () => {
+      setMenuOpen(false); setBusy(true); setError(''); setResetStatus(''); setNotice('')
+      try {
+        const result = await rpcCall('credential-grants', {})
+        const scope = opened.credentialAuthorization
+        const record = result.ok && Array.isArray(result.value) && result.value.find(item => item.purpose === 'models' &&
+          item.provider === row.route && item.ref === scope.ref && item.kind === scope.kind && item.target === scope.target)
+        if (!record?.id) { setResetStatus('failed'); return }
+        setPlan({ kind: 'resetDiscovery', id: record.id, target: record.target, ref: record.ref })
+      } catch (_) { setResetStatus('failed') } finally { setBusy(false) }
+    }
+    const resetDiscovery = async () => {
+      setBusy(true); setError('')
+      try {
+        const result = await rpcCall('credential-grant-revoke', { id: plan.id })
+        if (!result.ok) { setResetStatus('failed'); return }
+        setOpened(current => ({ ...current, credentialAuthorization: { ...current.credentialAuthorization, granted: false } }))
+        setResetStatus('done')
+      } catch (_) { setResetStatus('failed') } finally { setPlan(null); setBusy(false) }
     }
     const authorizeAndDiscover = async (authorization) => {
       if (busy || !writable) return
@@ -1100,12 +1126,16 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
           }),
           enabledHelp ? el('div', { role: 'tooltip', 'data-testid': 'model-route-enabled-help', style: { position: 'fixed', zIndex: 1000, left: Math.max(12, enabledHelp.x - Math.min(300, enabledHelp.x - 12)), top: Math.min(enabledHelp.y + 16, window.innerHeight - 100), width: Math.max(0, Math.min(300, enabledHelp.x - 12)), boxSizing: 'border-box', padding: '10px 12px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', background: 'var(--dsw-alias-bg-overlay)', color: 'var(--dsw-alias-label-primary)', fontSize: '12px', lineHeight: '18px', overflowWrap: 'anywhere', pointerEvents: 'none' } }, tr('models.smart.enableBoundary')) : null,
           el(Button, { id: 'model-route-menu', 'aria-label': tr('models.smart.providerActions'), 'aria-expanded': menuOpen, 'aria-haspopup': 'menu', compact: true, onClick: () => setMenuOpen(!menuOpen) }, '⋯'),
-          menuOpen ? el('div', { role: 'menu', style: { position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 2, minWidth: '160px', padding: '4px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsw-alias-bg-overlay)', boxShadow: '0 6px 18px var(--dsw-alias-bg-mask-drop)' }, onKeyDown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); setMenuOpen(false) } }, onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) } },
+          menuOpen ? el('div', { role: 'menu', style: { position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 2, minWidth: '160px', maxWidth: 'min(240px, calc(100vw - 48px))', boxSizing: 'border-box', padding: '4px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', background: 'var(--dsw-alias-bg-overlay)', boxShadow: '0 6px 18px var(--dsw-alias-bg-mask-drop)' }, onKeyDown: (event) => { if (event.key === 'Escape') { event.stopPropagation(); setMenuOpen(false) } }, onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) } },
             el(Button, { id: 'model-route-rename', role: 'menuitem', disabled: !writable, title: blockedTitle, style: { width: '100%', justifyContent: 'flex-start', border: 0 }, onClick: () => { if (!writable) return; setMenuOpen(false); setRenameValue(draft.displayName || row.displayName); setRenaming(true) } }, tr('models.smart.rename')),
+            opened.credentialAuthorization?.granted ? el(Button, { id: 'model-reset-discovery', role: 'menuitem', disabled: busy || discovering,
+              style: { width: '100%', justifyContent: 'flex-start', textAlign: 'start', whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto', lineHeight: '20px', border: 0 }, onClick: () => void prepareDiscoveryReset() }, tr('models.smart.resetDiscovery')) : null,
             el(Button, { id: 'model-route-delete', role: 'menuitem', danger: true, disabled: !writable, title: blockedTitle, style: { width: '100%', justifyContent: 'flex-start', border: 0, borderTop: '1px solid var(--dsw-alias-border-l2)' }, onClick: () => { if (!writable) return; setMenuOpen(false); void prepare('models3-remove-preview', { sessionId: opened.sessionId }, 'remove') } }, tr('models.smart.deleteRoute'))
           ) : null
         )
       ),
+      resetStatus === 'failed' ? el('p', { role: 'alert', style: errorStyle }, tr('models.smart.resetFailed'))
+        : resetStatus === 'done' ? el('p', { role: 'status', style: { ...muted, margin: '0 0 12px' } }, tr('models.smart.resetDone')) : null,
 
       renaming ? el(Modal, {
         open: true, title: tr('models.smart.rename'), closeLabel: tr('models.smart.cancel'), onClose: () => setRenaming(false),
@@ -1125,8 +1155,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         ),
         el('div', null,
           el('label', { style: labelStyle }, tr('models.smart.key')),
-          ['missing', 'authorized'].includes(opened.credentialState) ? el('p', { role: 'status', style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.keyState.' + opened.credentialState)) : null,
-          opened.credentialAuthorization ? el('p', { role: 'status', 'data-testid': 'model-key-authorization', 'data-granted': opened.credentialAuthorization.granted, style: { ...muted, margin: '0 0 6px', lineHeight: '18px' } }, tr(opened.credentialAuthorization.granted ? 'models.smart.keyGranted' : 'models.smart.keyGrantPending')) : null,
+          opened.credentialState === 'missing' ? el('p', { role: 'status', style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.keyState.' + opened.credentialState)) : null,
           el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
             el('input', { type: 'password', autoComplete: 'new-password', style: { ...inputStyle, flex: 1, minWidth: 'min(100%, 200px)' }, 'aria-label': tr('models.smart.key'), value: key, readOnly: !writable, placeholder: tr(opened.credentialState === 'configured' ? 'models.smart.keyConfiguredPlaceholder' : 'models.smart.keyReplacePlaceholder'), onChange: (e) => setKey(e.target.value) }),
             el(Button, { id: 'model-key-preview', disabled: !key.trim() || !writable || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : blockedTitle, onClick: () => { if (!writable) return; void prepare('models3-credential-preview', { sessionId: opened.sessionId, shared: false }, 'credential') } }, tr('models.smart.updateKey'))
@@ -1260,28 +1289,39 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
       ),
 
       // Plan execution modal / card
-      plan?.kind === 'authorization' ? el(Modal, {
+      plan?.kind === 'resetDiscovery' ? el(Modal, {
+        open: true, title: tr('models.smart.resetDiscovery'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
+        footer: el(React.Fragment, null,
+          el(Button, { id: 'model-reset-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+          el(Button, { id: 'model-reset-confirm', variant: 'primary', disabled: busy, onClick: () => void resetDiscovery() }, tr('models.smart.resetConfirm'))),
+      }, el('div', { style: confirmationStyle },
+        el('div', null, tr('models.smart.resetHint')),
+        confirmationDetails([[tr('models.smart.authorizationRef'), plan.ref], [tr('models.smart.authorizationTarget'), visibleTarget(plan.target)]]))) : plan?.kind === 'authorization' ? el(Modal, {
         open: true, title: tr('models.smart.authorizationTitle').replace('{provider}', () => plan.displayName || plan.provider || row.displayName || row.route),
         closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
           el(Button, { id: 'model-authorization-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
           el(Button, { id: 'model-authorization-confirm', variant: 'primary', disabled: busy || !writable, onClick: () => void authorizeAndDiscover(plan) }, tr('models.smart.authorizationConfirm'))),
-      }, el('div', { 'data-testid': 'model-authorization-preview', style: { fontSize: '13px', lineHeight: '20px', overflowWrap: 'anywhere' } },
-        el('p', null, tr('models.smart.authorizationPrompt')),
-        el('p', null, tr('models.smart.authorizationProvider'), '：', el('code', null, plan.provider || '')),
-        el('p', null, tr('models.smart.authorizationRef'), '：', el('code', null, plan.ref || '')),
-        el('p', null, tr('models.smart.authorizationTarget'), '：', el('code', null, visibleTarget(plan.target))),
-        el('p', null, tr('models.smart.authorizationKind'), '：', el('code', null, plan.scope?.kind || '')),
-        el('p', { style: muted }, tr('models.smart.authorizationBoundary')))) : plan?.kind === 'targetChange' ? el(Modal, {
+      }, el('div', { 'data-testid': 'model-authorization-preview', style: confirmationStyle },
+        el('div', null, tr('models.smart.authorizationPrompt')),
+        confirmationDetails([
+          [tr('models.smart.authorizationProvider'), plan.provider || '—'],
+          [tr('models.smart.authorizationRef'), plan.ref || '—'],
+          [tr('models.smart.authorizationTarget'), visibleTarget(plan.target)],
+          [tr('models.smart.authorizationKind'), plan.scope?.kind || '—'],
+        ]),
+        el('div', { style: { ...muted, lineHeight: '18px' } }, tr('models.smart.authorizationBoundary')))) : plan?.kind === 'targetChange' ? el(Modal, {
         open: true, title: tr('models.smart.targetChangeTitle'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
           el(Button, { id: 'model-target-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
           el(Button, { id: 'model-target-change-confirm', variant: 'primary', disabled: busy || !writable, onClick: () => void saveRoute(true) }, tr('models.smart.targetChangeConfirm'))),
-      }, el('div', { 'data-testid': 'model-target-change', style: { fontSize: '13px', lineHeight: '20px', overflowWrap: 'anywhere' } },
-        el('p', null, tr('models.smart.targetChangePrompt')),
-        el('p', null, tr('models.smart.targetChangeBefore'), '：', el('code', null, (plan.beforeApi || '—') + ' · ' + (plan.beforeBaseURL || '—'))),
-        el('p', null, tr('models.smart.targetChangeAfter'), '：', el('code', null, (plan.afterApi || '—') + ' · ' + (plan.afterBaseURL || '—'))),
-        el('p', { style: muted }, tr('models.smart.targetChangeConsequence')))) : plan?.kind === 'batchUndo' ? el(Modal, {
+      }, el('div', { 'data-testid': 'model-target-change', style: confirmationStyle },
+        el('div', null, tr('models.smart.targetChangePrompt')),
+        confirmationDetails([
+          [tr('models.smart.targetChangeBefore'), (plan.beforeApi || '—') + ' · ' + (plan.beforeBaseURL || '—')],
+          [tr('models.smart.targetChangeAfter'), (plan.afterApi || '—') + ' · ' + (plan.afterBaseURL || '—')],
+        ]),
+        el('div', { style: { ...muted, lineHeight: '18px' } }, tr('models.smart.targetChangeConsequence')))) : plan?.kind === 'batchUndo' ? el(Modal, {
         open: true, title: tr(batchUndo?.replaced ? 'models.smart.undoReplace' : 'models.smart.batchUndo'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
           el(Button, { 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),

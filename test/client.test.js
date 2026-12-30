@@ -8373,6 +8373,7 @@ test('overview quota aligns currency with balance and refreshes visible provider
     return { ok: true, value: { providers: [
       { provider: 'deepseek', adapted: true, windows: [{ id: 'balance-cny', kindKey: 'balance', label: 'CNY', text: reads === 1 ? '¥7.13' : '¥6.20' }] },
       { provider: 'paused', adapted: true, enabled: false },
+      { provider: 'pending', adapted: true, enabled: true, kind: 'kimi', grant: { state: 'required' } },
     ] } }
   }, { mountOnly: ['settings.section'], initialStorage: legacyOverviewStorage() })
   await renderer.load()
@@ -8457,6 +8458,7 @@ test('quota grid shares cached data with overview and coalesces explicit refresh
     ...[79, 80, 21, 20].map((percent, i) => ({ provider: `p${i}`, adapted: true, kind: 'kimi',
       windows: [{ id: 'rolling', percent, remaining: i >= 2 }] })),
     { provider: 'paused', enabled: false, adapted: true, kind: 'kimi', windows: [] },
+    { provider: 'pending', adapted: true, enabled: true, kind: 'kimi', grant: { state: 'required' } },
     { provider: 'unadapted', adapted: false },
     { provider: 'money', adapted: true, kind: 'kimi', windows: [{ id: 'balance', text: '¥0.00' }] },
   ]
@@ -11182,7 +11184,7 @@ test('quota authorization uses the previewed credential scope and can be revoked
   let grantState = 'required'
   let grantIndependent = false
   const rpcLog = []
-    const renderer = createRenderer(async (channel, endpoint, payload) => {
+    const makeRenderer = () => createRenderer(async (channel, endpoint, payload) => {
       rpcLog.push([endpoint, payload])
       if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
       if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
@@ -11204,20 +11206,33 @@ test('quota authorization uses the previewed credential scope and can be revoked
       if (endpoint === 'quota-refresh') return { ok: true }
       throw new Error(`unexpected endpoint ${endpoint}`)
     })
+    const renderer = makeRenderer()
     await renderer.load()
     await renderer.findButton('额度查询').props.onClick()
     await renderer.flush()
-    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询.*CPA_MANAGEMENT_KEY.*https:\/\/api\.example\.test/)
+    assert.equal(renderer.findByTestId('quota-grant-state-cpa').children.join(''), '未启用')
+    assert.equal(renderer.hasTest('quota-error-cpa'), false)
+    assert.equal(renderer.hasTest('quota-enabled-cpa'), false)
+    assert.equal(renderer.hasTest('quota-refresh-cpa'), false)
     assert.equal(renderer.hasTest('quota-grant-allow-cpa'), true)
+    assert.equal(renderer.hasTest('quota-cred-independent-cpa'), false)
+    renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+    await renderer.flush()
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /使用.*CPA_MANAGEMENT_KEY.*https:\/\/api\.example\.test.*自动刷新/)
     assert.equal(renderer.hasTest('quota-cred-independent-cpa'), true)
+    renderer.findByTestId('quota-grant-cancel-cpa').props.onClick()
+    await renderer.flush()
+    assert.equal(rpcLog.some(([endpoint]) => endpoint === 'quota-grant'), false)
     await openQuotaCardConfig(renderer, 'cpa')
     await renderer.flush()
-    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询/)
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /未启用/)
     assert.match(renderer.text(), /修改凭据（已配置）/, 'existing credential remains editable before authorization')
     renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('quota-grant-confirm-cpa').props.onClick()
     await settle(renderer)
     assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant').length, 1)
-    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /已授权.*CPA_MANAGEMENT_KEY.*api\.example\.test.*共享凭据/)
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /CPA_MANAGEMENT_KEY.*api\.example\.test.*共享凭据/)
     assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /https:\/\/api\.example\.test, https:\/\/console\.example\.test · 共享凭据/)
     assert.doesNotMatch(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /credential-target|aaaaaaaa|bbbbbbbb|\/path/)
     assert.equal(renderer.hasTest('quota-cred-independent-cpa'), true)
@@ -11225,16 +11240,30 @@ test('quota authorization uses the previewed credential scope and can be revoked
     revoke.props.onClick()
     await renderer.flush()
     assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant-revoke').length, 0)
-    assert.equal(renderer.findByTestId('quota-grant-revoke-cpa').children.join(''), '再次点击撤销授权')
+    assert.equal(renderer.findByTestId('quota-grant-revoke-cpa').children.join(''), '确认停用查询')
+    renderer.findByTestId('quota-grant-revoke-cancel-cpa').props.onClick()
+    await renderer.flush()
+    assert.equal(renderer.findByTestId('quota-grant-revoke-cpa').children.join(''), '停用查询')
+    renderer.findByTestId('quota-grant-revoke-cpa').props.onClick()
+    await renderer.flush()
     renderer.findByTestId('quota-grant-revoke-cpa').props.onClick()
     await settle(renderer)
     assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant-revoke').length, 1)
     assert.ok(rpcLog.some(([endpoint]) => endpoint === 'quota'), 'revocation refreshes without querying upstream')
     assert.equal(renderer.hasTest('quota-grant-allow-cpa'), true)
     renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('quota-grant-confirm-cpa').props.onClick()
     await settle(renderer)
     assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant').length, 2)
     renderer.disposeFactory()
+    const reopened = makeRenderer()
+    await reopened.load()
+    await reopened.findButton('额度查询').props.onClick()
+    await settle(reopened)
+    assert.equal(reopened.hasTest('quota-grant-cpa'), false)
+    assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant').length, 2)
+    reopened.disposeFactory()
 })
 
 test('a previewed authorization stays available when legacy credential hints are empty', async () => {
@@ -11257,9 +11286,11 @@ test('a previewed authorization stays available when legacy credential hints are
   await openQuotaCardConfig(renderer, 'cpa')
   await settle(renderer)
   assert.equal(renderer.hasTest('quota-cred-edit-cpa'), true)
+  renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+  await renderer.flush()
   assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /CPA_DEDICATED_REF.*https:\/\/api\.example\.test/)
   assert.doesNotMatch(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /credential-target|aaaaaaaa/)
-  renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+  renderer.findByTestId('quota-grant-confirm-cpa').props.onClick()
   await settle(renderer)
   assert.deepEqual(grants[0], { provider: 'cpa', scope: { purpose: 'quota', provider: 'cpa', ref: 'CPA_DEDICATED_REF', target: quotaGrantRow('required').grant.target, kind: 'cliproxy' } })
   renderer.disposeFactory()
@@ -18159,29 +18190,42 @@ const testSettingsNavRpc = async (channel, endpoint) => {
   return { ok: true, value: {} }
 }
 
-test('credential grants: review destination and revoke only the selected record after confirmation', async () => {
+test('configuration has no standalone key page; provider menu only resets matching model fetches', async () => {
+  const scope = { provider: 'cpa', kind: 'openai-completions', purpose: 'models', ref: 'API_KEY', target: 'https://example.org/#credential-target=' + 'a'.repeat(64) }
   const revoked = []
-  const renderer = createRenderer(async (channel, endpoint, payload) => {
-    if (endpoint === 'credential-grants') return { ok: true, value: [{ id: 'row-1', provider: 'demo', kind: 'openai', purpose: 'models', ref: 'API_KEY', target: 'https://example.org/#credential-target=' + 'a'.repeat(64) }] }
-    if (endpoint === 'credential-grant-revoke') { revoked.push(payload.id); return { ok: true, value: [] } }
-    return testSettingsNavRpc(channel, endpoint)
+  const { rpc, calls } = models3Fixture({
+    'models3-open': { ok: true, value: { ...MODELS3_OPEN_CPA, credentialAuthorization: { ...scope, granted: true } } },
+    'credential-grants': { ok: true, value: [
+      { ...scope, purpose: 'quota', id: 'quota' }, { ...scope, provider: 'other', id: 'other' },
+      { ...scope, target: 'https://other.example', id: 'changed' }, { ...scope, id: 'row-1' },
+    ] },
+    'credential-grant-revoke': payload => { revoked.push(payload.id); return { ok: true, value: [] } },
   })
+  const renderer = createRenderer(rpc)
   await renderer.load()
   await renderer.findButton('配置').props.onClick()
   await renderer.flush()
-  await renderer.findByTestId('config-tab-grants').props.onClick()
-  await renderer.flush()
-  assert.match(renderer.text('settings.section'), /demo.*在线模型发现.*API_KEY.*example.org/)
-  assert.doesNotMatch(renderer.text('settings.section'), /credential-target/)
-  for (const action of ['revoke', 'cancel', 'revoke']) {
-    await renderer.findByTestId('grants-' + action).props.onClick()
-    await renderer.flush()
+  assert.equal(renderer.hasTest('config-tab-grants'), false)
+  assert.doesNotMatch(renderer.text('settings.section'), /高级设置|密钥使用管理/)
+  await openModelsRoute(renderer, 'cpa')
+  assert.equal(models3Calls(calls, 'credential-grants').length, 0)
+  for (const action of ['cancel', 'confirm']) {
+    renderer.findByTestId('model-route-menu').props.onClick()
+    await settle(renderer)
+    renderer.findByTestId('model-reset-discovery').props.onClick()
+    await settle(renderer)
+    assert.match(renderer.text('settings.section'), /API_KEY.*example.org/)
+    assert.doesNotMatch(renderer.text('settings.section'), /credential-target/)
     assert.deepEqual(revoked, [])
+    deepFindId(renderer, 'model-reset-' + action).props.onClick()
+    await settle(renderer)
   }
-  await renderer.findByTestId('grants-confirm').props.onClick()
-  await renderer.flush()
   assert.deepEqual(revoked, ['row-1'])
-  assert.match(renderer.text('settings.section'), /已撤销授权.*暂无授权/)
+  renderer.findByTestId('model-route-menu').props.onClick()
+  await settle(renderer)
+  assert.equal(renderer.hasTest('model-reset-discovery'), false)
+  assert.match(renderer.text('settings.section'), /下次获取模型列表时将重新确认/)
+  renderer.disposeFactory()
 })
 
 test('settings nav order: invalid localStorage arrays fall back as a whole', async () => {
@@ -21270,7 +21314,7 @@ test('models page route detail edits connection and replaces the key through pre
   assert.equal(credentialPreview.length, 1)
   assert.deepEqual(credentialPreview[0].payload, { sessionId: 's-cpa', shared: false })
   assert.equal(renderer.hasTest('model-plan'), true)
-  assert.match(renderer.text('settings.section'), /新建并切换独立凭据引用 CPA_KEY_NEW/)
+  assert.match(renderer.text('settings.section'), /为当前渠道单独保存密钥：CPA_KEY_NEW.*其他渠道不受影响/)
   deepFindId(renderer, 'model-plan-confirm').props.onClick()
   await settle(renderer)
   const credentialCommit = models3Calls(calls, 'models3-credential-commit')
@@ -21288,8 +21332,8 @@ test('models page route detail edits connection and replaces the key through pre
   assert.match(renderer.text('settings.section'), /密钥已写入，但配置更新失败/)
   assert.equal(byAria(renderer, 'API密钥').props.value, '', 'a partial failure clears the key input instead of pretending success')
 })
-+
-test('models page saved-credential discovery asks for target authorization, shows its protocol and updates status', async () => {
+
+test('models page saved-credential discovery asks for target authorization, shows its protocol and reuses confirmation after reopening', async () => {
   let granted = false
   const target = 'https://gw.example.com/#credential-target=' + 'a'.repeat(64)
   const { calls, rpc } = models3Fixture({
@@ -21301,13 +21345,13 @@ test('models page saved-credential discovery asks for target authorization, show
   const renderer = createRenderer(rpc)
   await renderer.load()
   await openModelsRoute(renderer, 'cpa')
-  assert.equal(renderer.findByTestId('model-key-authorization').props['data-granted'], false)
+  assert.equal(renderer.hasTest('model-key-authorization'), false)
   renderer.findByTestId('model-discover').props.onClick()
   await settle(renderer)
   assert.equal(models3Calls(calls, 'models3-discover').length, 1)
   assert.equal(models3Calls(calls, 'models3-authorization-preview').length, 1)
   const preview = nodeText(deepFindId(renderer, 'model-authorization-preview'))
-  assert.match(preview, /渠道：cpa/)
+  assert.match(preview, /渠道\s*cpa/)
   assert.match(preview, /CPA_API_KEY/)
   assert.match(preview, /https:\/\/gw\.example\.com/)
   assert.match(preview, /openai-completions/)
@@ -21318,8 +21362,18 @@ test('models page saved-credential discovery asks for target authorization, show
   await settle(renderer)
   assert.deepEqual(models3Calls(calls, 'models3-authorization-commit')[0].payload, { planId: 'plan-auth' })
   assert.equal(models3Calls(calls, 'models3-discover').length, 2)
-  assert.equal(renderer.findByTestId('model-key-authorization').props['data-granted'], true)
+  assert.equal(renderer.hasTest('model-key-authorization'), false)
   assert.match(nodeText(deepFindId(renderer, 'model-discovery')), /m3/)
+  renderer.disposeFactory()
+  const reopened = createRenderer(rpc)
+  await reopened.load()
+  await openModelsRoute(reopened, 'cpa')
+  reopened.findByTestId('model-discover').props.onClick()
+  await settle(reopened)
+  assert.match(nodeText(deepFindId(reopened, 'model-discovery')), /m3/)
+  assert.equal(models3Calls(calls, 'models3-authorization-preview').length, 1)
+  assert.equal(models3Calls(calls, 'models3-authorization-commit').length, 1)
+  reopened.disposeFactory()
 })
 
 test('models page saves a changed target only after explicit confirmation', async () => {
@@ -21345,7 +21399,7 @@ test('models page saves a changed target only after explicit confirmation', asyn
   const change = nodeText(deepFindId(renderer, 'model-target-change'))
   assert.match(change, /https:\/\/gw\.example\.com\/v1/)
   assert.match(change, /https:\/\/new\.example\/v1/)
-  assert.match(change, /撤销该渠道现有的模型探测授权/)
+  assert.match(change, /下次获取模型列表时需重新确认/)
   deepFindId(renderer, 'model-target-change-confirm').props.onClick()
   await settle(renderer)
   const saves2 = models3Calls(calls, 'models3-save-route')
@@ -21379,10 +21433,10 @@ test('models page shared key preview exposes identified channels and cross-purpo
   const consequences = nodeText(deepFindId(renderer, 'model-credential-consequences'))
   assert.match(consequences, /cpa, other/)
   assert.match(consequences, /额度查询/)
-  assert.match(consequences, /模型列表探测/)
-  assert.match(consequences, /撤销该引用跨用途的全部已知授权/)
+  assert.match(consequences, /获取模型列表/)
+  assert.match(consequences, /替换共享密钥会影响以下渠道.*需重新确认/)
   assert.doesNotMatch(nodeText(deepFindId(renderer, 'model-credential-consequences')), /credential-target=/)
-  assert.match(nodeText(renderer.findByTestId('model-plan')), /模型列表探测，不影响 DSH 正常模型推理/)
+  assert.match(nodeText(renderer.findByTestId('model-plan')), /获取模型列表，不影响 DSH 正常模型推理/)
   deepFindId(renderer, 'model-plan-confirm').props.onClick()
   await settle(renderer)
   const commit = models3Calls(calls, 'models3-credential-commit')

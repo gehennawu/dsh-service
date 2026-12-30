@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Service",
-    "description": "Open Settings → Service Control in DSH Web to check service health, install updates, or restart safely. Track model usage and remaining quotas, configure model providers, subagent routing, and task notifications, manage sessions, skills, and backups, free up disk space, and maintain Linux file permissions. Online model discovery and quota lookup use provider credentials only after explicit authorization bound to the credential reference and request target; credentials are never returned to the browser and can be managed or revoked under Configuration → Credential access."
+    "description": "Open Settings → Service Control in DSH Web to check service health, install updates, or restart safely. Track model usage and remaining quotas, configure model providers, subagent routing, and task notifications, manage sessions, skills, and backups, free up disk space, and maintain Linux file permissions."
   }
 }

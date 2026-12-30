@@ -101,6 +101,10 @@ test('backup exclusions are documented in both languages', () => {
   const en = section(read('README.en.md'), '### Backup management')
   assert.match(zh, /不含附件.*凭据/)
   assert.match(en, /excludes attachments.*credentials/i)
+  for (const text of [zh, en]) {
+    assert.match(text, /dsh-backup-YYYYMMDD-HHmmss-dsh/)
+    assert.match(text, /meta\/backup\.json/)
+  }
 })
 
 test('session deletion documentation is archived-only in both languages and the roadmap', () => {
@@ -134,20 +138,23 @@ test('plugin health checks are documented in both languages and shipped', () => 
   assert.equal(packageJson.files.includes('plugin-health.js'), true)
 })
 
-test('credential access documentation states the shared UI, revocation and isolation boundaries in both languages', () => {
-  const zh = section(read('README.md'), '### 凭据授权')
-  const en = section(read('README.en.md'), '### Credential access')
-  assert.match(zh, /服务控制 → 配置 → 凭据授权/)
-  assert.match(en, /Service Control → Configuration → Credential access/)
-  assert.match(zh, /不删除 DSH 凭据.*不影响正常模型推理/s)
-  assert.match(en, /does not delete the DSH credential.*affect normal model inference/s)
-  assert.match(zh, /用途、凭据引用、协议\/适配器或有效请求目标/s)
-  assert.match(en, /purpose, credential reference, protocol\/adapter or effective request target/i)
-  assert.match(zh, /不是进程隔离/)
-  assert.match(en, /Not process isolation/i)
+test('both READMEs explain key controls in context and retain the security boundaries', () => {
+  const zh = read('README.md')
+  const en = read('README.en.md')
+  assert.match(section(zh, '### 额度查询'), /启用额度查询.*额度卡片 → 配置 → 停用查询/s)
+  assert.match(section(en, '### Quota lookup'), /Enable quota lookup.*Quota card → Configuration → Turn off lookup/s)
+  assert.match(section(zh, '### 模型配置'), /模型渠道 → ⋯ → 下次获取模型列表时重新确认/)
+  assert.match(section(en, '### Model configuration'), /Provider → ⋯ → Ask again on the next model fetch/)
+  assert.match(zh, /用途、凭据引用、协议或适配器以及请求目标.*升级后沿用匹配的确认记录/)
+  assert.match(en, /purpose, credential reference, protocol or adapter, and request destination.*survive upgrades/)
+  assert.match(zh, /不会删除密钥.*不影响正常模型调用.*同一进程.*明文密钥/s)
+  assert.match(en, /does not delete the key.*affect normal model calls.*same process.*plaintext keys/s)
+  assert.match(zh, /自定义 HTTPS 地址.*确认接收密钥的服务器/)
+  assert.match(en, /custom HTTPS endpoint.*Confirm the server/)
+  assert.doesNotMatch(zh + en, /凭据授权|密钥使用管理|高级设置|Advanced settings|Credential access/)
   for (const language of ['zh', 'en']) {
     const { meta } = JSON.parse(read(`locale/${language}.json`))
-    assert.match(meta.description, language === 'zh' ? /明确授权.*凭据不回显.*管理或撤销/s : /explicit authorization.*never returned to the browser.*revoked/s)
+    assert.doesNotMatch(meta.description, /高级设置|凭据授权|密钥使用管理|Advanced settings|Credential access/)
   }
 })
 

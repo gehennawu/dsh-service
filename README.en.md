@@ -53,7 +53,7 @@ Manage DSH Web services, models and sessions. Check usage and quotas, diagnose i
 - [🚀 Features](#-features)
   - [Overview](#overview) · [Maintenance and Configuration pages](#maintenance-and-configuration-pages) · [Version and updates](#version-and-updates) · [Safe restart](#safe-restart) · [Health diagnostics](#health-diagnostics)
   - [Model statistics](#model-statistics) · [Quota lookup](#quota-lookup) · [Backup management](#backup-management) · [Space cleanup](#space-cleanup) · [Skills management](#skills-management)
-  - [Model configuration](#model-configuration) · [Credential access](#credential-access) · [Subagent model](#subagent-model) · [Main model quota fallback](#main-model-quota-fallback) · [Task notifications](#task-notifications)
+  - [Model configuration](#model-configuration) · [Subagent model](#subagent-model) · [Main model quota fallback](#main-model-quota-fallback) · [Task notifications](#task-notifications)
   - [Session manager](#session-manager) · [Mobile adaptation](#mobile-adaptation) · [Model provider icons](#model-provider-icons) · [Right-Sidebar file editing](#right-sidebar-file-editing) · [External liveness probe](#external-liveness-probe)
 - [🏗️ Architecture](#-architecture)
 - [⚡ Installation](#-installation) · [🔄 Automatic restart](#-automatic-restart) · [🖥️ Platform support](#-platform-support)
@@ -85,7 +85,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Maintenance groups diagnostics, sessions, skills, backups, cleanup and restart.
 - Return to Maintenance where you left off.
 - Use Configuration to manage features, notifications and alert rules.
-- Review credential permissions and revoke unused grants.
 - Reorder or hide settings tabs. Service Control stays visible.
 
 ### Version and updates
@@ -133,15 +132,17 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 
 - Check balances, usage and reset times by provider and account.
 - Click the ring beside the composer to see which limit is closest.
-- Refresh manually or pause queries without losing card settings.
+- Refresh manually at any time. Pausing keeps your card settings.
 - Reorder, resize or hide cards. Hiding a card does not pause queries.
-- Quota credentials are separate by default. Reusing existing credentials requires consent.
+- New keys are for quota lookup only by default. To reuse a saved key, click **Enable quota lookup**, check the key name and server, then confirm.
+- Pause to stop refreshing temporarily. To require confirmation next time, choose **Quota card → Configuration → Turn off lookup**.
 
 ### Backup management
 
 ![Backup management](./screenshots/backup-management_en.png)
 
 - Each backup includes sessions, settings and plugin manifests but **excludes attachments and credentials**.
+- Backup filenames include the DSH version (for example, `dsh-backup-YYYYMMDD-HHmmss-dsh0.4.0.tar.gz`). The archive’s `meta/backup.json` records the DSH version, plugin version and creation time.
 - Estimate space before backing up and review dates and sizes afterward.
 - Import, export or restore backups across devices.
 - Integrity inspection rejects damaged archives and unsafe files.
@@ -172,20 +173,13 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 ![Model configuration](./screenshots/model-configuration_en.png)
 
 - Manage built-in and custom providers, endpoints, credentials and custom protocols.
-- Enter model IDs or search online. Add, enable, disable or delete models in bulk.
+- Enter model IDs manually or click **Fetch model list** to search. You can add, enable, disable or delete models in bulk. Check the server before using a saved key for the first time.
+- Choose **Provider → ⋯ → Ask again on the next model fetch** to reset that choice without affecting quota lookup.
 - Set limits, image input and reasoning levels. Review smart-fill suggestions before saving.
 - Basic text tests require confirmation and **may incur charges**.
 - Disabling preserves running tasks. Referenced models cannot be deleted.
-- Bulk saves reset individual settings. Restoring a provider does not restore keys or grants.
-
-### Credential access
-
-- Review or revoke grants under **Service Control → Configuration → Credential access**. Keys are never displayed.
-- Quota checks and model discovery require consent, including for custom endpoints.
-- Changes to the purpose, credential reference, protocol/adapter or effective request target require a new grant.
-- Revocation blocks future requests but does not delete the DSH credential or affect normal model inference.
-- Review affected providers before replacing a shared key. Other providers need fresh grants.
-- **Not process isolation**: the plugin shares the DSH process and can read plaintext keys.
+- Bulk saves reset individual settings. Restoring a deleted provider does not restore its old key or previous confirmations.
+- Check which providers share a key before replacing it. You’ll need to confirm again when using the new key with those other providers.
 
 ### Subagent model
 
@@ -305,7 +299,8 @@ Key rules:
 - **DSH authentication**: backup downloads also require a single-use token.
 - **Restart**: the supervisor relaunches the service after it exits.
 - **Command allowlist**: only the host selects commands and arguments.
-- **Credentials**: the host checks grants and resolves keys before requests. The browser gets only quota data and grant metadata.
+- **Credentials**: Before checking quota or fetching models, the host verifies the purpose, credential reference, protocol or adapter, and request destination. Matching confirmations survive upgrades. Changes require a new confirmation.
+- **Destinations**: Built-in quota adapters use the corresponding service endpoints. Model lists can also come from a custom HTTPS endpoint. Confirm the server that will receive the key.
 
 ## ⚡ Installation
 
@@ -413,7 +408,8 @@ Computer Use may be enabled by default on macOS and Windows. Check the target se
 | RPC | DSH authenticates requests. Only owners have access when identity is available. Use HTTPS or a secure tunnel remotely. |
 | Data | Usage indexes exclude messages, prompts, tool arguments and credentials. |
 | Actions | Restarts, deletions and permission repairs require two-step confirmation. |
-| Credentials | DSH stores keys without displaying them. Grants are revocable but do not provide process isolation. |
+| Credentials | Saved keys are never displayed. Turning off quota lookup or resetting model fetch confirmation does not delete the key or affect normal model calls. |
+| Process isolation | The plugin runs in the same process as DSH and can read plaintext keys when making requests. |
 
 ## ❓ FAQ
 
