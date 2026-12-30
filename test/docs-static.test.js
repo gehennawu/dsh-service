@@ -136,6 +136,23 @@ test('plugin health checks are documented in both languages and shipped', () => 
   assert.equal(packageJson.files.includes('plugin-health.js'), true)
 })
 
+test('credential access documentation states the shared UI, revocation and isolation boundaries in both languages', () => {
+  const zh = section(read('README.md'), '### 凭据授权')
+  const en = section(read('README.en.md'), '### Credential access')
+  assert.match(zh, /服务控制 → 配置 → 凭据授权/)
+  assert.match(en, /Service Control → Configuration → Credential access/)
+  assert.match(zh, /不删除 DSH 凭据.*不影响正常模型推理/s)
+  assert.match(en, /does not delete the DSH credential.*affect normal model inference/s)
+  assert.match(zh, /用途、凭据引用、协议\/适配器或有效请求目标/s)
+  assert.match(en, /purpose, credential reference, protocol\/adapter or effective request target/i)
+  assert.match(zh, /不是进程隔离/)
+  assert.match(en, /Not process isolation/i)
+  for (const language of ['zh', 'en']) {
+    const { meta } = JSON.parse(read(`locale/${language}.json`))
+    assert.match(meta.description, language === 'zh' ? /明确授权.*凭据不回显.*管理或撤销/s : /explicit authorization.*never returned to the browser.*revoked/s)
+  }
+})
+
 // 图标目录页是生成物（scripts/model-icons-catalog.mjs），与 src/model-icons.generated.js
 // 同源。这里做漂移检查：数据改了却忘了重渲染、或页面被手改过，都会红。
 // 顺带断言每张图形都出现在页面里——只比对字节无法发现「生成器漏了某个 slug」。

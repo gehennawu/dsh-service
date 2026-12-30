@@ -21,7 +21,7 @@ export function createQuotaRoutes({
   QUOTA_ADAPTER_BY_KIND,
   name,
   quotaCredentialConfigured,
-  quotaCredentialEndpoint,
+  quotaCredentials,
   quotaCredentialHintNames,
   quotaProviderPaused,
   readQuotaProfiles,
@@ -82,10 +82,13 @@ export function createQuotaRoutes({
           // index.js 只消费统一 policy，不再按 kind 写特例。显式适配仍照常显示填写入口。
           const credentialPolicy = adapter.credentialPolicy(profile)
           const paused = quotaProviderPaused(config, profile.name)
+          const inspected = quotaCredentials === undefined ? undefined : await quotaCredentials.inspect(profile.name)
+          const grant = inspected?.ok === true ? inspected.value : undefined
+          const grantState = grant?.state
           // 暂停行豁免自动凭据门：暂停后凭据若失效，行被隐藏就再也点不到「恢复」或改凭据，
           // 只能手改配置文件——暂停状态本身必须保持可见、可配置。
           if (!paused && kindSource === 'auto' && credentialPolicy.autoVisibility === 'credential-gated'
-            && !(await quotaCredentialConfigured(ctx, kind, profile))) continue
+            && (quotaCredentials === undefined ? !(await quotaCredentialConfigured(ctx, kind, profile)) : grantState === 'missing')) continue
           const providerResetCards = resetCardsByProvider.get(profile.name) ?? []
           const credentialHints = await describeCredentialHints(kind, profile)
           // 暂停：保留适配与全部配置（安全 pin/分母/重置卡/凭据入口），但不下发任何窗口或错误——
@@ -103,6 +106,7 @@ export function createQuotaRoutes({
               ...(providerResetCards.length > 0 ? { resetCards: providerResetCards } : {}),
               ...(credentialHints !== undefined ? { credentialHints } : {}),
               credentialEntryKey: credentialPolicy.entryKey,
+              ...(grant !== undefined ? { grant } : {}),
               ...(typeof quotaAdapterUsageUrl(adapter) === 'string' && quotaAdapterUsageUrl(adapter) !== '' ? { usageUrl: quotaAdapterUsageUrl(adapter) } : {}),
               ...(() => {
                 const caps = quotaAdapterRealmCaps(adapter, config?.realmCaps?.[profile.name])
@@ -111,7 +115,8 @@ export function createQuotaRoutes({
             })
             continue
           }
-          if (refreshAll || requestedProviders.has(profile.name)) kickQuotaRefresh(profile, adapter, config)
+          // 未授权的渠道只展示授权入口：不 kick、不借首屏查询顺手取凭据或出网。
+          if ((refreshAll || requestedProviders.has(profile.name)) && quotaCredentials !== undefined && grantState === 'granted') kickQuotaRefresh(profile, adapter, config)
           const view = quotaThrottle.view(profile.name)
           const windows = Array.isArray(view.windows) ? view.windows : []
           // 「凭据类」错误 = 填/换一份凭据就能恢复的状态，客户端按 unconfigured 渲染填写表单。
@@ -126,7 +131,9 @@ export function createQuotaRoutes({
             kind,
             ...(kindSource !== undefined ? { kindSource } : {}),
             refreshing: view.refreshing,
-            status: credentialClass && !view.refreshing ? 'unconfigured' : view.lastError !== undefined && windows.length === 0 ? 'error' : 'ok',
+            status: grantState === 'required' && windows.length === 0 && !view.refreshing ? 'authorization-required' : grantState === 'missing' && windows.length === 0 && !view.refreshing ? 'unconfigured' : credentialClass && !view.refreshing ? 'unconfigured' : view.lastError !== undefined && windows.length === 0 ? 'error' : 'ok',
+            ...(grant !== undefined ? { grant } : {}),
+            ...(grantState === 'missing' && windows.length === 0 && !view.refreshing && view.lastError === undefined ? { errorCode: 'credential-missing' } : {}),
             ...(windows.length > 0 ? { windows, fetchedAt: view.fetchedAt } : {}),
             ...(view.lastError !== undefined ? { errorCode: view.lastError } : {}),
             ...(view.lastErrorDetail !== undefined ? { errorDetail: view.lastErrorDetail } : {}),
@@ -170,6 +177,11 @@ export function createQuotaRoutes({
         // 暂停即不出网：手动连接也不例外（恢复查询后按钮才可用）。放在 force 之前，
         // 不消耗手动冷却，避免用户恢复后立刻点刷新却被「刚刚」拦住。
         if (quotaProviderPaused(config, providerName)) return { ok: false, error: 'quota-paused' }
+        if (quotaCredentials === undefined) return { ok: false, error: 'grant-store-unavailable' }
+        const inspected = await quotaCredentials.inspect(providerName)
+        if (inspected?.ok === true && inspected.value.state !== 'granted') {
+          return { ok: false, error: inspected.value.state === 'required' ? 'grant-required' : 'credential-missing' }
+        }
         const forced = quotaThrottle.force(providerName)
         if (!forced.ok) {
           if (forced.reason === 'inflight') return { ok: true }
@@ -207,7 +219,7 @@ export function createQuotaRoutes({
           }
           if (typeof payload.enabled !== 'boolean') return { ok: false, error: 'invalid-enabled' }
           const enabled = payload.enabled
-          return await serializeQuotaConfigWrite(async (config) => {
+          const result = await serializeQuotaConfigWrite(async (config) => {
             const { adapter } = resolveQuotaKind(config, profileForProvider)
             if (adapter === undefined) return { save: false, value: { ok: false, error: 'not-adapted' } }
             if (enabled) delete config.paused[providerName]
@@ -216,8 +228,11 @@ export function createQuotaRoutes({
             quotaThrottle.forget(providerName)
             return { value: { ok: true } }
           })
+          if (result?.ok === true && quotaCredentials !== undefined) quotaCredentials.reconcile(providerName, await refreshQuotaConfigCache())
+          return result
         }
-        return await serializeQuotaConfigWrite(async (config) => {
+        const result = await serializeQuotaConfigWrite(async (config) => {
+          const previousKind = resolveQuotaKind(config, profileForProvider).kind
           if (payload?.clear === true) {
             delete config.kinds[providerName]
             delete config.allowedHosts[providerName]
@@ -247,8 +262,14 @@ export function createQuotaRoutes({
           // 子代理额度闸继续展示/消费已删渠道的数据，故用 forget 而非 resetGates。
           if (payload?.clear !== true && payload?.kind === null) quotaThrottle.forget(providerName)
           else quotaThrottle.resetGates(providerName)
+          // 适配协议改变会改变凭据格式（API Key/Cookie/Token）；旧专用引用必须清掉重新配置/授权。
+          if (resolveQuotaKind(config, profileForProvider).kind !== previousKind && config.credentialRefs !== undefined) {
+            delete config.credentialRefs[providerName]
+          }
           return { value: { ok: true } }
         })
+        if (result?.ok === true && quotaCredentials !== undefined) quotaCredentials.reconcile(providerName, await refreshQuotaConfigCache())
+        return result
       } catch (error) {
         return rpcTechnicalFailure(error)
       }
@@ -283,8 +304,10 @@ export function createQuotaRoutes({
       }
 
     } },
-    'quota-credential-set': { feature: 'quotaLookup', audit: true, handle: (payload, rpcEndpoint) => quotaCredentialEndpoint(ctx, refreshQuotaConfigCache, quotaThrottle, payload, rpcEndpoint) },
-    'quota-credential-unset': { feature: 'quotaLookup', audit: true, handle: (payload, rpcEndpoint) => quotaCredentialEndpoint(ctx, refreshQuotaConfigCache, quotaThrottle, payload, rpcEndpoint) },
+    'quota-credential-set': { feature: 'quotaLookup', audit: true, handle: payload => quotaCredentials === undefined ? { ok: false, error: 'grant-store-unavailable' } : quotaCredentials.setCredential(payload) },
+    'quota-credential-unset': { feature: 'quotaLookup', audit: true, handle: payload => quotaCredentials === undefined ? { ok: false, error: 'grant-store-unavailable' } : quotaCredentials.unsetCredential(payload) },
+    'quota-grant': { feature: 'quotaLookup', audit: true, handle: payload => quotaCredentials === undefined ? { ok: false, error: 'grant-store-unavailable' } : quotaCredentials.grant(payload) },
+    'quota-grant-revoke': { feature: 'quotaLookup', audit: true, handle: payload => quotaCredentials === undefined ? { ok: false, error: 'grant-store-unavailable' } : quotaCredentials.grantRevoke(payload) },
     'quota-reset-card': { feature: 'quotaLookup', audit: true, handle: async (payload, rpcEndpoint) => {
       try {
         // 手录重置卡（v0.19 过渡方案；v0.20 免次数、每 provider 可多条）的面板写入口：

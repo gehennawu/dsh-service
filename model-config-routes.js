@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createMetadataCache, createSourceFetcher, loadPiEvidenceFromDir, querySmartFill } from './model-smart-fill.js'
 import { WRITE_SCOPE_CHANGED, isWriteScopeError, modelSettingsFor, redactSensitive, sameWriteScope } from './model-workbench-settings.js'
-import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, deriveKeyRefFor, MAX_MODELS_PROFILE_ROWS, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
+import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, probeBaseURLCheck, deriveKeyRefFor, MAX_MODELS_PROFILE_ROWS, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, additionalCompatFor, object, displayProfile, containsSensitive, sensitiveHeader, patchFields, schemaVocabulary, validateField, validateImageCountPair } from './model-config-schema.js'
 
 const clone = (value) => structuredClone(value)
@@ -16,6 +16,23 @@ const setOwn = (value, key, child) => { Object.defineProperty(value, key, { valu
 const routeRaw = (access, route) => validRoute(route) ? own(access.get('llm-pi-ai')?.providers, route) : undefined
 const validId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 512 && MODEL_ID_RE.test(id)
 
+// Grants bind a credential reference to an exact request base without retaining
+// URL paths or query values (either may contain provider secrets). The origin is
+// safe to display; the fingerprint changes on any effective path/query change.
+export function credentialTargetId(baseURL) {
+  if (typeof baseURL !== 'string' || baseURL.length > 2048) return ''
+  let parsed
+  try { parsed = new URL(baseURL.trim()) } catch (_) { return '' }
+  if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return ''
+  const path = parsed.pathname.replace(/\/+$/, '') || '/'
+  const digest = createHash('sha256').update(path + parsed.search).digest('hex')
+  return `${parsed.origin}/#credential-target=${digest}`
+}
+
+const GRANT_FIELDS = ['purpose', 'provider', 'ref', 'target', 'kind']
+const plainGrant = (scope) => Object.fromEntries(GRANT_FIELDS.map((field) => [field, scope[field]]))
+const sameGrant = (left, right) => GRANT_FIELDS.every((field) => left?.[field] === right?.[field])
+
 // Only a bounded diagnostic summary crosses the RPC/persistence boundary.
 export function modelTestFailure(failure, fallback = 'stream-failed') {
   const code = typeof failure?.code === 'string' && /^[a-z0-9_-]{1,80}$/i.test(failure.code) ? failure.code : fallback
@@ -28,7 +45,7 @@ export function modelTestFailure(failure, fallback = 'stream-failed') {
 }
 
 /** No product write path uses normalized catalog/display values as a baseline. */
-export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
+export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants, loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
   // 目录（1 MB 上下、单次解析约 30 ms）按进程缓存一次：models3 各端点每次点开都要它的
   // 能力字段，直连 loadPiCatalog 会让一次操作重复付 7 次解析钱。
   const ensurePiCatalog = createPiCatalogCache(loadPiCatalog)
@@ -107,6 +124,54 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
   }
   const protocolsFor = (access) => PROTOCOLS.filter((api) => api !== 'google-generative-ai' || access.protocols?.includes(api))
   const requireProtocol = (access, api) => { if (api === 'google-generative-ai' && !access.protocols?.includes(api)) error('protocol-unsupported') }
+  const grantServiceReady = () => credentialGrants !== undefined && credentialGrants !== null &&
+    ['has', 'grant', 'list', 'revoke'].every((method) => typeof credentialGrants[method] === 'function')
+  const routeTargetInfo = (route, raw, catalog) => {
+    const catalogModel = [...(catalog?.byModelId?.values?.() ?? [])].flat().find((entry) => entry?.channel === route && entry.api)
+    const catalogChannel = catalog?.channels?.find?.((entry) => entry.id === route)
+    const baseURL = raw?.baseURL ?? catalogChannel?.baseUrl ?? catalogModel?.baseUrl
+    const api = raw?.api ?? catalogChannel?.api ?? catalogModel?.api
+    const ref = typeof raw?.apiKeyEnv === 'string' ? raw.apiKeyEnv : ''
+    return { baseURL, api, ref, target: credentialTargetId(baseURL) }
+  }
+  const routeCredentialScope = (route, raw, catalog) => {
+    const info = routeTargetInfo(route, raw, catalog)
+    return info.ref && typeof info.api === 'string' && info.api && info.target
+      ? plainGrant({ purpose: 'models', provider: route, ref: info.ref, target: info.target, kind: info.api })
+      : null
+  }
+  const hasCredentialGrant = (scope) => {
+    if (!scope || !grantServiceReady()) return false
+    try { return credentialGrants.has(plainGrant(scope)) === true } catch (_) { return false }
+  }
+  const requireGrantService = () => { if (!grantServiceReady()) error('credential-authorization-unavailable') }
+  const grantCredential = (scope) => {
+    if (!scope || !grantServiceReady()) return false
+    try { return credentialGrants.grant(plainGrant(scope)) === true } catch (_) { return false }
+  }
+  const revokeModelGrants = (predicate) => {
+    if (!grantServiceReady()) return
+    for (const entry of credentialGrants.list()) {
+      if (entry.purpose !== 'models' || !predicate(entry)) continue
+      if (!credentialGrants.revoke(entry)) throw new Error('revoke-failed')
+    }
+  }
+  const revokeProviderGrants = (provider) => revokeModelGrants((scope) => scope.provider === provider)
+  const revokeRefGrants = (ref) => revokeModelGrants((scope) => scope.ref === ref)
+  const revokeGrantReference = (ref) => {
+    if (!grantServiceReady()) return
+    if (typeof credentialGrants.revokeRef === 'function') { credentialGrants.revokeRef(ref); return }
+    revokeRefGrants(ref)
+  }
+  const sharedProviderUsers = (access, ref) => Object.entries(access.get('llm-pi-ai').providers ?? {})
+    .filter(([, profile]) => profile?.apiKeyEnv === ref).map(([id]) => id)
+  const knownGrantScopes = (ref) => {
+    if (!grantServiceReady()) return null
+    try {
+      return credentialGrants.list().filter((entry) => entry?.ref === ref).map(plainGrant)
+        .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    } catch (_) { return null }
+  }
   const compatKeys = (api, capabilities) => [...(own(schemaVocabulary().compatGates, api) ?? []), ...additionalCompatFor(api, capabilities)]
   const preserveUnknownCompat = (previous, next, payload, api, capabilities) => {
     const known = compatKeys(api, capabilities)
@@ -208,6 +273,13 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (info?.writable === false) error('credential-rejected')
     }
     const backup = await persistBefore(session.route, before, next, session.baseline)
+    // 授权撤销必须先于目标变更。存储不可写时保留原配置，避免改回原地址后恢复旧授权。
+    if (!before || !next || before.baseURL !== next.baseURL || before.api !== next.api || before.apiKeyEnv !== next.apiKeyEnv) {
+      try { revokeProviderGrants(session.route) } catch {
+        try { await rollbackSnapshot(session.route, backup) } catch {}
+        error('credential-authorization-revoke-failed')
+      }
+    }
     if (credential) {
       try {
         access = latestWritable(session)
@@ -233,6 +305,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
     }
     let recoveryRecorded = true
     try { await workbenchStore.mutate((state) => { const row = (next === undefined ? state.removed : state.providers)?.[session.route]; if (row?.token === backup.token) row.status = 'applied' }) } catch (_) { recoveryRecorded = false }
+    if (credential && session.key && next) {
+      const afterScope = routeCredentialScope(session.route, next, await ensurePiCatalog())
+      if (afterScope) grantCredential(afterScope)
+    }
     if (!next || before?.apiKeyEnv !== next.apiKeyEnv || before?.baseURL !== next.baseURL) clearProviderAuth(session.route)
     return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false,
       ...(['remove', 'replaceModels'].includes(session.kind) && !remove ? { restoreToken: backup.token } : {}) }
@@ -491,6 +567,10 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
           else if (record?.kind === 'grant') dto.credentialState = 'authorized'
         }
       } catch (_) { /* Missing status must not prevent configuration editing. */ }
+      if (effectiveRaw.apiKeyEnv) {
+        const scope = routeCredentialScope(id, effectiveRaw, catalog)
+        if (scope) dto.credentialAuthorization = { granted: hasCredentialGrant(scope), target: scope.target, kind: scope.kind, ref: scope.ref, purpose: 'models' }
+      }
       if (builtin(catalog, id)) dto.catalogModels = [...catalog.byModelId.entries()].flatMap(([modelId, records]) => records.filter((x) => x.channel === id).map((x) => ({ id: modelId, api: x.api, ...displayProfile({ models: [{ id: modelId, ...x }] }).models[0] })))
       // 混合协议目录（v2.0.9）：≥2 种 api 才下发，客户端据它在路由编辑器里提示路由级 api 的覆盖语义。
       if (Array.isArray(dto.catalogModels)) {
@@ -585,6 +665,11 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         try { resolved = await ctx.get('credentials')?.resolve?.(next.apiKeyEnv) } catch (_) {}
         if (typeof resolved?.value !== 'string' || !resolved.value.trim()) error('gemini-key-required')
         for (const row of next.models ?? []) if (row.reasoningEfforts !== undefined) validateField('reasoningEfforts', row.reasoningEfforts, { api: next.api })
+      }
+      const previousScope = routeCredentialScope(session.route, raw, catalog)
+      const nextScope = routeCredentialScope(session.route, next, catalog)
+      if (previousScope && (previousScope.target !== nextScope?.target || previousScope.kind !== nextScope?.kind) && payload.confirmTargetChange !== true) {
+        error('target-change-confirmation-required')
       }
       if (has(payload.patch, 'headers')) next.headers = { ...Object.fromEntries(Object.entries(raw.headers ?? {}).filter(([key]) => sensitiveHeader(key))), ...next.headers }
       if ((payload.unset ?? []).includes('headers') && Object.keys(raw.headers ?? {}).some(sensitiveHeader)) error('sensitive-header')
@@ -753,6 +838,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       let targetURL = baseURL
       let targetApi = api ?? 'openai-completions'
       let targetKey = typeof key === 'string' && key.trim() ? key.trim() : undefined
+      let authorizationCheck
       if (sessionId) {
         const session = get(sessions, sessionId)
         const access = latest(session)
@@ -760,12 +846,17 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
         const raw = routeRaw(access, session.route) ?? (builtin(catalog, session.route) ? {} : undefined)
         if (!raw) error('route-gone')
         routeName = session.route
-        const catalogModel = [...catalog.byModelId.values()].flat().find((entry) => entry.channel === session.route && entry.api)
-        const catalogChannel = catalog.channels?.find((entry) => entry.id === session.route)
-        targetURL = raw.baseURL ?? catalogChannel?.baseUrl ?? catalogModel?.baseUrl
-        targetApi = raw.api ?? catalogChannel?.api ?? catalogModel?.api
+        const targetInfo = routeTargetInfo(session.route, raw, catalog)
+        targetURL = targetInfo.baseURL
+        targetApi = targetInfo.api
         requireProtocol(access, targetApi)
         if (raw.apiKeyEnv) {
+          const checked = probeBaseURLCheck(targetURL)
+          if (!checked.ok) error(checked.code)
+          if (!PROTOCOLS.includes(targetApi)) error('probe-protocol-unsupported')
+          const scope = routeCredentialScope(session.route, raw, catalog)
+          if (!scope || !hasCredentialGrant(scope)) error('credential-authorization-required')
+          authorizationCheck = () => hasCredentialGrant(scope)
           const credentials = ctx.get('credentials')
           try { targetKey = (await credentials?.resolve(raw.apiKeyEnv))?.value } catch (_) { error('credential-missing') }
           if (typeof targetKey !== 'string' || !targetKey) error('credential-missing')
@@ -777,7 +868,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       if (!PROTOCOLS.includes(targetApi)) error('probe-protocol-unsupported')
       let rows
-      try { rows = await fetchModelsProbe(targetURL, targetKey, targetApi) } catch (failure) {
+      try { rows = await fetchModelsProbe(targetURL, targetKey, targetApi, authorizationCheck) } catch (failure) {
         const status = /^probe-status:(\d{3})$/.exec(failure?.message ?? '')?.[1]
         if (status === '401') error(targetKey ? 'discovery-auth-failed' : 'credential-missing')
         if (status === '403') error('discovery-forbidden')
@@ -787,12 +878,54 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       }
       return { route: routeName, usedCredential: !!targetKey, candidates: rows.map((x) => ({ id: x.id, name: x.name })), saved: false }
     }),
+    'models3-authorization-preview': route(async ({ sessionId }) => {
+      const session = get(sessions, sessionId)
+      const access = latest(session)
+      const catalog = await ensurePiCatalog()
+      const raw = routeRaw(access, session.route) ?? (builtin(catalog, session.route) ? {} : undefined)
+      if (!raw) error('route-gone')
+      if (!raw.apiKeyEnv) error('credential-missing')
+      const info = routeTargetInfo(session.route, raw, catalog)
+      requireProtocol(access, info.api)
+      if (!PROTOCOLS.includes(info.api)) error('probe-protocol-unsupported')
+      const checked = probeBaseURLCheck(info.baseURL)
+      if (!checked.ok) error(checked.code)
+      const scope = routeCredentialScope(session.route, raw, catalog)
+      if (!scope) error('credential-authorization-unavailable')
+      requireGrantService()
+      const planId = remember(plans, { ...session, kind: 'authorization', scope })
+      return {
+        planId,
+        scope,
+        provider: session.route,
+        displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName.slice(0, 128) : session.route,
+        ref: scope.ref,
+        target: scope.target,
+        kind: scope.kind,
+        purpose: 'models',
+        alreadyGranted: hasCredentialGrant(scope),
+      }
+    }),
+    'models3-authorization-commit': route(async ({ planId }) => serialize(async () => {
+      const plan = get(plans, planId)
+      if (plan.kind !== 'authorization' || !plan.scope) error('unknown-plan')
+      const access = latestPinned(plan)
+      const catalog = await ensurePiCatalog()
+      const raw = routeRaw(access, plan.route) ?? (builtin(catalog, plan.route) ? {} : undefined)
+      if (!raw) error('route-gone')
+      const current = routeCredentialScope(plan.route, raw, catalog)
+      if (!current || !sameGrant(current, plan.scope)) error('authorization-target-changed')
+      requireGrantService()
+      if (!grantCredential(plan.scope)) error('credential-authorization-failed')
+      plans.delete(planId)
+      return { authorized: true, scope: current }
+    })),
     'models3-credential-preview': route(async ({ sessionId, shared = false }) => {
       const session = get(sessions, sessionId)
       const access = latestPinned(session)
       const raw = routeRaw(access, session.route) ?? (builtin(await ensurePiCatalog(), session.route) ? {} : undefined)
       if (!raw) error('route-gone')
-      const users = Object.entries(access.get('llm-pi-ai').providers ?? {}).filter(([, v]) => raw.apiKeyEnv && v.apiKeyEnv === raw.apiKeyEnv).map(([id]) => id)
+      const users = sharedProviderUsers(access, raw.apiKeyEnv)
       if (shared && !MODELS_KEY_REF_RE.test(raw.apiKeyEnv ?? '')) error('shared-ref-unavailable')
       // Default is a fresh owner-only reference: never overwrite or compensate a
       // pre-existing credential. Shared replacement is a separate explicit intent.
@@ -801,8 +934,16 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       if (!service?.set || !service?.describe) error('credential-rejected')
       const info = await service.describe(ref)
       if (info?.writable === false) error('credential-rejected')
-      const planId = remember(plans, { ...session, kind: 'credential', credentialRef: ref, shared: shared === true, configured: info?.configured === true })
-      return { planId, ref, shared: shared === true, users, externalConsumersUnknown: true, configured: info?.configured === true }
+      const grantUsers = raw.apiKeyEnv ? knownGrantScopes(raw.apiKeyEnv) : []
+      const grantUsersUnavailable = grantUsers === null
+      const catalog = await ensurePiCatalog()
+      const scope = routeCredentialScope(session.route, { ...(raw ?? {}), apiKeyEnv: ref }, catalog)
+      const planId = remember(plans, { ...session, kind: 'credential', credentialRef: ref, shared: shared === true, configured: info?.configured === true,
+        postWriteScope: scope,
+        ...(shared === true ? { sharedUsers: users, sharedGrantUsers: grantUsersUnavailable ? null : grantUsers } : {}) })
+      // Shared previews also describe known grant holders in other purposes.
+      return { planId, ref, shared: shared === true, users, externalConsumersUnknown: true, configured: info?.configured === true,
+        ...(scope ? { target: scope.target, kind: scope.kind } : {}), grantUsers: grantUsers ?? [], grantUsersUnavailable }
     }),
     'models3-credential-commit': route(async ({ planId, key }) => serialize(async () => {
       const plan = get(plans, planId)
@@ -815,10 +956,31 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
       const info = await service?.describe?.(plan.credentialRef)
       if (!plan.shared && info?.configured) error('credential-taken')
       if (info?.writable === false) error('credential-rejected')
+      if (plan.shared) {
+        const currentUsers = sharedProviderUsers(access, plan.credentialRef)
+        if (JSON.stringify([...currentUsers].sort()) !== JSON.stringify([...(plan.sharedUsers ?? [])].sort())) error('shared-users-changed')
+        if (grantServiceReady()) {
+          const currentGrants = knownGrantScopes(plan.credentialRef)
+          if (currentGrants === null || plan.sharedGrantUsers === null || JSON.stringify(currentGrants) !== JSON.stringify(plan.sharedGrantUsers ?? [])) error('shared-users-changed')
+        }
+      }
       const raw = routeRaw(access, plan.route)
       const next = { ...raw, apiKeyEnv: plan.credentialRef }
       const backup = await persistBefore(plan.route, raw, next, plan.baseline)
       try { access = latestWritable(plan); access.assertOwner?.() } catch (failure) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; throw failure }
+      // Replacing a shared secret changes the key used by every consumer. Invalidate
+      // all known grants for that reference across plugin purposes before touching
+      // the credential or configuration; a failed revocation aborts the replacement
+      // and rolls back the pending snapshot.
+      if (grantServiceReady()) {
+        try {
+          if (plan.shared) revokeGrantReference(plan.credentialRef)
+          else revokeProviderGrants(plan.route)
+        } catch (_) {
+          try { await rollbackSnapshot(plan.route, backup) } catch (_) {}
+          error('credential-authorization-revoke-failed')
+        }
+      }
       try { await service.set(plan.credentialRef, key) } catch (_) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; error('credential-rejected') }
       plans.delete(planId)
       try { await access.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', plan.route, 'apiKeyEnv'], value: plan.credentialRef }], access.revision) } catch (_) {
@@ -835,7 +997,19 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
           if (id !== plan.route && profile?.apiKeyEnv === plan.credentialRef) clearProviderAuth(id)
         }
       }
-      return { saved: true, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, undoable: true, recoveryRecorded }
+      // The operator explicitly supplied this key for this provider and target.
+      // Any prior provider grant is invalidated; replacing a shared reference also
+      // invalidates every other provider's grant for the changed key value.
+      let credentialAuthorized = false
+      try {
+        const writtenScope = routeCredentialScope(plan.route, next, await ensurePiCatalog())
+        // Only grant the exact scope the user previewed for this write. Never read
+        // back a potentially replaced target and authorize it implicitly.
+        if (writtenScope && plan.postWriteScope && sameGrant(writtenScope, plan.postWriteScope)) {
+          credentialAuthorized = grantCredential(plan.postWriteScope)
+        }
+      } catch (_) { /* The key is stored; a missing grant will simply require explicit authorization later. */ }
+      return { saved: true, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, undoable: true, recoveryRecorded, credentialAuthorized }
     })),
     'models3-test-preview': route(async ({ sessionId, modelId }) => {
       const session = get(sessions, sessionId)
@@ -898,7 +1072,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, loadPiCatalog = l
   }
   // 只记录端点、结果与耗时；不记录配置、凭据或探测请求内容。
   for (const key of ['model-enabled', 'models-enabled-batch', 'enabled-commit', 'bind-source', 'save-model', 'add-models', 'save-route',
-    'remove-commit', 'restore-commit', 'forget-commit', 'create-commit', 'discover', 'credential-commit', 'test-commit']) {
+    'remove-commit', 'restore-commit', 'forget-commit', 'create-commit', 'discover', 'credential-commit', 'authorization-commit', 'test-commit']) {
     endpoints[`models3-${key}`].audit = true
   }
   return endpoints

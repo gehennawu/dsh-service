@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createModelConfigRoutes } from '../model-config-routes.js'
+import { createModelConfigRoutes, credentialTargetId } from '../model-config-routes.js'
 import { createProviderAvailability } from '../provider-availability.js'
 import { buildPiAiIndex } from '../model-workbench.js'
 import { buildPiEvidence } from '../model-smart-fill.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, ROUTE_READONLY_FIELDS, COMPAT_GATES, displayProfile, containsSensitive, sensitiveHeader, validateField, patchFields } from '../model-config-schema.js'
 import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
+import { createCredentialGrantsFixture } from './helpers/credential-grants-fixture.js'
 
 test('built-in provider accepts and persists models outside its installed catalog', async () => {
   const env = host({ profiles: { builtin: { models: [{ id: 'existing' }] } } })
@@ -64,7 +65,7 @@ test('smart fill matches model identity without requiring a built-in provider pr
 })
 
 const clone = (x) => structuredClone(x)
-function host({ profiles, inherited = {}, schema, providerAvailability, notifyProviderAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() } } = {}) {
+function host({ profiles, inherited = {}, schema, providerAvailability, notifyProviderAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() }, grants } = {}) {
   // Modern writes are classified by the real installed Loader packages reading
   // real patch files, so each host builds its own profile/home layout.
   const fixture = createWriteScopeFixture({ home, overlays })
@@ -119,10 +120,11 @@ function host({ profiles, inherited = {}, schema, providerAvailability, notifyPr
     return catalogLoader === undefined ? catalog : catalogLoader(catalogCalls)
   }
   const cleared = []
-  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, providerAvailability, notifyProviderAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
+  grants ??= createCredentialGrantsFixture()
+  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, credentialGrants: grants, providerAvailability, notifyProviderAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
   const call = async (id, data) => routes[id].handle(data)
   const open = async () => (await call('models3-open', { route: 'relay' })).value
-  return { raw, state, calls, keys, credentialCalls, call, open, cleared, routes, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
+  return { raw, state, calls, keys, credentialCalls, call, open, cleared, routes, grants, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
 }
 
 test('model configuration audits writes and probes, not ordinary reads', () => {
@@ -1133,4 +1135,200 @@ test('batch model deletion preview validates bounded explicit IDs and refuses wr
   assert.equal((await noSnapshot.call('models3-remove-commit', { planId: preview.value.planId })).ok, false)
   assert.equal(noSnapshot.calls.length, 0)
   assert.deepEqual(noSnapshot.raw.providers.relay.models.map((model) => model.id), ['one', 'two'])
+})
+
+test('credential target binds an HTTPS origin to an irreversible path and query fingerprint', () => {
+  const first = credentialTargetId('https://api.example/v1?tenant=secret-value')
+  assert.match(first, /^https:\/\/api\.example\/#credential-target=[0-9a-f]{64}$/)
+  assert.equal(first.includes('secret-value'), false)
+  assert.equal(first.includes('/v1'), false)
+  assert.equal(credentialTargetId('https://api.example/v1/?tenant=secret-value'), first)
+  assert.notEqual(credentialTargetId('https://api.example/v1?tenant=other-value'), first)
+  assert.notEqual(credentialTargetId('https://api.example/v2?tenant=secret-value'), first)
+  assert.notEqual(credentialTargetId('https://api.example/v1?other=secret-value&tenant=x'), first)
+  assert.equal(credentialTargetId('http://api.example/v1'), '')
+  assert.equal(credentialTargetId('https://user:password@api.example/v1'), '')
+})
+
+test('saved credential discovery requires a target-bound grant and revocation is immediate', async () => {
+  const baseURL = 'https://gateway.example/v1?tenant=secret-value'
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL, apiKeyEnv: 'KEY', models: [{ id: 'one' }] } }, secret: { KEY: 'saved-secret' } })
+  const opened = await env.open()
+  assert.equal(opened.credentialAuthorization.granted, false)
+  assert.equal(opened.credentialAuthorization.target, credentialTargetId(baseURL))
+  assert.equal((await env.call('models3-discover', { sessionId: opened.sessionId })).error, 'credential-authorization-required')
+  const preview = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  assert.equal(preview.ok, true, preview.error)
+  assert.equal(preview.value.provider, 'relay')
+  assert.equal(preview.value.ref, 'KEY')
+  assert.equal(preview.value.kind, 'openai-completions')
+  assert.equal(preview.value.target, credentialTargetId(baseURL))
+  assert.equal(JSON.stringify(preview.value).includes('secret-value'), false)
+  assert.equal(JSON.stringify(preview.value).includes('saved-secret'), false)
+  assert.equal(env.grants.has(preview.value.scope), false)
+  const committed = await env.call('models3-authorization-commit', { planId: preview.value.planId })
+  assert.equal(committed.ok, true, committed.error)
+  assert.equal(env.grants.has(preview.value.scope), true)
+  assert.equal((await env.open()).credentialAuthorization.granted, true)
+  env.grants.revoke(preview.value.scope)
+  assert.equal((await env.call('models3-discover', { sessionId: opened.sessionId })).error, 'credential-authorization-required')
+  const stale = await env.call('models3-authorization-commit', { planId: preview.value.planId })
+  assert.equal(stale.error, 'unknown-plan')
+})
+
+test('a failed grant revocation blocks a target change before the configuration write', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'KEY', models: [{ id: 'one' }] } } })
+  const { sessionId } = await env.open()
+  const preview = await env.call('models3-authorization-preview', { sessionId })
+  await env.call('models3-authorization-commit', { planId: preview.value.planId })
+  env.grants.revoke = () => { throw new Error('read-only') }
+  const result = await env.call('models3-save-route', { sessionId, patch: { baseURL: 'https://new.example/v1' }, confirmTargetChange: true })
+  assert.equal(result.error, 'credential-authorization-revoke-failed')
+  assert.equal(env.raw.providers.relay.baseURL, 'https://gateway.example/v1')
+  assert.equal(env.calls.length, 0)
+})
+
+test('changing a saved-credential target or protocol requires confirmation and never revives old grants', async () => {
+  const firstURL = 'https://gateway.example/v1?tenant=first'
+  const secondURL = 'https://gateway.example/v1?tenant=second'
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: firstURL, apiKeyEnv: 'KEY', models: [{ id: 'one' }] } }, secret: { KEY: 'saved-secret' } })
+  const opened = await env.open()
+  const preview = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: preview.value.planId })).ok, true)
+  const firstScope = preview.value.scope
+  const denied = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { baseURL: secondURL } })
+  assert.equal(denied.error, 'target-change-confirmation-required')
+  assert.equal(env.raw.providers.relay.baseURL, firstURL)
+  assert.equal(env.calls.length, 0)
+  assert.equal(env.grants.has(firstScope), true)
+  const saved = await env.call('models3-save-route', { sessionId: opened.sessionId, patch: { baseURL: secondURL }, confirmTargetChange: true })
+  assert.equal(saved.ok, true, saved.error)
+  assert.equal(env.grants.list().filter((entry) => entry.purpose === 'models').length, 0)
+  const reopened = await env.open()
+  assert.equal(reopened.credentialAuthorization.granted, false)
+  const apiDenied = await env.call('models3-save-route', { sessionId: reopened.sessionId, patch: { api: 'openai-responses' } })
+  assert.equal(apiDenied.error, 'target-change-confirmation-required')
+  assert.equal((await env.call('models3-save-route', { sessionId: reopened.sessionId, patch: { api: 'openai-responses', baseURL: firstURL }, confirmTargetChange: true })).ok, true)
+  assert.equal(env.grants.list().filter((entry) => entry.purpose === 'models').length, 0)
+  const back = await env.open()
+  const backDenied = await env.call('models3-save-route', { sessionId: back.sessionId, patch: { baseURL: secondURL } })
+  assert.equal(backDenied.error, 'target-change-confirmation-required')
+  assert.equal((await env.call('models3-save-route', { sessionId: back.sessionId, patch: { baseURL: secondURL }, confirmTargetChange: true })).ok, true)
+  const returned = await env.open()
+  assert.equal((await env.call('models3-save-route', { sessionId: returned.sessionId, patch: { baseURL: firstURL } })).error, 'target-change-confirmation-required')
+  assert.equal((await env.call('models3-save-route', { sessionId: returned.sessionId, patch: { baseURL: firstURL }, confirmTargetChange: true })).ok, true)
+  assert.equal(env.grants.has(firstScope), false)
+})
+
+test('deleting a provider revokes its grant and restore requires a fresh authorization', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'KEY', models: [{ id: 'one' }] } }, secret: { KEY: 'saved-secret' } })
+  const opened = await env.open()
+  const preview = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: preview.value.planId })).ok, true)
+  const removal = await env.call('models3-remove-preview', { sessionId: opened.sessionId })
+  assert.equal(removal.ok, true, removal.error)
+  assert.equal((await env.call('models3-remove-commit', { planId: removal.value.planId })).ok, true)
+  assert.equal(env.grants.list().filter((entry) => entry.purpose === 'models').length, 0)
+  const restore = await env.call('models3-restore-preview', { route: 'relay' })
+  assert.equal(restore.ok, true, restore.error)
+  assert.equal((await env.call('models3-restore-commit', { planId: restore.value.planId })).ok, true)
+  assert.equal(env.raw.providers.relay.apiKeyEnv, 'KEY')
+  assert.equal(env.grants.list().filter((entry) => entry.purpose === 'models').length, 0)
+  const reopened = await env.open()
+  assert.equal(reopened.credentialAuthorization.granted, false)
+})
+
+test('independent replacement keeps old shared grants while shared replacement revokes every reference consumer first', async () => {
+  const profiles = {
+    relay: { api: 'openai-completions', baseURL: 'https://gateway.example/relay', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] },
+    other: { api: 'openai-completions', baseURL: 'https://gateway.example/other', apiKeyEnv: 'SHARED', models: [{ id: 'two' }] },
+  }
+  const env = host({ profiles, secret: { SHARED: 'shared-secret' } })
+  const quotaScope = { purpose: 'quota', provider: 'relay', ref: 'SHARED', target: 'https://quota.example/#credential-target=' + 'a'.repeat(64), kind: 'deepseek' }
+  env.grants.grant(quotaScope)
+  const relayOpen = await env.call('models3-open', { route: 'relay' })
+  const relayPreview = await env.call('models3-authorization-preview', { sessionId: relayOpen.value.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: relayPreview.value.planId })).ok, true)
+  const otherOpen = await env.call('models3-open', { route: 'other' })
+  const otherPreview = await env.call('models3-authorization-preview', { sessionId: otherOpen.value.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: otherPreview.value.planId })).ok, true)
+  const sharedPreview = await env.call('models3-credential-preview', { sessionId: relayOpen.value.sessionId, shared: true })
+  assert.equal(sharedPreview.ok, true, sharedPreview.error)
+  assert.ok(sharedPreview.value.users.includes('relay') && sharedPreview.value.users.includes('other'))
+  assert.ok(sharedPreview.value.grantUsers.some((entry) => entry.purpose === 'quota' && entry.provider === 'relay' && entry.ref === 'SHARED'))
+  assert.ok(sharedPreview.value.grantUsers.some((entry) => entry.purpose === 'models' && entry.provider === 'other'))
+  const independent = await env.call('models3-credential-preview', { sessionId: relayOpen.value.sessionId, shared: false })
+  assert.notEqual(independent.value.ref, 'SHARED')
+  const independentCommit = await env.call('models3-credential-commit', { planId: independent.value.planId, key: 'independent-secret' })
+  assert.equal(independentCommit.value.saved, true)
+  assert.equal(env.raw.providers.relay.apiKeyEnv, independent.value.ref)
+  assert.equal(env.keys.SHARED, 'shared-secret')
+  assert.equal(env.keys[independent.value.ref], 'independent-secret')
+  assert.equal(env.grants.has(quotaScope), true)
+  assert.equal(env.grants.has(otherPreview.value.scope), true)
+  assert.equal(env.grants.has(relayPreview.value.scope), false)
+  assert.ok(env.grants.list().some((entry) => entry.purpose === 'models' && entry.provider === 'relay' && entry.ref === independent.value.ref))
+
+  const otherAgain = await env.call('models3-open', { route: 'other' })
+  const sharedPlan = await env.call('models3-credential-preview', { sessionId: otherAgain.value.sessionId, shared: true })
+  assert.equal(sharedPlan.ok, true, sharedPlan.error)
+  assert.deepEqual(sharedPlan.value.users, ['other'])
+  assert.equal(sharedPlan.value.grantUsers.some((entry) => entry.purpose === 'quota'), true)
+  const shared = await env.call('models3-credential-commit', { planId: sharedPlan.value.planId, key: 'new-shared-secret' })
+  assert.equal(shared.value.saved, true)
+  assert.equal(env.keys.SHARED, 'new-shared-secret')
+  assert.equal(env.grants.has(quotaScope), false)
+  // Other is the provider whose explicit replacement was confirmed, so only
+  // its scope is re-granted after all shared consumers were revoked first.
+  assert.equal(env.grants.has(otherPreview.value.scope), true)
+  const remaining = env.grants.list().filter((entry) => entry.ref === 'SHARED')
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0].purpose, 'models')
+  assert.equal(remaining[0].provider, 'other')
+})
+
+test('shared replacement aborts before writes when cross-purpose revocation fails', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
+  const opened = await env.open()
+  const preview = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: preview.value.planId })).ok, true)
+  const sharedPreview = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  assert.equal(sharedPreview.ok, true, sharedPreview.error)
+  env.grants.failRevokeRef = true
+  const denied = await env.call('models3-credential-commit', { planId: sharedPreview.value.planId, key: 'new-secret' })
+  assert.equal(denied.error, 'credential-authorization-revoke-failed')
+  assert.equal(env.keys.SHARED, 'old-secret')
+  assert.equal(env.credentialCalls.length, 0)
+  assert.equal(env.calls.length, 0)
+  assert.equal(env.grants.has(preview.value.scope), true)
+})
+
+test('shared replacement rejects a changed set of authorized consumers before writing', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
+  const opened = await env.open()
+  const preview = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  assert.equal(preview.ok, true, preview.error)
+  env.grants.grant({ purpose: 'quota', provider: 'relay', ref: 'SHARED', target: 'https://quota.example/#credential-target=' + 'b'.repeat(64), kind: 'deepseek' })
+  const denied = await env.call('models3-credential-commit', { planId: preview.value.planId, key: 'new-secret' })
+  assert.equal(denied.error, 'shared-users-changed')
+  assert.equal(env.keys.SHARED, 'old-secret')
+  assert.equal(env.credentialCalls.length, 0)
+  assert.equal(env.calls.length, 0)
+})
+
+test('creating a provider with an entered key grants only that new reference and target', async () => {
+  const env = host({ profiles: {} })
+  const baseURL = 'https://fresh.example/v1?tenant=first'
+  const preview = await env.call('models3-create-preview', { route: 'fresh', key: 'fresh-secret', profile: { api: 'openai-completions', baseURL, models: [{ id: 'one' }] } })
+  assert.equal(preview.ok, true, preview.error)
+  const committed = await env.call('models3-create-commit', { planId: preview.value.planId })
+  assert.equal(committed.ok, true, committed.error)
+  const ref = env.raw.providers.fresh.apiKeyEnv
+  assert.match(ref, /^FRESH_API_KEY_/)
+  const scopes = env.grants.list().filter((entry) => entry.purpose === 'models')
+  assert.equal(scopes.length, 1)
+  assert.equal(scopes[0].provider, 'fresh')
+  assert.equal(scopes[0].ref, ref)
+  assert.equal(scopes[0].target, credentialTargetId(baseURL))
+  assert.equal(scopes[0].kind, 'openai-completions')
 })

@@ -5,6 +5,8 @@
 // Adapter-owned endpoint, credential, recognition, normalization, and configuration facts stay here;
 // the host caller owns only throttling, lifecycle, bounded transports, and RPC orchestration.
 
+import { createHash } from 'node:crypto'
+
 const ADAPTER_METADATA = new WeakMap()
 const MAX_QUOTA_PROVIDER_NAME = 128
 const MAX_QUOTA_ERROR_DETAIL = 256
@@ -1515,6 +1517,57 @@ function quotaAdapterUsageUrl(adapter) {
   return ADAPTER_METADATA.get(adapter)?.usageUrl
 }
 
+// 固定控制台/账号面（composed adapter）的请求来源。只列真正携带凭据的 HTTPS origin；
+// 这些是宿主常量，绝不从浏览器输入派生。运行时错误会把 URL 放进错误详情，但授权元数据不存路径/查询。
+const QUOTA_GRANT_FIXED_ORIGINS = Object.freeze({
+  'xiaomi-token-plan-cn': ['https://platform.xiaomimimo.com'],
+  'stepfun-step-plan': ['https://platform.stepfun.com'],
+  'command-goat': ['https://api.commandcode.ai'],
+})
+
+/**
+ * 授权目标：实际携带凭据的 HTTPS origin 列表（排序去重、逗号连接）。
+ * - 固定 Adapter：origin 本身足以绑定目的地（请求路径是宿主常量）。
+ * - 可自定义 baseURL 的识别型 Adapter：同一 origin 下路径也可能变化，按 origin 附加
+ *   `#credential-target=<sha256(paths)>`（格式由 credential-grants 校验，不落查询串或秘密）。
+ * - CPA 管理面：请求只使用 origin（实现本身忽略 baseURL 路径）。
+ * 返回 undefined 表示当前 profile/配置没有安全目的地，调用方不得查询或授权。
+ */
+function quotaGrantTarget(adapter, profile, config) {
+  const metadata = ADAPTER_METADATA.get(adapter)
+  if (metadata === undefined) return undefined
+  let endpoints = []
+  if (adapter.kind === 'cliproxy') {
+    const origin = safeCliproxyOrigin(profile?.baseURL, config?.allowedHosts?.[profile?.name])
+    if (origin !== undefined) endpoints = [origin + '/']
+  } else if (Array.isArray(QUOTA_GRANT_FIXED_ORIGINS[adapter.kind])) {
+    endpoints = QUOTA_GRANT_FIXED_ORIGINS[adapter.kind].map(origin => origin + '/')
+  } else {
+    endpoints = quotaAdapterEndpoints(adapter, profile)
+  }
+  const byOrigin = new Map()
+  for (const raw of endpoints) {
+    let parsed
+    try { parsed = new URL(raw) } catch (_) { return undefined }
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') return undefined
+    const path = parsed.pathname.replace(/\/+$/, '') || '/'
+    const paths = byOrigin.get(parsed.origin) ?? []
+    if (!paths.includes(path)) paths.push(path)
+    byOrigin.set(parsed.origin, paths)
+  }
+  if (byOrigin.size === 0) return undefined
+  const tokens = []
+  for (const origin of [...byOrigin.keys()].sort()) {
+    if (metadata.configuration !== 'recognized') {
+      tokens.push(origin)
+      continue
+    }
+    const digest = createHash('sha256').update([...byOrigin.get(origin)].sort().join('\n')).digest('hex')
+    tokens.push(`${origin}/#credential-target=${digest}`)
+  }
+  return tokens.join(',')
+}
+
 export {
   buildCliproxyAccountPlan,
   cliproxyFetchGuard,
@@ -1546,6 +1599,7 @@ export {
   quotaAdapterRealmCaps,
   sanitizeRealmCaps,
   quotaAdapterUsageUrl,
+  quotaGrantTarget,
   quotaErrorCode,
   quotaErrorDetailFromText,
   quotaRedactCredentialText,

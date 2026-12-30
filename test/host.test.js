@@ -165,6 +165,11 @@ function createHost(overrides = {}) {
   const logs = { info: [], warn: [], error: [] }
   let updateFeatureSettings = async () => {}
   const services = new Map(Object.entries(overrides.services || {}))
+  // 授权存储按 profile 目录隔离；测试宿主缺省落到独立临时目录，绝不读写真实 profile。
+  if (!services.has('profileContext')) {
+    const dir = overrides.env?.DSH_HOME ?? join(tmpdir(), `dsh-service-test-profile-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    services.set('profileContext', { dir })
+  }
   const injectors = []
   if (!Object.hasOwn(overrides.services ?? {}, 'webServer') && !services.has('connection')) {
     services.set('webServer', { register: () => () => {} })
@@ -4465,6 +4470,66 @@ test('release-notes only accepts the closed kind set and reports an unpublished 
   assert.equal(requests.length, 1)
 })
 
+test('revoking during an in-flight query clears state and allows a fresh authorized request', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-revoke-inflight-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
+  const values = new Map([['OPENCODE_GO_API_KEY', 'shared-key']])
+  const host = createHost({
+    env: { DSH_HOME: dshHome },
+    services: {
+      settings: quotaSettings({ 'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1', apiKeyEnv: 'OPENCODE_GO_API_KEY' } }),
+      credentials: {
+        resolve: async name => ({ value: values.get(name) }),
+        describe: async name => ({ configured: values.has(name), writable: true }),
+        set: async () => {}, unset: async () => {},
+      },
+    },
+  })
+  const original = https.get
+  t.after(() => { https.get = original })
+  const releases = []
+  let calls = 0
+  https.get = (_url, _options, callback) => {
+    calls += 1
+    const request = new EventEmitter()
+    request.destroy = () => {}
+    request.on = EventEmitter.prototype.on
+    const response = new EventEmitter()
+    response.statusCode = 200
+    response.setEncoding = () => {}
+    response.resume = () => {}
+    const deliver = () => {
+      callback(response)
+      response.emit('data', JSON.stringify(OPENCODE_FIXTURE))
+      response.emit('end')
+    }
+    if (calls === 1) releases.push(deliver)
+    else process.nextTick(deliver)
+    return request
+  }
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  await host.handler('quota', {})
+  await waitFor(() => calls >= 1, 'first in-flight request')
+  assert.deepEqual(await host.handler('quota-grant-revoke', { provider: 'opencode-go' }), { ok: true })
+  await settleQuotaHostWork()
+  const revoked = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(revoked.status, 'authorization-required')
+  assert.equal(revoked.windows, undefined)
+  assert.equal(revoked.errorCode, undefined)
+  assert.equal((await host.handler('quota-refresh', { provider: 'opencode-go' })).error, 'grant-required')
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  await host.handler('quota', {})
+  await waitFor(() => calls >= 2, 'fresh request after re-authorization')
+  await settleQuotaHostWork()
+  releases[0]()
+  await settleQuotaHostWork()
+  const fresh = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(fresh.status, 'ok')
+  assert.equal(fresh.windows.length, 3)
+  assert.equal(calls, 2)
+})
+
 test('release-notes does not cache a missing release, so it appears as soon as it is published', async (t) => {
   // 上游是先发 npm 再补 release（DSH 实测最长间隔 95 分钟）：这段窗口里 check-update 已经
   // 报「有新版本」而正文必然 404。404 是「随时可能变好」的结果，不能进负缓存——否则用户
@@ -5201,12 +5266,13 @@ test('opencode-go parser maps percent-only windows and tolerates missing fields'
 })
 
 test('quota config parsing falls back safely on corruption and drops unknown kinds', () => {
-  assert.deepEqual(parseQuotaConfigText('not json'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":99,"kinds":{"p":"opencode-go"}}'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":"mystery","q":"opencode-go"}}'), { version: 1, kinds: { q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":[] }'), { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
+  const emptyConfig = { version: 1, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {}, credentialRefs: {} }
+  assert.deepEqual(parseQuotaConfigText('not json'), emptyConfig)
+  assert.deepEqual(parseQuotaConfigText('{"version":99,"kinds":{"p":"opencode-go"}}'), emptyConfig)
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":"mystery","q":"opencode-go"}}'), { ...emptyConfig, kinds: { q: 'opencode-go' } })
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":[] }'), emptyConfig)
   // null = 显式停用，必须原样保留。
-  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":null,"q":"opencode-go"}}'), { version: 1, kinds: { p: null, q: 'opencode-go' }, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} })
+  assert.deepEqual(parseQuotaConfigText('{"version":1,"kinds":{"p":null,"q":"opencode-go"}}'), { ...emptyConfig, kinds: { p: null, q: 'opencode-go' } })
   // resetCards（v0.20 免次数）：provider 必填，label/expiresAt 可选，remaining 不再保留；id 缺失按原始位置合成。
   // realmCaps（油表分母覆盖）：合法条目保留、非法条目整条丢弃，且不影响其它区块。
   const withRealmCaps = parseQuotaConfigText(JSON.stringify({
@@ -5698,6 +5764,28 @@ async function waitFor(predicate, label = 'condition') {
   }
 }
 
+// 额度查询必须先获得宿主授权。夹具调用的是真实 quota-grant RPC，预览 scope 原样提交，
+// 不绕过授权检查；缺少凭据时返回 false，由测试断言 missing/unconfigured。
+async function grantQuota(host, provider) {
+  const snapshot = await host.handler('quota', { providers: [] })
+  const row = snapshot?.value?.providers?.find(item => item.provider === provider)
+  const grant = row?.grant
+  if (grant === undefined) return false
+  if (grant.state === 'granted') return true
+  if (grant.state === 'missing') return false
+  const scope = { purpose: 'quota', provider, ref: grant.ref, kind: grant.kind, target: grant.target }
+  const result = await host.handler('quota-grant', { provider, scope })
+  assert.equal(result.ok, true, `quota-grant ${provider}: ${JSON.stringify(result)}`)
+  return true
+}
+
+async function unsetQuotaCredential(host, provider, name) {
+  const preview = await host.handler('quota-credential-unset', { provider, name, preview: true })
+  assert.equal(preview.ok, true, JSON.stringify(preview))
+  assert.equal(preview.value.requiresConfirm, true)
+  return host.handler('quota-credential-unset', { provider, name, planId: preview.value.planId, confirm: true })
+}
+
 test('quota RPC lists all providers, adapts only whitelisted kinds, and calls upstream once per TTL', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-home-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
@@ -5725,6 +5813,9 @@ test('quota RPC lists all providers, adapts only whitelisted kinds, and calls up
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k-123'))
+
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  assert.equal(await grantQuota(host, 'zai-coding-cn'), true)
 
   const first = await host.handler('quota', {})
   assert.equal(first.ok, true)
@@ -5848,6 +5939,7 @@ test('quota RPC can refresh only an explicit host-known provider subset while st
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
   const first = await host.handler('quota', { providers: ['opencode-go', 'unknown', 'opencode-go'] })
   assert.equal(first.ok, true)
   assert.equal(first.value.providers.length, 3)
@@ -5880,18 +5972,19 @@ test('quota RPC reports unconfigured credentials and upstream errors with a retr
 
   // 凭据缺失：不打上游，状态 unconfigured + 稳定错误码；确定性失败 → 手动模式
   // （没有「下次自动重试时刻」可报，客户端据 manualOnly 换文案）。
-  const missingCred = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, null))
+  const missingCred = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, undefined))
   await missingCred.handler('quota', {})
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
   const missingRow = (await missingCred.handler('quota', {})).value.providers.find((row) => row.provider === 'opencode-go')
   assert.equal(missingRow.status, 'unconfigured')
   assert.equal(missingRow.errorCode, 'credential-missing')
-  assert.equal(missingRow.manualOnly, true)
-  assert.equal(missingRow.nextAllowedAt, null)
+  assert.equal(missingRow.grant.state, 'missing')
+  assert.equal(missingRow.manualOnly, undefined)
 
   // 上游 503（瞬时类）：状态 error，不锁手动模式，退避给出未来自动重试时间。
   upstreamStatus = 503
   const failing = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+  assert.equal(await grantQuota(failing, 'opencode-go'), true)
   await failing.handler('quota', {})
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
   const errorRow = (await failing.handler('quota', {})).value.providers.find((row) => row.provider === 'opencode-go')
@@ -5936,6 +6029,7 @@ test('a rejected API key surfaces the upstream reason and keeps the credential e
       },
     },
   })
+  assert.equal(await grantQuota(host, 'ds-key'), true)
   await host.handler('quota', {})
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
   const row = (await host.handler('quota', {})).value.providers.find((entry) => entry.provider === 'ds-key')
@@ -5995,6 +6089,7 @@ test('quota-config pause persists independently, hides cached windows, and stops
   // 被另一个（未暂停的）渠道的合法刷新干扰。
   const pauseProviders = { 'opencode-go': QUOTA_PROVIDERS['opencode-go'], 'relay-unknown': QUOTA_PROVIDERS['relay-unknown'] }
   const host = createHost(quotaHostOverrides(dshHome, pauseProviders, 'k-123'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
 
   const first = await host.handler('quota', { providers: ['opencode-go'] })
   assert.equal(first.value.providers.find((row) => row.provider === 'opencode-go').enabled, true)
@@ -6063,6 +6158,7 @@ test('pausing drops a cached upstream error so existing clients stop rendering i
   await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
   const requests = stubQuotaUpstream(t, { status: 401, payload: { error: { message: 'invalid key' } } })
   const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'bad-key'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
 
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'failing upstream call')
@@ -6256,6 +6352,7 @@ test('pausing while a quota request is in flight discards its late result', asyn
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, 'k'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
 
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'in-flight upstream request')
@@ -6399,6 +6496,7 @@ test('quota merges runtime llm channels via the alias table (deepseek-official) 
   // 假上游接住由此触发的唯一一次余额查询（TTL 内不再重复）。
   process.env.DEEPSEEK_API_KEY = 'k'
   t.after(() => { delete process.env.DEEPSEEK_API_KEY })
+  assert.equal(await grantQuota(host, 'deepseek-official'), true)
   const second = await host.handler('quota', {})
   assert.equal(second.ok, true)
   const dsRow = second.value.providers.find((row) => row.provider === 'deepseek-official')
@@ -6422,8 +6520,8 @@ test('quota merges runtime llm channels via the alias table (deepseek-official) 
   // 照常出现 unconfigured 卡片（带凭据填写线索），用户主动选择的入口不能消失。
   delete process.env.DEEPSEEK_API_KEY
   await host.handler('quota-config', { provider: 'deepseek-official', kind: 'deepseek' })
-  // quota-refresh 清掉上一阶段的成功 TTL，强制一次真实重试（此时无凭据 → 静默失败）。
-  await host.handler('quota-refresh', { provider: 'deepseek-official' })
+  // 此时无凭据且无授权：手动刷新也不得取明文或出网。
+  assert.equal((await host.handler('quota-refresh', { provider: 'deepseek-official' })).error, 'credential-missing')
   const manualFirst = await host.handler('quota', {})
   const manualRow = manualFirst.value.providers.find((row) => row.provider === 'deepseek-official')
   assert.ok(manualRow, 'explicitly adapted deepseek row must stay visible even without key')
@@ -6447,14 +6545,15 @@ test('quota merges runtime llm channels via the alias table (deepseek-official) 
   assert.equal(requests.some((url) => !url.includes('api.deepseek.com')), false)
 })
 
-test('quotaCredentialConfigured mirrors the full credential chain and fails silent', async () => {
+test('quotaCredentialConfigured checks describe/env without resolving plaintext and fails silent', async () => {
   const profile = { name: 'deepseek-official', displayName: 'DeepSeek', baseURL: '', apiKeyEnv: '' }
   // 凭据服务缺席且环境变量未设 → 未配置。
   assert.equal(await quotaCredentialConfigured({ get: () => undefined }, 'deepseek', profile), false)
-  // resolve 抛错（凭据层故障）→ 静默按未配置处理，绝不让错误冒泡到快照 RPC。
-  assert.equal(await quotaCredentialConfigured({ get: () => ({ resolve: async () => { throw new Error('boom') } }) }, 'deepseek', profile), false)
-  // 凭据库命中 / 环境变量兜底 → 配置完成。
-  assert.equal(await quotaCredentialConfigured({ get: () => ({ resolve: async () => ({ value: 'k' }) }) }, 'deepseek', profile), true)
+  // 只有 resolve 没有 describe 时也不能为了探测而取明文。
+  assert.equal(await quotaCredentialConfigured({ get: () => ({ resolve: async () => ({ value: 'k' }) }) }, 'deepseek', profile), false)
+  // describe 报 configured / 环境变量存在 → 配置完成；describe 抛错静默按未配置。
+  assert.equal(await quotaCredentialConfigured({ get: () => ({ describe: async () => ({ configured: true }) }) }, 'deepseek', profile), true)
+  assert.equal(await quotaCredentialConfigured({ get: () => ({ describe: async () => { throw new Error('boom') } }) }, 'deepseek', profile), false)
   process.env.DEEPSEEK_API_KEY = 'k-env'
   try {
     assert.equal(await quotaCredentialConfigured({ get: () => undefined }, 'deepseek', profile), true)
@@ -6502,6 +6601,8 @@ test('quota RPC auto-infers the kind from baseURL and honors explicit null as di
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, providers, 'k'))
+
+  assert.equal(await grantQuota(host, 'zai-bigmodel'), true)
 
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'auto upstream call')
@@ -6664,6 +6765,7 @@ test('quota RPC classifies the zai dual-domain candidate chain and its business 
   const host = createHost(quotaHostOverrides(dshHome, providers, null)) // 凭据库无值 → 走 env 兜底
   process.env.ZAI_CODING_CN_API_KEY = 'env-key'
   t.after(() => { delete process.env.ZAI_CODING_CN_API_KEY })
+  assert.equal(await grantQuota(host, 'zai-coding-cn'), true)
 
   // 空窗口 + 业务信封里的**鉴权码**（1001 = 未收到/无效凭据）：不是「响应格式异常」，
   // 而是凭据被拒——两个候选都试过，链尾归 credential-rejected，行回 unconfigured 以便就地重填。
@@ -6695,6 +6797,7 @@ test('quota RPC classifies the zai dual-domain candidate chain and its business 
   }
   // 前两连败已进入退避：换全新宿主实例（节流清零）验证正常路径。
   const okHost = createHost(quotaHostOverrides(dshHome, providers, null))
+  assert.equal(await grantQuota(okHost, 'zai-coding-cn'), true)
   const okRow = (await okHost.handler('quota', {})).value.providers.find((entry) => entry.provider === 'zai-coding-cn')
   await waitFor(() => requests.length >= 3, 'recovered upstream call')
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -6734,6 +6837,7 @@ test('quota business envelope codes map to stable families instead of bad-payloa
       return request
     }
     const host = createHost(quotaHostOverrides(dshHome, providers, 'k'))
+    assert.equal(await grantQuota(host, 'zai-coding-cn'), true)
     await host.handler('quota', {})
     await waitFor(() => requests.length >= 1, 'upstream call')
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -6782,6 +6886,7 @@ test('quota candidate chain switches domains only on 401/403, not on other 4xx',
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, providers, 'k'))
+  assert.equal(await grantQuota(host, 'zai-coding-cn'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'first candidate')
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -6809,6 +6914,7 @@ test('quota candidate chain switches domains only on 401/403, not on other 4xx',
     return request
   }
   const host2 = createHost(quotaHostOverrides(dshHome, providers, 'k'))
+  assert.equal(await grantQuota(host2, 'zai-coding-cn'), true)
   await host2.handler('quota-refresh', { provider: 'zai-coding-cn' })
   await waitFor(() => requests.length >= 2, 'both candidates on 403')
   assert.equal(requests[1], 'https://api.z.ai/api/monitor/usage/quota/limit')
@@ -6840,11 +6946,13 @@ test('quota RPC reports no-base-url and credentials-unavailable as stable codes'
   const rows = (await host.handler('quota', {})).value.providers
   const noBaseRow = rows.find((entry) => entry.provider === 'opencode-no-base')
   const noCredRow = rows.find((entry) => entry.provider === 'opencode-no-cred')
-  assert.equal(noBaseRow.errorCode, 'no-base-url')
+  assert.equal(noBaseRow.errorCode, 'credential-missing')
   assert.equal(noBaseRow.status, 'unconfigured')
-  assert.equal(noCredRow.errorCode, 'credentials-unavailable')
+  assert.equal(noCredRow.errorCode, 'credential-missing')
   assert.equal(noCredRow.status, 'unconfigured')
-  assert.equal(upstreamCalls, 0) // 两个稳定码都在外呼之前短路
+  assert.equal(noBaseRow.grant.state, 'missing')
+  assert.equal(noCredRow.grant.state, 'missing')
+  assert.equal(upstreamCalls, 0) // 未授权且无凭据：都在外呼之前短路
 })
 
 test('quota RPC auto-adapts built-in channels that only carry an API key', async (t) => {
@@ -6884,6 +6992,9 @@ test('quota RPC auto-adapts built-in channels that only carry an API key', async
     'opencode-relay': { baseURL: 'https://relay.example/v1', apiKeyEnv: 'OPENCODE_GO_API_KEY' },
   }
   const host = createHost(quotaHostOverrides(dshHome, providers, 'k-123'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  assert.equal(await grantQuota(host, 'zai-coding-cn'), true)
+  assert.equal(await grantQuota(host, 'openrouter'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 3, 'every built-in row hit its own endpoint')
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -7227,6 +7338,7 @@ test('quota-refresh bypasses success TTL once but retains a hard manual cooldown
   }
   t.after(() => { https.get = originalGet })
   const host = createHost(quotaHostOverrides(dshHome, refreshProviders, 'k-123'))
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
 
   // 双白名单：未登记 provider 与未适配 provider 都拒绝。
   assert.deepEqual(await host.handler('quota-refresh', { provider: 'nope' }), { ok: false, error: 'unknown-provider' })
@@ -8260,6 +8372,7 @@ test('cliproxy RPC merges per-account windows via the management plane without t
     }
     return { status: 500 }
   })
+  assert.equal(await grantQuota(host, 'cpa'), true)
 
   const first = await host.handler('quota', {})
   assert.equal(first.ok, true)
@@ -8331,6 +8444,8 @@ test('cliproxy RPC merges Antigravity accounts when upstream fetchAvailableModel
     return { status: 500 }
   })
 
+  assert.equal(await grantQuota(host, 'cpa'), true)
+
   const first = await host.handler('quota', {})
   assert.equal(first.ok, true)
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -8390,6 +8505,7 @@ test('cliproxy RPC falls back to auth-file quota signals when Codex wham/usage i
     return { status: 500 }
   })
 
+  assert.equal(await grantQuota(host, 'cpa'), true)
   const first = await host.handler('quota', {})
   assert.equal(first.ok, true)
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -8422,6 +8538,7 @@ test('cliproxy RPC surfaces mgmt-disabled and host-not-pinned as stable error co
     cpa: { baseURL: 'https://cli.example.org' },
     unpinned: { baseURL: 'https://moved.example.org' },
   }, 'mgmt-secret'))
+  assert.equal(await grantQuota(host, 'cpa'), true)
   await host.handler('quota', {})
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
   const rows = (await host.handler('quota', {})).value.providers
@@ -8429,8 +8546,8 @@ test('cliproxy RPC surfaces mgmt-disabled and host-not-pinned as stable error co
   assert.equal(cpaRow.status, 'error')
   assert.equal(cpaRow.errorCode, 'mgmt-disabled') // secret-key 为空时 CPA 管理路由整体 404
   const unpinnedRow = rows.find((row) => row.provider === 'unpinned')
-  assert.equal(unpinnedRow.status, 'error')
-  assert.equal(unpinnedRow.errorCode, 'host-not-pinned') // baseURL 与钉住域失配 → 明确提示重新适配
+  assert.equal(unpinnedRow.status, 'unconfigured')
+  assert.equal(unpinnedRow.grant.state, 'missing') // 未钉住目标不能授权，先于出网/取明文阻断
   assert.ok(requests.every((request) => !request.url.includes('moved.example.org'))) // 未钉住的域从未被打
 })
 
@@ -8455,6 +8572,7 @@ test('cliproxy management key rejection counts as a credential error and keeps t
       },
     },
   })
+  assert.equal(await grantQuota(host, 'cpa'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'management call')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -8491,6 +8609,7 @@ test('cliproxy fail2ban ban gets its own error code and stops automatic retries'
       credentials: { resolve: async () => ({ value: 'mgmt-secret' }), describe: async () => ({ configured: true, source: 'file', writable: true }) },
     },
   })
+  assert.equal(await grantQuota(host, 'cpa'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'management call')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -8538,6 +8657,7 @@ test('cliproxy RPC names the failing account and upstream reason instead of one 
     return { payload: { status_code: 401, body: JSON.stringify({ error: { message: 'Provided authentication token is expired. Please try signing in again.' } }) } }
   })
   const host = createHost(quotaHostOverrides(dshHome, { cpa: { baseURL: 'https://cli.example.org' } }, 'mgmt-secret'))
+  assert.equal(await grantQuota(host, 'cpa'), true)
   await host.handler('quota', {})
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
   const row = (await host.handler('quota', {})).value.providers.find((entry) => entry.provider === 'cpa')
@@ -8626,10 +8746,14 @@ test('quota credential replacement accepts a new refresh and ignores the old lat
     })
     return req
   }
+  assert.equal(await grantQuota({ handler }, provider), true)
   await handler('quota', {})
   await settleQuotaHostWork(10)
   assert.equal(replies.length, 1)
   assert.equal((await handler('quota-credential-set', { provider, name: 'OPENCODE_GO_API_KEY', value: 'new' })).ok, true)
+  // 换值会撤销旧授权：未重新授权时手动刷新也不得带新值出网。
+  assert.equal((await handler('quota-refresh', { provider })).error, 'grant-required')
+  assert.equal(await grantQuota({ handler }, provider), true)
   assert.equal((await handler('quota-refresh', { provider })).ok, true)
   await settleQuotaHostWork(10)
   replies[1]?.(200)
@@ -8649,6 +8773,7 @@ test('saving a credential clears the gates and the next snapshot fires upstream 
   await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { mimo: 'xiaomi-token-plan-cn' } }))
   let cookieValue = 'stale-cookie'
   let healthy = false
+  let dedicatedRef = ''
   const credCalls = []
   const host = createHost({
     env: { DSH_HOME: dshHome },
@@ -8656,7 +8781,7 @@ test('saving a credential clears the gates and the next snapshot fires upstream 
       settings: quotaSettings({ mimo: { displayName: 'MiMo', baseURL: '', apiKeyEnv: 'MIMO_TP_KEY' } }),
       credentials: {
         resolve: async () => ({ value: cookieValue }),
-        describe: async (name) => ({ name, configured: name === 'XIAOMI_MIMO_CONSOLE_COOKIE' }),
+        describe: async (name) => ({ name, configured: name === 'XIAOMI_MIMO_CONSOLE_COOKIE' || name === dedicatedRef }),
         set: async (name, value) => { credCalls.push([name, value]); cookieValue = value },
       },
     },
@@ -8667,6 +8792,7 @@ test('saving a credential clears the gates and the next snapshot fires upstream 
     if (request.url.endsWith('/tokenPlan/usage')) return { payload: XIAOMI_USAGE_FIXTURE }
     return { status: 404 }
   })
+  assert.equal(await grantQuota(host, 'mimo'), true)
 
   // 第一轮：Cookie 失效 → 失败退避（30 秒起步）。
   await host.handler('quota', {})
@@ -8677,7 +8803,12 @@ test('saving a credential clears the gates and the next snapshot fires upstream 
   healthy = true
   const saved = await host.handler('quota-credential-set', { provider: 'mimo', name: 'XIAOMI_MIMO_CONSOLE_COOKIE', value: 'fresh-cookie' })
   assert.equal(saved.ok, true)
-  assert.deepEqual(credCalls, [['XIAOMI_MIMO_CONSOLE_COOKIE', 'fresh-cookie']])
+  dedicatedRef = saved.value.ref
+  assert.equal(credCalls.length, 1)
+  assert.match(credCalls[0][0], /^DSH_QUOTA_mimo_/) // 专用引用，不覆盖模型/环境共享 Cookie
+  assert.deepEqual([credCalls[0][1]], ['fresh-cookie'])
+  // 改值已撤销授权；重新授权后再快照才携带新 Cookie 出网。
+  assert.equal(await grantQuota(host, 'mimo'), true)
 
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 3, 'immediate retry detail+usage')
@@ -9043,6 +9174,7 @@ test('xiaomi-token-plan-cn RPC auto-infers from the CN gateway host and keeps th
     return { status: 404 }
   })
 
+  assert.equal(await grantQuota(host, 'mimo'), true)
   assert.equal(await host.handler('quota', {}).then((res) => res.ok), true)
   await waitFor(() => requests.length >= 2, 'two console calls')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9093,6 +9225,7 @@ test('xiaomi token plan card stays fillable after the console cookie is rejected
     },
   })
   const requests = stubHttpsRequest(t, () => ({ status: 401 }))
+  assert.equal(await grantQuota(host, 'mimo'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'one console call')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9322,6 +9455,8 @@ test('stepfun auto-infers balance from the API host; step-plan adapts without a 
   // 余额行靠 baseURL 唯一命中自动推断，不写配置。
   const adapted = await host.handler('quota-config', { provider: 'sfplan', kind: 'stepfun-step-plan' })
   assert.equal(adapted.ok, true)
+  assert.equal(await grantQuota(host, 'sf'), true)
+  assert.equal(await grantQuota(host, 'sfplan'), true)
   assert.equal(await host.handler('quota', {}).then((res) => res.ok), true)
   await waitFor(() => requests.filter((r) => r.url.includes('QueryStepPlanRateLimit')).length >= 1, 'one rate-limit call')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9382,6 +9517,7 @@ test('command-goat adapts from the api host and renders credits, plan and usage 
     return { status: 404 }
   })
 
+  assert.equal(await grantQuota(host, 'command-goat'), true)
   assert.equal(await host.handler('quota', {}).then((res) => res.ok), true)
   await waitFor(() => requests.length >= 4, 'four fixed account-plane calls')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9431,6 +9567,7 @@ test('command-goat adapts from the api host and renders credits, plan and usage 
     if (path.endsWith('/alpha/usage/summary')) return { payload: { totalCost: 4 } }
     return { status: 404 }
   })
+  assert.equal(await grantQuota(orgHost, 'command-goat'), true)
   await orgHost.handler('quota', {})
   await waitFor(() => orgRequests.length >= 4, 'four org-scoped calls')
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9462,7 +9599,7 @@ test('command-goat reports a rejected key as a credential failure and keeps the 
       }),
       credentials: {
         resolve: async () => ({ value: 'user_wrong' }),
-        describe: async (name) => ({ name, configured: false, writable: true }),
+        describe: async (name) => ({ name, configured: name === 'COMMAND_GOAT_API_KEY', writable: true }),
       },
     },
   })
@@ -9471,6 +9608,7 @@ test('command-goat reports a rejected key as a credential failure and keeps the 
     payload: { success: false, error: { code: 'UNAUTHORIZED', status: 401, message: "Invalid 'Authorization' header or token." } },
   }))
 
+  assert.equal(await grantQuota(host, 'command-goat'), true)
   await host.handler('quota', {})
   await waitFor(() => requests.length >= 1, 'one whoami attempt')
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
@@ -9486,7 +9624,7 @@ test('command-goat reports a rejected key as a credential failure and keeps the 
 })
 
 
-test('quota credential hints and write endpoints round-trip through the DSH credentials store', async (t) => {
+test('quota credential hints, dedicated writes and previewed clearing round-trip through the credentials store', async (t) => {
   // 线索名清单：经典 kind = apiKeyEnv 在前、keyHints 殿后去重；管理面 kind 不含代理 key。
   assert.deepEqual(quotaCredentialHintNames('opencode-go', { apiKeyEnv: 'OPENCODE_GO_API_KEY' }), ['OPENCODE_GO_API_KEY', 'OPENCODE_API_KEY'])
   assert.deepEqual(quotaCredentialHintNames('cliproxy', { apiKeyEnv: 'CPA_API_KEY' }), ['CPA_MANAGEMENT_KEY', 'CLIPROXY_MANAGEMENT_KEY'])
@@ -9508,14 +9646,15 @@ test('quota credential hints and write endpoints round-trip through the DSH cred
       credentials,
     },
   })
+  const upstream = stubHttpsRequest(t, () => ({ status: 500 }))
   const snapshot = await host.handler('quota', {})
-  // 首拉在途时行还是 refreshing；等凭据缺失落定后取下一拍断言。
-  assert.equal(snapshot.value.providers.find((entry) => entry.provider === 'opencode-go').refreshing, true)
-  await host.handler('quota', {})
-  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
-  const settledSnapshot = await host.handler('quota', {})
-  const row = settledSnapshot.value.providers.find((entry) => entry.provider === 'opencode-go')
-  assert.equal(row.status, 'unconfigured')
+  const row = snapshot.value.providers.find((entry) => entry.provider === 'opencode-go')
+  // 未授权：只展示已配置线索和授权入口，不查询上游。
+  assert.equal(row.status, 'authorization-required')
+  assert.equal(row.grant.state, 'required')
+  assert.equal(row.grant.ref, 'OPENCODE_API_KEY')
+  assert.equal(row.refreshing, false)
+  assert.equal(upstream.length, 0)
   // 快照只带配置状态/来源/可写位，绝不带值。
   assert.deepEqual(row.credentialHints, [
     { name: 'OPENCODE_GO_API_KEY', configured: false },
@@ -9529,16 +9668,20 @@ test('quota credential hints and write endpoints round-trip through the DSH cred
   assert.equal((await host.handler('quota-credential-set', { provider: 'nope', name: 'X', value: 'x' })).error, 'unknown-provider')
   const saved = await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: '  sk-live-1  ' })
   assert.equal(saved.ok, true)
-  assert.deepEqual(credCalls, [['set', 'OPENCODE_GO_API_KEY', 'sk-live-1']])
-  const cleared = await host.handler('quota-credential-unset', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY' })
+  assert.match(saved.value.ref, /^DSH_QUOTA_opencode_go_/)
+  assert.equal(saved.value.shared, false)
+  assert.deepEqual(credCalls, [['set', saved.value.ref, 'sk-live-1']])
+  assert.equal((await host.handler('quota-credential-unset', { provider: 'opencode-go', name: saved.value.ref })).error, 'confirm-required')
+  const cleared = await unsetQuotaCredential(host, 'opencode-go', saved.value.ref)
   assert.equal(cleared.ok, true)
-  assert.deepEqual(credCalls[1], ['unset', 'OPENCODE_GO_API_KEY'])
+  assert.deepEqual(credCalls[1], ['unset', saved.value.ref])
 
-  // set 抛错（如进程环境层遮蔽该名字）→ 稳定错误码 + 透出 detail。
+  // set 抛错（如进程环境层遮蔽该名字）→ 稳定错误码，绝不回传可能夹带秘密的 error.message。
   credentials.set = async () => { throw new Error('ref is shadowed by a read-only source') }
   const failed = await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: 'x' })
   assert.equal(failed.error, 'credential-write-failed')
-  assert.match(failed.detail, /shadowed/)
+  assert.equal(failed.detail, undefined)
+  assert.equal(JSON.stringify(failed).includes('shadowed'), false)
 
   // 凭据服务缺席（或只有 resolve 没有 describe/set）：快照行省略 credentialHints，写入报不可用。
   const bare = createHost(quotaHostOverrides(dshHome, QUOTA_PROVIDERS, null))
@@ -9550,6 +9693,109 @@ test('quota credential hints and write endpoints round-trip through the DSH cred
 })
 
 // ─── 子代理路由（v0.27）────────────────────────────────────────────────
+
+test('quota host authorizes before resolving, revokes cache immediately, and confirms shared writes/deletes', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-auth-host-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
+  const values = new Map([['OPENCODE_GO_API_KEY', 'shared-key']])
+  const resolveCalls = [], setCalls = [], unsetCalls = []
+  const credentials = {
+    resolve: async name => { resolveCalls.push(name); return values.has(name) ? { value: values.get(name) } : undefined },
+    describe: async name => ({ configured: values.has(name), writable: true }),
+    set: async (name, value) => { setCalls.push([name, value]); values.set(name, value) },
+    unset: async name => { unsetCalls.push(name); values.delete(name) },
+  }
+  const host = createHost({
+    env: { DSH_HOME: dshHome },
+    services: {
+      settings: quotaSettings({ 'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1', apiKeyEnv: 'OPENCODE_GO_API_KEY' } }),
+      credentials,
+    },
+  })
+  const requests = stubQuotaUpstream(t, { status: 200, payload: OPENCODE_FIXTURE })
+  const first = await host.handler('quota', {})
+  const required = first.value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(required.grant.state, 'required')
+  assert.equal(required.status, 'authorization-required')
+  assert.equal(requests.length, 0, 'no network before authorization')
+  assert.equal(resolveCalls.length, 0, 'no plaintext credential before authorization')
+  assert.equal((await host.handler('quota-refresh', { provider: 'opencode-go' })).error, 'grant-required')
+  assert.equal(requests.length, 0)
+  assert.equal(resolveCalls.length, 0)
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  await host.handler('quota', {})
+  await waitFor(() => requests.length >= 1, 'authorized upstream query')
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests[0].auth, 'Bearer shared-key')
+  assert.deepEqual(resolveCalls, ['OPENCODE_GO_API_KEY'])
+  const warm = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(warm.status, 'ok')
+  assert.equal(warm.grant.state, 'granted')
+  assert.equal(warm.windows.length, 3)
+  assert.deepEqual(await host.handler('quota-grant-revoke', { provider: 'opencode-go' }), { ok: true })
+  const revoked = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(revoked.status, 'authorization-required')
+  assert.equal(revoked.windows, undefined, 'revocation clears cached windows')
+  await settleQuotaHostWork()
+  assert.equal(requests.length, 1, 'revoked provider stops querying')
+  assert.equal(resolveCalls.length, 1)
+  const preview = await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: 'rotated', shared: true, preview: true })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.value.requiresConfirm, true)
+  assert.equal(preview.value.ref, 'OPENCODE_GO_API_KEY')
+  assert.ok(preview.value.users.some(user => user.kind === 'model'))
+  assert.equal(setCalls.length, 0)
+  assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: 'rotated', shared: true })).error, 'confirm-required')
+  assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: 'other', shared: true, confirm: true, planId: preview.value.planId })).error, 'plan-changed')
+  assert.equal((await host.handler('quota-credential-set', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', value: 'rotated', shared: true, confirm: true, planId: preview.value.planId })).ok, true)
+  assert.deepEqual(setCalls, [['OPENCODE_GO_API_KEY', 'rotated']])
+  const afterSet = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(afterSet.grant.state, 'required', 'new shared value has no inherited authorization')
+  const deletePreview = await host.handler('quota-credential-unset', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', preview: true })
+  assert.equal(deletePreview.value.requiresConfirm, true)
+  assert.equal(deletePreview.value.ref, 'OPENCODE_GO_API_KEY')
+  assert.ok(deletePreview.value.users.some(user => user.kind === 'model'))
+  assert.equal((await host.handler('quota-credential-unset', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY' })).error, 'confirm-required')
+  assert.equal((await host.handler('quota-credential-unset', { provider: 'opencode-go', name: 'OPENCODE_GO_API_KEY', confirm: true, planId: deletePreview.value.planId })).ok, true)
+  assert.deepEqual(unsetCalls, ['OPENCODE_GO_API_KEY'])
+  const gone = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(gone.grant.state, 'missing')
+  assert.equal(gone.status, 'unconfigured')
+})
+
+test('quota config kind/target changes revoke grants and returning to the old kind does not revive them', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-quota-target-change-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  await writeFile(join(dshHome, 'dsh-service-quota.json'), JSON.stringify({ version: 1, kinds: { 'opencode-go': 'opencode-go' } }))
+  const values = new Map([['OPENCODE_GO_API_KEY', 'shared-key']])
+  const credentials = {
+    resolve: async name => values.has(name) ? { value: values.get(name) } : undefined,
+    describe: async name => ({ configured: values.has(name), writable: true }),
+    set: async () => {}, unset: async () => {},
+  }
+  const host = createHost({
+    env: { DSH_HOME: dshHome },
+    services: {
+      settings: quotaSettings({ 'opencode-go': { baseURL: 'https://opencode.ai/zen/go/v1', apiKeyEnv: 'OPENCODE_GO_API_KEY' } }),
+      credentials,
+    },
+  })
+  const requests = stubQuotaUpstream(t, { status: 200, payload: OPENCODE_FIXTURE })
+  assert.equal(await grantQuota(host, 'opencode-go'), true)
+  await host.handler('quota', {})
+  await waitFor(() => requests.length >= 1, 'authorized request')
+  await settleQuotaHostWork()
+  assert.equal((await host.handler('quota-config', { provider: 'opencode-go', kind: 'kimi' })).ok, true)
+  assert.equal((await host.handler('quota', { providers: [] })).value.providers.find(row => row.provider === 'opencode-go').grant.state, 'required')
+  assert.equal((await host.handler('quota-config', { provider: 'opencode-go', kind: 'opencode-go' })).ok, true)
+  const back = (await host.handler('quota', {})).value.providers.find(row => row.provider === 'opencode-go')
+  assert.equal(back.grant.state, 'required', 'old target/kind grant must not revive')
+  assert.equal(back.windows, undefined)
+  await settleQuotaHostWork()
+  assert.equal(requests.length, 1)
+})
+
 
 /** 最小 subagents 注册表替身：记录两次入口的入参，可回读原始方法身份；可选在创建时同步派发 agent/created。 */
 function fakeSubagents(emitCreated) {

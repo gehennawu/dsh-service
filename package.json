@@ -1,7 +1,7 @@
 {
   "name": "@gehennawu/dsh-service",
   "version": "2.4.4",
-  "description": "在 DSH Web 的「设置 → 服务控制」中诊断服务健康状况、升级版本或安全重启。查看模型用量与剩余额度，配置模型渠道、子代理路由和任务通知，管理会话、技能与备份，清理磁盘空间并维护 Linux 文件权限。",
+  "description": "在 DSH Web 的「设置 → 服务控制」中诊断服务健康状况、升级版本或安全重启。查看模型用量与剩余额度，配置模型渠道、子代理路由和任务通知，管理会话、技能与备份，清理磁盘空间并维护 Linux 文件权限。在线模型发现和额度查询仅在明确授权后使用渠道凭据，授权与凭据引用及请求目标绑定；凭据不回显，可在「配置 → 凭据授权」中管理或撤销。",
   "type": "module",
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
@@ -25,6 +25,8 @@
     "system-sampler.js",
     "windows-acl.js",
     "quota-adapters.js",
+    "credential-grants.js",
+    "quota-credentials.js",
     "backup-integrity.js",
     "skill-routes.js",
     "session-routes.js",

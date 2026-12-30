@@ -11010,13 +11010,14 @@ test('unconfigured quota rows offer an inline credential form that writes via th
   const input = renderer.findByTestId('quota-cred-input-value')
   input.props.onChange({ target: { value: 'mgmt-secret' } })
   await renderer.flush()
-  // 已配置=false 时没有「清除已存」按钮；保存后走 set → quota-refresh（强制清闸）→ 快照接续。
+  // 已配置=false 时没有「清除已存」按钮；保存后凭据写入撤销旧授权，仅刷新快照而不探测上游。
   assert.equal(renderer.hasTest('quota-cred-clear'), false)
   renderer.findByTestId('quota-cred-save').props.onClick()
   await renderer.flush()
   const setCall = rpcLog.find(([endpoint]) => endpoint === 'quota-credential-set')
-  assert.deepEqual(setCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'mgmt-secret' })
-  assert.ok(rpcLog.some(([endpoint]) => endpoint === 'quota-refresh'))
+  assert.deepEqual(setCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'mgmt-secret', preview: true })
+  assert.ok(rpcLog.filter(([endpoint]) => endpoint === 'quota').length >= 2)
+  assert.equal(rpcLog.some(([endpoint]) => endpoint === 'quota-refresh'), false)
 })
 
 test('credential form defaults to the configured alias and marks the primary name', async () => {
@@ -11123,8 +11124,9 @@ test('clearing a stored credential requires a second confirming click', async ()
   renderer.findByTestId('quota-cred-clear').props.onClick()
   await renderer.flush()
   const unsetCall = rpcLog.find(([endpoint]) => endpoint === 'quota-credential-unset')
-  assert.deepEqual(unsetCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY' })
-  assert.ok(rpcLog.some(([endpoint]) => endpoint === 'quota-refresh'))
+  assert.deepEqual(unsetCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', preview: true })
+  assert.ok(rpcLog.filter(([endpoint]) => endpoint === 'quota').length >= 2)
+  assert.equal(rpcLog.some(([endpoint]) => endpoint === 'quota-refresh'), false)
 })
 
 test('a configured row keeps the credential entry so the stored secret can be rotated', async () => {
@@ -11166,7 +11168,251 @@ test('a configured row keeps the credential entry so the stored secret can be ro
   renderer.findByTestId('quota-cred-save').props.onClick()
   await renderer.flush()
   const setCall = rpcLog.find(([endpoint]) => endpoint === 'quota-credential-set')
-  assert.deepEqual(setCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'rotated-key' })
+  assert.deepEqual(setCall[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'rotated-key', preview: true })
+})
+
+const quotaGrantRow = (state, independent = false) => ({
+  provider: 'cpa', displayName: 'CPA', adapted: true, enabled: true, kind: 'cliproxy', kindSource: 'config',
+  refreshing: false, status: state === 'granted' ? 'ok' : 'unconfigured', errorCode: state === 'granted' ? undefined : 'credential-missing',
+  credentialEntryKey: 'editManagement', credentialHints: [{ name: 'CPA_MANAGEMENT_KEY', configured: true, writable: true }],
+  grant: { state, provider: 'cpa', ref: independent ? 'CPA_DEDICATED_REF' : 'CPA_MANAGEMENT_KEY', target: `https://api.example.test/#credential-target=${'a'.repeat(64)},https://console.example.test/path/#credential-target=${'b'.repeat(64)}`, kind: 'cliproxy', independent },
+})
+
+test('quota authorization uses the previewed credential scope and can be revoked and granted again', async () => {
+  let grantState = 'required'
+  let grantIndependent = false
+  const rpcLog = []
+    const renderer = createRenderer(async (channel, endpoint, payload) => {
+      rpcLog.push([endpoint, payload])
+      if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
+      if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+      if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+      if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+      if (endpoint === 'quota') return { ok: true, value: { providers: [quotaGrantRow(grantState, grantIndependent)], serverTime: Date.now() } }
+      if (endpoint === 'quota-grant') {
+        assert.deepEqual(payload, { provider: 'cpa', scope: { purpose: 'quota', provider: 'cpa', ref: 'CPA_MANAGEMENT_KEY', target: quotaGrantRow('required').grant.target, kind: 'cliproxy' } })
+        grantState = 'granted'
+        return { ok: true }
+      }
+      if (endpoint === 'quota-grant-revoke') {
+        assert.deepEqual(payload, { provider: 'cpa' })
+        grantState = 'required'
+        return { ok: true }
+      }
+      if (endpoint === 'quota-refresh') return { ok: true }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    })
+    await renderer.load()
+    await renderer.findButton('额度查询').props.onClick()
+    await renderer.flush()
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询.*CPA_MANAGEMENT_KEY.*https:\/\/api\.example\.test/)
+    assert.equal(renderer.hasTest('quota-grant-allow-cpa'), true)
+    await openQuotaCardConfig(renderer, 'cpa')
+    await renderer.flush()
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询/)
+    assert.match(renderer.text(), /修改凭据（已配置）/, 'existing credential remains editable before authorization')
+    renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+    await settle(renderer)
+    assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant').length, 1)
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /已授权.*CPA_MANAGEMENT_KEY.*api\.example\.test.*共享凭据/)
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /https:\/\/api\.example\.test, https:\/\/console\.example\.test · 共享凭据/)
+    assert.doesNotMatch(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /credential-target|aaaaaaaa|bbbbbbbb|\/path/)
+    assert.equal(renderer.hasTest('quota-cred-independent-cpa'), true)
+    const revoke = renderer.findByTestId('quota-grant-revoke-cpa')
+    revoke.props.onClick()
+    await renderer.flush()
+    assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant-revoke').length, 0)
+    assert.equal(renderer.findByTestId('quota-grant-revoke-cpa').children.join(''), '再次点击撤销授权')
+    renderer.findByTestId('quota-grant-revoke-cpa').props.onClick()
+    await settle(renderer)
+    assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant-revoke').length, 1)
+    assert.ok(rpcLog.some(([endpoint]) => endpoint === 'quota'), 'revocation refreshes without querying upstream')
+    assert.equal(renderer.hasTest('quota-grant-allow-cpa'), true)
+    renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+    await settle(renderer)
+    assert.equal(rpcLog.filter(([endpoint]) => endpoint === 'quota-grant').length, 2)
+    renderer.disposeFactory()
+})
+
+test('a previewed authorization stays available when legacy credential hints are empty', async () => {
+  const grants = []
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+    if (endpoint === 'quota') return { ok: true, value: { providers: [{ ...quotaGrantRow(grants.length === 0 ? 'required' : 'granted', true), credentialHints: [] }], serverTime: Date.now() } }
+    if (endpoint === 'quota-grant') { grants.push(payload); return { ok: true } }
+    if (endpoint === 'quota-refresh') return { ok: true }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('额度查询').props.onClick()
+  await settle(renderer)
+  await openQuotaCardConfig(renderer, 'cpa')
+  await settle(renderer)
+  assert.equal(renderer.hasTest('quota-cred-edit-cpa'), true)
+  assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /CPA_DEDICATED_REF.*https:\/\/api\.example\.test/)
+  assert.doesNotMatch(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /credential-target|aaaaaaaa/)
+  renderer.findByTestId('quota-grant-allow-cpa').props.onClick()
+  await settle(renderer)
+  assert.deepEqual(grants[0], { provider: 'cpa', scope: { purpose: 'quota', provider: 'cpa', ref: 'CPA_DEDICATED_REF', target: quotaGrantRow('required').grant.target, kind: 'cliproxy' } })
+  renderer.disposeFactory()
+})
+
+test('quota credential saves default to an independent reference and shared updates require confirmation', async () => {
+  let grantState = 'granted'
+  let grantIndependent = false
+  const rpcLog = []
+    const renderer = createRenderer(async (_channel, endpoint, payload) => {
+      if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
+      if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+      if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+      if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+      if (endpoint === 'quota') return { ok: true, value: { providers: [quotaGrantRow(grantState, grantIndependent)], serverTime: Date.now() } }
+      if (endpoint === 'quota-credential-set') {
+        rpcLog.push(payload)
+        if (payload.confirm === true) { grantState = 'required'; return { ok: true, value: { ref: 'CPA_SHARED_REF', shared: true } } }
+        if (payload.shared === true) return { ok: true, value: { ref: 'CPA_SHARED_REF', requiresConfirm: true, planId: 'set-plan', shared: true, users: [{ kind: 'model', label: '主力渠道', scope: 'provider:cpa' }, { kind: 'quota', label: 'CPA 额度' }], externalConsumersUnknown: true } }
+        grantIndependent = true
+        grantState = 'required'
+        return { ok: true, value: { ref: 'CPA_DEDICATED_REF', shared: false } }
+      }
+      if (endpoint === 'quota-refresh') return { ok: true }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    })
+    await renderer.load()
+    await renderer.findButton('额度查询').props.onClick()
+    await renderer.flush()
+    await openQuotaCardConfig(renderer, 'cpa')
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-independent-cpa').props.onClick()
+    await renderer.flush()
+    assert.match(renderer.text(), /默认写入额度查询专用凭据/)
+    assert.equal(renderer.findByTestId('quota-cred-shared').props.checked, false)
+    renderer.findByTestId('quota-cred-input-value').props.onChange({ target: { value: 'dedicated-secret' } })
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-save').props.onClick()
+    await settle(renderer)
+    assert.deepEqual(rpcLog[0], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'dedicated-secret', preview: true })
+    assert.equal(renderer.hasTest('quota-cred-confirm-cpa'), false)
+    assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /独立凭据/)
+
+    renderer.findByTestId('quota-cred-edit-cpa').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-name-select').props.onChange({ target: { value: 'CPA_MANAGEMENT_KEY' } })
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-shared').props.onChange({ target: { checked: true } })
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-input-value').props.onChange({ target: { value: 'shared-secret' } })
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-save').props.onClick()
+    await settle(renderer)
+    assert.deepEqual(rpcLog[1], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'shared-secret', preview: true, shared: true })
+    assert.equal(rpcLog.length, 2, 'preview must not mutate the shared credential')
+    assert.match(renderer.text(), /确认更新共享凭据「CPA_SHARED_REF」/)
+    assert.match(nodeText(renderer.findByTestId('quota-cred-confirm-users')), /主力渠道.*CPA 额度/)
+    assert.match(renderer.text(), /未识别的外部使用者/)
+    renderer.findByTestId('quota-cred-confirm-no').props.onClick()
+    await renderer.flush()
+    assert.equal(renderer.hasTest('quota-cred-confirm-cpa'), false)
+    assert.equal(rpcLog.length, 2)
+    renderer.findByTestId('quota-cred-save').props.onClick()
+    await settle(renderer)
+    renderer.findByTestId('quota-cred-confirm-yes').props.onClick()
+    await settle(renderer)
+    assert.deepEqual(rpcLog[3], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', value: 'shared-secret', planId: 'set-plan', confirm: true, shared: true })
+    assert.equal(renderer.hasTest('quota-cred-editor-cpa'), false)
+    renderer.disposeFactory()
+})
+
+test('clearing a quota-only credential uses the dedicated confirmation and preview reference', async () => {
+  let grantState = 'granted'
+  const rpcLog = []
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
+    if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+    if (endpoint === 'quota') return { ok: true, value: { providers: [{ ...quotaGrantRow(grantState, true), credentialHints: [] }], serverTime: Date.now() } }
+    if (endpoint === 'quota-credential-unset') {
+      rpcLog.push(payload)
+      if (payload.confirm === true) { grantState = 'missing'; return { ok: true } }
+      return { ok: true, value: { ref: 'CPA_DEDICATED_REF', requiresConfirm: true, planId: 'dedicated-unset', shared: false, users: [{ kind: 'quota', label: 'CPA 额度' }], externalConsumersUnknown: false } }
+    }
+    if (endpoint === 'quota-refresh') return { ok: true }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  await renderer.load()
+  await renderer.findButton('额度查询').props.onClick()
+  await settle(renderer)
+  await openQuotaCardConfig(renderer, 'cpa')
+  await settle(renderer)
+  assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /CPA_DEDICATED_REF.*独立凭据/)
+  renderer.findByTestId('quota-cred-edit-cpa').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text(), /默认写入额度查询专用凭据/)
+  renderer.findByTestId('quota-cred-clear').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('quota-cred-clear').props.onClick()
+  await settle(renderer)
+  assert.deepEqual(rpcLog[0], { provider: 'cpa', name: 'CPA_DEDICATED_REF', preview: true })
+  assert.match(renderer.text(), /确认清除额度查询专用凭据「CPA_DEDICATED_REF」/)
+  assert.equal(renderer.findByTestId('quota-cred-confirm-yes').children.join(''), '确认清除专用凭据')
+  renderer.findByTestId('quota-cred-confirm-yes').props.onClick()
+  await settle(renderer)
+  assert.deepEqual(rpcLog[1], { provider: 'cpa', name: 'CPA_DEDICATED_REF', planId: 'dedicated-unset', confirm: true })
+  renderer.disposeFactory()
+})
+
+test('clearing a shared quota credential shows its impact before confirmation', async () => {
+  let grantState = 'granted'
+  let grantIndependent = false
+  const rpcLog = []
+    const renderer = createRenderer(async (_channel, endpoint, payload) => {
+      if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'x' } }
+      if (endpoint === 'check-update') return { ok: true, value: { current: '0.10.0', latest: '0.10.0', upToDate: true } }
+      if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+      if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+      if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+      if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
+      if (endpoint === 'quota') return { ok: true, value: { providers: [quotaGrantRow(grantState, grantIndependent)], serverTime: Date.now() } }
+      if (endpoint === 'quota-credential-unset') {
+        rpcLog.push(payload)
+        if (payload.confirm === true) { grantState = 'missing'; return { ok: true } }
+        return { ok: true, value: { ref: 'CPA_DEDICATED_REF', requiresConfirm: true, planId: 'unset-plan', shared: true, users: [{ kind: 'model', label: '主力渠道' }], externalConsumersUnknown: false } }
+      }
+      if (endpoint === 'quota-refresh') return { ok: true }
+      throw new Error(`unexpected endpoint ${endpoint}`)
+    })
+    await renderer.load()
+    await renderer.findButton('额度查询').props.onClick()
+    await renderer.flush()
+    await openQuotaCardConfig(renderer, 'cpa')
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-edit-cpa').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-clear').props.onClick()
+    await renderer.flush()
+    renderer.findByTestId('quota-cred-clear').props.onClick()
+    await settle(renderer)
+    assert.deepEqual(rpcLog[0], { provider: 'cpa', name: 'CPA_MANAGEMENT_KEY', preview: true })
+    assert.match(renderer.text(), /确认清除共享凭据/)
+    assert.match(renderer.text(), /CPA_DEDICATED_REF/)
+    assert.match(nodeText(renderer.findByTestId('quota-cred-confirm-users')), /主力渠道/)
+    assert.equal(rpcLog.length, 1)
+    renderer.findByTestId('quota-cred-confirm-yes').props.onClick()
+    await settle(renderer)
+    assert.deepEqual(rpcLog[1], { provider: 'cpa', name: 'CPA_DEDICATED_REF', planId: 'unset-plan', confirm: true })
+    renderer.disposeFactory()
 })
 
 test('manual-only rows pause auto retry, rename the action to a manual reconnect, and localize the cooldown', async () => {
@@ -17912,6 +18158,31 @@ const testSettingsNavRpc = async (channel, endpoint) => {
   return { ok: true, value: {} }
 }
 
+test('credential grants: review destination and revoke only the selected record after confirmation', async () => {
+  const revoked = []
+  const renderer = createRenderer(async (channel, endpoint, payload) => {
+    if (endpoint === 'credential-grants') return { ok: true, value: [{ id: 'row-1', provider: 'demo', kind: 'openai', purpose: 'models', ref: 'API_KEY', target: 'https://example.org/#credential-target=' + 'a'.repeat(64) }] }
+    if (endpoint === 'credential-grant-revoke') { revoked.push(payload.id); return { ok: true, value: [] } }
+    return testSettingsNavRpc(channel, endpoint)
+  })
+  await renderer.load()
+  await renderer.findButton('配置').props.onClick()
+  await renderer.flush()
+  await renderer.findByTestId('config-tab-grants').props.onClick()
+  await renderer.flush()
+  assert.match(renderer.text('settings.section'), /demo.*在线模型发现.*API_KEY.*example.org/)
+  assert.doesNotMatch(renderer.text('settings.section'), /credential-target/)
+  for (const action of ['revoke', 'cancel', 'revoke']) {
+    await renderer.findByTestId('grants-' + action).props.onClick()
+    await renderer.flush()
+    assert.deepEqual(revoked, [])
+  }
+  await renderer.findByTestId('grants-confirm').props.onClick()
+  await renderer.flush()
+  assert.deepEqual(revoked, ['row-1'])
+  assert.match(renderer.text('settings.section'), /已撤销授权.*暂无授权/)
+})
+
 test('settings nav order: invalid localStorage arrays fall back as a whole', async () => {
   const initialSlots = {
     'settings.section': [
@@ -20998,7 +21269,7 @@ test('models page route detail edits connection and replaces the key through pre
   assert.equal(credentialPreview.length, 1)
   assert.deepEqual(credentialPreview[0].payload, { sessionId: 's-cpa', shared: false })
   assert.equal(renderer.hasTest('model-plan'), true)
-  assert.match(renderer.text('settings.section'), /仅恢复配置与凭据引用/)
+  assert.match(renderer.text('settings.section'), /新建并切换独立凭据引用 CPA_KEY_NEW/)
   deepFindId(renderer, 'model-plan-confirm').props.onClick()
   await settle(renderer)
   const credentialCommit = models3Calls(calls, 'models3-credential-commit')
@@ -21016,6 +21287,108 @@ test('models page route detail edits connection and replaces the key through pre
   assert.match(renderer.text('settings.section'), /密钥已写入，但配置更新失败/)
   assert.equal(byAria(renderer, 'API密钥').props.value, '', 'a partial failure clears the key input instead of pretending success')
 })
++
+test('models page saved-credential discovery asks for target authorization, shows its protocol and updates status', async () => {
+  let granted = false
+  const target = 'https://gw.example.com/#credential-target=' + 'a'.repeat(64)
+  const { calls, rpc } = models3Fixture({
+    'models3-open': () => ({ ok: true, value: { ...MODELS3_OPEN_CPA, credentialAuthorization: { granted, target, kind: 'openai-completions', ref: 'CPA_API_KEY', purpose: 'models' } } }),
+    'models3-discover': () => granted ? { ok: true, value: { candidates: [{ id: 'm3', name: 'Three' }] } } : { ok: false, error: 'credential-authorization-required' },
+    'models3-authorization-preview': () => ({ ok: true, value: { planId: 'plan-auth', scope: { purpose: 'models', provider: 'cpa', ref: 'CPA_API_KEY', target, kind: 'openai-completions' }, provider: 'cpa', displayName: 'CPA Relay', ref: 'CPA_API_KEY', target, kind: 'openai-completions', purpose: 'models', alreadyGranted: false } }),
+    'models3-authorization-commit': () => { granted = true; return { ok: true, value: { authorized: true, scope: { purpose: 'models', provider: 'cpa', ref: 'CPA_API_KEY', target, kind: 'openai-completions' } } } },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  assert.equal(renderer.findByTestId('model-key-authorization').props['data-granted'], false)
+  renderer.findByTestId('model-discover').props.onClick()
+  await settle(renderer)
+  assert.equal(models3Calls(calls, 'models3-discover').length, 1)
+  assert.equal(models3Calls(calls, 'models3-authorization-preview').length, 1)
+  const preview = nodeText(deepFindId(renderer, 'model-authorization-preview'))
+  assert.match(preview, /渠道：cpa/)
+  assert.match(preview, /CPA_API_KEY/)
+  assert.match(preview, /https:\/\/gw\.example\.com/)
+  assert.match(preview, /openai-completions/)
+  assert.doesNotMatch(preview, /credential-target=/)
+  assert.doesNotMatch(preview, /models\.smart\.authorization/)
+  assert.equal(deepFindId(renderer, 'model-authorization-confirm').props.disabled, false)
+  deepFindId(renderer, 'model-authorization-confirm').props.onClick()
+  await settle(renderer)
+  assert.deepEqual(models3Calls(calls, 'models3-authorization-commit')[0].payload, { planId: 'plan-auth' })
+  assert.equal(models3Calls(calls, 'models3-discover').length, 2)
+  assert.equal(renderer.findByTestId('model-key-authorization').props['data-granted'], true)
+  assert.match(nodeText(deepFindId(renderer, 'model-discovery')), /m3/)
+})
+
+test('models page saves a changed target only after explicit confirmation', async () => {
+  let saves = 0
+  const { calls, rpc } = models3Fixture({
+    'models3-save-route': (payload) => {
+      saves += 1
+      return payload.confirmTargetChange === true
+        ? { ok: true, value: { route: 'cpa', saved: true, undoable: true, recoveryRecorded: true, credentialValueRestored: false } }
+        : { ok: false, error: 'target-change-confirmation-required' }
+    },
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  byAria(renderer, 'API地址').props.onChange({ target: { value: 'https://new.example/v1' } })
+  await settle(renderer)
+  renderer.findByTestId('model-route-save').props.onClick()
+  await settle(renderer)
+  const first = models3Calls(calls, 'models3-save-route')
+  assert.equal(first.length, 1)
+  assert.equal(first[0].payload.confirmTargetChange, undefined)
+  const change = nodeText(deepFindId(renderer, 'model-target-change'))
+  assert.match(change, /https:\/\/gw\.example\.com\/v1/)
+  assert.match(change, /https:\/\/new\.example\/v1/)
+  assert.match(change, /撤销该渠道现有的模型探测授权/)
+  deepFindId(renderer, 'model-target-change-confirm').props.onClick()
+  await settle(renderer)
+  const saves2 = models3Calls(calls, 'models3-save-route')
+  assert.equal(saves2.length, 2)
+  assert.equal(saves2[1].payload.confirmTargetChange, true)
+  assert.equal(saves2[1].payload.patch.baseURL, 'https://new.example/v1')
+  assert.equal(saves, 2)
+})
+
+test('models page shared key preview exposes identified channels and cross-purpose grant holders', async () => {
+  const oldTarget = 'https://gw.example.com/#credential-target=' + 'b'.repeat(64)
+  const { calls, rpc } = models3Fixture({
+    'models3-credential-preview': (payload) => payload.shared
+      ? { ok: true, value: { planId: 'plan-shared', ref: 'CPA_API_KEY', shared: true, users: ['cpa', 'other'], externalConsumersUnknown: true, configured: true, target: oldTarget, kind: 'openai-completions',
+        grantUsers: [{ purpose: 'models', provider: 'other', ref: 'CPA_API_KEY', target: oldTarget, kind: 'openai-completions' }, { purpose: 'quota', provider: 'cpa', ref: 'CPA_API_KEY', target: 'https://quota.example/#credential-target=' + 'c'.repeat(64), kind: 'deepseek' }], grantUsersUnavailable: false } }
+      : { ok: true, value: { planId: 'plan-ind', ref: 'CPA_API_KEY_NEW', shared: false, users: ['cpa'], externalConsumersUnknown: true, configured: false, target: oldTarget, kind: 'openai-completions' } },
+    'models3-credential-commit': () => ({ ok: true, value: { saved: true, credentialStored: true, ref: 'CPA_API_KEY', shared: true, undoable: true, credentialAuthorized: true } }),
+  })
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await openModelsRoute(renderer, 'cpa')
+  byAria(renderer, 'API密钥').props.onChange({ target: { value: 'sk-shared' } })
+  await settle(renderer)
+  renderer.findByTestId('model-key-preview').props.onClick()
+  await settle(renderer)
+  assert.match(nodeText(deepFindId(renderer, 'model-credential-consequences')), /CPA_API_KEY_NEW/)
+  assert.equal(deepFindId(renderer, 'model-key-shared-preview').props.disabled, false)
+  deepFindId(renderer, 'model-key-shared-preview').props.onClick()
+  await settle(renderer)
+  assert.equal(models3Calls(calls, 'models3-credential-preview')[1].payload.shared, true)
+  const consequences = nodeText(deepFindId(renderer, 'model-credential-consequences'))
+  assert.match(consequences, /cpa, other/)
+  assert.match(consequences, /额度查询/)
+  assert.match(consequences, /模型列表探测/)
+  assert.match(consequences, /撤销该引用跨用途的全部已知授权/)
+  assert.doesNotMatch(nodeText(deepFindId(renderer, 'model-credential-consequences')), /credential-target=/)
+  assert.match(nodeText(renderer.findByTestId('model-plan')), /模型列表探测，不影响 DSH 正常模型推理/)
+  deepFindId(renderer, 'model-plan-confirm').props.onClick()
+  await settle(renderer)
+  const commit = models3Calls(calls, 'models3-credential-commit')
+  assert.equal(commit.length, 1)
+  assert.deepEqual(commit[0].payload, { planId: 'plan-shared', key: 'sk-shared' })
+})
+
 
 test('models page deletes models and providers after a preview and blocks referenced removal', async () => {
   const { calls, rpc } = models3Fixture({

@@ -152,6 +152,8 @@ async function collectGitActivity(ctx, options = {}) {
 import z from '@deepseek-ai/schemastery'
 import { runAcl, inspectCredential, repairCredential, windowsPermissionRisks } from './windows-acl.js'
 import { createBackupIntegrity } from './backup-integrity.js'
+import { createCredentialGrants, credentialGrantRoutes } from './credential-grants.js'
+import { createQuotaCredentials, QUOTA_CREDENTIAL_REF_RE } from './quota-credentials.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes, sessionOperationState } from './session-routes.js'
 import { createQuotaRoutes } from './quota-routes.js'
@@ -236,6 +238,7 @@ import {
   quotaAdapterEndpoints,
   quotaAdapterRealmCaps,
   quotaAdapterUsageUrl,
+  quotaGrantTarget,
   quotaErrorCode as quotaAdapterErrorCode,
   quotaErrorDetailFromText as quotaErrorDetailFromTextAdapter,
   recognizeQuotaAdapter,
@@ -2304,7 +2307,22 @@ async function saveUsageIndex(dshHome, index) {
 // ── 远端额度（v0.18）：kind 映射存取、方言解析、节流状态机 ─────────────
 
 function createEmptyQuotaConfig() {
-  return { version: QUOTA_CONFIG_VERSION, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {} }
+  return { version: QUOTA_CONFIG_VERSION, kinds: {}, resetCards: [], allowedHosts: {}, realmCaps: {}, paused: {}, credentialRefs: {} }
+}
+
+// 额度专用凭据引用表：只存引用名（永不存值）。每个 provider 至多一个，非法/未知值丢弃。
+function normalizeQuotaCredentialRefs(raw) {
+  const out = {}
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out
+  let count = 0
+  for (const [provider, ref] of Object.entries(raw)) {
+    if (count >= MAX_QUOTA_PROVIDERS) break
+    if (typeof provider !== 'string' || provider.length === 0 || provider.length > MAX_QUOTA_PROVIDER_NAME) continue
+    if (typeof ref !== 'string' || !QUOTA_CREDENTIAL_REF_RE.test(ref)) continue
+    out[provider] = ref
+    count += 1
+  }
+  return out
 }
 
 /** 钉住表主机名归一：小写、去尾点；拒绝 IP 字面量与非法形状。合法返回归一值，否则 undefined。 */
@@ -2548,7 +2566,7 @@ function parseQuotaConfigText(text) {
       kindCount += 1
     }
   }
-  return { version: QUOTA_CONFIG_VERSION, kinds, resetCards: normalizeResetCards(parsed.resetCards), allowedHosts: normalizeQuotaAllowedHosts(parsed.allowedHosts), realmCaps: normalizeQuotaRealmCaps(parsed.realmCaps), paused: normalizeQuotaPaused(parsed.paused) }
+  return { version: QUOTA_CONFIG_VERSION, kinds, resetCards: normalizeResetCards(parsed.resetCards), allowedHosts: normalizeQuotaAllowedHosts(parsed.allowedHosts), realmCaps: normalizeQuotaRealmCaps(parsed.realmCaps), paused: normalizeQuotaPaused(parsed.paused), credentialRefs: normalizeQuotaCredentialRefs(parsed.credentialRefs) }
 }
 
 async function loadQuotaConfig(dshHome) {
@@ -2590,6 +2608,7 @@ function copyQuotaConfig(config) {
     allowedHosts,
     realmCaps,
     paused: { ...(config?.paused ?? {}) },
+    credentialRefs: { ...(config?.credentialRefs ?? {}) },
   }
 }
 
@@ -2727,43 +2746,17 @@ function quotaCredentialHintNames(kind, profile) {
   return [...quotaCredentialPolicy(kind, profile).hints]
 }
 
-// Key 发现链：settings apiKeyEnv → 凭据库按 kind 线索名 → 环境变量（含旧名兼容）。
-// 全落空 → undefined（credential-missing）；显式声明了 apiKeyEnv 却取不到 → credentials-unavailable
-// （有明确意图却无处取 key，与「从未配置」区分）。
-async function discoverQuotaCredential(ctx, kind, profile) {
-  const policy = quotaCredentialPolicy(kind, profile)
-  const attempted = [...policy.hints]
-  const formatCredential = (value) => policy.format(value)
-  const envHas = (name) => typeof process.env[name] === 'string' && process.env[name].trim() !== ''
-  const credentials = ctx.get('credentials')
-  if (credentials !== undefined && typeof credentials.resolve === 'function') {
-    for (const name of attempted) {
-      try {
-        const hit = await Promise.resolve(credentials.resolve(name))
-        if (hit !== undefined && typeof hit.value === 'string' && hit.value !== '') {
-          return formatCredential(hit.value)
-        }
-      } catch (_) {}
-    }
-  } else if (profile.apiKeyEnv !== '' && !attempted.some(envHas)) {
-    throw new Error('credentials-unavailable')
-  }
-  for (const name of attempted) {
-    const value = process.env[name]
-    if (typeof value === 'string' && value.trim() !== '') return formatCredential(value.trim())
-  }
-  return undefined
-}
-
-// 凭据可用性探测（v0.31：自动识别的 DeepSeek 行在 API KEY 未配置时整行不下发）。
-// 走与真实查询相同的发现链，发现即视为配置完成；任何异常按未配置处理——调用方静默隐藏该行，
-// 绝不外呼、绝不下发错误提示（进入余额查询标签页自动识别一次、失败不提示）。
+// 凭据可用性探测只读 describe/环境变量存在性，绝不 resolve 明文：授权前的快照/可见性
+// 不能因为探测而接触秘密。真正解析只发生在明确授权之后的查询路径。
 async function quotaCredentialConfigured(ctx, kind, profile) {
-  try {
-    return typeof (await discoverQuotaCredential(ctx, kind, profile)) === 'string'
-  } catch (_) {
-    return false
+  const service = ctx.get('credentials')
+  for (const name of quotaCredentialHintNames(kind, profile)) {
+    if (typeof process.env[name] === 'string' && process.env[name].trim() !== '') return true
+    if (service !== undefined && typeof service.describe === 'function') {
+      try { if ((await Promise.resolve(service.describe(name)))?.configured === true) return true } catch (_) {}
+    }
   }
+  return false
 }
 
 // zai-coding-cn（智谱 GLM Coding Plan）方言：data.limits[] 每项一个窗口。
@@ -6870,50 +6863,7 @@ function ensureMobileResponseCompression() {
 }
 
 
-// quota-credential-set / quota-credential-unset 共用处理器：两个端点只差「写/清」一步，
-// provider 白名单、kind 解析与 hint 校验全同——单一实现防止双份拷贝漂移。
-async function quotaCredentialEndpoint(ctx, refreshQuotaConfig, throttle, payload, rpcEndpoint) {
-  try {
-    const providerName = typeof payload?.provider === 'string' ? payload.provider : ''
-    const profileForProvider = readQuotaProfiles(ctx.get('settings'), ctx.get('llm')).find((candidate) => candidate.name === providerName)
-    if (profileForProvider === undefined) return { ok: false, error: 'unknown-provider' }
-    const config = await refreshQuotaConfig()
-    const { kind } = resolveQuotaKind(config, profileForProvider)
-    if (kind === undefined) return { ok: false, error: 'not-adapted' }
-    const name = typeof payload?.name === 'string' ? payload.name : ''
-    if (!quotaCredentialHintNames(kind, profileForProvider).includes(name)) return { ok: false, error: 'unknown-hint' }
-    const credentials = ctx.get('credentials')
-    if (credentials === undefined) return { ok: false, error: 'credentials-unavailable' }
-    if (rpcEndpoint === 'quota-credential-set') {
-      if (typeof credentials.set !== 'function') return { ok: false, error: 'credentials-unavailable' }
-      // 去掉粘贴带入的首尾空白；空值与超长值在宿主侧拦下（凭据库本身也拒绝空串）。
-      const value = typeof payload?.value === 'string' ? payload.value.trim() : ''
-      if (value === '' || value.length > 4096 || /[\r\n\0]/.test(value)) return { ok: false, error: 'invalid-value' }
-      try {
-        await credentials.set(name, value)
-      } catch (error) {
-        // 可写性由宿主凭据服务裁决后回传：0.2.1-alpha.3 起托管存储优先、env 层不再只读，
-        // 旧版「进程环境层遮蔽 ⇒ describe().writable=false 且 set 必拒」的成因已不适用；
-        // 这里不预判成因，宿主报什么错就透传什么（seam 契约的显式报错）。
-        return { ok: false, error: 'credential-write-failed', detail: sanitizeQuotaErrorDetail(error?.message) }
-      }
-      // 新凭据落库即清掉该 provider 的退避/冷却闸门：旧失败是旧凭据造成的，
-      // 客户端紧随其后的 quota-refresh 应立刻发上游，而不是干等退避走完。
-      throttle.resetGates(providerName)
-      return { ok: true }
-    }
-    if (typeof credentials.unset !== 'function') return { ok: false, error: 'credentials-unavailable' }
-    try {
-      await credentials.unset(name)
-    } catch (error) {
-      return { ok: false, error: 'credential-write-failed', detail: sanitizeQuotaErrorDetail(error?.message) }
-    }
-    throttle.resetGates(providerName)
-    return { ok: true }
-  } catch (error) {
-    return rpcTechnicalFailure(error)
-  }
-}
+
 
 const SERVICE_RPC_CHANNEL = '/dsh-service'
 
@@ -6981,6 +6931,8 @@ function serviceAccess(connection) {
 
 function apply(ctx, featureConfig) {
   const dshHome = resolveDshHome()
+  const modelProfileDir = ctx.get('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
+  const credentialGrants = createCredentialGrants(modelProfileDir || dshHome)
   const healthRuntime = createHealthRuntime(dshHome)
   const systemController = new AbortController()
   const sampleSystem = createSystemSampler({ signal: systemController.signal, minInterval: HEALTH_SAMPLE_MIN_INTERVAL_MS })
@@ -7134,7 +7086,6 @@ function apply(ctx, featureConfig) {
   }, 'dsh-service overview alert monitors')
   // 模型配置工作台（v1.10）：侧车仓库持有写前快照/绑定/验证摘要/人工恢复态。
   // 写串行化在仓库内部；目录随 DSH 升级才变，进程内缓存一次。
-  const modelProfileDir = ctx.get('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
   const workbenchStore = createWorkbenchStore(typeof modelProfileDir === 'string' && modelProfileDir !== '' ? modelProfileDir : join(dshHome, 'dsh-service-model-config', 'legacy'))
   const providerAvailability = createProviderAvailability(workbenchStore)
   const notifyProviderAvailability = () => ctx.emit('llm/adapters-updated')
@@ -7713,6 +7664,27 @@ function apply(ctx, featureConfig) {
       return outcome?.value
     })
   const quotaAbortControllers = new Set()
+  const quotaProviderControllers = new Map()
+  const quotaCredentials = createQuotaCredentials({
+    credentialGrants,
+    profiles: () => readQuotaProfiles(ctx.get('settings'), ctx.get('llm')),
+    refreshConfig: refreshQuotaConfigCache,
+    serializeConfigWrite: serializeQuotaConfigWrite,
+    resolveKind: resolveQuotaKind,
+    credentialPolicy: quotaCredentialPolicy,
+    grantTarget: quotaGrantTarget,
+    throttle: quotaThrottle,
+    credentials: () => ctx.get('credentials'),
+  })
+  // 撤销即清缓存并中止该 provider 的在途查询；下一次请求必须重新授权。
+  ctx.effect(() => credentialGrants.onRevoke(scope => {
+    if (scope?.purpose !== 'quota') return
+    // 删除节流条目（而非保留 inflight 的 forget）：中止在途后旧任务的 decision.isCurrent()
+    // 必须立即失效，否则它会把 cancelled 错误重新写回刚撤销的缓存，且再次授权仍被单飞挡住。
+    quotaThrottle.resetGates(scope.provider)
+    for (const controller of quotaProviderControllers.get(scope.provider) ?? []) controller.abort()
+    quotaProviderControllers.delete(scope.provider)
+  }), 'dsh-service quota grant revocation')
   let quotaDisposed = false
   let quotaActiveCount = 0
   const quotaPending = []
@@ -7757,37 +7729,76 @@ function apply(ctx, featureConfig) {
       }
       const controller = new AbortController()
       quotaAbortControllers.add(controller)
+      const providerControllers = quotaProviderControllers.get(profile.name) ?? new Set()
+      providerControllers.add(controller)
+      quotaProviderControllers.set(profile.name, providerControllers)
       const deadline = setTimeout(() => controller.abort(), QUOTA_PROVIDER_DEADLINE_MS)
       let credentialPromise
       try {
         if (adapter === undefined) throw new Error('bad-payload:kind')
+        // 排队后、出网前再次核对授权与当前目标/类型/引用；未授权直接取消，绝不取明文或联网。
+        const authorization = quotaCredentials.authorize(profile.name, quotaConfig)
+        if (authorization === undefined || authorization.kind !== adapter.kind) {
+          quotaThrottle.resetGates(profile.name)
+          return
+        }
+        const targetOrigins = target => new Set(String(target ?? '').split(',').map(token => {
+          try { return new URL(token).origin } catch (_) { return '' }
+        }).filter(Boolean))
+        const ensureAuthorized = endpoint => {
+          const current = quotaCredentials.authorize(profile.name, quotaConfig)
+          if (current === undefined || current.id !== authorization.id || current.ref !== authorization.ref
+            || current.kind !== authorization.kind || current.target !== authorization.target) throw new Error('grant-required')
+          if (endpoint !== undefined) {
+            let origin
+            try { origin = new URL(String(endpoint)).origin } catch (_) { origin = '' }
+            if (origin === '' || !targetOrigins(current.target).has(origin)) throw new Error('grant-required')
+          }
+        }
+        const currentConfig = quotaConfig
         const context = Object.freeze({
           profile: Object.freeze({ ...profile }),
           config: Object.freeze({
-            ...config,
-            kinds: Object.freeze({ ...(config?.kinds ?? {}) }),
+            ...currentConfig,
+            kinds: Object.freeze({ ...(currentConfig?.kinds ?? {}) }),
             allowedHosts: Object.freeze(Object.fromEntries(
-              Object.entries(config?.allowedHosts ?? {}).map(([provider, hosts]) => [provider, Object.freeze([...(hosts ?? [])])]),
+              Object.entries(currentConfig?.allowedHosts ?? {}).map(([provider, hosts]) => [provider, Object.freeze([...(hosts ?? [])])]),
             )),
             // 油表分母的 provider 级覆盖：Adapter 只读，绝不回写。
             realmCaps: Object.freeze(Object.fromEntries(
-              Object.entries(config?.realmCaps ?? {}).map(([provider, caps]) => [provider, Object.freeze({ ...(caps ?? {}) })]),
+              Object.entries(currentConfig?.realmCaps ?? {}).map(([provider, caps]) => [provider, Object.freeze({ ...(caps ?? {}) })]),
             )),
           }),
           signal: controller.signal,
-          fetchJson: fetchProviderUsage,
-          requestJson: requestQuotaJson,
+          fetchJson(endpoint, authorization, options) {
+            ensureAuthorized(endpoint)
+            return fetchProviderUsage(endpoint, authorization, options)
+          },
+          requestJson(endpoint, options) {
+            ensureAuthorized(endpoint)
+            return requestQuotaJson(endpoint, options)
+          },
           sanitizeErrorDetail: sanitizeQuotaErrorDetail,
           credential() {
-            credentialPromise ??= discoverQuotaCredential(ctx, adapter.kind, profile)
+            ensureAuthorized()
+            credentialPromise ??= quotaCredentials.resolve(profile.name, adapter.kind, profile, currentConfig, authorization.ref)
             return credentialPromise
           },
         })
         const payload = await adapter.fetchUsage(context)
         const normalized = adapter.normalize(payload)
         if (!Array.isArray(normalized?.windows)) throw new Error('bad-payload:shape')
-        if (!quotaDisposed && decision.isCurrent()) settleQuotaOutcome(profile, adapter, { ok: true, windows: normalized.windows })
+        if (!quotaDisposed && decision.isCurrent()) {
+          // 响应返回前也已撤销时不得写回缓存。
+          const current = quotaCredentials.authorize(profile.name, quotaConfig)
+          if (current?.id === authorization.id && current.ref === authorization.ref && current.target === authorization.target) settleQuotaOutcome(profile, adapter, { ok: true, windows: normalized.windows })
+          else quotaThrottle.resetGates(profile.name)
+        }
       } catch (error) {
+        if (error?.message === 'grant-required') {
+          quotaThrottle.resetGates(profile.name)
+          return
+        }
         if (!quotaDisposed && decision.isCurrent()) {
           // 统一失败信封：稳定错误码（http-status:401 带状态码后缀）+ 上游原话 + 渠道事实
           // （失败端点 / 失败账号）。三者都由客户端一处渲染，各渠道不再各写一套提示。
@@ -7805,6 +7816,8 @@ function apply(ctx, featureConfig) {
       } finally {
         clearTimeout(deadline)
         quotaAbortControllers.delete(controller)
+        providerControllers.delete(controller)
+        if (providerControllers.size === 0 && quotaProviderControllers.get(profile.name) === providerControllers) quotaProviderControllers.delete(profile.name)
       }
     })
     if (!queued && !quotaDisposed) quotaThrottle.settle(profile.name, { ok: false, code: 'cancelled' })
@@ -8399,10 +8412,11 @@ function apply(ctx, featureConfig) {
   ctx.inject(['agents', 'llm'], (scope) => { mainModelFallback.install(scope) })
   const rpcEndpoints = mergeRouteTables([
     coreRoutes,
+    credentialGrantRoutes(credentialGrants),
     mainModelFallback.routes,
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels: observeModels(listSkillModels), locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
-    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
+    createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentials, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
     createSubagentRoutes({ ctx, sessionRoutes, validRouteText, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, inspectStoragesMeta, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
@@ -8422,6 +8436,7 @@ function apply(ctx, featureConfig) {
       } }),
     createModelConfigRoutes({
       ctx,
+      credentialGrants,
       clearProviderAuth: provider => overviewAuth.clear(provider),
       loadPiCatalog: loadPiAiCatalog,
       workbenchStore,

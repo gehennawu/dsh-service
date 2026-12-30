@@ -79,6 +79,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
   }
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const shown = (value) => value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  const visibleTarget = (target) => String(target ?? '').replace(/\/#credential-target=.*$/, '')
   const initialTexts = (value, fields) => Object.fromEntries(fields.map((key) => [key, numbers.includes(key) ? value[key] === undefined ? '' : String(value[key]) : value[key] === undefined ? '' : value[key]]))
   function AdvancedCompat({ schema, scope, value, onChange, disabled }) {
     const tr = useTranslation()
@@ -922,6 +923,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     }
     const fields = routeFields
     const blockedTitle = writeScopeTitle(tr, opened)
+    const targetDraftChanged = String(draft.baseURL ?? '') !== String(opened.profile?.baseURL ?? '') || (draft.api ?? '') !== (opened.profile?.api ?? '')
     const prepare = async (endpoint, payload, kind) => {
       setError('')
       const report = kind === 'remove' ? setActionError : setError
@@ -930,6 +932,60 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         if (!res.ok) await reportFailure(res.error, report)
         else setPlan({ ...res.value, kind })
       } catch (_) { report('operation-failed') }
+    }
+    const requestDiscovery = async () => {
+      const res = await rpcCall('models3-discover', { sessionId: opened.sessionId })
+      if (!res.ok) {
+        if (res.error === 'credential-authorization-required') {
+          const preview = await rpcCall('models3-authorization-preview', { sessionId: opened.sessionId })
+          if (!preview.ok) { await reportFailure(preview.error); return }
+          setPlan({ ...preview.value, kind: 'authorization' })
+          return
+        }
+        await reportFailure(res.error)
+        return
+      }
+      // 重新发现不清空已有勾选：新列表之外的选择会以「筛选外」摘要显式呈现。
+      setDiscoverySearch(''); setDiscovered(res.value.candidates || [])
+    }
+    const discoverRoute = async () => {
+      if (discovering || busy) return
+      setDiscovering(true); setError('')
+      try { await requestDiscovery() }
+      catch (_) { setError('operation-failed') } finally { setDiscovering(false) }
+    }
+    const authorizeAndDiscover = async (authorization) => {
+      if (busy || !writable) return
+      setBusy(true); setError('')
+      try {
+        const committed = await rpcCall('models3-authorization-commit', { planId: authorization.planId })
+        if (!committed.ok) { setPlan(null); await reportFailure(committed.error); return }
+        setOpened((current) => current ? { ...current, credentialAuthorization: {
+          ...(current.credentialAuthorization ?? {}), granted: true,
+          ...(authorization.scope ? { target: authorization.scope.target, kind: authorization.scope.kind, ref: authorization.scope.ref, purpose: 'models' } : {}),
+        } } : current)
+        setPlan(null)
+        await requestDiscovery()
+      } catch (_) { setPlan(null); setError('operation-failed') } finally { setBusy(false) }
+    }
+    const saveRoute = async (confirmTargetChange = false) => {
+      if (!writable) return
+      setError('')
+      let patch
+      try { patch = parseDraft(draft, opened.profile, fields) } catch (_) { setError('schema-invalid'); return }
+      setBusy(true)
+      try {
+        const res = await rpcCall('models3-save-route', { sessionId: opened.sessionId, ...patch, ...compatPayload(compatEdits),
+          ...(confirmTargetChange ? { confirmTargetChange: true } : {}) })
+        if (!res.ok) {
+          if (res.error === 'target-change-confirmation-required') {
+            setPlan({ kind: 'targetChange', route: row.route, beforeBaseURL: opened.profile?.baseURL ?? '', afterBaseURL: draft.baseURL ?? '',
+              beforeApi: opened.profile?.api ?? '', afterApi: draft.api ?? '' })
+            return
+          }
+          setPlan(null); await reportFailure(res.error)
+        } else { setPlan(null); saved() }
+      } catch (_) { setError('operation-failed') } finally { setBusy(false) }
     }
     const syncAvailability = (ids, disabled) => {
       setOpened(current => {
@@ -1070,6 +1126,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         el('div', null,
           el('label', { style: labelStyle }, tr('models.smart.key')),
           ['missing', 'authorized'].includes(opened.credentialState) ? el('p', { role: 'status', style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.keyState.' + opened.credentialState)) : null,
+          opened.credentialAuthorization ? el('p', { role: 'status', 'data-testid': 'model-key-authorization', 'data-granted': opened.credentialAuthorization.granted, style: { ...muted, margin: '0 0 6px', lineHeight: '18px' } }, tr(opened.credentialAuthorization.granted ? 'models.smart.keyGranted' : 'models.smart.keyGrantPending')) : null,
           el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
             el('input', { type: 'password', autoComplete: 'new-password', style: { ...inputStyle, flex: 1, minWidth: 'min(100%, 200px)' }, 'aria-label': tr('models.smart.key'), value: key, readOnly: !writable, placeholder: tr(opened.credentialState === 'configured' ? 'models.smart.keyConfiguredPlaceholder' : 'models.smart.keyReplacePlaceholder'), onChange: (e) => setKey(e.target.value) }),
             el(Button, { id: 'model-key-preview', disabled: !key.trim() || !writable || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : blockedTitle, onClick: () => { if (!writable) return; void prepare('models3-credential-preview', { sessionId: opened.sessionId, shared: false }, 'credential') } }, tr('models.smart.updateKey'))
@@ -1086,15 +1143,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
             models.length ? el(Button, { id: 'model-batch-enter', disabled: busy || discovering || !writable, title: blockedTitle,
               onClick: () => setSelection(new Set()) }, el(RowIcon, { kind: 'batch' }), tr('models.smart.batchManage')) : null,
             el(Button, { id: 'model-add', disabled: !writable, title: blockedTitle, onClick: () => { if (!writable) return; if (canLeave()) setModel({ isNew: true }) } }, '＋ ' + tr('models.smart.newModel')),
-            el(Button, { id: 'model-discover', disabled: discovering || busy, onClick: async () => {
-              setDiscovering(true); setError('')
-              try {
-                const res = await rpcCall('models3-discover', { sessionId: opened.sessionId })
-                if (!res.ok) await reportFailure(res.error)
-                // 重新发现不清空已有勾选：新列表之外的选择会以「筛选外」摘要显式呈现。
-                else { setDiscoverySearch(''); setDiscovered(res.value.candidates) }
-              } catch (_) { setError('operation-failed') } finally { setDiscovering(false) }
-            } }, discovering ? tr('models.smart.loading') : tr('models.smart.discover'))
+            el(Button, { id: 'model-discover', disabled: discovering || busy || targetDraftChanged, title: targetDraftChanged ? tr('models.smart.saveTargetBeforeDiscover') : undefined, onClick: () => void discoverRoute() }, discovering ? tr('models.smart.loading') : tr('models.smart.discover'))
           )
         ),
 
@@ -1207,21 +1256,32 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
 
       el('div', { style: { ...actions, marginTop: '12px' } },
         routeDirty ? el('span', { role: 'status', style: muted }, tr('models.smart.unsaved')) : null,
-        writable ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : undefined, variant: routeDirty && !replacement ? 'primary' : 'neutral', onClick: async () => {
-          if (!writable) return
-          setError('')
-          let patch
-          try { patch = parseDraft(draft, opened.profile, fields) } catch (_) { setError('schema-invalid'); return }
-          setBusy(true)
-          try {
-            const res = await rpcCall('models3-save-route', { sessionId: opened.sessionId, ...patch, ...compatPayload(compatEdits) })
-            if (!res.ok) await reportFailure(res.error); else saved()
-          } catch (_) { setError('operation-failed') } finally { setBusy(false) }
-        } }, tr('models.smart.saveRoute')) : null,
+        writable ? el(Button, { id: 'model-route-save', disabled: busy || !routeDirty || !!replacement, title: replacement ? tr('models.smart.replaceFirst') : undefined, variant: routeDirty && !replacement ? 'primary' : 'neutral', onClick: () => void saveRoute(false) }, tr('models.smart.saveRoute')) : null,
       ),
 
       // Plan execution modal / card
-      plan?.kind === 'batchUndo' ? el(Modal, {
+      plan?.kind === 'authorization' ? el(Modal, {
+        open: true, title: tr('models.smart.authorizationTitle').replace('{provider}', () => plan.displayName || plan.provider || row.displayName || row.route),
+        closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
+        footer: el(React.Fragment, null,
+          el(Button, { id: 'model-authorization-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+          el(Button, { id: 'model-authorization-confirm', variant: 'primary', disabled: busy || !writable, onClick: () => void authorizeAndDiscover(plan) }, tr('models.smart.authorizationConfirm'))),
+      }, el('div', { 'data-testid': 'model-authorization-preview', style: { fontSize: '13px', lineHeight: '20px', overflowWrap: 'anywhere' } },
+        el('p', null, tr('models.smart.authorizationPrompt')),
+        el('p', null, tr('models.smart.authorizationProvider'), '：', el('code', null, plan.provider || '')),
+        el('p', null, tr('models.smart.authorizationRef'), '：', el('code', null, plan.ref || '')),
+        el('p', null, tr('models.smart.authorizationTarget'), '：', el('code', null, visibleTarget(plan.target))),
+        el('p', null, tr('models.smart.authorizationKind'), '：', el('code', null, plan.scope?.kind || '')),
+        el('p', { style: muted }, tr('models.smart.authorizationBoundary')))) : plan?.kind === 'targetChange' ? el(Modal, {
+        open: true, title: tr('models.smart.targetChangeTitle'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
+        footer: el(React.Fragment, null,
+          el(Button, { id: 'model-target-cancel', 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
+          el(Button, { id: 'model-target-change-confirm', variant: 'primary', disabled: busy || !writable, onClick: () => void saveRoute(true) }, tr('models.smart.targetChangeConfirm'))),
+      }, el('div', { 'data-testid': 'model-target-change', style: { fontSize: '13px', lineHeight: '20px', overflowWrap: 'anywhere' } },
+        el('p', null, tr('models.smart.targetChangePrompt')),
+        el('p', null, tr('models.smart.targetChangeBefore'), '：', el('code', null, (plan.beforeApi || '—') + ' · ' + (plan.beforeBaseURL || '—'))),
+        el('p', null, tr('models.smart.targetChangeAfter'), '：', el('code', null, (plan.afterApi || '—') + ' · ' + (plan.afterBaseURL || '—'))),
+        el('p', { style: muted }, tr('models.smart.targetChangeConsequence')))) : plan?.kind === 'batchUndo' ? el(Modal, {
         open: true, title: tr(batchUndo?.replaced ? 'models.smart.undoReplace' : 'models.smart.batchUndo'), closeLabel: tr('models.smart.cancel'), onClose: () => { if (!busy) setPlan(null) },
         footer: el(React.Fragment, null,
           el(Button, { 'data-modal-autofocus': '', disabled: busy, onClick: () => setPlan(null) }, tr('models.smart.cancel')),
@@ -1314,9 +1374,26 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
           el('p', { style: { ...muted, margin: '0 0 6px' } }, tr('models.smart.testBoundary')),
           el('code', { style: { fontSize: '12px', display: 'block', marginBottom: '4px', overflowWrap: 'anywhere' } }, (plan.text ?? 'ping') + ' · maxTokens=' + plan.maxTokens + ' · ' + plan.timeoutMs + 'ms'),
           plan.mayCharge === true ? el('small', { style: { ...muted, display: 'block' } }, tr('models.smart.testMayCharge')) : null) : null,
-         plan.kind !== 'test' ? el('p', { style: muted }, tr('models.smart.credentialRetained')) : null,
+         plan.kind === 'restore' ? el('p', { style: muted }, tr('models.smart.credentialRetained')) : null,
+         plan.kind === 'credential' ? el('div', { 'data-testid': 'model-credential-consequences', style: { fontSize: '13px', lineHeight: '20px', overflowWrap: 'anywhere' } },
+           plan.shared ? el(React.Fragment, null,
+             el('p', { role: 'note', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, tr('models.smart.keySharedConsequence')),
+             el('p', null, tr('models.smart.keySharedChannels'), '：', el('code', null, (plan.users ?? []).join(', ') || '—')),
+             el('p', { style: muted }, tr('models.smart.keySharedExternal')),
+             plan.grantUsersUnavailable ? el('p', { role: 'alert', style: { ...muted, color: 'var(--dsw-alias-state-error-primary)' } }, tr('models.smart.keyGrantUnavailable'))
+               : (plan.grantUsers ?? []).length ? el('div', { 'data-testid': 'model-credential-grant-users' },
+                 el('p', { style: { margin: '4px 0' } }, tr('models.smart.keyGrantHolders'), '：'),
+                 el('ul', { style: { margin: '4px 0', paddingLeft: '20px' } }, ...(plan.grantUsers ?? []).map((entry, index) => el('li', { key: index },
+                  tr('models.smart.grantPurpose.' + (['models', 'quota'].includes(entry.purpose) ? entry.purpose : 'other')) + ' · ', el('code', null, entry.provider || ''), ' · ' + (entry.ref || '')))))
+               : null) : el(React.Fragment, null,
+             el('p', null, tr('models.smart.keyIndependent').replace('{ref}', () => plan.ref || '')),
+             el('p', { style: muted }, tr('models.smart.keyIndependentConsequence'))),
+           el('p', { 'data-testid': 'model-credential-grant-purpose', style: muted }, tr('models.smart.keyGrantPurpose')),
+           plan.target ? el('p', { style: muted }, tr('models.smart.authorizationTarget'), '：', el('code', null, visibleTarget(plan.target))) : null
+         ) : null,
         el('div', { style: actions },
-          el(Button, { id: 'model-plan-confirm', danger: plan.kind === 'remove', disabled: plan.blocked || busy || (!writable && plan.kind !== 'test'), title: writable || plan.kind === 'test' ? undefined : blockedTitle, onClick: async () => {
+          plan.kind === 'credential' && !plan.shared && opened.profile?.apiKeyEnv ? el(Button, { id: 'model-key-shared-preview', disabled: busy, onClick: () => void prepare('models3-credential-preview', { sessionId: opened.sessionId, shared: true }, 'credential') }, tr('models.smart.shared')) : null,
+          el(Button, { id: 'model-plan-confirm', danger: plan.kind === 'remove' || (plan.kind === 'credential' && plan.shared), disabled: plan.blocked || busy || (!writable && plan.kind !== 'test') || (plan.kind === 'credential' && plan.shared && plan.grantUsersUnavailable), title: writable || plan.kind === 'test' ? undefined : blockedTitle, onClick: async () => {
             const kind = plan.kind
             if (!writable && kind !== 'test') return
             setBusy(true); setError('')
@@ -1329,6 +1406,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
               else if (kind === 'test') {
                 if (res.value.ok) setNotice(testResultText(tr, res.value)); else setError(testResultText(tr, res.value))
               }
+              else if (kind === 'credential' && res.value.credentialAuthorized === false) { setNotice(tr('models.smart.keySavedGrantPending')); saved() }
                else saved()
             } catch (_) { setPlan(null); setError('operation-failed') } finally { setTestRunning(null); setBusy(false) }
           } }, tr('models.smart.confirm')),
@@ -1497,6 +1575,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
         el('label', { style: labelStyle }, tr('models.smart.apiKey')),
         el('input', { type: 'password', autoComplete: 'new-password', style: inputStyle, value: key, placeholder: tr('models.smart.apiKeyPlaceholder'), 'aria-label': tr('models.smart.apiKey'), onChange: changed(setKey) })
       ),
+      key.trim() ? el('p', { role: 'note', 'data-testid': 'model-create-key-grant', style: { ...muted, margin: '-4px 0 12px', lineHeight: '18px' } }, tr('models.smart.createKeyGrant')) : null,
 
       // Models Selection (Explicit checkboxes, UNCHECKED by default!)
       availableModels.length > 0 ? el('div', { style: { ...subCard, marginTop: '8px' } },

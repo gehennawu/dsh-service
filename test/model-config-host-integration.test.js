@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { modelsProbeLookup } from '../model-workbench.js'
 import { modelCompatCapabilities } from '../model-workbench-settings.js'
+import { createCredentialGrantsFixture } from './helpers/credential-grants-fixture.js'
 const root = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/'
 let SettingsForms, Config
 try {
@@ -44,7 +45,7 @@ function profileFixture(t, { homePatch = [], overlay, onEdit } = {}) {
   }
   return host
 }
-function makeHost(services = {}, loadSubagentRoute) {
+function makeHost(services = {}, loadSubagentRoute, credentialGrants = createCredentialGrantsFixture()) {
   const raw = { ordinary: { survives: true }, providers: { relay: { api: 'openai-completions', baseURL: 'http://localhost/v1', models: [{ id: 'one', name: 'Inherited Name', unknown: { untouched: true } }, { id: 'two' }], unknown: 4 } } }
   const inherited = { providers: { relay: { displayName: 'Inherited Provider', defaultContextWindow: 64000 } } }
   // 两代 SettingsForms 分别读取 state/uid/config 与 isReady/id/effectiveConfig。
@@ -74,8 +75,15 @@ function makeHost(services = {}, loadSubagentRoute) {
   const state = { providers: {}, removed: {}, bindings: {}, validations: {}, recovery: {} }
   const workbenchStore = { load: async () => clone(state), mutate: async (fn) => { const next = clone(state); fn(next); Object.assign(state, next) } }
   const providerAvailability = createProviderAvailability(workbenchStore)
-  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, profileContext: isolatedProfile, ...services })[key] }, workbenchStore, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
-  return { raw, entry, editor, settings, state, routes, count: () => swaps }
+  const routes = createModelConfigRoutes({ ctx: { get: (key) => ({ settings, configEditor: editor, profileContext: isolatedProfile, ...services })[key] }, workbenchStore, credentialGrants, providerAvailability, loadSubagentRoute, loadPiCatalog: async () => ({ channelIds: new Set(), byModelId: new Map() }) })
+  return { raw, entry, editor, settings, state, routes, credentialGrants, count: () => swaps }
+}
+
+async function authorizeSavedDiscovery(host, sessionId) {
+  const preview = await host.routes['models3-authorization-preview'].handle({ sessionId })
+  assert.equal(preview.ok, true, preview.error)
+  const commit = await host.routes['models3-authorization-commit'].handle({ planId: preview.value.planId })
+  assert.equal(commit.ok, true, commit.error)
 }
 test('OpenRouter: add all 391 missing models in one save and reopen all 392', { skip: !SettingsForms || !Config }, async () => {
   const host = makeHost()
@@ -261,6 +269,9 @@ test('installed Gemini saved discovery uses protected credential and preserves c
     return request
   })
   const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  assert.equal(opened.value.credentialAuthorization?.granted, false)
+  assert.equal((await host.routes['models3-discover'].handle({ sessionId: opened.value.sessionId })).error, 'credential-authorization-required')
+  await authorizeSavedDiscovery(host, opened.value.sessionId)
   const result = await host.routes['models3-discover'].handle({ sessionId: opened.value.sessionId })
   assert.equal(result.ok, true, result.error)
   assert.deepEqual(result.value.candidates, [{ id: 'gemini-example', name: 'Example' }])
@@ -288,6 +299,7 @@ test('installed SettingsForms: saved Anthropic discovery resolves credentials wi
     return request
   })
   const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  await authorizeSavedDiscovery(host, opened.value.sessionId)
   const result = await host.routes['models3-discover'].handle({ sessionId: opened.value.sessionId })
   assert.equal(result.ok, true, result.error)
   assert.equal(ref, 'ISOLATED_KEY')
@@ -316,6 +328,7 @@ test('installed SettingsForms: saved openai-responses discovery uses saved crede
     return request
   })
   const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  await authorizeSavedDiscovery(host, opened.value.sessionId)
   const result = await host.routes['models3-discover'].handle({ sessionId: opened.value.sessionId })
   assert.equal(result.ok, true, result.error)
   assert.equal(resolvedRef, 'RESPONSES_KEY')
@@ -327,6 +340,28 @@ test('installed SettingsForms: saved openai-responses discovery uses saved crede
   assert.equal(JSON.stringify(result).includes('responses-isolated-secret'), false)
   assert.deepEqual(host.raw, before); assert.equal(host.count(), 0)
 })
+test('saved discovery rechecks the grant after DNS and sends no key-bearing request after revocation', { skip: !SettingsForms || !Config }, async (t) => {
+  const host = makeHost({ credentials: { resolve: async () => ({ value: 'isolated-secret' }) } })
+  Object.assign(host.raw.providers.relay, { baseURL: 'https://gateway.example/v1', apiKeyEnv: 'KEY' })
+  const opened = await host.routes['models3-open'].handle({ route: 'relay' })
+  const preview = await host.routes['models3-authorization-preview'].handle({ sessionId: opened.value.sessionId })
+  assert.equal(preview.ok, true, preview.error)
+  assert.equal((await host.routes['models3-authorization-commit'].handle({ planId: preview.value.planId })).ok, true)
+  let entered; let release
+  const atDns = new Promise((resolve) => { entered = resolve })
+  const dnsGate = new Promise((resolve) => { release = resolve })
+  t.mock.method(modelsProbeLookup, 'impl', async () => { entered(); await dnsGate; return [{ address: '8.8.8.8', family: 4 }] })
+  let requests = 0
+  t.mock.method(https, 'request', () => { requests += 1; throw new Error('must-not-send') })
+  const pending = host.routes['models3-discover'].handle({ sessionId: opened.value.sessionId })
+  await atDns
+  assert.equal(host.credentialGrants.revoke(preview.value.scope), true)
+  release()
+  const result = await pending
+  assert.equal(result.error, 'probe-authorization-revoked')
+  assert.equal(requests, 0)
+})
+
 test('installed SettingsForms: availability preview/commit retains complete profile and rejects stale plans', { skip: !SettingsForms || !Config }, async () => {
   const host = makeHost()
   const before = clone(host.raw)

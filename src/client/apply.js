@@ -848,6 +848,7 @@
         { id: 'features', labelKey: 'tabs.features' },
         { id: 'notifications', labelKey: 'tabs.notifications' },
         { id: 'alerts', labelKey: 'alerts.title' },
+        { id: 'grants', labelKey: 'grants.title' },
         { id: 'navOrder', labelKey: 'tabs.navOrder' },
       ]
       const getVisibleModelTabs = (features, hasFallback) => [
@@ -2540,6 +2541,50 @@
                 React.createElement('span', { style: svcBadgeStyle(groupOn === keys.length ? 'success' : groupOn > 0 ? 'info' : 'neutral') }, `${groupOn}/${keys.length}`)),
               React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } }, keys.map((key, idx) => row(key, idx))))
             })))
+      }
+
+      function CredentialGrantsSection() {
+        const t = useTranslation()
+        const [rows, setRows] = useState([])
+        const [pending, setPending] = useState(null)
+        const [busy, setBusy] = useState(true)
+        const [status, setStatus] = useState('')
+        const request = useRef(0)
+        const update = async id => {
+          const token = ++request.current
+          setBusy(true)
+          setStatus('')
+          setPending(null)
+          try {
+            const result = id ? await rpcCall('credential-grant-revoke', { id }) : await rpcCall('credential-grants', {})
+            if (token !== request.current) return
+            if (result?.ok && Array.isArray(result.value)) {
+              setRows(result.value)
+              if (id) setStatus('done')
+            } else setStatus(result?.error === 'grant-changed' ? 'changed' : 'failed')
+          } catch { if (token === request.current) setStatus('failed') }
+          finally { if (token === request.current) setBusy(false) }
+        }
+        useEffect(() => { void update(); return () => { request.current++ } }, [])
+        const h = React.createElement
+        const button = (key, onClick, variant = 'ghost') => h('button', {
+          type: 'button', disabled: busy, className: svcButtonClass(variant), onClick, 'data-testid': 'grants-' + key,
+        }, t('grants.' + key))
+        const line = { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }
+        const muted = { fontSize: '13px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.6 }
+        const failed = status === 'changed' || status === 'failed'
+        return h('section', { 'data-testid': 'credential-grants-page', style: { ...svcCardStyle(), overflowWrap: 'anywhere' } },
+          h('div', { style: line }, h('strong', null, t('grants.title')), button('refresh', () => update())),
+          h('p', { style: muted }, t('grants.intro')),
+          busy ? h('p', { role: 'status' }, t('grants.loading')) : status ? h('p', { role: failed ? 'alert' : 'status' }, t('grants.' + status)) : null,
+          !busy && !failed && !rows.length ? h('p', null, t('grants.empty')) : null,
+          !failed && rows.map(row => h('article', { key: row.id, style: { padding: '12px 0', borderTop: '1px solid var(--dsw-alias-border-secondary, currentColor)' } },
+            h('div', { style: line }, h('strong', null, row.provider), h('span', { style: muted }, t('grants.' + row.purpose) + ' · ' + row.kind)),
+            h('div', { style: muted }, t('grants.ref') + ': ', h('code', { style: { whiteSpace: 'normal' } }, row.ref)),
+            h('div', { style: muted }, t('grants.target') + ': ', row.target.split(',').map(target => target.split('/#')[0]).join(', ')),
+            h('div', { style: { ...line, justifyContent: 'flex-end', marginTop: '6px' } },
+              pending === row.id ? button('cancel', () => setPending(null)) : null,
+              pending === row.id ? button('confirm', () => update(row.id), 'dangerGhost') : button('revoke', () => setPending(row.id), 'dangerGhost')))))
       }
 
       // ─── 设置栏导航管理（排序与显隐）：集中在「配置 → 设置栏标签」子页 ────
@@ -4452,7 +4497,12 @@
         // 凭据填写窗口（v0.24）：未配置行的「填写 API 密钥」内联表单；宿主写入凭据库后立即强制
         // 重拉该 provider（清退避闸），密钥值只随保存请求发出、绝不回显。
         const [credEditor, setCredEditor] = useState(null)
-        const [credDraft, setCredDraft] = useState({ name: '', value: '' })
+        const [credDraft, setCredDraft] = useState({ name: '', value: '', shared: false })
+        const [credConfirm, setCredConfirm] = useState(null)
+        const [credChangeBusy, setCredChangeBusy] = useState(false)
+        const [credGrantBusy, setCredGrantBusy] = useState(false)
+        const [credGrantError, setCredGrantError] = useState('')
+        const [credGrantRevokeArmed, setCredGrantRevokeArmed] = useState(false)
         // 清除已存凭据的两段式确认武装态（skill 开关同款）：3 秒无第二击自动复位。
         const [credClearArmed, setCredClearArmed] = useState(false)
         useEffect(() => {
@@ -4462,48 +4512,130 @@
         }, [credClearArmed])
         const closeCredEditor = () => {
           setCredEditor(null)
-          setCredDraft({ name: '', value: '' })
+          setCredDraft({ name: '', value: '', shared: false })
           setCredClearArmed(false)
+          setCredConfirm(null)
+          setCredGrantError('')
         }
         const openCredEditor = (row) => {
           const hints = Array.isArray(row.credentialHints) ? row.credentialHints : []
+          const dedicated = row.grant?.independent === true && typeof row.grant?.ref === 'string' ? row.grant.ref : ''
           // 默认选中「已配置」的那个槽位（别名链里可能已有生效值）；全空才落回主名。
           setCredEditor({ provider: row.provider })
-          setCredDraft({ name: (hints.find((hint) => hint.configured === true) ?? hints[0])?.name ?? '', value: '' })
+          setCredDraft({ name: dedicated || (hints.find((hint) => hint.configured === true) ?? hints[0])?.name || (typeof row.grant?.ref === 'string' ? row.grant.ref : ''), value: '', shared: false })
           setCredClearArmed(false)
+          setCredConfirm(null)
+          setCredGrantError('')
         }
         const credentialFailCopy = (res) => {
           const code = String(res?.error ?? '')
-          const known = ['unknown-hint', 'invalid-value', 'credentials-unavailable']
+          const known = ['unknown-hint', 'invalid-value', 'credentials-unavailable', 'grant-required', 'not-granted', 'confirm-required', 'plan-expired', 'plan-changed', 'grant-changed']
           const reason = known.includes(code) ? translate(`quota.credential.${code}`) : `${code}${res?.detail ? ` (${res.detail})` : ''}`
           return translate('quota.credential.saveFailed', { error: reason })
         }
-        const saveCredential = async (providerName) => {
-          setConfigError('')
+        // 授权范围可能带仅用于稳定性校验的指纹，界面只呈现用户能识别的源站。
+        const grantTargetText = (target) => {
+          const origins = String(target ?? '').split(',').map((part) => part.trim()).filter(Boolean).map((part) => {
+            const match = /^(https?):\/\/([^/?#]+)/i.exec(part)
+            if (match === null) return ''
+            const authority = match[2].replace(/^.*@/, '').toLowerCase()
+            return authority === '' ? '' : `${match[1].toLowerCase()}://${authority}`
+          }).filter(Boolean)
+          return [...new Set(origins)].join(', ') || '—'
+        }
+        const grantCredential = async (providerName, scope) => {
+          if (credGrantBusy) return
+          setCredGrantBusy(true)
+          setCredGrantError('')
           try {
-            const res = await rpcCall('quota-credential-set', { provider: providerName, name: credDraft.name, value: credDraft.value })
+            const res = await rpcCall('quota-grant', { provider: providerName, scope })
             if (res?.ok !== true) {
-              setConfigError(credentialFailCopy(res))
+              setCredGrantError(credentialFailCopy(res))
               return
             }
-            closeCredEditor()
+            setCredGrantRevokeArmed(false)
             await refreshAfterQuotaEdit(providerName)
           } catch (_) {
-            setConfigError(translate('quota.saveFailed', { error: 'network' }))
+            setCredGrantError(translate('quota.saveFailed', { error: 'network' }))
+          } finally {
+            setCredGrantBusy(false)
           }
         }
-        const clearCredential = async (providerName, name) => {
+        const revokeCredentialGrant = async (providerName) => {
+          if (credGrantBusy) return
+          setCredGrantBusy(true)
+          setCredGrantError('')
+          try {
+            const res = await rpcCall('quota-grant-revoke', { provider: providerName })
+            if (res?.ok !== true) {
+              setCredGrantError(credentialFailCopy(res))
+              return
+            }
+            setCredGrantRevokeArmed(false)
+            await fetchQuotaSnapshot({ providers: [] })
+          } catch (_) {
+            setCredGrantError(translate('quota.saveFailed', { error: 'network' }))
+          } finally {
+            setCredGrantBusy(false)
+          }
+        }
+        const finishCredentialChange = () => {
+          closeCredEditor()
+          setCredGrantError('')
+          setCredGrantRevokeArmed(false)
+        }
+        const saveCredential = async (providerName, confirmedPlan = null) => {
+          if (credChangeBusy) return
+          setCredChangeBusy(true)
           setConfigError('')
           try {
-            const res = await rpcCall('quota-credential-unset', { provider: providerName, name })
+            const res = await rpcCall('quota-credential-set', confirmedPlan === null
+              ? { provider: providerName, name: credDraft.name, value: credDraft.value, preview: true, ...(credDraft.shared === true ? { shared: true } : {}) }
+              : { provider: providerName, name: credDraft.name, value: credDraft.value, planId: confirmedPlan.planId, confirm: true, ...(confirmedPlan.shared === true ? { shared: true } : {}) })
             if (res?.ok !== true) {
               setConfigError(credentialFailCopy(res))
               return
             }
-            await refreshAfterQuotaEdit(providerName)
+            if (confirmedPlan === null && res?.value?.requiresConfirm === true) {
+              if (typeof res.value.planId !== 'string' || res.value.planId === '') {
+                setConfigError(credentialFailCopy({ error: 'plan-expired' }))
+                return
+              }
+              setCredConfirm({ operation: 'set', provider: providerName, ref: typeof res.value.ref === 'string' ? res.value.ref : '', planId: res.value.planId, shared: credDraft.shared === true || res.value.shared === true, truncated: res.value.truncated, users: res.value.users ?? [], externalConsumersUnknown: res.value.externalConsumersUnknown === true })
+              return
+            }
+            finishCredentialChange()
+            // 凭据写入会撤销旧授权；只刷新凭据/授权状态，获授权之前不再探测上游。
+            await fetchQuotaSnapshot({ providers: [] })
           } catch (_) {
             setConfigError(translate('quota.saveFailed', { error: 'network' }))
-          }
+          } finally { setCredChangeBusy(false) }
+        }
+        const clearCredential = async (providerName, name, confirmedPlan = null) => {
+          if (credChangeBusy) return
+          setCredChangeBusy(true)
+          setConfigError('')
+          try {
+            const res = await rpcCall('quota-credential-unset', confirmedPlan === null
+              ? { provider: providerName, name, preview: true }
+              : { provider: providerName, name, planId: confirmedPlan.planId, confirm: true })
+            if (res?.ok !== true) {
+              setConfigError(credentialFailCopy(res))
+              return
+            }
+            if (confirmedPlan === null && res?.value?.requiresConfirm === true) {
+              if (typeof res.value.planId !== 'string' || res.value.planId === '' || typeof res.value.ref !== 'string' || res.value.ref === '') {
+                setConfigError(credentialFailCopy({ error: 'plan-expired' }))
+                return
+              }
+              setCredConfirm({ operation: 'unset', provider: providerName, ref: res.value.ref, planId: res.value.planId, shared: res.value.shared === true, truncated: res.value.truncated, users: res.value.users ?? [], externalConsumersUnknown: res.value.externalConsumersUnknown === true })
+              return
+            }
+            finishCredentialChange()
+            await fetchQuotaSnapshot({ providers: [] })
+          } catch (_) {
+            setConfigError(translate('quota.saveFailed', { error: 'network' }))
+          } finally { setCredChangeBusy(false) }
         }
         const saveResetCard = async () => {
           if (cardEditor === null || !resetAccountValid || resetCardInFlight.current) return
@@ -5096,6 +5228,34 @@
                       : null)
                   const windows = Array.isArray(row.windows) ? row.windows : []
                   const isAdvanced = advancedOpen === row.provider
+                  const grant = row.grant !== null && typeof row.grant === 'object' ? row.grant : null
+                  const grantState = grant?.state
+                  const grantTarget = grantTargetText(grant?.target)
+                  const grantEndpoint = [String(grant?.ref ?? '').trim(), grantTarget === '—' ? '' : grantTarget].filter(Boolean).join(' → ')
+                  const grantLabel = grantState === 'granted'
+                    ? translate('quota.grant.granted', { ref: String(grant.ref ?? ''), target: grantTarget })
+                    : grantState === 'required' ? translate('quota.grant.required') + (grantEndpoint === '' ? '' : ` · ${grantEndpoint}`)
+                      : grantState === 'missing' ? translate('quota.grant.missing') : ''
+                  const grantNodes = grant === null || grantState === 'missing' ? [] : [React.createElement('div', {
+                    key: 'cred-grant', 'data-testid': `quota-grant-${row.provider}`,
+                    style: { flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' },
+                  },
+                  React.createElement('span', { 'data-testid': `quota-grant-state-${row.provider}`, style: { overflowWrap: 'anywhere' } }, grantLabel
+                    + (typeof grant.independent === 'boolean' ? ` · ${translate(grant.independent === true ? 'quota.grant.independent' : 'quota.grant.shared')}` : '')),
+                  grantState === 'required' && String(grant.ref ?? '') !== '' ? React.createElement('button', {
+                    type: 'button', 'data-testid': `quota-grant-allow-${row.provider}`, disabled: credGrantBusy,
+                    onClick: () => void grantCredential(row.provider, { purpose: 'quota', provider: String(grant.provider ?? row.provider), ref: String(grant.ref ?? ''), target: String(grant.target ?? ''), kind: String(grant.kind ?? '') }), className: svcButtonClass('primary', 'sm'),
+                  }, translate('quota.grant.allow')) : null,
+                  grantState === 'granted' && grant.independent !== true ? React.createElement('button', {
+                    type: 'button', 'data-testid': `quota-cred-independent-${row.provider}`, disabled: credGrantBusy,
+                    onClick: () => { setAdvancedOpen(row.provider); openCredEditor(row) }, className: svcButtonClass('brandGhost', 'sm'),
+                  }, translate('quota.grant.useIndependent')) : null,
+                  grantState === 'granted' ? React.createElement('button', {
+                    type: 'button', 'data-testid': `quota-grant-revoke-${row.provider}`, disabled: credGrantBusy,
+                    onClick: () => { if (credGrantRevokeArmed !== row.provider) { setCredGrantRevokeArmed(row.provider); return } setCredGrantRevokeArmed(false); void revokeCredentialGrant(row.provider) },
+                    className: svcButtonClass(credGrantRevokeArmed === row.provider ? 'danger' : 'dangerGhost', 'sm'),
+                  }, translate(credGrantRevokeArmed === row.provider ? 'quota.grant.revokeConfirm' : 'quota.grant.revoke')) : null,
+                  credGrantError !== '' ? React.createElement('span', { role: 'alert', 'data-testid': `quota-grant-error-${row.provider}`, style: { flexBasis: '100%', color: 'var(--dsw-alias-state-error-primary)' } }, credGrantError) : null)]
                   // 账号 slug（CLIProxyAPI codex 账号块的 testid 后缀）：纯展示用稳定键，与宿主侧同规则。
                   const accountSlugOf = (account, index) => String(account).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || `acct-${index}`
                   // 每个窗口三段式：标签+百分比 / 进度条 / 重置单独一行；文本窗口（余额）只有一行（renderQuotaWindowRow 统一渲染）。
@@ -5293,7 +5453,7 @@
                     }
                   } else {
                     body = React.createElement(React.Fragment, null,
-                      React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.empty')),
+                      grantState === 'required' ? null : React.createElement('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.empty')),
                       accountOnlyBody())
                   }
                   // 峰谷提示块（deepseek / zai-coding-cn，时段表见 QUOTA_PEAK_SCHEDULES）：
@@ -5491,35 +5651,65 @@
                      ...(enabled && peakTimeline !== null ? [peakTimeline] : []),
                      quotaDeleteTarget?.provider !== row.provider && quotaCardError?.provider === row.provider
                        ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, quotaCardError.text) : null,
+                     ...(isAdvanced || grantState === 'required' ? grantNodes : []),
                      isAdvanced ? React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '2px' } },
                        React.createElement('span', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' } }, translate('quota.advanced')),
                        React.createElement('button', {
                          type: 'button', 'data-quota-config-close': '', className: svcButtonClass('ghost', 'xs'), style: { borderColor: 'transparent', whiteSpace: 'nowrap' },
                          onClick: (event) => { event?.currentTarget?.closest('[data-quota-card]')?.querySelector('[data-quota-card-menu]')?.focus(); setAdvancedOpen(null) },
                        }, translate('quota.card.closeConfig'))) : null,
-                    ...(isAdvanced && Array.isArray(row.credentialHints) && row.credentialHints.length > 0
+                     ...(isAdvanced && (Array.isArray(row.credentialHints) && row.credentialHints.length > 0 || String(grant?.ref ?? '') !== '')
                       ? (() => {
                           const editingCred = credEditor !== null && credEditor.provider === row.provider
-                          const hints = row.credentialHints
-                          const selectedName = hints.some((hint) => hint.name === credDraft.name) ? credDraft.name : (hints[0]?.name ?? '')
+                          const hints = (Array.isArray(row.credentialHints) ? row.credentialHints : []).slice()
+                          const grantRef = typeof grant?.ref === 'string' ? grant.ref : ''
+                          if (grantRef !== '' && !hints.some((hint) => hint.name === grantRef)) {
+                            hints.push({ name: grantRef, configured: grantState !== 'missing', writable: true, dedicated: grant.independent === true })
+                          }
+                          const preferredName = (hints.find((hint) => hint.configured === true) ?? hints[0])?.name ?? ''
+                          const selectedName = hints.some((hint) => hint.name === credDraft.name) ? credDraft.name : preferredName
                           const selectedHint = hints.find((hint) => hint.name === selectedName)
                           // 已保存的凭据同样要有入口（密钥轮换 / 换账号 / 填错想改）：宿主对已适配行
                           // 一律下发 credentialHints，这里只按「有没有已配置的线索」切换入口文案。
                           const anyConfigured = hints.some((hint) => hint.configured === true)
                           return [editingCred
-                            ? React.createElement('div', { key: 'cred-editor', 'data-testid': `quota-cred-editor-${row.provider}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
+                            ? credConfirm !== null && credConfirm.provider === row.provider
+                              ? React.createElement('div', { key: 'cred-confirm', role: 'group', 'data-testid': `quota-cred-confirm-${row.provider}`, style: { flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-state-warning-primary)', background: 'var(--dsh-svc-card-bg)', fontSize: '12px' } },
+                                  React.createElement('strong', null, translate(credConfirm.operation === 'set'
+                                    ? (credConfirm.shared === true ? 'quota.credential.confirmSharedTitle' : 'quota.credential.confirmDedicatedSetTitle')
+                                    : (credConfirm.shared === true ? 'quota.credential.confirmSharedClearTitle' : 'quota.credential.confirmDedicatedClearTitle'), { name: credConfirm.ref })),
+                                  credConfirm.users.length > 0 ? React.createElement('ul', { 'data-testid': 'quota-cred-confirm-users', style: { margin: 0, paddingInlineStart: '18px' } }, credConfirm.users.map((user, index) => {
+                                    const label = typeof user === 'string' ? user : [user?.label, user?.displayName, user?.route, user?.provider, user?.name, user?.ref, user?.id].find(value => typeof value === 'string' && value !== '')
+                                    const prefix = ['quota', 'model', 'discovery'].includes(user?.kind) ? translate('quota.consumer.' + user.kind) + ' · ' : ''
+                                    return React.createElement('li', { key: `user-${index}` }, prefix, label ?? translate('quota.grant.unknownUser'))
+                                  })) : null,
+                                  credConfirm.truncated ? React.createElement('span', null, translate('quota.consumer.truncated')) : null,
+                                  credConfirm.externalConsumersUnknown ? React.createElement('span', { 'data-testid': 'quota-cred-confirm-external' }, translate('quota.credential.externalConsumers')) : null,
+                                  React.createElement('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+                                    React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-confirm-yes', disabled: credChangeBusy, className: svcButtonClass('danger', 'sm'), onClick: () => { if (credConfirm.operation === 'set') void saveCredential(row.provider, credConfirm); else void clearCredential(row.provider, credConfirm.ref, credConfirm) } }, translate(credConfirm.operation === 'set'
+                                      ? (credConfirm.shared === true ? 'quota.credential.confirmShared' : 'quota.credential.confirmDedicatedSet')
+                                      : (credConfirm.shared === true ? 'quota.credential.confirmShared' : 'quota.credential.confirmDedicatedClear'))),
+                                    React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-confirm-no', disabled: credChangeBusy, className: svcButtonClass('row', 'sm'), onClick: () => setCredConfirm(null) }, translate('quota.resetCard.cancel'))))
+                              : React.createElement('div', { key: 'cred-editor', 'data-testid': `quota-cred-editor-${row.provider}`, style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-card-bg)' } },
+                                grant !== null ? React.createElement('span', { style: { flexBasis: '100%', fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, translate('quota.credential.independentHint')) : null,
+                                grant !== null && !selectedHint?.dedicated ? React.createElement('label', { style: { flexBasis: '100%', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
+                                  React.createElement('input', {
+                                    type: 'checkbox', 'data-testid': 'quota-cred-shared', checked: credDraft.shared === true,
+                                    onChange: (event) => setCredDraft({ ...credDraft, shared: event.target.checked }),
+                                  }),
+                                  translate('quota.credential.sharedEdit', { name: selectedName })) : null,
                                 hints.length > 1
                                   ? React.createElement('label', { style: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                                       translate('quota.credential.nameLabel'),
                                       React.createElement('select', {
                                         'data-testid': 'quota-cred-name-select',
                                         value: selectedName,
-                                        onChange: (event) => { setCredDraft({ ...credDraft, name: event.target.value }); setCredClearArmed(false) },
+                                        onChange: (event) => { setCredDraft({ ...credDraft, name: event.target.value, shared: false }); setCredClearArmed(false) },
                                         style: quotaSelectStyle,
                                       },
                                       // 别名链说明：多个名字是同一密钥的备用存放槽（发现按序取第一个已配置的值），主名带「主名」标记。
-                                      hints.map((hint, hintIndex) => React.createElement('option', { key: hint.name, value: hint.name }, `${hint.name}${hintIndex === 0 ? ` · ${translate('quota.credential.primary')}` : ''} · ${hint.configured === true ? translate('quota.credential.configured') : translate('quota.credential.notConfigured')}`))))
-                                  : React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', alignSelf: 'center' } }, `${selectedName}${selectedHint?.configured === true ? ` · ${translate('quota.credential.configured')}` : ''}`),
+                                      hints.map((hint, hintIndex) => React.createElement('option', { key: hint.name, value: hint.name }, `${hint.name}${hint.dedicated === true ? ` · ${translate('quota.credential.dedicated')}` : hintIndex === 0 ? ` · ${translate('quota.credential.primary')}` : ''} · ${hint.configured === true ? translate('quota.credential.configured') : translate('quota.credential.notConfigured')}`))))
+                                  : React.createElement('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', alignSelf: 'center' } }, `${selectedName}${selectedHint?.dedicated === true ? ` · ${translate('quota.credential.dedicated')}` : ''}${selectedHint?.configured === true ? ` · ${translate('quota.credential.configured')}` : ''}`),
                                 React.createElement('label', { style: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
                                   translate('quota.credential.valueLabel'),
                                   React.createElement('input', {
@@ -5530,8 +5720,8 @@
                                     autoComplete: 'off',
                                     style: inputStyle,
                                   })),
-                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-save', onClick: () => saveCredential(row.provider), disabled: credDraft.value.trim() === '', className: svcButtonClass(credDraft.value.trim() === '' ? 'brandGhost' : 'primary', 'sm') }, translate('quota.credential.save')),
-                                ...(selectedHint?.configured === true && selectedHint?.writable !== false ? [React.createElement('button', { type: 'button', key: 'cred-clear', 'data-testid': 'quota-cred-clear', title: credClearArmed ? translate('quota.credential.clearConfirm') : undefined, onClick: () => { if (!credClearArmed) { setCredClearArmed(true); return } setCredClearArmed(false); void clearCredential(row.provider, selectedName) }, className: svcButtonClass(credClearArmed ? 'danger' : 'dangerGhost', 'sm'), style: { whiteSpace: 'nowrap' } }, translate(credClearArmed ? 'quota.credential.clearConfirm' : 'quota.credential.clear'))] : []),
+                                React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-save', onClick: () => saveCredential(row.provider), disabled: credChangeBusy || credDraft.value.trim() === '', className: svcButtonClass(credDraft.value.trim() === '' ? 'brandGhost' : 'primary', 'sm') }, translate('quota.credential.save')),
+                                ...(selectedHint?.configured === true && selectedHint?.writable !== false ? [React.createElement('button', { type: 'button', key: 'cred-clear', 'data-testid': 'quota-cred-clear', disabled: credChangeBusy, title: credClearArmed ? translate('quota.credential.clearConfirm') : undefined, onClick: () => { if (!credClearArmed) { setCredClearArmed(true); return } setCredClearArmed(false); void clearCredential(row.provider, selectedName) }, className: svcButtonClass(credClearArmed ? 'danger' : 'dangerGhost', 'sm'), style: { whiteSpace: 'nowrap' } }, translate(credClearArmed ? 'quota.credential.clearConfirm' : 'quota.credential.clear'))] : []),
                                 React.createElement('button', { type: 'button', 'data-testid': 'quota-cred-cancel', onClick: closeCredEditor, className: svcButtonClass('row') }, translate('quota.resetCard.cancel')),
                               )
                             : React.createElement('div', { key: 'cred-entry', style: { display: 'flex' } },
@@ -5743,7 +5933,7 @@
         actions: 'zap',
       }
       // 概览「常用入口」白名单与默认集合（对应模型、维护、配置三个主标签下的全部二级子页）。
-      const OVERVIEW_SHORTCUT_IDS = ['providers', 'subagent', 'fallback', 'diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart', 'features', 'notifications', 'alerts', 'navOrder']
+      const OVERVIEW_SHORTCUT_IDS = ['providers', 'subagent', 'fallback', 'diagnostics', 'sessions', 'skills', 'backup', 'cleanup', 'restart', 'features', 'notifications', 'alerts', 'grants', 'navOrder']
       const DEFAULT_OVERVIEW_SHORTCUTS = ['providers', 'subagent', 'sessions', 'cleanup', 'backup']
       const OVERVIEW_SHORTCUT_ICONS = {
         providers: 'models',
@@ -5758,6 +5948,7 @@
         features: 'features',
         notifications: 'notify',
         alerts: 'alerts',
+        grants: 'grants',
         navOrder: 'navOrder',
       }
       const normalizeOverviewShortcuts = (raw) => {
@@ -11261,6 +11452,8 @@
                   ...(features.taskNotifications === false ? [React.createElement('p', { key: 'notify-off-hint', style: Object.assign({}, hint, { marginTop: '8px' }) }, translate('config.notificationsDisabled'))] : []))
               : configTab === 'alerts'
                 ? React.createElement(AlertSettings, { policy: alertPolicy, save: savePolicy, translate, formatTime: formatLocalDateTime, surface: displaySurface, heading: sectionTitle, hint })
+              : configTab === 'grants'
+                ? React.createElement(CredentialGrantsSection, null)
               : configTab === 'navOrder'
                 ? React.createElement(SettingsNavOrderSection, null)
                 // FeatureGroups 的根不带卡式内边距（官方插件卡共用该组件），配置页在这里补上，

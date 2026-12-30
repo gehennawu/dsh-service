@@ -687,17 +687,17 @@ export function probeBaseURLCheck(baseURL) {
  * 防 DNS rebinding）→ 不跟随重定向 → 10s 超时 → 传输 ≤4MB 且解压后 ≤8MB。
  * 列表解析产出 {id, name, contextWindow, maxTokens}，超长/重复 id 跳过不截断。
  */
-export async function fetchModelsProbe(baseURL, apiKey, api = 'openai-completions') {
+export async function fetchModelsProbe(baseURL, apiKey, api = 'openai-completions', beforeRequest) {
   const controller = new AbortController()
   let timer
   const expired = new Promise((_, reject) => {
     timer = setTimeout(() => { reject(new Error('probe-timeout')); controller.abort() }, MODELS_PROBE_TIMEOUT_MS)
   })
-  try { return await Promise.race([fetchModelsProbeBounded(baseURL, apiKey, api, controller.signal), expired]) }
+  try { return await Promise.race([fetchModelsProbeBounded(baseURL, apiKey, api, controller.signal, beforeRequest), expired]) }
   finally { clearTimeout(timer) }
 }
 
-async function fetchModelsProbeBounded(baseURL, apiKey, api, deadline) {
+async function fetchModelsProbeBounded(baseURL, apiKey, api, deadline, beforeRequest) {
   if (!MODEL_CONFIG_DISCOVERY_PROTOCOLS.includes(api)) throw new Error('probe-protocol-unsupported')
   if (apiKey !== undefined && (typeof apiKey !== 'string' || apiKey.length > 4096 || /[^\x20-\x7e]/.test(apiKey))) throw new Error('bad-key')
   const checked = probeBaseURLCheck(baseURL)
@@ -705,6 +705,14 @@ async function fetchModelsProbeBounded(baseURL, apiKey, api, deadline) {
   const parsed = checked.parsed
   const addresses = await assertPublicHost(checked.host)
   if (deadline.aborted) throw new Error('probe-timeout')
+  // Revocation must take effect before any key-bearing request leaves the process,
+  // including while DNS resolution was awaiting. Failing closed on a missing/throwing
+  // gate also covers callers that no longer possess a valid authorization.
+  if (typeof beforeRequest === 'function') {
+    let allowed = false
+    try { allowed = (await beforeRequest()) === true } catch (_) { allowed = false }
+    if (!allowed) throw new Error('probe-authorization-revoked')
+  }
   const pinned = typeof addresses[0]?.address === 'string' ? addresses[0].address : ''
   if (pinned === '') throw new Error('probe-dns-empty')
   const basePath = parsed.pathname.replace(/\/+$/, '')
