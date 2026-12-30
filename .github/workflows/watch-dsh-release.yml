@@ -2,8 +2,6 @@ name: Watch DSH Upstream Releases
 
 on:
   schedule:
-    # Temporary UTC heartbeat: verify scheduler delivery without running probes or publishing.
-    - cron: '3,13,23,33,43,53 * * * *'
     # Daily upstream watch and Saturday's read-only compatibility matrix.
     - cron: '17 1,10,15,20 * * *'
       timezone: 'Asia/Shanghai'
@@ -33,24 +31,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: watch-dsh-release${{ github.event.schedule == '3,13,23,33,43,53 * * * *' && '-heartbeat' || '' }}
+  group: watch-dsh-release
   cancel-in-progress: false
 
 jobs:
-  heartbeat:
-    if: github.event.schedule == '3,13,23,33,43,53 * * * *'
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    permissions: {}
-    steps:
-      - name: Record scheduled delivery
-        env:
-          SCHEDULE: ${{ github.event.schedule }}
-        run: |
-          printf 'event=%s cron=%s started_utc=%s sha=%s\n' "$GITHUB_EVENT_NAME" "$SCHEDULE" "$(date -u +%FT%TZ)" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-
   plan:
-    if: github.event.schedule != '3,13,23,33,43,53 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
