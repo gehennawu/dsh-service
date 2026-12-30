@@ -4,6 +4,10 @@
 
 [自动轮播（每张 5 秒）](./preview-dark.webp) · [服务概览](./overview-dark.png) · [模型统计](./model-usage-dark.png) · [额度查询](./quota-lookup-dark.png) · [供应商与模型](./model-configuration-dark.png) · [会话管理](./session-manager-dark.png) · [空间清理](./space-cleanup-dark.png) · [功能开关](./configuration-dark.png)
 
+## English · Dark theme
+
+[Slideshow (5 seconds per image)](./preview-dark_en.webp) · [Overview](./overview-dark_en.png) · [Model usage](./model-usage-dark_en.png) · [Quota lookup](./quota-lookup-dark_en.png) · [Providers & Models](./model-configuration-dark_en.png) · [Sessions](./session-manager-dark_en.png) · [Space cleanup](./space-cleanup-dark_en.png) · [Features](./configuration-dark_en.png)
+
 ## 其他中英文界面截图
 
 README 使用的中英文界面截图。文件名与对应功能如下：
