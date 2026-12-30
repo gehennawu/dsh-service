@@ -104,7 +104,7 @@ Click `⋯` on a non-error alert row and choose **Ignore this occurrence** to hi
 ![Configuration page](./screenshots/configuration_en.png)
 
 - Maintenance groups Health diagnostics, Sessions, Skills, Backups, Space cleanup and Restart, remembering the latest subpage.
-- Configuration groups feature switches, alert rules, notifications and settings-navigation tabs. Feature switches are presented in five groups (runtime and observation, models, maintenance, interaction, external capabilities) side by side on wide screens, with the write state shown (live or read-only) and save failures reported inline; Alert rules are grouped by versions and updates, backups and storage, models and quota, and service and plugins, with a group filter and per-group enabled counts — errors can never be turned off; Task notifications split into a browser-permission panel and the switch list, explain how to restore a denied permission and turn read-only while the feature is off; settings-navigation tabs support drag / arrow ordering and visibility controls with a live preview of the visible tabs. Service Control always remains visible.
+- Configuration groups feature switches, alert rules, notifications, credential access and settings-navigation tabs. Feature switches are presented in five groups (runtime and observation, models, maintenance, interaction, external capabilities) side by side on wide screens, with the write state shown (live or read-only) and save failures reported inline; Alert rules are grouped by versions and updates, backups and storage, models and quota, and service and plugins, with a group filter and per-group enabled counts — errors can never be turned off; Task notifications split into a browser-permission panel and the switch list, explain how to restore a denied permission and turn read-only while the feature is off; settings-navigation tabs support drag / arrow ordering and visibility controls with a live preview of the visible tabs. Service Control always remains visible.
 - Navigation and quota-card preferences sync across devices through `$DSH_HOME/dsh-service-config.json`; feature sections do not affect one another.
 
 ### Version and updates
@@ -282,6 +282,7 @@ Open **Service Control → Configuration → Credential access**. This page show
 
 - Three modes: **Default** (no override), **Follow main model** (the latest model actually used by the main chat), and **Custom**. Entry: Model configuration → Subagent routing.
 - Explicit provider/model values in a delegation always take priority.
+- Dispatch records distinguish routed, explicit, inherited and default model selections.
 - Custom models with declared reasoning levels offer an effort selection; blank uses the target default. Models without declarations explain that selection is unavailable.
 - **Mode switching preserves configuration**: custom model, effort and the candidate-route list remain saved when switching away and back.
 - **Candidate routes** in Follow and Custom modes: one route is chosen at dispatch time by quota health first, then priority; routes that failed within the last 5 minutes are skipped, and native inheritance is used when none is available. Runtime route switching inside one subagent only exists on older DSH; newer hosts use recorded failures to improve the next dispatch.

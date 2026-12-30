@@ -11209,6 +11209,7 @@ test('quota authorization uses the previewed credential scope and can be revoked
     await renderer.flush()
     assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询.*CPA_MANAGEMENT_KEY.*https:\/\/api\.example\.test/)
     assert.equal(renderer.hasTest('quota-grant-allow-cpa'), true)
+    assert.equal(renderer.hasTest('quota-cred-independent-cpa'), true)
     await openQuotaCardConfig(renderer, 'cpa')
     await renderer.flush()
     assert.match(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /尚未授权额度查询/)

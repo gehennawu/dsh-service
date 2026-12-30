@@ -8437,6 +8437,7 @@ function apply(ctx, featureConfig) {
     createModelConfigRoutes({
       ctx,
       credentialGrants,
+      quotaUsers: quotaCredentials.quotaUsers,
       clearProviderAuth: provider => overviewAuth.clear(provider),
       loadPiCatalog: loadPiAiCatalog,
       workbenchStore,

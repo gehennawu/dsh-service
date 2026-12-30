@@ -123,12 +123,15 @@ test('independent set writes dedicated ref and does not overwrite shared hint', 
 
 test('shared set needs preview confirmation, revokes cross-purpose grants and rejects changed users/value', async () => {
   const { controller, state, creds, stores } = harness()
+  state.profiles.push({ name: 'pending' })
+  assert.deepEqual(await controller.quotaUsers('ALPHA_KEY'), ['alpha', 'pending'])
   const preview = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true, preview: true })
   assert.equal(preview.ok, true)
   assert.equal(preview.value.requiresConfirm, true)
   assert.equal(preview.value.shared, true)
   assert.equal(preview.value.externalConsumersUnknown, true)
   assert.ok(preview.value.users.some(user => user.kind === 'model'))
+  assert.ok(preview.value.users.some(user => user.kind === 'quota' && user.label === 'pending'))
   assert.equal(creds.setCalls.length, 0)
   assert.equal((await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true })).error, 'confirm-required')
   const wrong = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'different', shared: true, confirm: true, planId: preview.value.planId })

@@ -5246,7 +5246,7 @@
                     type: 'button', 'data-testid': `quota-grant-allow-${row.provider}`, disabled: credGrantBusy,
                     onClick: () => void grantCredential(row.provider, { purpose: 'quota', provider: String(grant.provider ?? row.provider), ref: String(grant.ref ?? ''), target: String(grant.target ?? ''), kind: String(grant.kind ?? '') }), className: svcButtonClass('primary', 'sm'),
                   }, translate('quota.grant.allow')) : null,
-                  grantState === 'granted' && grant.independent !== true ? React.createElement('button', {
+                  (grantState === 'required' || grantState === 'granted') && grant.independent !== true ? React.createElement('button', {
                     type: 'button', 'data-testid': `quota-cred-independent-${row.provider}`, disabled: credGrantBusy,
                     onClick: () => { setAdvancedOpen(row.provider); openCredEditor(row) }, className: svcButtonClass('brandGhost', 'sm'),
                   }, translate('quota.grant.useIndependent')) : null,

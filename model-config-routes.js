@@ -45,7 +45,7 @@ export function modelTestFailure(failure, fallback = 'stream-failed') {
 }
 
 /** No product write path uses normalized catalog/display values as a baseline. */
-export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants, loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
+export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants, quotaUsers = async () => [], loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
   // 目录（1 MB 上下、单次解析约 30 ms）按进程缓存一次：models3 各端点每次点开都要它的
   // 能力字段，直连 loadPiCatalog 会让一次操作重复付 7 次解析钱。
   const ensurePiCatalog = createPiCatalogCache(loadPiCatalog)
@@ -149,15 +149,16 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     if (!scope || !grantServiceReady()) return false
     try { return credentialGrants.grant(plainGrant(scope)) === true } catch (_) { return false }
   }
-  const revokeModelGrants = (predicate) => {
+  const revokeGrants = (predicate) => {
     if (!grantServiceReady()) return
     for (const entry of credentialGrants.list()) {
-      if (entry.purpose !== 'models' || !predicate(entry)) continue
+      if (!predicate(entry)) continue
       if (!credentialGrants.revoke(entry)) throw new Error('revoke-failed')
     }
   }
-  const revokeProviderGrants = (provider) => revokeModelGrants((scope) => scope.provider === provider)
-  const revokeRefGrants = (ref) => revokeModelGrants((scope) => scope.ref === ref)
+  const revokeProviderGrants = (provider, includeQuota = false) => revokeGrants((scope) =>
+    scope.provider === provider && (includeQuota || scope.purpose === 'models'))
+  const revokeRefGrants = (ref) => revokeGrants((scope) => scope.ref === ref)
   const revokeGrantReference = (ref) => {
     if (!grantServiceReady()) return
     if (typeof credentialGrants.revokeRef === 'function') { credentialGrants.revokeRef(ref); return }
@@ -275,7 +276,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     const backup = await persistBefore(session.route, before, next, session.baseline)
     // 授权撤销必须先于目标变更。存储不可写时保留原配置，避免改回原地址后恢复旧授权。
     if (!before || !next || before.baseURL !== next.baseURL || before.api !== next.api || before.apiKeyEnv !== next.apiKeyEnv) {
-      try { revokeProviderGrants(session.route) } catch {
+      try { revokeProviderGrants(session.route, true) } catch {
         try { await rollbackSnapshot(session.route, backup) } catch {}
         error('credential-authorization-revoke-failed')
       }
@@ -934,16 +935,17 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       if (!service?.set || !service?.describe) error('credential-rejected')
       const info = await service.describe(ref)
       if (info?.writable === false) error('credential-rejected')
+      const cards = shared ? await quotaUsers(ref) : []
       const grantUsers = raw.apiKeyEnv ? knownGrantScopes(raw.apiKeyEnv) : []
       const grantUsersUnavailable = grantUsers === null
       const catalog = await ensurePiCatalog()
       const scope = routeCredentialScope(session.route, { ...(raw ?? {}), apiKeyEnv: ref }, catalog)
       const planId = remember(plans, { ...session, kind: 'credential', credentialRef: ref, shared: shared === true, configured: info?.configured === true,
         postWriteScope: scope,
-        ...(shared === true ? { sharedUsers: users, sharedGrantUsers: grantUsersUnavailable ? null : grantUsers } : {}) })
+        ...(shared === true ? { quotaUsers: cards, sharedUsers: users, sharedGrantUsers: grantUsersUnavailable ? null : grantUsers } : {}) })
       // Shared previews also describe known grant holders in other purposes.
       return { planId, ref, shared: shared === true, users, externalConsumersUnknown: true, configured: info?.configured === true,
-        ...(scope ? { target: scope.target, kind: scope.kind } : {}), grantUsers: grantUsers ?? [], grantUsersUnavailable }
+        ...(scope ? { target: scope.target, kind: scope.kind } : {}), quotaUsers: cards, grantUsers: grantUsers ?? [], grantUsersUnavailable }
     }),
     'models3-credential-commit': route(async ({ planId, key }) => serialize(async () => {
       const plan = get(plans, planId)
@@ -957,6 +959,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       if (!plan.shared && info?.configured) error('credential-taken')
       if (info?.writable === false) error('credential-rejected')
       if (plan.shared) {
+        if (JSON.stringify(await quotaUsers(plan.credentialRef)) !== JSON.stringify(plan.quotaUsers)) error('shared-users-changed')
         const currentUsers = sharedProviderUsers(access, plan.credentialRef)
         if (JSON.stringify([...currentUsers].sort()) !== JSON.stringify([...(plan.sharedUsers ?? [])].sort())) error('shared-users-changed')
         if (grantServiceReady()) {

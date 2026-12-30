@@ -190,6 +190,18 @@ export function createQuotaCredentials({
   }
 
   // 用稳定的渠道标识去重，不能把同名渠道合并。计划摘要覆盖全部使用者，不只覆盖显示的前 64 项。
+  // 已选引用或可自动选中的候选都应纳入影响清单，即便尚未授权。
+  const usesReference = (profile, config, ref) => {
+    const selected = config?.credentialRefs?.[profile.name]
+    if (selected) return selected === ref
+    const { adapter, kind } = resolveKind(config, profile)
+    return !!adapter && !!kind && hintsOf(kind, profile).includes(ref)
+  }
+  const quotaUsers = async ref => {
+    const config = await refreshConfig()
+    return profiles().filter(profile => usesReference(profile, config, ref)).map(profile => profile.name).sort()
+  }
+
   const impactOf = async (ref, providerName) => {
     const config = await refreshConfig()
     const users = new Map()
@@ -199,7 +211,7 @@ export function createQuotaCredentials({
     }
     for (const profile of profiles()) {
       if (profile.apiKeyEnv === ref) push('model', profile.name, profile.displayName)
-      if (profile.name === providerName || config?.credentialRefs?.[profile.name] === ref) push('quota', profile.name, profile.displayName)
+      if (profile.name === providerName || usesReference(profile, config, ref)) push('quota', profile.name, profile.displayName)
     }
     for (const row of credentialGrants.list()) {
       if (row.ref !== ref) continue
@@ -379,5 +391,5 @@ export function createQuotaCredentials({
     }
   }
 
-  return { inspect, authorize, grant, grantRevoke, setCredential, unsetCredential, reconcile, resolve }
+  return { quotaUsers, inspect, authorize, grant, grantRevoke, setCredential, unsetCredential, reconcile, resolve }
 }

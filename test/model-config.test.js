@@ -65,7 +65,7 @@ test('smart fill matches model identity without requiring a built-in provider pr
 })
 
 const clone = (x) => structuredClone(x)
-function host({ profiles, inherited = {}, schema, providerAvailability, notifyProviderAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() }, grants } = {}) {
+function host({ profiles, quotaUsers, inherited = {}, schema, providerAvailability, notifyProviderAvailability, secret = {}, failSave = false, failSnapshot = false, ref = {}, smartFill, storeMutate, catalogLoader, home, overlays, withProfileContext = true, catalog = { channelIds: new Set(['builtin']), byModelId: new Map() }, grants } = {}) {
   // Modern writes are classified by the real installed Loader packages reading
   // real patch files, so each host builds its own profile/home layout.
   const fixture = createWriteScopeFixture({ home, overlays })
@@ -121,7 +121,7 @@ function host({ profiles, inherited = {}, schema, providerAvailability, notifyPr
   }
   const cleared = []
   grants ??= createCredentialGrantsFixture()
-  const routes = createModelConfigRoutes({ ctx, workbenchStore: store, credentialGrants: grants, providerAvailability, notifyProviderAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
+  const routes = createModelConfigRoutes({ ctx, quotaUsers, workbenchStore: store, credentialGrants: grants, providerAvailability, notifyProviderAvailability, smartFill, loadPiCatalog, clearProviderAuth: id => cleared.push(id), loadSubagentRoute: async () => ref.subagent, loadAgentDefaultModelSelection: () => ref.main })
   const call = async (id, data) => routes[id].handle(data)
   const open = async () => (await call('models3-open', { route: 'relay' })).value
   return { raw, state, calls, keys, credentialCalls, call, open, cleared, routes, grants, bump: () => revision++, services, fixture, catalogCalls: () => catalogCalls }
@@ -1225,10 +1225,13 @@ test('deleting a provider revokes its grant and restore requires a fresh authori
   const opened = await env.open()
   const preview = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
   assert.equal((await env.call('models3-authorization-commit', { planId: preview.value.planId })).ok, true)
+  const quota = { purpose: 'quota', provider: 'relay', ref: 'KEY', target: 'https://gateway.example/#credential-target=' + 'a'.repeat(64), kind: 'deepseek' }
+  env.grants.grant(quota)
   const removal = await env.call('models3-remove-preview', { sessionId: opened.sessionId })
   assert.equal(removal.ok, true, removal.error)
   assert.equal((await env.call('models3-remove-commit', { planId: removal.value.planId })).ok, true)
   assert.equal(env.grants.list().filter((entry) => entry.purpose === 'models').length, 0)
+  assert.equal(env.grants.has(quota), false)
   const restore = await env.call('models3-restore-preview', { route: 'relay' })
   assert.equal(restore.ok, true, restore.error)
   assert.equal((await env.call('models3-restore-commit', { planId: restore.value.planId })).ok, true)
@@ -1304,10 +1307,11 @@ test('shared replacement aborts before writes when cross-purpose revocation fail
 })
 
 test('shared replacement rejects a changed set of authorized consumers before writing', async () => {
-  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
+  const env = host({ quotaUsers: async () => ['pending'], profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
   const opened = await env.open()
   const preview = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
   assert.equal(preview.ok, true, preview.error)
+  assert.deepEqual(preview.value.quotaUsers, ['pending'])
   env.grants.grant({ purpose: 'quota', provider: 'relay', ref: 'SHARED', target: 'https://quota.example/#credential-target=' + 'b'.repeat(64), kind: 'deepseek' })
   const denied = await env.call('models3-credential-commit', { planId: preview.value.planId, key: 'new-secret' })
   assert.equal(denied.error, 'shared-users-changed')

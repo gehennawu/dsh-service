@@ -1379,6 +1379,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
            plan.shared ? el(React.Fragment, null,
              el('p', { role: 'note', style: { color: 'var(--dsw-alias-state-warn-primary)' } }, tr('models.smart.keySharedConsequence')),
              el('p', null, tr('models.smart.keySharedChannels'), '：', el('code', null, (plan.users ?? []).join(', ') || '—')),
+             plan.quotaUsers?.length ? el('p', null, tr('models.smart.keyQuotaCards'), '：', el('code', null, plan.quotaUsers.join(', '))) : null,
              el('p', { style: muted }, tr('models.smart.keySharedExternal')),
              plan.grantUsersUnavailable ? el('p', { role: 'alert', style: { ...muted, color: 'var(--dsw-alias-state-error-primary)' } }, tr('models.smart.keyGrantUnavailable'))
                : (plan.grantUsers ?? []).length ? el('div', { 'data-testid': 'model-credential-grant-users' },
