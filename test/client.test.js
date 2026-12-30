@@ -11825,6 +11825,25 @@ test('subagent line: route aggregation and line text assembly', async () => {
   assert.ok(Object.keys(zh).every((key) => key in en), 'zh/en key sets must match')
 })
 
+test('subagent details: report dispatch evidence without guessing manual selection or host policy', async () => {
+  const slot = 'conversation.composer.dock'
+  const records = ['routed', 'explicit', 'inherited', 'default', undefined, 'other'].map((source, index) => ({
+    childId: `child-${index}`, provider: 'same', model: 'same-model', status: 'completed', source,
+  }))
+  const renderer = createRenderer(async (_, endpoint) => endpoint === 'subagent-dispatches'
+    ? { ok: true, value: { records } } : { ok: false }, { mountOnly: [slot] })
+  await renderer.load()
+  renderer.mount(slot)
+  await renderer.flush()
+  renderer.findByTestId('subagent-models-dock').props.onClick()
+  await renderer.flush()
+  const text = renderer.text(slot)
+  assert.match(text, /child-0.*插件注入.*child-1.*上游已指定.*child-2.*推定继承父模型.*child-3.*推定使用默认模型.*child-4.*child-5/s)
+  assert.doesNotMatch(text, /手选|固定默认|subagent\.dock\.source/)
+  assert.doesNotMatch(text.slice(text.indexOf('child-4')), /插件注入|上游已指定|推定/)
+  renderer.findByTestId('subagent-close').props.onClick()
+})
+
 test('subagent details: separate agents, shared provider quota, live refresh, terminal wait and close', async () => {
   const slot = 'conversation.composer.dock'
   const records = [
@@ -23530,6 +23549,81 @@ test('subagent session model menu stays hidden in a child or when routing is dis
     assert.equal(renderer.hasTest('subagent-session-model-pane'), false)
     assert.deepEqual(calls, [])
   }
+})
+
+test('subagent session model stays hidden when an older host lacks the session route endpoints', async () => {
+  const calls = []
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    calls.push(endpoint)
+    return rpcError('unknown-endpoint')
+  }, { featureSettings: { mainModelFallback: false }, slotProps: {
+    'conversation.input.model.options': fallbackOptionProps(),
+    'conversation.input.model.pane': fallbackPaneProps(),
+  } })
+  await renderer.load()
+  await settle(renderer)
+  assert.equal(calls.filter(endpoint => endpoint === 'subagent-session-route').length, 2, 'both the base state and catalog load are attempted once')
+  assert.equal(calls.includes('subagent-session-route-save'), false)
+  assert.equal(renderer.hasTest('subagent-session-model-option'), false)
+  assert.equal(renderer.hasTest('subagent-session-model-pane'), false)
+  assert.equal(renderer.hasTest('subagent-session-model-retry'), false)
+  renderer.disposeFactory()
+})
+
+test('subagent session model hides when the host lacks the save endpoint', async () => {
+  const calls = []
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    calls.push(endpoint)
+    if (endpoint === 'subagent-session-route') {
+      return { ok: true, value: { mode: 'global', ...(payload.catalog ? { models: [{ provider: 'a', id: 'first', name: 'First' }] } : {}) } }
+    }
+    if (endpoint === 'subagent-session-route-save') return rpcError('unknown-endpoint')
+    return { ok: false, error: 'unsupported' }
+  }, { featureSettings: { mainModelFallback: false }, slotProps: {
+    'conversation.input.model.options': fallbackOptionProps(),
+    'conversation.input.model.pane': fallbackPaneProps(),
+  } })
+  const prefix = 'subagent-session-model-'
+  const get = id => renderer.findByTestId(prefix + id)
+  await renderer.load()
+  await settle(renderer)
+  get('mode-follow').props.onClick()
+  await settle(renderer)
+  get('save').props.onClick()
+  await settle(renderer)
+  assert.equal(calls.filter(endpoint => endpoint === 'subagent-session-route-save').length, 1)
+  assert.equal(renderer.hasTest(prefix + 'option'), false)
+  assert.equal(renderer.hasTest(prefix + 'pane'), false)
+  assert.equal(renderer.hasTest(prefix + 'error'), false)
+  renderer.disposeFactory()
+})
+
+test('subagent session model localizes a save failure without a host error message', async () => {
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint === 'subagent-session-route') {
+      return { ok: true, value: { mode: 'global', ...(payload.catalog ? { models: [{ provider: 'a', id: 'first', name: 'First' }] } : {}) } }
+    }
+    if (endpoint === 'subagent-session-route-save') return { ok: false }
+    return { ok: false, error: 'unsupported' }
+  }, { featureSettings: { mainModelFallback: false }, slotProps: {
+    'conversation.input.model.options': fallbackOptionProps(),
+    'conversation.input.model.pane': fallbackPaneProps(),
+  } })
+  const prefix = 'subagent-session-model-'
+  const get = id => renderer.findByTestId(prefix + id)
+  await renderer.load()
+  await settle(renderer)
+  get('mode-follow').props.onClick()
+  await settle(renderer)
+  get('save').props.onClick()
+  await settle(renderer)
+  assert.match(nodeText(get('pane')), /无法保存子代理模型，请稍后重试/)
+  assert.doesNotMatch(nodeText(get('pane')), /无法保存子代理模型：|: error/i)
+  renderer.setLocale('en')
+  await settle(renderer)
+  assert.match(nodeText(get('pane')), /Could not save the subagent model\. Please try again\./)
+  assert.doesNotMatch(nodeText(get('pane')), /: error/i)
+  renderer.disposeFactory()
 })
 
 test('main model fallback row sits after agent-team, shows the saved state, and rechecks on every menu open', async () => {

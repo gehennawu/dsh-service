@@ -44,7 +44,7 @@ export async function subagentPresets(registry, selected) {
 export function createSubagentRoutes({
   ctx,
   sessionRoutes,
-  validRouteField,
+  validRouteText,
   dispatchRing,
   serializeSubagentRouteWrite,
   subagentRouteRef,
@@ -65,7 +65,7 @@ export function createSubagentRoutes({
     async handle(payload) {
       try {
         const id = payload?.sessionId
-        if (!validRouteField(id)) return { ok: false, error: 'invalid-session' }
+        if (!validRouteText(id)) return { ok: false, error: 'invalid-session' }
         const getAgent = () => ctx.get('agents')?.get?.(id)
         const agent = getAgent()
         const header = agent?.session?.header
@@ -103,13 +103,13 @@ export function createSubagentRoutes({
         if (!['global', 'follow', 'custom'].includes(mode)) return { ok: false, error: 'unknown-mode' }
         const route = { mode }
         if (mode === 'custom') {
-          if (!validRouteField(provider) || !validRouteField(model)) return { ok: false, error: 'invalid-model-route' }
+          if (!validRouteText(provider) || !validRouteText(model)) return { ok: false, error: 'invalid-model-route' }
           const item = (await catalog()).find(row => row.provider === provider && row.id === model)
           if (!item) return { ok: false, error: 'invalid-model-route' }
           route.provider = provider
           route.model = model
           if (reasoningEffort !== undefined && reasoningEffort !== '') {
-            if (!validRouteField(reasoningEffort) || !item.reasoning?.efforts?.some(level => level.id === reasoningEffort)) {
+            if (!validRouteText(reasoningEffort) || !item.reasoning?.efforts?.some(level => level.id === reasoningEffort)) {
               return { ok: false, error: 'invalid-reasoning-effort' }
             }
             route.reasoningEffort = reasoningEffort

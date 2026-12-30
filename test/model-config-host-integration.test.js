@@ -47,7 +47,15 @@ function profileFixture(t, { homePatch = [], overlay, onEdit } = {}) {
 function makeHost(services = {}, loadSubagentRoute) {
   const raw = { ordinary: { survives: true }, providers: { relay: { api: 'openai-completions', baseURL: 'http://localhost/v1', models: [{ id: 'one', name: 'Inherited Name', unknown: { untouched: true } }, { id: 'two' }], unknown: 4 } } }
   const inherited = { providers: { relay: { displayName: 'Inherited Provider', defaultContextWindow: 64000 } } }
-  const entry = { id: 'loader-entry', options: { id: 'pi-profile', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw }, fiber: { state: 2, uid: 'pi-owner', runtime: { Config }, config: null, ctx: { get: () => undefined } } }
+  // 两代 SettingsForms 分别读取 state/uid/config 与 isReady/id/effectiveConfig。
+  const fiber = {
+    state: 2, uid: 'pi-owner', runtime: { Config }, config: null,
+    get isReady() { return this.state === 2 },
+    get id() { return this.uid },
+    get effectiveConfig() { return this.config },
+    ctx: { get: () => undefined },
+  }
+  const entry = { id: 'loader-entry', options: { id: 'pi-profile', name: '@deepseek-ai/dsh-llm-pi-ai', config: raw }, fiber }
   const reconcile = () => { const parsed = Config(raw); if (parsed instanceof Error) throw parsed; entry.fiber.config = parsed }
   reconcile()
   let lock = Promise.resolve(); let swaps = 0

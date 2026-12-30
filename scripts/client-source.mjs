@@ -30,6 +30,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client/settings-nav-tabs.js',
   'src/client/model-icons.js',
   'src/client/runtime-icons.js',
+  'src/client/model-menu-store.js',
   // 主模型限额回退（官方模型菜单二级面板）：同样在 apply.js 之前声明。
   'src/client/main-model-fallback.js',
   // 会话级子代理模型（官方模型菜单二级面板）：同样在 apply.js 之前声明。

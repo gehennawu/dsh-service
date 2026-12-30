@@ -64,30 +64,9 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
   })
 
   // ── 按 sessionId 隔离的轻量 store：row 与 pane 共享同一份配置快照 ──
-  const stores = new Map()
-  const storeFor = (sessionId) => {
-    let entry = stores.get(sessionId)
-    if (entry === undefined) {
-      entry = { snapshot: idleSnapshot(), listeners: new Set(), inflight: null, epoch: 0 }
-      stores.set(sessionId, entry)
-    }
-    return entry
-  }
-  const emit = (entry) => {
-    for (const listener of [...entry.listeners]) {
-      try { listener() } catch (_) {}
-    }
-  }
-  const patch = (entry, next) => {
-    entry.snapshot = Object.assign({}, entry.snapshot, next)
-    emit(entry)
-  }
-  const resetEntry = (entry) => {
-    entry.epoch += 1
-    entry.inflight = null
-    entry.snapshot = idleSnapshot()
-    emit(entry)
-  }
+  const { stores, storeFor, patch, resetEntry, useStoreSnapshot } = createModelMenuStore(
+    idleSnapshot, { inflight: null },
+  )
 
   const errorText = (result) => {
     if (result && typeof result.error === 'string' && result.error !== '') return result.error
@@ -232,35 +211,6 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
       return false
     }
     return Promise.resolve(request).then(settle, (error) => settle({ ok: false, error: errorText({ error }) }))
-  }
-
-  const useStoreSnapshot = (sessionId) => {
-    const [snapshot, setSnapshot] = useState(() => storeFor(sessionId).snapshot)
-    useEffect(() => {
-      const entry = storeFor(sessionId)
-      const listener = () => setSnapshot(entry.snapshot)
-      setSnapshot(entry.snapshot)
-      entry.listeners.add(listener)
-      return () => { entry.listeners.delete(listener) }
-    }, [sessionId])
-    return snapshot
-  }
-
-  // 子代理会话不提供入口（与官方 agent-team 同一判据）。hooks 按能力探测调用：
-  // 老外壳没有这两个标准 hook 时退化为「非子代理」，真实运行期两者恒在。
-  const useSubagentSession = (props) => {
-    const useSession = props !== null && typeof props === 'object' && typeof props.useSession === 'function' ? props.useSession : null
-    const useSessions = props !== null && typeof props === 'object' && typeof props.useSessions === 'function' ? props.useSessions : null
-    const addressed = useSession !== null
-      ? useSession((snapshot) => snapshot !== null && snapshot !== undefined && snapshot.subagent !== null && snapshot.subagent !== undefined)
-      : false
-    const listed = useSessions !== null
-      ? useSessions((state) => {
-        const row = state !== null && state !== undefined && state.byId ? state.byId[props.sessionId] : null
-        return row !== null && row !== undefined && row.origin === 'subagent'
-      })
-      : false
-    return addressed === true || listed === true
   }
 
   // 官方模型目录（ctx.modelDirectories）只在面板打开时解析；目录快照订阅让模型清单
@@ -476,7 +426,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
     const translate = useTranslation()
     const sessionId = props !== null && typeof props === 'object' && typeof props.sessionId === 'string' ? props.sessionId : ''
     const snapshot = useStoreSnapshot(sessionId)
-    const subagent = useSubagentSession(props)
+    const subagent = useModelMenuSubagent(props)
     const [catalog] = useModelCatalog(sessionId, !subagent && snapshot.enabled && Boolean(snapshot.model))
     const openPane = props !== null && typeof props === 'object' && typeof props.openPane === 'function' ? props.openPane : null
     const canRender = openPane !== null && sessionId !== ''
@@ -547,7 +497,7 @@ function createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectori
     const global = props.global === true
     const sessionId = global ? DEFAULTS : props !== null && typeof props === 'object' && typeof props.sessionId === 'string' ? props.sessionId : ''
     const snapshot = useStoreSnapshot(sessionId)
-    const subagent = useSubagentSession(props)
+    const subagent = useModelMenuSubagent(props)
     const dismiss = props !== null && typeof props === 'object' && typeof props.dismiss === 'function' ? props.dismiss : null
     const canRender = (dismiss !== null || global) && sessionId !== ''
     const [sessionCatalog, retrySession] = useModelCatalog(sessionId, !global && canRender && !subagent)

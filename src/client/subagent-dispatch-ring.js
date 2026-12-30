@@ -372,7 +372,9 @@ function createSubagentDispatchRing({ serviceTimer, ctx, rpcCall, useTranslation
               h('span', { style: { color: statusColor, maxWidth: '45%' } }, translate(`subagent.dock.${row.status || 'unknown'}`)),
               h('span', { style: { ...secondary, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }, title: translate('subagent.dock.elapsed') }, elapsed)),
             failedChild && failedChild === row.childId && h('div', { role: 'alert', style: { color: 'var(--dsw-alias-state-error-primary)' } }, translate('subagent.dock.openFailed')),
-            h('div', { style: secondary }, subagentRouteListText([row])),
+            h('div', { style: secondary }, subagentRouteListText([row]),
+              ['routed', 'explicit', 'inherited', 'default'].includes(row.source)
+                ? ` · ${translate(`subagent.dock.source.${row.source}`)}` : null),
             (row.totalTokens != null || row.inputTokens != null || row.outputTokens != null) && h('div', { style: secondary },
               [row.totalTokens != null && `${count(row.totalTokens)} tok`, row.inputTokens != null && `${translate('usage.input')} ${count(row.inputTokens)}`,
                 row.outputTokens != null && `${translate('usage.output')} ${count(row.outputTokens)}`].filter(Boolean).join(' · ')))

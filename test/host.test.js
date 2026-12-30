@@ -18,6 +18,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module'
 import fsPromises from 'node:fs/promises'
 
 import pluginDefault from '../index.js'
+import { createHostContext } from './host-context-fixture.js'
 import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
 import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, fileWriteOptionsFor, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
@@ -258,66 +259,47 @@ function createHost(overrides = {}) {
     warn(message) { logs.warn.push(String(message)) },
     error(message) { logs.error.push(String(message)) },
   }
-  const ctx = {
-    logger,
-    get settings() {
-      return services.get('settings')
+  const ctx = createHostContext({
+    target: {
+      logger,
+      get(service) {
+        return services.get(service)
+      },
+      effect(callback) {
+        const dispose = callback()
+        if (typeof dispose === 'function') disposers.push(dispose)
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      emit(event, ...args) {
+        emitted.push({ event, args })
+        for (const listener of eventHandlers.get(event) || []) listener(...args)
+      },
+      on(event, handler) {
+        if (!eventHandlers.has(event)) eventHandlers.set(event, [])
+        eventHandlers.get(event).push(handler)
+        return () => {
+          const list = eventHandlers.get(event)
+          if (list === undefined) return
+          const index = list.indexOf(handler)
+          if (index >= 0) list.splice(index, 1)
+        }
+      },
     },
-    get subagents() {
-      return services.get('subagents')
+    inject: Array.isArray(pluginDefault.inject) ? pluginDefault.inject : [],
+    injectors,
+    disposers,
+    // 夹具默认提供 connection 替身，但只有插件 inject 声明后才允许直接读 ctx.connection。
+    hasService(name) {
+      return name === 'connection' || services.has(name)
     },
-    get connection() {
-      fixtureConnection.owner = this
-      return services.get('connection') ?? fixtureConnection
-    },
-    get(service) {
-      return services.get(service)
-    },
-    inject(required, callback) {
-      const names = Array.isArray(required) ? required : [required]
-      const entry = { names, effects: [], active: false }
-      const scope = Object.create(ctx)
-      if (names.includes('webServer')) Object.defineProperty(scope, 'webServer', { get: () => services.get('webServer') })
-      scope.effect = (setup) => {
-        const dispose = setup()
-        if (typeof dispose === 'function') entry.effects.push(dispose)
-        return dispose
+    readService(name, receiver) {
+      if (name === 'connection') {
+        fixtureConnection.owner = receiver
+        return services.get(name) ?? fixtureConnection
       }
-      entry.run = () => {
-        if (entry.active || !names.every((service) => services.has(service))) return
-        entry.active = true
-        const dispose = callback(scope)
-        if (typeof dispose === 'function') entry.effects.push(dispose)
-      }
-      entry.stop = () => {
-        entry.active = false
-        for (const dispose of entry.effects.splice(0).reverse()) dispose()
-      }
-      injectors.push(entry)
-      disposers.push(entry.stop)
-      entry.run()
-      return entry.stop
+      return services.get(name)
     },
-    effect(callback) {
-      const dispose = callback()
-      if (typeof dispose === 'function') disposers.push(dispose)
-      return typeof dispose === 'function' ? dispose : () => {}
-    },
-    emit(event, ...args) {
-      emitted.push({ event, args })
-      for (const listener of eventHandlers.get(event) || []) listener(...args)
-    },
-    on(event, handler) {
-      if (!eventHandlers.has(event)) eventHandlers.set(event, [])
-      eventHandlers.get(event).push(handler)
-      return () => {
-        const list = eventHandlers.get(event)
-        if (list === undefined) return
-        const index = list.indexOf(handler)
-        if (index >= 0) list.splice(index, 1)
-      }
-    },
-  }
+  })
 
   // 宿主把插件 Config 作为 apply 的第二实参传入（cordis 4 的 runtime.callback(ctx, config)）。
   const activate = overrides.activate ?? apply
@@ -9660,9 +9642,63 @@ test('subagent session routes isolate live roots, survive restart and keep expli
   await second.save('a', { mode: 'global' })
   assert.equal((await second.dispatch('a')).model, 'backup')
   assert.deepEqual((await second.read('a')).value.effective, { provider: 'p', model: 'backup', source: 'global' })
+  assert.equal((await second.save('b', custom)).ok, true)
   await second.host.updateFeatureSettings({ subagentRoute: false })
   assert.equal(await second.dispatch('b'), undefined)
   assert.equal((await second.save('b', custom)).ok, false)
+  const routeFile = join(home, 'dsh-service-subagent-sessions.json')
+  const stored = JSON.parse(await readFile(routeFile, 'utf8'))
+  assert.deepEqual(stored.sessions.find(item => item.sessionId === 'b'), { sessionId: 'b', ...custom })
+  await second.host.updateFeatureSettings({ subagentRoute: true })
+  assert.deepEqual(await second.dispatch('b'), { provider: 'p', model: 'two', reasoningEffort: 'high' })
+})
+
+test('subagent session routes discard invalid persisted ids before rewriting', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-session-route-invalid-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const file = join(home, 'dsh-service-subagent-sessions.json')
+  await writeFile(file, JSON.stringify({ version: 1, sessions: [
+    { sessionId: 'bad\nid', mode: 'follow' },
+    { sessionId: ' padded', mode: 'follow' },
+    { sessionId: 7, mode: 'follow' },
+    { sessionId: 'valid', mode: 'follow' },
+  ] }))
+  const llm = fakeLlm([['p', 'Provider', ['one']]])
+  const agents = new Map(['valid', 'new'].map(id => [id, {
+    session: { id, header: { origin: 'user' } },
+    model: { current: () => ({ provider: 'p', model: 'one' }) },
+  }]))
+  const host = createHost({ featureSettings: {}, services: { agents, llm, subagentModelSelection: { defaultRoute: () => undefined } }, env: { DSH_HOME: home } })
+  t.after(() => host.dispose())
+  assert.equal((await host.handler('subagent-session-route', { sessionId: 'valid' })).value.mode, 'follow')
+  const saved = await host.handler('subagent-session-route-save', { sessionId: 'new', mode: 'follow' })
+  assert.equal(saved.ok, true)
+  const stored = JSON.parse(await readFile(file, 'utf8'))
+  assert.deepEqual(stored.sessions.map(item => item.sessionId), ['valid', 'new'])
+})
+
+test('subagent session routes cap new overrides at the limit without blocking updates or global reset', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-session-route-limit-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const file = join(home, 'dsh-service-subagent-sessions.json')
+  const sessions = Array.from({ length: 4096 }, (_, index) => ({ sessionId: `session-${index}`, mode: 'follow' }))
+  await writeFile(file, JSON.stringify({ version: 1, sessions }))
+  const llm = fakeLlm([['p', 'Provider', ['one']]])
+  const agents = new Map(['session-0', 'session-4095', 'new'].map(id => [id, {
+    session: { id, header: { origin: 'user' } },
+    model: { current: () => ({ provider: 'p', model: 'one' }) },
+  }]))
+  const host = createHost({ featureSettings: {}, services: { agents, llm, subagentModelSelection: { defaultRoute: () => undefined } }, env: { DSH_HOME: home } })
+  t.after(() => host.dispose())
+  const save = (sessionId, config) => host.handler('subagent-session-route-save', { sessionId, ...config })
+  assert.equal((await save('new', { mode: 'follow' })).error, 'session-route-full')
+  assert.equal((await save('session-0', { mode: 'follow' })).ok, true)
+  assert.equal((await save('session-4095', { mode: 'global' })).ok, true)
+  assert.equal((await save('new', { mode: 'follow' })).ok, true)
+  const stored = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(stored.sessions.length, 4096)
+  assert.equal(stored.sessions.some(item => item.sessionId === 'session-4095'), false)
+  assert.equal(stored.sessions.some(item => item.sessionId === 'new'), true)
 })
 
 test('parseSubagentRouteText：损坏/版本不符/未知模式/custom 缺字段回退 inherit，合法输入截断保留', () => {

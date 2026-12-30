@@ -5624,11 +5624,11 @@ function createSessionRoutes(home) {
       const data = JSON.parse(await readFile(path, 'utf8'))
       if (data?.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > SESSION_ROUTE_LIMIT) throw new Error('invalid session routes')
       for (const item of data.sessions) {
-        if (!item || typeof item.sessionId !== 'string') continue
+        if (!item || !validRouteText(item.sessionId)) continue
         const { sessionId, mode, provider, model, reasoningEffort } = item
         if (mode === 'follow') entries.set(sessionId, { mode })
-        if (mode === 'custom' && [provider, model].every(validRouteField)) {
-          entries.set(sessionId, { mode, provider, model, ...(validRouteField(reasoningEffort) ? { reasoningEffort } : {}) })
+        if (mode === 'custom' && [provider, model].every(validRouteText)) {
+          entries.set(sessionId, { mode, provider, model, ...(validRouteText(reasoningEffort) ? { reasoningEffort } : {}) })
         }
       }
     } catch (error) {
@@ -5661,7 +5661,7 @@ function createSessionRoutes(home) {
   }
 }
 
-function validRouteField(value) {
+function validRouteText(value) {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_SUBAGENT_ROUTE_FIELD && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value)
 }
 
@@ -5938,7 +5938,8 @@ function subagentRouteCandidates(request, config, options = {}) {
 }
 
 // ── 子代理派发记录（v1.2）：创建时「实际生效路由」快照 ────────────────────────
-// 数据面三态：routed=插件注入 / inherited=父会话最近请求路由 / default=agent-default-model。
+// routed=插件注入；explicit=上游已指定，无法区分手选与宿主固定默认。
+// inherited 和 default 分别按父会话最近请求和 agent-default-model 推定。
 // 纯函数便于测试；错误一律 fail-closed——记录失败绝不影响子代理派生本体。
 
 /** 子代理派发记录：childId 去重键 + 生效路由 + 父会话创建时所在回合。 */
@@ -8402,7 +8403,7 @@ function apply(ctx, featureConfig) {
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels: observeModels(listSkillModels), locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
-    createSubagentRoutes({ ctx, sessionRoutes, validRouteField, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
+    createSubagentRoutes({ ctx, sessionRoutes, validRouteText, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, inspectStoragesMeta, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
     createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,

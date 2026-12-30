@@ -27,12 +27,13 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     return h('section', { role: 'group', 'data-menu-group': '' }, h('div', { 'data-menu-group-heading': '' }, label), children)
   }
   const Check = ui.IconCheckOutlineRegular || (() => '✓')
-  // 宿主结构化错误码 -> 词典键。未知错误仍带原始 message 显示，不吞错。
+  // 宿主结构化错误码或空回包 -> 词典键。未知错误仍带原始 message 显示，不吞错。
   const SAVE_ERROR_KEYS = {
     'invalid-model-route': 'subagentSessionModel.saveError.invalid-model-route',
     'invalid-reasoning-effort': 'subagentSessionModel.saveError.invalid-reasoning-effort',
     'invalid-session': 'subagentSessionModel.saveError.invalid-session',
     'session-route-full': 'subagentSessionModel.saveError.session-route-full',
+    'unknown': 'subagentSessionModel.saveError.unknown',
   }
 
   const validMode = (value) => (MODES.includes(value) ? value : 'global')
@@ -47,43 +48,14 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
   })
 
   // ── 按 sessionId 隔离的轻量 store：row 与 pane 共享同一份配置快照 ──
-  const stores = new Map()
-  const storeFor = (sessionId) => {
-    let entry = stores.get(sessionId)
-    if (entry === undefined) {
-      if (stores.size >= 32) {
-        for (const [id, old] of stores) {
-          if (old.listeners.size || old.snapshot.saving) continue
-          stores.delete(id)
-          break
-        }
-      }
-      entry = { snapshot: idleSnapshot(), listeners: new Set(), inflightBase: null, inflightCatalog: null, epoch: 0 }
-      stores.set(sessionId, entry)
-    }
-    return entry
-  }
-  const emit = (entry) => {
-    for (const listener of [...entry.listeners]) {
-      try { listener() } catch (_) {}
-    }
-  }
-  const patch = (entry, next) => {
-    entry.snapshot = Object.assign({}, entry.snapshot, next)
-    emit(entry)
-  }
-  const resetEntry = (entry) => {
-    entry.epoch += 1
-    entry.inflightBase = null
-    entry.inflightCatalog = null
-    entry.snapshot = idleSnapshot()
-    emit(entry)
-  }
+  const { stores, storeFor, patch, resetEntry, useStoreSnapshot } = createModelMenuStore(
+    idleSnapshot, { inflightBase: null, inflightCatalog: null }, 32,
+  )
 
   const errorText = (result) => {
     if (result && typeof result.error === 'string' && result.error !== '') return result.error
-    if (result && result.error && typeof result.error.message === 'string') return result.error.message
-    return 'error'
+    if (result && result.error && typeof result.error.message === 'string' && result.error.message !== '') return result.error.message
+    return 'unknown'
   }
   const isUnsupported = (result) => result !== null && typeof result === 'object'
     && result.ok === false
@@ -265,34 +237,6 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     return Promise.resolve(request).then(settle, (error) => settle({ ok: false, error: errorText({ error }) }))
   }
 
-  const useStoreSnapshot = (sessionId) => {
-    const [snapshot, setSnapshot] = useState(() => storeFor(sessionId).snapshot)
-    useEffect(() => {
-      const entry = storeFor(sessionId)
-      const listener = () => setSnapshot(entry.snapshot)
-      setSnapshot(entry.snapshot)
-      entry.listeners.add(listener)
-      return () => { entry.listeners.delete(listener) }
-    }, [sessionId])
-    return snapshot
-  }
-
-  // 子代理会话不提供入口（与官方 agent-team / main-model-fallback 同一判据）。
-  const useSubagentSession = (props) => {
-    const useSession = props !== null && typeof props === 'object' && typeof props.useSession === 'function' ? props.useSession : null
-    const useSessions = props !== null && typeof props === 'object' && typeof props.useSessions === 'function' ? props.useSessions : null
-    const addressed = useSession !== null
-      ? useSession((snapshot) => snapshot !== null && snapshot !== undefined && snapshot.subagent !== null && snapshot.subagent !== undefined)
-      : false
-    const listed = useSessions !== null
-      ? useSessions((state) => {
-        const row = state !== null && state !== undefined && state.byId ? state.byId[props.sessionId] : null
-        return row !== null && row !== undefined && row.origin === 'subagent'
-      })
-      : false
-    return addressed === true || listed === true
-  }
-
   // ── 扁平模型清单的查询/过滤/分组纯函数 ──
   const normalizeSearch = (value) => (typeof value === 'string' ? value.normalize('NFKC').toLowerCase() : '')
   const modelMatchRank = (model, needle) => {
@@ -431,12 +375,13 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     const enabled = features.value.subagentRoute !== false
     const sessionId = props !== null && typeof props === 'object' && typeof props.sessionId === 'string' ? props.sessionId : ''
     const snapshot = useStoreSnapshot(sessionId)
-    const subagent = useSubagentSession(props)
+    const subagent = useModelMenuSubagent(props)
     const openPane = props !== null && typeof props === 'object' && typeof props.openPane === 'function' ? props.openPane : null
     const canRender = openPane !== null && sessionId !== ''
+    const active = enabled === true && canRender === true && subagent !== true
     const firstLoad = useRef(true)
     useEffect(() => {
-      if (enabled !== true || canRender !== true || subagent === true) return undefined
+      if (!active) return undefined
       if (firstLoad.current === true) {
         firstLoad.current = false
         load(sessionId, { force: true })
@@ -444,8 +389,8 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
       }
       if (snapshot.status === 'idle') load(sessionId)
       return undefined
-    }, [enabled, canRender, subagent, sessionId, snapshot.status])
-    if (enabled !== true || canRender !== true || subagent === true) return null
+    }, [active, sessionId, snapshot.status])
+    if (!active) return null
     if (snapshot.status === 'unsupported') return null
     const disabled = snapshot.status === 'loading' || snapshot.saving === true
       || (props !== null && typeof props === 'object' && props.locked === true)
@@ -459,11 +404,11 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
         const entry = findModel(snapshot.models, effective.provider, effective.model)
         stateText = entry ? modelLabel(entry) : effective.model
         stateTitle = translate('subagentSessionModel.preview', { route: effective.provider + '/' + effective.model })
-      } else if (snapshot.mode === 'global') stateText = translate('subagentSessionModel.state.global')
-      else if (snapshot.mode === 'follow') stateText = translate('subagentSessionModel.state.follow')
-      else {
+      } else if (snapshot.mode === 'custom') {
         const entry = findModel(snapshot.models, snapshot.provider, snapshot.model)
         stateText = entry !== null ? modelLabel(entry) : (snapshot.model !== null ? snapshot.model : translate('subagentSessionModel.model.choose'))
+      } else {
+        stateText = translate('subagentSessionModel.state.' + validMode(snapshot.mode))
       }
     } else if (failed) {
       stateText = translate('subagentSessionModel.state.unavailable')
@@ -498,8 +443,9 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     const enabled = features.value.subagentRoute !== false
     const sessionId = props !== null && typeof props === 'object' && typeof props.sessionId === 'string' ? props.sessionId : ''
     const snapshot = useStoreSnapshot(sessionId)
-    const subagent = useSubagentSession(props)
+    const subagent = useModelMenuSubagent(props)
     const canRender = sessionId !== ''
+    const active = enabled === true && canRender === true && subagent !== true
     const locked = props !== null && typeof props === 'object' && props.locked === true
 
     const [draftMode, setDraftMode] = useState('global')
@@ -521,7 +467,7 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
 
     // 面板打开时补拉模型清单（catalog:true）；错误状态不自动重试，由重试按钮强制刷新。
     useEffect(() => {
-      if (enabled !== true || canRender !== true || subagent === true) return undefined
+      if (!active) return undefined
       if (snapshot.status === 'idle') {
         load(sessionId, { catalog: true })
         return undefined
@@ -530,7 +476,7 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
         load(sessionId, { catalog: true })
       }
       return undefined
-    }, [enabled, canRender, subagent, sessionId, snapshot.status, snapshot.catalogLoaded, snapshot.saving])
+    }, [active, sessionId, snapshot.status, snapshot.catalogLoaded, snapshot.saving])
 
     // 草稿只在首次拿到会话快照时回填（会话切换或连接重置后重新回填），异步刷新不覆盖用户选择。
     useEffect(() => {
@@ -553,24 +499,24 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     }, [sessionId, snapshot.status, snapshot.mode, snapshot.provider, snapshot.model, snapshot.reasoningEffort])
 
     useEffect(() => {
-      if (enabled !== true || canRender !== true || subagent === true) return undefined
+      if (!active) return undefined
       if (picker && !(typeof ui.isMobileDevice === 'function' && ui.isMobileDevice())) searchRef.current?.focus?.()
       if (!picker && restoreFocus.current === true) {
         restoreFocus.current = false
         ;(summaryRef.current ?? customRef.current)?.focus?.()
       }
       return undefined
-    }, [picker, enabled, canRender, subagent])
+    }, [picker, active])
 
     useEffect(() => {
-      if (enabled !== true || canRender !== true || subagent === true) return undefined
+      if (!active) return undefined
       if (picker && resultsRef.current && typeof ui.observeStickyMenuGroups === 'function') {
         return ui.observeStickyMenuGroups(resultsRef.current)
       }
       return undefined
-    }, [picker, enabled, canRender, subagent, snapshot.models, query])
+    }, [picker, active, snapshot.models, query])
 
-    if (enabled !== true || canRender !== true || subagent === true) return null
+    if (!active) return null
     if (snapshot.status === 'unsupported') return null
 
     const iconsEnabled = features.value.modelProviderIcons !== false
@@ -582,6 +528,7 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     const ready = !loading && !loadFailed && !unavailable
     const seeded = seededFor.current === sessionId
     const viewMode = validMode(seeded ? draftMode : snapshot.mode)
+    const customMode = viewMode === 'custom'
     const viewProvider = seeded ? draftProvider : snapshot.provider
     const viewModel = seeded ? draftModel : snapshot.model
     const viewEffort = seeded ? draftEffort : snapshot.reasoningEffort
@@ -606,7 +553,7 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
       if (busy || loading) return
       setChoosingMode(false)
       if (mode === 'custom') {
-        if (viewMode === 'custom') return
+        if (customMode) return
         setQuery('')
         setPicker(true)
         return
@@ -639,15 +586,15 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
       setExpanded(false)
       effortToggleRef.current?.focus?.()
     }
-    const draftMissing = viewMode === 'custom' && (!catalogLoaded || selectedModel === null)
-    const changed = viewMode !== snapshot.mode || (viewMode === 'custom' && (
+    const draftMissing = customMode && (!catalogLoaded || selectedModel === null)
+    const changed = viewMode !== snapshot.mode || (customMode && (
       viewProvider !== snapshot.provider || viewModel !== snapshot.model || viewEffort !== snapshot.reasoningEffort))
     const canSave = ready && !busy && !draftMissing && changed
     const handleSave = async (event) => {
       if (canSave !== true) return
       event?.currentTarget?.focus?.({ preventScroll: true })
       const config = { mode: viewMode }
-      if (viewMode === 'custom') {
+      if (customMode) {
         config.provider = viewProvider
         config.model = viewModel
         if (explicitEffort !== null) config.reasoningEffort = explicitEffort
@@ -721,7 +668,7 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
       if (typeof snapshot.error === 'string' && snapshot.error !== '') {
         body.push(h('p', { key: 'save-error', 'data-testid': 'subagent-session-model-error', role: 'alert', style: errorStyle }, saveErrorText(snapshot.error)))
       }
-      const customView = viewMode === 'custom' && !choosingMode
+      const customView = customMode && !choosingMode
       if (customView && !expanded) {
         body.push(h('button', {
           key: 'change-mode', type: 'button', role: 'menuitem', [ROW_ATTR]: '',
@@ -858,15 +805,13 @@ function createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatur
     }, body)
   }
 
-  function MenuOption(props) {
+  // key 必须留在元素上：同一槽位切换 sessionId 时 React 以此重建菜单，清空草稿与焦点状态。
+  const keyedBySession = (Component) => function KeyedSessionComponent(props) {
     const key = props !== null && typeof props === 'object' ? props.sessionId : undefined
-    return h(SubagentSessionOption, Object.assign({}, props || {}, { key }))
+    return h(Component, Object.assign({}, props || {}, { key }))
   }
-
-  function MenuPane(props) {
-    const key = props !== null && typeof props === 'object' ? props.sessionId : undefined
-    return h(SubagentSessionPane, Object.assign({}, props || {}, { key }))
-  }
+  const MenuOption = keyedBySession(SubagentSessionOption)
+  const MenuPane = keyedBySession(SubagentSessionPane)
 
   const start = () => {
     const disposers = []
