@@ -1,0 +1,15 @@
+name: Schedule Debug
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: date -u
