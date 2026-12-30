@@ -9,7 +9,7 @@
   <em>DeepSeek Harness (DSH) Web 服务控制与运维插件。</em>
 </p>
 
-[![Version](https://img.shields.io/badge/version-2.4.5-3b82f6.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.4.6-3b82f6.svg?style=flat-square)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/gehennawu/dsh-service/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/gehennawu/dsh-service/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
 [![DSH Compatibility](https://img.shields.io/badge/DSH-%E2%89%A50.2.0--rc.2-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
@@ -309,7 +309,7 @@ Key rules:
 1. Open **Plugins** in the sidebar.
 2. Click **+ Add plugin** (top right).
 3. Enter one source:
-   - **npm (recommended)**: `@gehennawu/dsh-service@2.4.5`
+   - **npm (recommended)**: `@gehennawu/dsh-service@2.4.6`
    - **GitHub**: `https://github.com/gehennawu/dsh-service` or `github:gehennawu/dsh-service`
    - **Absolute local path**: `/path/to/dsh-service`
 4. For npm packages, use the **official registry** or choose the **mainland China mirror** if access is limited.
@@ -326,11 +326,11 @@ Key rules:
 
 | Method | Command |
 | --- | --- |
-| npm (recommended) | `dsh plugin --profile web add @gehennawu/dsh-service@2.4.5` |
+| npm (recommended) | `dsh plugin --profile web add @gehennawu/dsh-service@2.4.6` |
 | GitHub | `dsh plugin --profile web add github:gehennawu/dsh-service` |
 | Local development | `dsh plugin --profile web add link:/path/to/dsh-service` |
 
-The CLI uses your npm/pnpm registry. Configure a mirror first if needed. Pin `@gehennawu/dsh-service@2.4.5` to avoid getting an older release during the cooldown.
+The CLI uses your npm/pnpm registry. Configure a mirror first if needed. Pin `@gehennawu/dsh-service@2.4.6` to avoid getting an older release during the cooldown.
 
 Restart DSH Web after installation or updates:
 
@@ -488,7 +488,7 @@ Concurrency guard: SKILL.md changed externally (version mismatch). Refresh and r
 <details>
 <summary><strong>The plugin page installed the plugin, but the version is an older one?</strong></summary>
 
-Your package manager may delay new releases. Try again later or specify `@gehennawu/dsh-service@2.4.5`.
+Your package manager may delay new releases. Try again later or specify `@gehennawu/dsh-service@2.4.6`.
 </details>
 
 <details>
