@@ -9609,6 +9609,62 @@ function fakeLlm(providers) {
   }
 }
 
+test('subagent session routes isolate live roots, survive restart and keep explicit requests authoritative', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-session-route-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const llm = fakeLlm([['p', 'Provider', ['one', 'two', 'backup']]])
+  llm.setModelInfo('p', 'two', { provider: 'p', id: 'two', reasoning: { efforts: [{ id: 'high', name: 'High' }] } })
+  const agents = new Map(['a', 'b', 'child'].map(id => [id, {
+    session: { id, header: { origin: id === 'child' ? 'subagent' : 'user' } },
+    model: { current: () => ({ provider: 'p', model: 'one' }) },
+  }]))
+  let official
+  const subagentModelSelection = { defaultRoute: () => official }
+  const start = () => {
+    const subagents = { async startActivation(spec) { return spec } }
+    const host = createHost({ featureSettings: {}, services: { agents, llm, subagents, subagentModelSelection }, env: { DSH_HOME: home } })
+    const read = (sessionId, catalog) => host.handler('subagent-session-route', { sessionId, catalog })
+    const save = (sessionId, config) => host.handler('subagent-session-route-save', { sessionId, ...config })
+    const dispatch = async (id, agentOptions) => (await subagents.startActivation({ provider: 'spawn', parent: agents.get(id), agentOptions })).agentOptions
+    return { host, read, save, dispatch }
+  }
+  const first = start()
+  assert.deepEqual((await first.read('a')).value.effective, { provider: 'p', model: 'one', source: 'parent' })
+  const custom = { mode: 'custom', provider: 'p', model: 'two', reasoningEffort: 'high' }
+  assert.equal((await first.read('a')).value.mode, 'global')
+  assert.equal((await first.read('a', true)).value.models.length, 3)
+  for (const id of ['', 'missing', 'child', '__proto__']) assert.equal((await first.save(id, custom)).error, 'invalid-session')
+  assert.equal((await first.save('a', { ...custom, model: 'unknown' })).error, 'invalid-model-route')
+  assert.equal((await first.save('a', { ...custom, reasoningEffort: 'other' })).error, 'invalid-reasoning-effort')
+  const results = await Promise.all([first.save('a', custom), first.save('b', { mode: 'follow' })])
+  assert.deepEqual(results.map(r => r.value.effective.model), ['two', 'one'])
+  official = { provider: 'host', model: 'family/forced' }
+  assert.deepEqual((await first.read('a')).value.effective, { ...official, source: 'official' })
+  official = undefined
+  assert.equal((await first.host.handler('subagent-route', {})).value.mode, 'inherit')
+  assert.deepEqual(await first.dispatch('a'), { provider: 'p', model: 'two', reasoningEffort: 'high' })
+  assert.equal((await first.dispatch('b')).model, 'one')
+  assert.equal(await first.dispatch('child'), undefined)
+  const explicit = { provider: 'other', model: 'forced' }
+  assert.deepEqual(await first.dispatch('a', explicit), explicit)
+  assert.deepEqual(await first.dispatch('a', { model: 'half' }), { model: 'half' })
+  first.host.dispose()
+  const second = start()
+  t.after(() => second.host.dispose())
+  assert.equal((await second.dispatch('a')).reasoningEffort, 'high')
+  assert.equal((await second.read('b')).value.mode, 'follow')
+  assert.equal((await second.host.handler('subagent-route-save', { mode: 'custom', provider: 'p', model: 'backup', fallbacks: [{provider: 'p', model: 'two'}] })).ok, true)
+  agents.get('b').model.current = () => ({ provider: 'removed', model: 'offline' })
+  assert.equal((await second.dispatch('b')).model, 'two')
+  assert.equal((await second.read('b')).value.effective.model, 'two')
+  await second.save('a', { mode: 'global' })
+  assert.equal((await second.dispatch('a')).model, 'backup')
+  assert.deepEqual((await second.read('a')).value.effective, { provider: 'p', model: 'backup', source: 'global' })
+  await second.host.updateFeatureSettings({ subagentRoute: false })
+  assert.equal(await second.dispatch('b'), undefined)
+  assert.equal((await second.save('b', custom)).ok, false)
+})
+
 test('parseSubagentRouteText：损坏/版本不符/未知模式/custom 缺字段回退 inherit，合法输入截断保留', () => {
   const empty = { version: 1, mode: 'inherit' }
   assert.deepEqual(parseSubagentRouteText('{oops'), empty)
@@ -9956,11 +10012,29 @@ test(`subagent-route preset：${flat ? 'rc.2 顶层' : '历史嵌套'}独立预�
   presetIds.current = []
   await registry.startActivation(spec('spawn'))
   assert.equal(requestOf(calls[3]).agentPreset, undefined)
+  // 新版隐藏项仍可派发；只有宿主确认的旧别名才可用。
+  presetIds.current = ['standard', 'minimal']
+  agentPresets.remoteExportList = async () => ({ unavailable: { minimal: { id: 'minimal' }, cordis: { id: 'standard' } } })
+  const saveAlias = () => host.handler('subagent-route-save', { mode: 'inherit', preset: 'cordis' })
+  assert.equal((await saveAlias()).error, 'invalid-preset')
+  agentPresets.resolve = async id => ({ id: id === 'cordis' ? 'standard' : id })
+  assert.equal((await saveAlias()).preset, 'cordis')
+  const modes = (await host.handler('subagent-route', {})).value.presets
+  assert.equal(modes.find(row => row.id === 'minimal').hidden, true)
+  assert.equal(modes.find(row => row.id === 'cordis').aliasOf, 'standard')
+  await registry.startActivation(spec('spawn'))
+  assert.equal(requestOf(calls.at(-1)).agentPreset, 'standard')
+  presetIds.current.push('cordis')
+  await registry.startActivation(spec('spawn'))
+  assert.equal(requestOf(calls.at(-1)).agentPreset, 'cordis')
+  agentPresets.remoteExportList = async () => { throw new Error('unavailable') }
+  assert.equal((await host.handler('subagent-route', {})).value.presets.length, 3)
   presetIds.current = ['researcher']
+  await host.handler('subagent-route-save', { mode: 'inherit', preset: 'researcher' })
   await host.updateFeatureSettings({ subagentRoute: false })
   const unmodified = spec('spawn')
   await registry.startActivation(unmodified)
-  assert.equal(calls[4], unmodified, '关闭功能不注入预设')
+  assert.equal(calls.at(-1), unmodified, '关闭功能不注入预设')
 
   // 无 agentPresets 服务的宿主：快照 presetSupported:false、保存拒绝、派生零注入（磁盘上的 preset 仍保留）。
   host.dispose()
@@ -10590,6 +10664,23 @@ test('subagent-route seam：回退链路——follow 父路由不可路由落到
   assert.deepEqual(calls[1].request.agentOptions, { provider: 'deepseek-official', model: 'deepseek-v4-flash' })
   host.dispose()
 })
+test('subagent-route：官方默认与手选独立读取，故障不阻断路由或暴露授权列表', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-service-model-policy-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const selection = { defaultRoute: () => ({ provider: 'demo', model: 'fixed' }), allowedRoutes: () => undefined }
+  const host = createHost({ services: { subagentModelSelection: selection }, env: { DSH_HOME: home } })
+  t.after(() => host.dispose())
+  const policy = async () => (await host.handler('subagent-route', {})).value.hostPolicy
+  assert.deepEqual(await policy(), { canChoose: false, defaultModel: 'demo/fixed' })
+  selection.defaultRoute = () => undefined
+  selection.allowedRoutes = () => []
+  assert.deepEqual(await policy(), { canChoose: true, defaultModel: null })
+  selection.allowedRoutes = () => { throw new Error('invalid settings') }
+  assert.deepEqual(await policy(), { defaultModel: null })
+  selection.defaultRoute = selection.allowedRoutes
+  assert.equal(await policy(), undefined)
+})
+
 test('subagent-route-save：llm 缺席时带回退的 follow 保存被拒（llm-unavailable）', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-subagent-fallback-bare-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))

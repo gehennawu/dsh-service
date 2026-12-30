@@ -155,7 +155,7 @@ import { createBackupIntegrity } from './backup-integrity.js'
 import { createSkillsRoutes } from './skill-routes.js'
 import { createSessionsRoutes, sessionOperationState } from './session-routes.js'
 import { createQuotaRoutes } from './quota-routes.js'
-import { createSubagentRoutes } from './subagent-routes.js'
+import { createSubagentRoutes, subagentPresets } from './subagent-routes.js'
 import { createMainModelFallback } from './main-model-fallback.js'
 import { listenRequestFailure, detectPreferredRequestEventMode } from './request-failure.js'
 import { collectCompatSelfCheck } from './compat-self-check.js'
@@ -5599,9 +5599,9 @@ async function loadSubagentRoute(dshHome) {
   }
 }
 
-async function saveSubagentRoute(dshHome, config) {
+async function saveSubagentRoute(dshHome, config, file = SUBAGENT_ROUTE_FILE) {
   await mkdir(dshHome, { recursive: true })
-  const target = join(dshHome, SUBAGENT_ROUTE_FILE)
+  const target = join(dshHome, file)
   const temporary = `${target}.${randomUUID()}.tmp`
   try {
     await writeFile(temporary, JSON.stringify(config), { mode: 0o600 })
@@ -5609,6 +5609,60 @@ async function saveSubagentRoute(dshHome, config) {
   } finally {
     await rm(temporary, { force: true })
   }
+}
+
+const SESSION_ROUTE_FILE = 'dsh-service-subagent-sessions.json'
+const SESSION_ROUTE_LIMIT = 4096
+
+function createSessionRoutes(home) {
+  const entries = new Map()
+  let readError
+  const ready = (async () => {
+    const path = join(home, SESSION_ROUTE_FILE)
+    try {
+      if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error('session route file too large')
+      const data = JSON.parse(await readFile(path, 'utf8'))
+      if (data?.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > SESSION_ROUTE_LIMIT) throw new Error('invalid session routes')
+      for (const item of data.sessions) {
+        if (!item || typeof item.sessionId !== 'string') continue
+        const { sessionId, mode, provider, model, reasoningEffort } = item
+        if (mode === 'follow') entries.set(sessionId, { mode })
+        if (mode === 'custom' && [provider, model].every(validRouteField)) {
+          entries.set(sessionId, { mode, provider, model, ...(validRouteField(reasoningEffort) ? { reasoningEffort } : {}) })
+        }
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') readError = error
+    }
+  })()
+  let writes = ready
+  return {
+    async get(id, strict = false) {
+      await writes
+      if (strict && readError) throw readError
+      return entries.get(id)
+    },
+    save(id, route, valid) {
+      const pending = writes.then(async () => {
+        if (readError) throw readError
+        if (!valid()) return { ok: false, error: 'invalid-session' }
+        if (route.mode !== 'global' && !entries.has(id) && entries.size >= SESSION_ROUTE_LIMIT) return { ok: false, error: 'session-route-full' }
+        const sessions = []
+        for (const [sessionId, value] of entries) if (sessionId !== id) sessions.push({ sessionId, ...value })
+        if (route.mode !== 'global') sessions.push({ sessionId: id, ...route })
+        await saveSubagentRoute(home, { version: 1, sessions }, SESSION_ROUTE_FILE)
+        if (route.mode === 'global') entries.delete(id)
+        else entries.set(id, route)
+        return { ok: true, value: route }
+      })
+      writes = pending.catch(() => {})
+      return pending
+    },
+  }
+}
+
+function validRouteField(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_SUBAGENT_ROUTE_FIELD && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value)
 }
 
 function sanitizeSettingsNavConfig(value) {
@@ -7168,6 +7222,8 @@ function apply(ctx, featureConfig) {
       scheduleMonitor.dispose()
     }
   }, 'dsh-service overview observers')
+  // 单独存储会话覆盖，避免影响全局路由的大小限制、备份格式和外部读取方。
+  const sessionRoutes = createSessionRoutes(dshHome)
   const subagentRouteLoadPromise = Promise.resolve().then(async () => {
     subagentRouteRef.current = await loadSubagentRoute(dshHome)
   })
@@ -7287,11 +7343,8 @@ function apply(ctx, featureConfig) {
       if (view === undefined) return undefined
       return quotaProviderUnusable(view) === false
     }
-    const applyInjection = async (request) => {
-      const explicit = request?.agentOptions?.provider
-      if (typeof explicit === 'string' && explicit) providerAvailability.assertEnabled(explicit, request?.agentOptions?.model)
-      // 功能关闭：零记录（完全静默，与原生行为一致）——记录是 subagentRoute 功能的一部分。
-      if (!featureEnabled('subagentRoute')) return { request, dispatch: undefined }
+    // 菜单预览与实际派发共用同一套额度、失败短名单和优先级判断。
+    const chooseRoute = (request, local, preview = false) => {
       const now = Date.now()
       const routeOptions = {
         isRoutable,
@@ -7302,10 +7355,25 @@ function apply(ctx, featureConfig) {
           return subagentRouteFailures.has(subagentRouteFailureKey(provider, model))
         },
         now,
-        note: (message) => ctx.logger?.info?.(`dsh-service: subagent route ${message}`),
+        note: preview ? undefined : (message) => ctx.logger?.info?.(`dsh-service: subagent route ${message}`),
       }
-      const orderedRoutes = subagentRouteOrderedCandidates(request, subagentRouteRef.current, routeOptions)
+      const global = subagentRouteRef.current
+      const config = local ? { ...local, fallbacks: global.mode === 'inherit' ? undefined : global.fallbacks } : global
+      // 会话内跟随读取当前选择，避免刚切换主模型时沿用上一步请求头。
+      if (local?.mode === 'follow') routeOptions.readParentHeader = parent => parent.model?.current?.() ?? readParentHeader(parent)
+      const orderedRoutes = subagentRouteOrderedCandidates(request, config, routeOptions)
       const injected = pickSubagentCandidate(orderedRoutes, routeOptions)
+      return { injected, orderedRoutes }
+    }
+    subagentSeamRef.preview = (parent, local) => chooseRoute({ parent }, local, true).injected
+    const applyInjection = async (request) => {
+      const explicit = request?.agentOptions?.provider
+      if (typeof explicit === 'string' && explicit) providerAvailability.assertEnabled(explicit, request?.agentOptions?.model)
+      // 功能关闭：零记录（完全静默，与原生行为一致）——记录是 subagentRoute 功能的一部分。
+      if (!featureEnabled('subagentRoute')) return { request, dispatch: undefined }
+      await subagentRouteLoadPromise
+      const local = await sessionRoutes.get(request?.parent?.session?.id)
+      const { injected, orderedRoutes } = chooseRoute(request, local)
       const injectedIndex = orderedRoutes.findIndex((candidate) => candidate.provider === injected?.provider && candidate.model === injected?.model)
       const eligibleRoutes = injectedIndex < 0 ? [] : orderedRoutes.slice(injectedIndex)
       // 显式路由（本插件不干预的派生，如官方 subagent-model-selection 开启时 LLM 主动选的模型）
@@ -7363,7 +7431,7 @@ function apply(ctx, featureConfig) {
       try {
         const registry = ctx.get('agentPresets')
         if (registry === undefined || registry === null || typeof registry.list !== 'function') return undefined
-        declared = await registry.list()
+        declared = await subagentPresets(registry, configured)
       } catch (_) {
         return undefined
       }
@@ -7383,7 +7451,7 @@ function apply(ctx, featureConfig) {
         ctx.logger?.info?.(`dsh-service: subagent preset "${configured}" skipped: provider "${spec?.provider ?? ''}" does not support independent presets`)
         return undefined
       }
-      return configured
+      return hit.aliasOf ?? configured
     }
     const runWithDispatch = (dispatch, work) => {
       if (dispatch === undefined) return work()
@@ -7560,6 +7628,7 @@ function apply(ctx, featureConfig) {
       if (typeof disposeRequestError === 'function') disposeRequestError()
       effortSupportCache.clear()
       subagentRouteFailures.clear()
+      delete subagentSeamRef.preview
       subagentSeamRef.current = false
     }, 'dsh-service subagent route seam teardown')
   })
@@ -8333,7 +8402,7 @@ function apply(ctx, featureConfig) {
     createSkillsRoutes({ ctx, describeJobs, dshHome, makeDescribeJobLogger, registerSkillCall, serializeSkillsIndexWrite, skillFileCache, skillsBatchRef, skillsIndexRef, SKILL_DESCRIPTION_MAX_CHARS, SKILL_USAGE_MAX_CHARS, bodyHashOf, describeSkillDraft, evaluateSkillFile, fixLegacySkillInvocationKeys, listSkillModels: observeModels(listSkillModels), locateSkillFrontmatter, mutateSkillEntryById, name, normalizeSkillDescribeLang, publicSkillEntry, rpcTechnicalFailure, sanitizeSkillDraftText, scanSkillEntries, selectSkillBatchCandidates, setSkillInvocationKey }),
     createSessionsRoutes({ ctx, dshHome, sessionBytesCache, sessionDeletePlans, sessionTitleCache, sessionTitlesReady, sessionViewCache, SESSIONS_BYTES_MAX_IDS, SESSIONS_DELETE_PLAN_TTL_MS, SESSIONS_VIEW_PAGE_SIZE, listSessionsForManage, loadDeletedSessions, name, resolveSessionBytesForIds, resolveSessionsForDelete, rpcFailure, rpcTechnicalFailure, saveDeletedSessions, searchSessionsContent, sessionExists, sessionIsLive, viewSessionPage }),
     createQuotaRoutes({ ctx, kickQuotaRefresh, quotaThrottle, quotaQueryFailures, refreshQuotaConfigCache, serializeQuotaConfigWrite, MAX_QUOTA_PROVIDER_NAME, MAX_QUOTA_RESET_CARDS, MAX_QUOTA_RESET_CARDS_PER_PROVIDER, MAX_QUOTA_RESET_CARD_ACCOUNT, canonicalResetCardExpiresAt, QUOTA_ADAPTER_BY_KIND, name, quotaCredentialConfigured, quotaCredentialEndpoint, quotaCredentialHintNames, quotaProviderPaused, readQuotaProfiles, resolveQuotaKind, rpcTechnicalFailure }),
-    createSubagentRoutes({ ctx, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
+    createSubagentRoutes({ ctx, sessionRoutes, validRouteField, providerAvailability, dispatchRing, serializeSubagentRouteWrite, subagentRouteRef, subagentRouteLoadPromise, subagentSeamRef, MAX_SUBAGENT_ROUTE_FIELD, SUBAGENT_ROUTE_FALLBACK_MAX, SUBAGENT_ROUTE_MODES, listSubagentDispatches, listSubagentModels: observeModels(listSubagentModels), listRecentRouteFailures: () => subagentRouteFailureViews(subagentRouteFailures), rpcTechnicalFailure }),
     createBackupRoutes({ ctx, backupIntegrity, backupProgress, clearBackupProgress, downloadTokens, dshHome, dshVersion, setBackupProgress, withBackupLock, backupNameVersionSuffix, createBackup, deleteBackup, estimateBackup, exportBackup, formatBackupTimestamp, importBackup, inspectStoragesMeta, listBackups, listLocalProfiles, name, rpcFailure }),
     createProjectRoutes({ ctx, rpcFailure, coordinator: scanCoordinator }),
     createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,

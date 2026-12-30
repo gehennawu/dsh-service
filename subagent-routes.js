@@ -4,8 +4,47 @@
 // 注意：客户端半有单产物约束，宿主半无此约束——兄弟 ESM 模块是本仓库既有惯例
 // （quota-adapters.js / backup-integrity.js / plugin-health.js）。
 
+// 手选权限和固定默认模型相互独立。旧宿主或某一项读取失败时不推断其值。
+function readHostModelPolicy(ctx, onDefault) {
+  const selection = ctx.get('subagentModelSelection')
+  if (!selection) return undefined
+  const policy = {}
+  try {
+    if (typeof selection.defaultRoute === 'function') {
+      const route = selection.defaultRoute()
+      if (route === undefined) policy.defaultModel = null
+      else if (typeof route?.provider === 'string' && route.provider && typeof route.model === 'string' && route.model) {
+        policy.defaultModel = `${route.provider}/${route.model}`
+        onDefault?.(route)
+      }
+    }
+  } catch { /* 不影响插件路由 */ }
+  try {
+    if (typeof selection.allowedRoutes === 'function') {
+      const routes = selection.allowedRoutes()
+      if (routes === undefined || Array.isArray(routes)) policy.canChoose = routes !== undefined
+    }
+  } catch { /* 旧授权列表可能未通过校验 */ }
+  return Object.keys(policy).length ? policy : undefined
+}
+
+// 旧配置保留 cordis 原值。仅宿主确认别名时补入映射，显式声明始终优先。
+export async function subagentPresets(registry, selected) {
+  const rows = await registry.list()
+  if (!Array.isArray(rows)) return []
+  if (selected !== 'cordis' || rows.some(row => row?.id === 'cordis') || typeof registry.resolve !== 'function') return rows
+  try {
+    const resolved = await registry.resolve('cordis')
+    const target = rows.find(row => row?.id === 'standard')
+    if (resolved?.id === 'standard' && target) return [...rows, { ...target, id: 'cordis', aliasOf: 'standard' }]
+  } catch { /* 旧宿主不支持该别名，按缺失处理。 */ }
+  return rows
+}
+
 export function createSubagentRoutes({
   ctx,
+  sessionRoutes,
+  validRouteField,
   dispatchRing,
   serializeSubagentRouteWrite,
   subagentRouteRef,
@@ -20,7 +59,73 @@ export function createSubagentRoutes({
   rpcTechnicalFailure,
   providerAvailability,
 }) {
+  const sessionRoute = (save) => ({
+    feature: 'subagentRoute',
+    ...(save ? { audit: true } : {}),
+    async handle(payload) {
+      try {
+        const id = payload?.sessionId
+        if (!validRouteField(id)) return { ok: false, error: 'invalid-session' }
+        const getAgent = () => ctx.get('agents')?.get?.(id)
+        const agent = getAgent()
+        const header = agent?.session?.header
+        if (!header || header.origin === 'subagent' || header.delegationDepth > 0 || agent.session.id !== id) return { ok: false, error: 'invalid-session' }
+        const catalog = async () => {
+          await providerAvailability?.loading
+          const llm = ctx.get('llm')
+          if (!llm || typeof llm.listProviders !== 'function') return []
+          return (await listSubagentModels(llm, ctx.get('agentDefaultModel'))).models
+        }
+        const view = (current) => {
+          let effective = null
+          const hostPolicy = readHostModelPolicy(ctx, ({ provider, model }) => {
+            effective = { provider, model, source: 'official' }
+          })
+          if (!effective) {
+            try {
+              const local = current.mode === 'global' ? undefined : current
+              const chosen = subagentSeamRef.preview?.(agent, local)
+              const route = chosen ?? agent.model?.current?.()
+              if (route?.provider && route.model) {
+                effective = { provider: route.provider, model: route.model, source: chosen ? current.mode : 'parent' }
+              }
+            } catch { /* 预览不可用不影响读取和保存 */ }
+          }
+          return { ...current, effective, ...(hostPolicy ? { hostPolicy } : {}) }
+        }
+        await Promise.all([subagentRouteLoadPromise, providerAvailability?.loading])
+        if (!save) {
+          const models = payload.catalog === true ? await catalog() : undefined
+          const current = await sessionRoutes.get(id, true) ?? { mode: 'global' }
+          return { ok: true, value: { ...view(current), ...(models ? { models } : {}) } }
+        }
+        const { mode, provider, model, reasoningEffort } = payload
+        if (!['global', 'follow', 'custom'].includes(mode)) return { ok: false, error: 'unknown-mode' }
+        const route = { mode }
+        if (mode === 'custom') {
+          if (!validRouteField(provider) || !validRouteField(model)) return { ok: false, error: 'invalid-model-route' }
+          const item = (await catalog()).find(row => row.provider === provider && row.id === model)
+          if (!item) return { ok: false, error: 'invalid-model-route' }
+          route.provider = provider
+          route.model = model
+          if (reasoningEffort !== undefined && reasoningEffort !== '') {
+            if (!validRouteField(reasoningEffort) || !item.reasoning?.efforts?.some(level => level.id === reasoningEffort)) {
+              return { ok: false, error: 'invalid-reasoning-effort' }
+            }
+            route.reasoningEffort = reasoningEffort
+          }
+        }
+        const result = await sessionRoutes.save(id, route, () => {
+          if (mode === 'custom') providerAvailability?.assertEnabled(provider, model)
+          return getAgent() === agent
+        })
+        return result.ok ? { ok: true, value: view(result.value) } : result
+      } catch (error) { return rpcTechnicalFailure(error) }
+    },
+  })
   return {
+    'subagent-session-route': sessionRoute(false),
+    'subagent-session-route-save': sessionRoute(true),
     'subagent-route': { feature: 'subagentRoute', handle: async (payload, rpcEndpoint) => {
       try {
         await subagentRouteLoadPromise
@@ -46,21 +151,34 @@ export function createSubagentRoutes({
         if (presetRegistry !== undefined && presetRegistry !== null && typeof presetRegistry.list === 'function') {
           presetSupported = true
           try {
-            const declared = await presetRegistry.list()
-            presets = (Array.isArray(declared) ? declared : [])
-              .filter((entry) => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && entry.id !== '')
-              .map((entry) => ({ id: entry.id, ...(typeof entry.name === 'string' && entry.name !== '' ? { name: entry.name } : {}), ...(typeof entry.broken === 'string' && entry.broken !== '' ? { broken: entry.broken } : {}) }))
+            const declared = await subagentPresets(presetRegistry, config.preset)
+            // 只标注菜单可见性，不用新会话菜单过滤独立子代理。
+            let unavailable
+            if (typeof presetRegistry.remoteExportList === 'function') {
+              try { unavailable = (await presetRegistry.remoteExportList())?.unavailable } catch { /* 可选展示信息 */ }
+            }
+            presets = declared
+              .filter(entry => entry && typeof entry.id === 'string' && entry.id !== '')
+              .map(entry => ({
+                id: entry.id,
+                ...(typeof entry.name === 'string' && entry.name ? { name: entry.name } : {}),
+                ...(typeof entry.broken === 'string' && entry.broken ? { broken: entry.broken } : {}),
+                ...(entry.aliasOf === 'standard' ? { aliasOf: 'standard' } : {}),
+                ...(Object.hasOwn(unavailable ?? {}, entry.aliasOf ?? entry.id) ? { hidden: true } : {}),
+              }))
               .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
           } catch (_) {
             presets = []
           }
         }
+        const hostPolicy = readHostModelPolicy(ctx)
         // 自定义路由草稿（v1.4.12）：三模式统一下发——客户端据此回填表单，切换模式不丢配置。
         const routePresent = typeof config.provider === 'string' && config.provider !== '' && typeof config.model === 'string' && config.model !== ''
         return {
           ok: true,
           value: {
             available: subagentSeamRef.current,
+            ...(hostPolicy ? { hostPolicy } : {}),
             mode: config.mode,
             ...(routePresent ? {
               provider: config.provider,
@@ -172,7 +290,7 @@ export function createSubagentRoutes({
               if (registry === undefined || registry === null || typeof registry.list !== 'function') return { ok: false, error: 'preset-unavailable' }
               let declared = []
               try {
-                declared = await registry.list()
+                declared = await subagentPresets(registry, candidate)
               } catch (_) {
                 declared = []
               }

@@ -11289,6 +11289,39 @@ function createSubagentRenderer(options = {}) {
   return { renderer, state }
 }
 
+test('subagent host policy warns only for plugin routing with a fixed host default', async () => {
+  const { renderer, state } = createSubagentRenderer({ route: { available: true, mode: 'inherit', hostPolicy: { canChoose: false, defaultModel: 'demo/model' } } })
+  await renderer.load()
+  renderer.mount('settings.section')
+  await openSubagentPage(renderer)
+  const hint = () => nodeText(renderer.findByTestId('subagent-host-policy'))
+  assert.match(hint(), /官方选模：已关闭.*demo\/model.*无需开启/)
+  assert.equal(renderer.hasTest('subagent-host-conflict'), false)
+  for (const mode of ['follow', 'custom']) {
+    renderer.findByTestId('subagent-mode-' + mode).props.onClick()
+    await renderer.flush()
+    assert.match(hint(), /优先.*与父 Agent 相同/)
+  }
+  renderer.setLocale('en')
+  await renderer.flush()
+  assert.match(hint(), /Plugins → Official → Subagent.*This plugin .*takes priority.*Same as parent/)
+  assert.deepEqual(state.saves, [])
+})
+
+test('subagent host policy distinguishes unknown settings from an unset default', async () => {
+  for (const hostPolicy of [undefined, { canChoose: true, defaultModel: null }]) {
+    const { renderer } = createSubagentRenderer({ route: { available: true, mode: 'follow', hostPolicy } })
+    await renderer.load()
+    renderer.mount('settings.section')
+    await openSubagentPage(renderer)
+    const hint = nodeText(renderer.findByTestId('subagent-host-policy'))
+    assert.match(hint, /DSH 官方设置：插件 → 官方 → 子智能体.*本插件（当前页）无需开启官方的/)
+    assert.equal(renderer.hasTest('subagent-host-conflict'), false)
+    assert.equal(hint.includes('与父 Agent 相同'), !hostPolicy)
+    assert.equal(hint.includes('官方未固定默认模型'), !!hostPolicy)
+  }
+})
+
 test('subagent tab saves inherit/follow/custom through one button and retains custom selections', async () => {
   const { renderer, state } = createSubagentRenderer()
   await renderer.load()
@@ -11317,7 +11350,7 @@ test('subagent tab saves inherit/follow/custom through one button and retains cu
   await renderer.flush()
   await renderer.flush()
   assert.equal(renderer.hasTest('subagent-saved'), false, 'changing the mode clears the previous save feedback')
-  assert.match(nodeText(renderer.findByTestId('subagent-section')), /派发模式.*仅对未指定模型.*首选模型.*候选路由.*Agent 预设/)
+  assert.match(nodeText(renderer.findByTestId('subagent-section')), /派发模式.*仅对未指定模型.*首选模型.*候选路由.*子代理会话模式/)
   assert.equal(renderer.findByTestId('subagent-provider').props.value, 'deepseek-official')
   assert.equal(renderer.findByTestId('subagent-model').props.value, 'deepseek-v4-flash')
   renderer.findByTestId('subagent-provider').props.onChange({ target: { value: 'cpa' } })
@@ -11369,7 +11402,7 @@ test('subagent tab exposes the independent agent preset select with host list, a
     presets: [
       { id: 'researcher', name: 'Researcher' },
       { id: 'broken-one', broken: 'composition failed' },
-      ...['chat', 'cordis', 'minimal', 'ptc', 'standard'].map(id => ({ id })),
+      ...['chat', 'cordis', 'minimal', 'ptc', 'standard'].map(id => ({ id, hidden: id === 'minimal' })),
     ],
   })
   await renderer.load()
@@ -11381,8 +11414,8 @@ test('subagent tab exposes the independent agent preset select with host list, a
   const options = select.children.filter((child) => child && child.type === 'option')
   assert.deepEqual(options.map((option) => option.props.value), ['', 'researcher', 'broken-one', 'chat', 'cordis', 'minimal', 'ptc', 'standard'])
   assert.deepEqual(options.map(option => option.children.join('')), [
-    '跟随父代（默认） / Inherit', 'Researcher (researcher)', 'broken-one',
-    '聊天模式 (chat)', '创造模式 (cordis)', '极简模式 (minimal)', 'PTC 模式 (ptc)', '标准模式 (standard)',
+    '跟随父 Agent（默认）', 'Researcher (researcher)', 'broken-one',
+    '聊天模式 (chat)', '创造模式 (cordis)', '极简模式 (minimal)（新会话菜单隐藏）', '智能体模式 (ptc)', '传统模式 (standard)',
   ])
   assert.equal(options[2].props.disabled, true, 'broken 预设置灰不可选')
   assert.equal(renderer.hasTest('subagent-preset-empty'), false)
@@ -11407,8 +11440,10 @@ test('subagent tab exposes the independent agent preset select with host list, a
   renderer.setLocale('en')
   await renderer.flush()
   const english = renderer.findByTestId('subagent-preset')
-  assert.equal(english.children[0].children.join(''), 'Inherit parent (default) / 跟随父代')
-  assert.equal(english.children.at(-1).children.join(''), '标准模式 (standard)')
+  assert.equal(english.props['aria-label'], 'Subagent session mode')
+  assert.equal(english.children[0].children.join(''), 'Inherit from parent (default)')
+  assert.equal(english.children.at(-3).children.join(''), 'Minimal (minimal) (hidden in new sessions)')
+  assert.equal(english.children.at(-1).children.join(''), 'Legacy mode (standard)')
   english.props.onChange({ target: { value: 'standard' } })
   await renderer.flush()
   renderer.findByTestId('subagent-save').props.onClick()
@@ -19521,6 +19556,12 @@ test('model provider icons: model menu group titles survive official class-hash 
     return node
   })
   const titled = (name) => inMenu.find((node) => node.textContent === name)
+  const localHeading = makeNode('DeepSeek')
+  localHeading.setAttribute('data-menu-group-heading', '')
+  localHeading.closest = selector => selector.includes('[data-dshsvc-subagent-session-model-pane]') ? menu : null
+  const localIcon = makeNode('')
+  localHeading.insertBefore(localIcon, null)
+  inMenu.push(localHeading)
   // 无关菜单里的分组标题：同样带 data-menu-group-heading（官方 primitive 通用形态）。
   const unrelated = makeNode('无关菜单的分组')
   unrelated.setAttribute('data-menu-group-heading', '')
@@ -19592,6 +19633,8 @@ test('model provider icons: model menu group titles survive official class-hash 
     )
     assert.equal(openrouterTitle.getAttribute(icons.menuGroupAttr), 'openrouter')
     assert.equal(titled('DeepSeek').firstChild?.getAttribute(icons.menuGroupIconAttr), 'deepseek')
+    assert.equal(localHeading.children.length, 1, 'subagent picker already renders its provider icon')
+    assert.equal(localHeading.firstChild, localIcon)
     // 范围限定：模型菜单之外的 MenuGroup 不得被装饰（一个属性、一个节点都不许留）。
     assert.equal(unrelated.hasAttribute(icons.menuGroupAttr), false, 'a MenuGroup outside the model menu must not be decorated')
     assert.equal(unrelated.children.length, 0, 'no icon node may be inserted into another menu')
@@ -23380,6 +23423,113 @@ test('main model fallback settings edit global policy without reading or writing
   assert.equal(renderer.hasTest('main-model-fallback-use-global'), false)
   assert.doesNotMatch(renderer.text('conversation.input.model.pane'), /优先使用本对话的后备模型/)
   renderer.disposeFactory()
+})
+
+test('subagent session model option shows effective route without requesting the full catalog', async () => {
+  let model = 'first'
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint !== 'subagent-session-route') return { ok: false, error: 'unsupported' }
+    assert.equal(payload.catalog, undefined)
+    return { ok: true, value: { mode: 'global', effective: { provider: 'demo', model, source: 'global' } } }
+  }, { featureSettings: { mainModelFallback: false }, slotProps: { 'conversation.input.model.options': fallbackOptionProps() } })
+  await renderer.load()
+  await settle(renderer)
+  const option = () => renderer.findByTestId('subagent-session-model-option')
+  assert.match(nodeText(option()), /first/)
+  model = 'second'
+  renderer.unmount('conversation.input.model.options')
+  renderer.mount('conversation.input.model.options')
+  await settle(renderer)
+  assert.match(nodeText(option()), /second/)
+  assert.equal(option().children.flat(Infinity).some(row => row?.props?.title?.includes('demo/second')), true)
+})
+
+test('subagent session model menu searches, saves an independent effort and resets to global', async () => {
+  const calls = []
+  const opened = []
+  const models = [
+    { provider: 'a', id: 'first', name: 'First' },
+    { provider: 'b', id: 'second', name: 'Second', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+  ]
+  const renderer = createRenderer(async (_channel, endpoint, payload) => {
+    if (endpoint === 'subagent-session-route') {
+      return { ok: true, value: { mode: 'global', hostPolicy: { defaultModel: 'a/first' }, ...(payload.catalog ? { models } : {}) } }
+    }
+    if (endpoint === 'subagent-session-route-save') {
+      calls.push(payload)
+      const { sessionId, ...value } = payload
+      return { ok: true, value }
+    }
+    return { ok: false, error: 'unsupported' }
+  }, { featureSettings: { mainModelFallback: false }, slotProps: {
+    'conversation.input.model.options': fallbackOptionProps({ openPane: args => opened.push(args) }),
+    'conversation.input.model.pane': fallbackPaneProps(),
+  } })
+  const prefix = 'subagent-session-model-'
+  const get = id => renderer.findByTestId(prefix + id)
+  const click = async id => { get(id).props.onClick(); await settle(renderer) }
+  await renderer.load()
+  await settle(renderer)
+  await click('option')
+  assert.equal(opened[0].key, 'subagent-session-model')
+  assert.equal(renderer.hasTest(prefix + 'host-conflict'), false)
+  assert.match(nodeText(get('mode-global')), /全局设置.*当前/)
+  assert.match(nodeText(get('mode-follow')), /主对话换模型/)
+  assert.equal(renderer.hasTest(prefix + 'save'), false)
+  await click('mode-custom')
+  assert.equal(renderer.hasTest(prefix + 'search'), true)
+  await click('picker-back')
+  assert.equal(get('mode-global').props['aria-checked'], 'true')
+  assert.equal(renderer.hasTest(prefix + 'save'), false)
+  await click('mode-custom')
+  get('search').props.onChange({ target: { value: 'second' } })
+  await settle(renderer)
+  const rows = renderer.findAllByTestIdPrefix(prefix + 'model-option')
+  assert.deepEqual(rows.map(row => row.props['data-model-id']), ['second'])
+  rows[0].props.onClick()
+  await settle(renderer)
+  assert.equal(renderer.hasTest(prefix + 'host-conflict'), true)
+  assert.match(nodeText(get('pane')), /未保存.*保存到本会话/)
+  assert.equal(renderer.hasTest(prefix + 'modes'), false)
+  await click('effort-toggle')
+  assert.equal(renderer.hasTest(prefix + 'save'), false)
+  renderer.findAllByTestIdPrefix(prefix + 'effort-option').find(row => row.props['data-effort-id'] === 'high').props.onClick()
+  await settle(renderer)
+  assert.equal(calls.length, 0)
+  await click('save')
+  assert.deepEqual(calls[0], { sessionId: 'session-1', mode: 'custom', provider: 'b', model: 'second', reasoningEffort: 'high' })
+  assert.equal(renderer.hasTest(prefix + 'modes'), false)
+  assert.match(nodeText(get('effort-toggle')), /High/)
+  await click('summary')
+  renderer.findAllByTestIdPrefix(prefix + 'model-option').find(row => row.props['data-model-id'] === 'first').props.onClick()
+  await settle(renderer)
+  assert.equal(renderer.hasTest(prefix + 'effort-toggle'), false)
+  assert.equal(renderer.hasTest(prefix + 'effort-unsupported'), true)
+  await click('change-mode')
+  await click('mode-follow')
+  await click('save')
+  await click('mode-global')
+  await click('save')
+  assert.deepEqual(calls.slice(1), [{ sessionId: 'session-1', mode: 'follow' }, { sessionId: 'session-1', mode: 'global' }])
+})
+
+test('subagent session model menu stays hidden in a child or when routing is disabled', async () => {
+  for (const child of [true, false]) {
+    const session = { useSession: select => select(child ? { subagent: {} } : {}) }
+    const calls = []
+    const renderer = createRenderer(async (_channel, endpoint) => {
+      if (endpoint.startsWith('subagent-session-route')) calls.push(endpoint)
+      return { ok: false, error: 'unsupported' }
+    }, { featureSettings: { subagentRoute: child, mainModelFallback: false }, slotProps: {
+      'conversation.input.model.options': fallbackOptionProps(session),
+      'conversation.input.model.pane': fallbackPaneProps(session),
+    } })
+    await renderer.load()
+    await settle(renderer)
+    assert.equal(renderer.hasTest('subagent-session-model-option'), false)
+    assert.equal(renderer.hasTest('subagent-session-model-pane'), false)
+    assert.deepEqual(calls, [])
+  }
 })
 
 test('main model fallback row sits after agent-team, shows the saved state, and rechecks on every menu open', async () => {

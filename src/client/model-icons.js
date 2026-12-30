@@ -298,7 +298,8 @@
           if (!root) return []
           try {
             return Array.from(root.querySelectorAll(MENU_GROUP_TITLE_SELECTOR))
-              .filter(heading => !heading.closest?.('[data-dshsvc-main-model-fallback-pane]'))
+              // 插件二级面板已自行渲染供应商图标，只装饰官方分组。
+              .filter(heading => !heading.closest?.('[data-dshsvc-main-model-fallback-pane], [data-dshsvc-subagent-session-model-pane]'))
           } catch (_) { return [] }
         }
 

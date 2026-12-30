@@ -1083,6 +1083,8 @@
       const sessionActivity = { runningSessionIds: new Set() }
       const mainModelFallback = createMainModelFallback({ serviceTimer, ctx, rpcCall, getModelDirectories, t, useTranslation, useFeatures })
       ctx.effect(() => mainModelFallback.start(), 'dsh-service main model quota fallback menu')
+      const subagentSessionModel = createSubagentSessionModel({ ctx, rpcCall, t, useTranslation, useFeatures })
+      ctx.effect(() => subagentSessionModel.start(), 'dsh-service subagent session model menu')
       ctx.effect(() => observeFallbackSwapNotifications({ serviceTimer, ctx, rpcCall, t, featureEnabled, featureScope, notifyState,
         subscribeNotify, notifyPermissionGranted, fireNotification }), 'dsh-service quota fallback notifications')
       // 会话活跃观察已抽至 src/client/session-activity.js。
@@ -3148,6 +3150,13 @@
         const recentFailureMinutes = (entry) => String(Math.max(1, Math.ceil((Number(entry?.remainingMs) || 0) / 60000)))
         const recentFailureLabel = (entry) => translate('subagent.recentFailure.badge', { code: typeof entry?.code === 'string' && entry.code !== '' ? entry.code : 'model-error' })
         const recentFailureSummary = Array.isArray(recentFailures) ? recentFailures.filter((entry) => entry !== null && typeof entry === 'object') : []
+        const hostPolicy = snapshot?.hostPolicy
+        const fixedModel = hostPolicy?.defaultModel
+        const hostStatus = [
+          typeof hostPolicy?.canChoose === 'boolean' && translate(hostPolicy.canChoose ? 'subagent.host.on' : 'subagent.host.off'),
+          fixedModel === null ? translate('subagent.host.unset') : fixedModel && translate('subagent.host.fixed', { model: fixedModel }),
+        ].filter(Boolean).join(' · ')
+        const hostConflict = mode !== 'inherit' && !!fixedModel
 
         return React.createElement('div', { 'data-testid': 'subagent-workspace', style: { ...cardStyle, display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'start' } },
           React.createElement('style', null, '@media(pointer:coarse){[data-testid=subagent-workspace] :is(select,button:not([role=switch])){min-height:44px;min-width:44px}}'),
@@ -3162,6 +3171,12 @@
           React.createElement('div', { 'data-testid': 'subagent-modes', role: 'group', 'aria-label': translate('subagent.mode.label'), style: { display: 'flex', gap: '4px', marginTop: '12px', flexWrap: 'wrap', padding: '4px', background: 'var(--dsh-svc-raised-bg)', borderRadius: '10px' } },
             SUBAGENT_MODES.map(modeButton)),
           React.createElement('p', { 'data-testid': 'subagent-mode-desc', style: { ...hintStyle, marginTop: '8px' } }, translate('subagent.mode.' + mode + '.desc')),
+          React.createElement('div', { 'data-testid': 'subagent-host-policy', style: { ...hintStyle, marginTop: '10px', padding: '10px 12px', background: 'var(--dsh-svc-raised-bg)', borderRadius: '8px', overflowWrap: 'anywhere' } },
+            React.createElement('strong', { style: { display: 'block', marginBottom: '4px', color: 'var(--dsw-alias-label-primary)' } }, translate('subagent.host.path')),
+            hostStatus && React.createElement('div', { style: { marginBottom: '4px' } }, hostStatus),
+            React.createElement('div', null, translate('subagent.host.help')),
+            hostConflict ? React.createElement('div', { 'data-testid': 'subagent-host-conflict', role: 'status', style: { color: 'var(--dsw-alias-state-warn-primary)', marginTop: '4px' } }, translate('subagent.host.conflict')) : null,
+            mode !== 'inherit' && fixedModel !== null ? React.createElement('div', { style: { marginTop: '4px' } }, translate('subagent.host.setup')) : null),
           mode === 'custom' ? React.createElement('section', { 'data-testid': 'subagent-primary', style: routeDivider },
             React.createElement('h3', { style: { ...routeHeading, marginBottom: '10px' } }, translate('subagent.primary')),
             React.createElement('div', { 'data-testid': 'subagent-custom', style: fieldGrid },
@@ -3239,9 +3254,11 @@
             React.createElement('select', { 'data-testid': 'subagent-preset', 'aria-label': translate('subagent.preset'), value: preset, disabled: loading || saving || !snapshot?.presetSupported || (snapshot?.presets ?? []).length === 0, onChange: (event) => { setSavedTick(0); setPreset(event.target.value) }, style: selectStyle },
               React.createElement('option', { value: '' }, translate('subagent.preset.inherit')),
               ...(snapshot?.presets ?? []).map((entry) => {
-                const name = !entry.name && ['chat', 'cordis', 'minimal', 'ptc', 'standard'].includes(entry.id)
-                  ? translate('subagent.preset.' + entry.id) : entry.name
-                return React.createElement('option', { key: entry.id, value: entry.id, disabled: !!entry.broken }, name ? name + ' (' + entry.id + ')' : entry.id)
+                const id = entry.aliasOf ?? entry.id
+                const name = !entry.name && ['chat', 'cordis', 'minimal', 'ptc', 'standard'].includes(id)
+                  ? translate('subagent.preset.' + id) : entry.name
+                const label = name ? name + ' (' + entry.id + ')' : entry.id
+                return React.createElement('option', { key: entry.id, value: entry.id, disabled: !!entry.broken }, label + (entry.hidden ? translate('subagent.preset.hidden') : ''))
               })),
             !snapshot?.presetSupported || (snapshot?.presets ?? []).length === 0 ? React.createElement('span', { 'data-testid': 'subagent-preset-empty', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, translate('subagent.preset.empty')) : null),
           React.createElement('p', { 'data-testid': 'subagent-preset-desc', style: { ...hintStyle, marginTop: '6px' } }, translate('subagent.preset.desc')),
