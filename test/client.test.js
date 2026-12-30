@@ -2895,6 +2895,14 @@ test('settings mount automatically shows separate DSH and plugin update states w
   assert.match(text, /DSH 0\.1\.0-rc\.7.*有新版本.*0\.2\.0/)
   assert.doesNotMatch(text, /正式版|预览版/, 'channel lines are no longer inline in the version row')
   assert.equal(renderer.findByTestId('version-plugin-link').props.style.color, 'var(--dsw-alias-label-primary)')
+  for (const id of ['version-plugin-link', 'version-dsh-link']) {
+    const style = renderer.findByTestId(id).props.style
+    assert.equal(style.fontFamily, 'inherit')
+    assert.equal(style.fontSize, '12px')
+    assert.equal(style.lineHeight, '18px')
+    assert.equal(style.fontWeight, 500)
+    assert.equal(style.fontVariantNumeric, 'tabular-nums')
+  }
   assert.match(text, /dsh-service.*0\.9\.0.*已是最新版本/)
   assert.doesNotMatch(text, /检查更新/)
   assert.equal(renderer.findByTestId('version-dsh-link').props.href, 'https://github.com/deepseek-ai/DeepSeek-Harness/releases')

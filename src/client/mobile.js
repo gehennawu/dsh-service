@@ -2267,7 +2267,7 @@ html[data-dshsvc-mobile][data-dshsvc-immersive][data-dshsvc-native-opener] [data
             Object.assign(state.debugChip.style, {
               position: 'fixed', left: '8px', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)',
               zIndex: '60', maxWidth: '94vw', padding: '4px 8px', borderRadius: '8px',
-              font: '11px/1.5 var(--ds-font-family-code, monospace)',
+              font: '11px/1.5 var(--dsh-svc-font-mono, monospace)',
               background: 'var(--dsw-alias-bg-layer-2, #333)', color: 'var(--dsw-alias-label-primary, #eee)',
               pointerEvents: 'none', whiteSpace: 'pre-wrap', overflow: 'hidden', textOverflow: 'ellipsis',
             })

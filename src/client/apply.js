@@ -997,7 +997,7 @@
               item.icon !== undefined ? React.createElement(TabIcon, { name: item.icon }) : null,
               item.label,
               item.warning ? React.createElement('span', { 'data-testid': 'tab-dot-' + item.id, 'aria-label': dotLabel, style: { position: 'absolute', top: '3px', right: '2px', width: '8px', height: '8px', ...fullRound('50%'), background: 'var(--dsw-alias-state-warn-primary)', boxShadow: '0 0 0 2px var(--dsw-alias-bg-layer-1)' } }) : null,
-              item.badge ? React.createElement('span', { 'data-testid': item.badge.testid, style: { position: 'relative', fontSize: '9px', lineHeight: '14px', padding: '0 4px', ...fullRound('999px'), background: 'var(--dsw-alias-state-warn-primary)', color: '#ffffff', fontWeight: 700 } }, item.badge.text) : null)
+              item.badge ? React.createElement('span', { 'data-testid': item.badge.testid, style: svcBadgeStyle('warning', { position: 'relative', padding: '0 4px', background: 'var(--dsw-alias-state-warn-primary)', color: '#ffffff', fontWeight: 700 }) }, item.badge.text) : null)
           }))
       }
       // 全局通知状态服务已抽至 src/client/notification-service.js（工厂作用域分片）；开关
@@ -1646,7 +1646,7 @@
               ? React.createElement('span', {
                   'data-testid': inCard ? `quota-card-stale-${provider}-${window.id}` : `quota-stale-${window.id}`,
                   title: translate('quota.window.staleTip'),
-                  style: svcBadgeStyle('warning', { padding: '1px 7px', flexShrink: 0 }),
+                  style: svcBadgeStyle('warning'),
                 }, translate('quota.window.stale'))
               : null)),
         quotaBar(inCard ? `quota-card-bar-${provider}-${window.id}` : `quota-window-bar-${window.id}`, window.percent, inCard ? '5px' : '4px', window.remaining === true),
@@ -2519,7 +2519,7 @@
           React.createElement('div', { 'data-testid': 'features-summary-bar', style: { padding: '10px 16px', borderRadius: '10px', background: 'var(--dsh-svc-surface-bg)', border: '1px solid var(--dsh-svc-border)', display: 'grid', gap: '6px' } },
             React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
               React.createElement('span', { style: { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } }, translate('features.summaryEnabled', { enabled: enabledCount, total: totalCount })),
-              React.createElement('span', { style: Object.assign({}, svcBadgeStyle(enabledCount > 0 ? 'success' : 'neutral'), { fontSize: '12px', padding: '1px 7px' }) }, `${enabledPct}%`)),
+              React.createElement('span', { style: svcBadgeStyle(enabledCount > 0 ? 'success' : 'neutral') }, `${enabledPct}%`)),
             React.createElement('div', { 'aria-hidden': 'true', style: { height: '6px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden' } },
               React.createElement('div', { style: { height: '100%', width: enabledPct + '%', background: 'var(--dsh-svc-success)', ...fullRound('999px'), transition: 'width 200ms ease' } }))),
           React.createElement('div', { 'data-testid': 'features-groups-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(355px, 45%)), 1fr))', gap: '16px', alignItems: 'start' } },
@@ -2535,7 +2535,7 @@
                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '16px', fontWeight: 600, color: 'var(--dsw-alias-label-primary)' } },
                   React.createElement('span', { 'aria-hidden': 'true', style: { width: '7px', height: '7px', ...fullRound('50%'), background: accent, flexShrink: 0 } }),
                   translate(groupKey)),
-                React.createElement('span', { style: Object.assign({}, svcBadgeStyle(groupOn === keys.length ? 'success' : groupOn > 0 ? 'info' : 'neutral'), { fontSize: '12px', padding: '1px 6px' }) }, `${groupOn}/${keys.length}`)),
+                React.createElement('span', { style: svcBadgeStyle(groupOn === keys.length ? 'success' : groupOn > 0 ? 'info' : 'neutral') }, `${groupOn}/${keys.length}`)),
               React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } }, keys.map((key, idx) => row(key, idx))))
             })))
       }
@@ -2774,7 +2774,7 @@
                 style: { fontSize: '13px', fontWeight: 550, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere', minWidth: 0 },
               }, item.label || item.id),
               React.createElement('span', {
-                style: { fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-tertiary)', fontFamily: 'monospace' },
+                style: { fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-tertiary)', fontFamily: 'var(--dsh-svc-font-mono)' },
               }, item.id),
               isLocked ? React.createElement('span', {
                 style: { fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: 'color-mix(in srgb,var(--dsh-svc-brand) 12%,transparent)', color: 'var(--dsh-svc-brand)', fontWeight: 500 },
@@ -3577,7 +3577,7 @@
 
         // ── 渲染 ──
         const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
-        const badge = (text, tone) => React.createElement('span', { key: text, style: svcBadgeStyle(tone === 'warn' ? 'warning' : tone === 'danger' ? 'danger' : 'neutral', { padding: '1px 7px' }) }, text)
+        const badge = (text, tone) => React.createElement('span', { key: text, style: svcBadgeStyle(tone === 'warn' ? 'warning' : tone === 'danger' ? 'danger' : 'neutral') }, text)
         const pillSwitch = (checked, opts) => React.createElement(SvcSwitch, {
           testId: opts.testid,
           checked,
@@ -3641,7 +3641,7 @@
 
         const renderLogBox = (testid, lines, showHeader) => lines.length === 0 ? null : React.createElement('div', { 'data-testid': testid, style: { marginTop: '9px', padding: '7px 10px', borderRadius: '7px', background: 'var(--dsw-alias-bg-layer-3)', border: '1px solid var(--dsw-alias-border-l2)', maxHeight: '130px', overflowY: 'auto' } },
           showHeader ? React.createElement('div', { style: { fontSize: '11px', fontWeight: 700, color: 'var(--dsw-alias-label-secondary)', marginBottom: '3px' } }, translate('skills.log.title')) : null,
-          ...lines.map((line, index) => React.createElement('div', { key: index, style: { fontSize: '11px', lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', overflowWrap: 'anywhere' } }, line)))
+          ...lines.map((line, index) => React.createElement('div', { key: index, style: { fontSize: '11px', lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary)', fontFamily: 'var(--dsh-svc-font-mono)', overflowWrap: 'anywhere' } }, line)))
 
         const renderDescribeDialog = (entryOverride) => {
           if (describe === null) return null
@@ -3771,7 +3771,7 @@
             React.createElement('div', { 'data-testid': 'skills-kpi-status', style: kpiCard },
               React.createElement('div', { style: kpiHead },
                 React.createElement('span', { style: kpiLabel }, translate('skills.visual.statusTitle')),
-                React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '12px', padding: '1px 6px' }) }, translate('skills.visual.totalCount', { count: total }))),
+                React.createElement('span', { style: svcBadgeStyle('info') }, translate('skills.visual.totalCount', { count: total }))),
               React.createElement('div', { 'data-testid': 'skills-status-bar', 'aria-hidden': 'true', style: { height: '7px', ...fullRound('999px'), background: 'var(--dsw-alias-border-l1)', overflow: 'hidden', display: 'flex', gap: '2px' } },
                 statusSegments.filter((seg) => seg.count > 0).map((seg) => React.createElement('div', {
                   key: seg.key,
@@ -3834,9 +3834,9 @@
               React.createElement('div', { style: kpiHead },
                 React.createElement('span', { style: kpiLabel }, translate('skills.visual.sourcesTitle')),
                 React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' } },
-                  shadowedCount > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('warning'), { fontSize: '12px', padding: '0 5px' }) }, translate('skills.visual.shadowedCount', { count: shadowedCount })) : null,
-                  readonlyCount > 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '12px', padding: '0 5px' }) }, translate('skills.visual.readonlyCount', { count: readonlyCount })) : null,
-                  shadowedCount === 0 && readonlyCount === 0 ? React.createElement('span', { style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '12px', padding: '1px 6px' }) }, translate('skills.visual.sourceKinds', { count: sourceRows.length })) : null)),
+                  shadowedCount > 0 ? React.createElement('span', { style: svcBadgeStyle('warning') }, translate('skills.visual.shadowedCount', { count: shadowedCount })) : null,
+                  readonlyCount > 0 ? React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('skills.visual.readonlyCount', { count: readonlyCount })) : null,
+                  shadowedCount === 0 && readonlyCount === 0 ? React.createElement('span', { style: svcBadgeStyle('neutral') }, translate('skills.visual.sourceKinds', { count: sourceRows.length })) : null)),
               React.createElement('div', { style: { display: 'grid', gap: '4px' } },
                 sourceRows.slice(0, 4).map(([srcKey, cnt]) => {
                   const srcLabel = translate('skills.source.' + srcKey) === 'skills.source.' + srcKey ? srcKey : translate('skills.source.' + srcKey)
@@ -4038,7 +4038,7 @@
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0 } },
               React.createElement('input', { 'data-testid': 'skills-filter', type: 'search', 'aria-label': translate('skills.filter'), value: filterText, placeholder: translate('skills.filter'), onChange: (event) => { setFilterText(event.target.value); setRenderLimit(SKILLS_RENDER_BATCH) }, style: { fontSize: '12px', padding: '6px 10px', borderRadius: '7px', border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-primary)', flex: '1 1 240px', minWidth: 0, maxWidth: '420px', boxSizing: 'border-box' } }),
               hasFacetFilters ? React.createElement('div', { 'data-testid': 'skills-active-filters', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-                React.createElement('span', { style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '11px', padding: '2px 7px' }) }, translate('skills.visual.filterActive', { shown: visibleEntries.length, total: allEntries.length })),
+                React.createElement('span', { style: svcBadgeStyle('info') }, translate('skills.visual.filterActive', { shown: visibleEntries.length, total: allEntries.length })),
                 React.createElement('button', { type: 'button', 'data-testid': 'skills-clear-filters', className: svcButtonClass('ghost', 'sm'), onClick: clearFacetFilters }, translate('skills.visual.clearFilters'))) : null)),
           loading && data === null ? React.createElement('p', { role: 'status', style: hint }, translate('version.loading')) : null,
           (error !== '' || batchError !== '') ? React.createElement('p', { 'data-testid': 'skills-error', role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, mapSkillErrorMessage(translate, error !== '' ? error : batchError)) : null,
@@ -8486,7 +8486,7 @@
             !diagnostics && (!diagnosticsFailed || diagnosticsBusy) ? React.createElement('p', { role: 'status', style: hint }, translate(diagnosticsBusy ? 'health.checking' : 'health.notRun')) : null,
             React.createElement('div', { 'data-testid': 'diagnostics-summary', style: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginBottom: diagnostics ? '12px' : 0 } },
               React.createElement('strong', { style: { fontSize: '16px', marginInlineEnd: 'auto' } }, translate('health.hostChecks'), diagnostics ? ' · ' + ordered.length : null),
-              diagnostics ? ['error', 'warning', 'info', 'ok'].map(status => React.createElement('span', { key: status, 'data-testid': 'diagnostics-count-' + status, style: { ...svcBadgeStyle(status === 'ok' ? 'success' : status === 'error' ? 'danger' : status), fontVariantNumeric: 'tabular-nums' } },
+              diagnostics ? ['error', 'warning', 'info', 'ok'].map(status => React.createElement('span', { key: status, 'data-testid': 'diagnostics-count-' + status, style: svcBadgeStyle(status === 'ok' ? 'success' : status === 'error' ? 'danger' : status) },
                 translate('health.overall.' + status), ' ', ordered.filter(check => check.status === status).length)) : null,
               React.createElement('button', { type: 'button', 'data-testid': 'diagnostics-recheck', 'data-variant': 'neutral', className: svcButtonClass('neutral', 'sm'), onClick: () => runDiagnostics(true), disabled: diagnosticsBusy }, translate(diagnosticsBusy ? 'health.checking' : diagnostics ? 'health.recheck' : 'health.check'))),
             diagnostics && diagnostics.status !== 'ok'
@@ -8523,7 +8523,7 @@
                     React.createElement('span', { 'aria-hidden': 'true', style: { flex: 'none', width: '7px', height: '7px', ...fullRound('50%'), marginTop: '6px', background: phaseColor } }),
                     React.createElement('div', { style: { minWidth: 0, flex: 1 } },
                       React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' } },
-                        React.createElement('span', { style: { fontFamily: 'var(--ds-font-family-code, monospace)', fontSize: '12px', fontWeight: 600, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, issue.moduleName),
+                        React.createElement('span', { style: { fontFamily: 'var(--dsh-svc-font-mono)', fontSize: '12px', fontWeight: 600, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, issue.moduleName),
                         React.createElement('span', { style: { fontSize: '11px', fontWeight: 650, color: phaseColor } }, translate('plugin.state.' + issue.phase))),
                       issue.error !== undefined && issue.error !== null
                         ? React.createElement('div', { style: { fontSize: '11px', marginTop: '3px', color: 'var(--dsh-svc-danger)', lineHeight: 1.5, overflowWrap: 'anywhere' } }, translate('plugin.error', { error: issue.error }))
@@ -8575,8 +8575,8 @@
                     style: { padding: '9px 10px', borderRadius: '6px', border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsh-svc-raised-bg)', color: 'var(--dsw-alias-label-primary)' },
                   },
                   React.createElement('div', { style: { fontSize: '12px', fontWeight: 600 } }, item.label),
-                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, item.path),
-                  React.createElement('div', { style: { fontFamily: 'monospace', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && item.writable === false && !item.error ? ` · ${translate(item.credential ? 'permissions.windowsReview' : 'permissions.windowsRoot')}` : ''}`)))) : null,
+                  React.createElement('div', { style: { fontFamily: 'var(--dsh-svc-font-mono)', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, item.path),
+                  React.createElement('div', { style: { fontFamily: 'var(--dsh-svc-font-mono)', fontSize: '12px', marginTop: '3px' } }, `${item.owner} · ${item.mode}${windowsAcl && item.writable === false && !item.error ? ` · ${translate(item.credential ? 'permissions.windowsReview' : 'permissions.windowsRoot')}` : ''}`)))) : null,
                 permissionConfirm
                   ? React.createElement('div', { style: { marginTop: '10px' } },
                       React.createElement('p', { style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, translate(windowsAcl ? 'permissions.windowsConfirm' : permissions.canChown === false ? 'permissions.confirmOwned' : 'permissions.confirmHint')),
@@ -8620,7 +8620,7 @@
                   React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,180px),1fr))', gap: '8px 14px' } },
                     rows.map(([key, value]) => React.createElement('div', { key, 'data-testid': `compat-field-${key}`, style: { minWidth: 0, padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
                       React.createElement('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary)', marginBottom: '2px' } }, translate(`health.compat.${key}`)),
-                      React.createElement('div', { style: { fontSize: '12.5px', fontWeight: 600, fontFamily: key === 'buildId' || key === 'timerService' || key === 'requestEventMode' ? 'var(--ds-font-family-code, monospace)' : undefined, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, String(value))))))
+                      React.createElement('div', { style: { fontSize: '12.5px', fontWeight: 600, fontFamily: key === 'buildId' || key === 'timerService' || key === 'requestEventMode' ? 'var(--dsh-svc-font-mono)' : undefined, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, String(value))))))
               })()
             : null
 
@@ -8785,7 +8785,7 @@
                     React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
                       ['removed', 'replaced', 'added', 'kept'].filter((action) => totalByAction[action] > 0).map((action) => React.createElement('span', {
                         key: action,
-                        style: Object.assign({}, svcBadgeStyle(DIFF_STYLES[action].tone), { fontSize: '12px', padding: '1px 7px' }),
+                        style: svcBadgeStyle(DIFF_STYLES[action].tone),
                       }, translate('backup.diff.' + action, { count: totalByAction[action] })))))
                 : null,
               React.createElement('div', { 'data-testid': 'backup-diff-groups', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,245px),1fr))', gap: '12px', overflowWrap: 'anywhere' } },
@@ -8927,8 +8927,8 @@
                               React.createElement('line', { x1: '10', y1: '12', x2: '14', y2: '12' }))),
                           React.createElement('div', { className: 'dshsvc-backup-record', style: { minWidth: 0, flex: '1 1 auto' } },
                             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
-                              React.createElement('span', { style: { fontFamily: 'ui-monospace, monospace', fontSize: '12.5px', fontWeight: 500, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
-                              isLatestRow ? React.createElement('span', { 'data-testid': `backup-row-latest-${item.id}`, style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-secondary)' } }, translate('backup.visual.latestBadge')) : null),
+                              React.createElement('span', { style: { fontFamily: 'var(--dsh-svc-font-mono)', fontSize: '12.5px', fontWeight: 500, overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' } }, item.name),
+                              isLatestRow ? React.createElement('span', { 'data-testid': `backup-row-latest-${item.id}`, style: svcBadgeStyle('neutral') }, translate('backup.visual.latestBadge')) : null),
                             React.createElement('div', { className: 'dshsvc-backup-metadata', style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '3px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } },
                               React.createElement('span', { style: { fontVariantNumeric: 'tabular-nums' } }, formatSize(item.sizeBytes), ' · ', formatSessionTime(item.createdAt, translate)),
                               hasShare ? React.createElement(React.Fragment, { key: 'share' },
@@ -8962,9 +8962,9 @@
                                   ? React.createElement('div', null,
                                       React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                                         React.createElement('span', { style: svcBadgeStyle(backupRestoreReport.validForRestore ? 'success' : 'danger') }, translate(backupRestoreReport.validForRestore ? 'backup.integrity.ok' : 'backup.integrity.invalid')),
-                                        React.createElement('span', { 'data-testid': 'backup-archive-format', style: Object.assign({}, svcBadgeStyle('neutral'), { fontSize: '12px' }) }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v3' ? 'backup.format.v3' : backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
+                                        React.createElement('span', { 'data-testid': 'backup-archive-format', style: svcBadgeStyle('neutral') }, translate('backup.integrity.format', { format: translate(backupRestoreReport.archiveFormat === 'v3' ? 'backup.format.v3' : backupRestoreReport.archiveFormat === 'v2' ? 'backup.format.v2' : 'backup.format.v1') })),
                                         (backupRestoreReport.dshVersion ?? backupRestorePlan?.reportSummary?.dshVersion)
-                                          ? React.createElement('span', { 'data-testid': 'backup-source-version', style: Object.assign({}, svcBadgeStyle('info'), { fontSize: '12px' }) }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
+                                          ? React.createElement('span', { 'data-testid': 'backup-source-version', style: svcBadgeStyle('info') }, translate('backup.integrity.sourceVersion', { version: backupRestoreReport.dshVersion ?? backupRestorePlan.reportSummary.dshVersion }))
                                           : null),
                                       React.createElement('div', { 'data-testid': 'backup-preflight-metrics', className: 'dshsvc-backup-preflight-metrics' },
                                         React.createElement('div', { style: { padding: '6px 8px', borderRadius: '6px', background: 'var(--dsh-svc-raised-bg)', border: '1px solid var(--dsw-alias-border-l1)' } },
@@ -9008,7 +9008,7 @@
                                         const candidates = [...new Set([entry.source, ...(backupTargetProfiles?.profiles ?? []).map((profile) => profile.name)])].sort()
                                         const change = (next) => changeBackupRestoreMapping(backupRestoreId, Object.assign({}, backupProfileChoice, { [entry.source]: next }))
                                         return React.createElement('div', { key: entry.source, style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', margin: '2px 0' } },
-                                          React.createElement('span', { style: { fontFamily: 'monospace', fontSize: '11px' } }, entry.source),
+                                          React.createElement('span', { style: { fontFamily: 'var(--dsh-svc-font-mono)', fontSize: '11px' } }, entry.source),
                                           React.createElement('span', { style: hint }, '→'),
                                           React.createElement('select', {
                                             'data-testid': `backup-mapping-target-${entry.source}`,
@@ -9417,20 +9417,7 @@
               : React.createElement('div', { className: 'dshsvc-version-status-pill', style: statusIndicatorStyle },
                   isUpToDate ? React.createElement('span', { 'aria-hidden': true, style: { display: 'inline-flex', color: 'var(--dsh-svc-success)' } }, refreshCheckGlyph()) : null,
                   statusLabel)
-            const versionBadgeStyle = {
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-              fontSize: '12px',
-              fontWeight: 600,
-              fontVariantNumeric: 'tabular-nums',
-              color: 'var(--dsw-alias-label-primary)',
-              background: 'var(--dsh-svc-raised-bg)',
-              border: 0,
-              borderRadius: '6px',
-              padding: '2px 8px',
-              lineHeight: '18px',
-              whiteSpace: 'nowrap',
-              marginLeft: '16px',
-            }
+            const versionBadgeStyle = { ...svcVersionBadgeStyle(), marginLeft: '16px' }
             // 行内只有三件 inline 级内容落列：label、版本号、入口按钮；status 占第四列靠右。
             // 行内样式的 flex 布局是 @supports 缺席时的回落面，共享列由上面的 CSS 覆盖。
             return React.createElement('div', { key: id, className: 'dshsvc-version-row', style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px 16px', padding: '10px 6px', borderRadius: '8px', borderTop: topBorder ? '1px solid var(--dsw-alias-border-l1)' : 0 } },
@@ -10528,7 +10515,7 @@
                                   ? React.createElement('button', {
                                       type: 'button',
                                       'data-testid': 'overview-git-clear-filter',
-                                      style: Object.assign({}, svcBadgeStyle('info'), { border: 0, cursor: 'pointer', font: 'inherit' }),
+                                      style: svcBadgeStyle('info', { border: 0, cursor: 'pointer' }),
                                       onClick: () => setGitSelectedRepo(null),
                                     }, translate('overview.git.clearFilter'))
                                   : null),
@@ -12031,7 +12018,7 @@
         React.createElement('span', {
           'data-testid': 'file-editor-path',
           title: doc.path !== '' ? doc.path : address,
-          style: { flex: '1 1 90px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--ds-font-family-code, monospace)', color: 'var(--dsw-alias-label-secondary)' },
+          style: { flex: '1 1 90px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'var(--dsh-svc-font-mono)', color: 'var(--dsw-alias-label-secondary)' },
         }, doc.path !== '' ? doc.path : address),
         statusText !== '' ? React.createElement('span', {
           'data-testid': 'file-editor-status',
@@ -12122,7 +12109,7 @@
                 resize: 'none',
                 background: 'transparent',
                 color: 'var(--dsw-alias-label-primary)',
-                fontFamily: 'var(--ds-font-family-code, monospace)',
+                fontFamily: 'var(--dsh-svc-font-mono)',
                 fontSize: '12px',
                 lineHeight: 1.6,
                 tabSize: 2,

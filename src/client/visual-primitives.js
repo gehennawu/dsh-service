@@ -171,15 +171,21 @@
               React.createElement('button', { type: 'button', 'data-testid': confirmTestId, className: svcButtonClass(confirmVariant, 'sm'), 'data-variant': confirmVariant, disabled: busy || confirmDisabled, onClick: onConfirm }, confirmLabel))))
       }
       // v0.39 徽标工厂：状态/标签统一无边框软底 pill 语言（10px 字 + 语义淡色底 + 清晰可读文字；success 不用绿字避免浅/深主题低对比）。
+      const svcBadgeBase = {
+        fontFamily: 'inherit',
+        fontSize: '12px',
+        fontWeight: 500,
+        lineHeight: '18px',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'nowrap',
+      }
       const svcBadgeStyle = (tone, extra) => Object.assign({
+        ...svcBadgeBase,
         display: 'inline-flex',
         alignItems: 'center',
         flex: 'none',
-        fontSize: '10px',
-        lineHeight: '16px',
         padding: '1px 7px',
         ...fullRound(999),
-        whiteSpace: 'nowrap',
         ...({
           success: { background: 'rgba(16,185,129,0.14)', color: 'var(--dsh-svc-text)' },
           warning: { background: 'rgba(198,128,0,0.14)', color: 'var(--dsh-svc-warning)' },
@@ -188,6 +194,14 @@
           neutral: { background: 'var(--dsh-svc-page-bg)', color: 'var(--dsh-svc-text-muted)' },
         }[tone] || {}),
       }, extra)
+      const svcVersionBadgeStyle = () => ({
+        ...svcBadgeBase,
+        color: 'var(--dsw-alias-label-primary)',
+        background: 'var(--dsh-svc-raised-bg)',
+        border: 0,
+        borderRadius: '6px',
+        padding: '2px 8px',
+      })
       // 展示面（只读信息容器）：页面级浅底 + 细边框，与操作卡片区分。
       const svcSurfaceStyle = (extra) => Object.assign({ background: 'var(--dsh-svc-surface-bg)', color: 'var(--dsh-svc-text)', border: '1px solid var(--dsh-svc-border)', borderRadius: 'var(--dsh-svc-radius-control)', padding: '10px' }, extra)
       // 页面级「区块卡」容器：统一纵向节奏与首块起点。
