@@ -25,6 +25,8 @@ import { runHostCompatCheck } from './check-host-compat.mjs'
 export const DSH_PACKAGE_NAME = '@deepseek-ai/dsh'
 export const DSH_REGISTRY_URL = 'https://registry.npmjs.org/@deepseek-ai%2Fdsh'
 export const WATCHED_DIST_TAGS = Object.freeze(['latest', 'next', 'alpha'])
+// 已适配但未推进完整验证基线；精确匹配，避免 alpha 遮蔽较低版本线的正式发布。
+export const HANDLED_DSH_RELEASES = Object.freeze(['0.4.1-alpha.1']) // v2.4.4, #10
 export const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 
 const DEFAULT_TIMEOUT_MS = 20_000
@@ -86,10 +88,11 @@ function isPlaceholderVersion(parsed) {
 export function findNewerDshReleases({
   distTags,
   time = {},
-  baseline = VERIFIED_DSH_BASELINE,
+  baseline: override,
   watchedTags = WATCHED_DIST_TAGS,
 }) {
   if (!distTags || typeof distTags !== 'object') return []
+  const baseline = override ?? VERIFIED_DSH_BASELINE
   const parsedBaseline = parseSemver(baseline)
   if (!parsedBaseline) {
     throw new Error(`Invalid baseline version: "${baseline}"`)
@@ -106,6 +109,7 @@ export function findNewerDshReleases({
     const parsed = parseSemver(raw)
     if (!parsed || isPlaceholderVersion(parsed)) continue
     if (compareSemver(parsed.raw, parsedBaseline.raw) <= 0) continue
+    if (!override && HANDLED_DSH_RELEASES.includes(parsed.raw)) continue
     // alpha 通道若已被更新的 latest/next 超越，则视为历史旧预发布，不重复开单。
     if (tag === 'alpha' && stableOrNextMax && compareSemver(parsed.raw, stableOrNextMax.raw) <= 0) {
       continue
@@ -377,7 +381,7 @@ function appendStepSummary(lines) {
 
 function parseCliArgs(argv) {
   const args = {
-    baseline: VERIFIED_DSH_BASELINE,
+    baseline: undefined,
     skipCompat: false,
     json: false,
   }
@@ -398,6 +402,8 @@ async function main() {
   const args = parseCliArgs(process.argv.slice(2))
   const { distTags, time } = await fetchDshRegistryMetadata()
   const newer = findNewerDshReleases({ distTags, time, baseline: args.baseline })
+  const handled = args.baseline ? [] : HANDLED_DSH_RELEASES
+  const baseline = args.baseline ?? VERIFIED_DSH_BASELINE
 
   const results = []
   for (const release of newer) {
@@ -408,7 +414,7 @@ async function main() {
     const title = issueTitleFor(release.version)
     const body = formatUpstreamIssueBody({
       release,
-      baseline: args.baseline,
+      baseline,
       compatReport,
       installError,
     })
@@ -420,7 +426,7 @@ async function main() {
   }
 
   const summary = {
-    baseline: args.baseline,
+    baseline, handled,
     distTags,
     newerCount: newer.length,
     results: results.map(({ body: _ignored, ...rest }) => rest),
@@ -429,10 +435,11 @@ async function main() {
   if (args.json) {
     console.log(JSON.stringify(summary, null, 2))
   } else {
-    console.log(`Baseline: ${args.baseline}`)
+    console.log(`Baseline: ${baseline}`)
+    console.log(`Already handled: ${handled.join(', ') || '-'}`)
     console.log(`Upstream dist-tags: ${JSON.stringify(distTags)}`)
     if (results.length === 0) {
-      console.log('No newer upstream DSH release found above verified baseline.')
+      console.log('No unhandled upstream DSH release above the comparison baseline.')
     } else {
       for (const item of results) {
         console.log(`- ${item.version} [${item.tags.join(', ')}]: ${item.action}`)
@@ -443,7 +450,7 @@ async function main() {
 
   const mdSummary = [
     '## DSH 上游版本巡检结果',
-    `- 已验证基线：\`${args.baseline}\``,
+    `- 比较基线：\`${baseline}\``,
     `- 上游通道：${WATCHED_DIST_TAGS.map((t) => `\`${t}=${distTags[t] ?? '-'}\``).join(' · ')}`,
     `- 发现高于基线的新版本数：**${newer.length}**`,
     ...results.map((item) => {

@@ -8,7 +8,7 @@ import { browserCheck, HEALTH_SEQUENCE, NARROW_WIDTHS } from './dsh-browser-chec
 import { fileWriteCheck, FILE_WRITE_STEPS } from './dsh-file-write-check.mjs'
 import { legacyProfile, runtimeSmoke } from './dsh-runtime-smoke.mjs'
 import {
-  WATCHED_DIST_TAGS, compareSemver, createRepoIssue, fetchDshRegistryMetadata,
+  HANDLED_DSH_RELEASES, WATCHED_DIST_TAGS, compareSemver, createRepoIssue, fetchDshRegistryMetadata,
   findNewerDshReleases, formatUpstreamIssueBody, hasExistingIssueForVersion, issueTitleFor,
   listAllRepoIssues, resolveOptionalTriageLabels, runCompatPrecheckForVersion,
 } from './check-dsh-upstream.mjs'
@@ -30,8 +30,8 @@ function exact(value) {
   return value
 }
 
-export function makePlan({ mode, baseline = VERIFIED_DSH_BASELINE, target, distTags, time = {}, issues = [] }) {
-  exact(baseline)
+export function makePlan({ mode, baseline, target, distTags, time = {}, issues = [] }) {
+  exact(baseline ?? VERIFIED_DSH_BASELINE)
   if (mode === 'watch') {
     if (target) throw new Error('指定目标版本请使用 matrix 模式')
     return findNewerDshReleases({ baseline, distTags, time })
@@ -61,12 +61,13 @@ export function makePlan({ mode, baseline = VERIFIED_DSH_BASELINE, target, distT
 
 async function plan() {
   const mode = env.MODE
-  const baseline = env.BASELINE?.trim() || VERIFIED_DSH_BASELINE
+  const override = env.BASELINE?.trim() || undefined
+  const baseline = override ?? VERIFIED_DSH_BASELINE
   const target = env.TARGET?.trim()
   const metadata = target ? {} : await fetchDshRegistryMetadata()
   if (!target && !metadata.distTags.latest) throw new Error('npm 未返回 latest，无法判断是否有新版本')
   const publish = mode === 'watch' && env.PUBLISH === 'true'
-  const options = { mode, baseline, target, ...metadata }
+  const options = { mode, baseline: override, target, ...metadata }
   let entries = makePlan(options)
   const found = entries.length
   if (publish && found) entries = makePlan({ ...options, issues: await listAllRepoIssues(github) })
@@ -74,6 +75,7 @@ async function plan() {
   const outputs = { plan: JSON.stringify(data), versions: JSON.stringify(entries.map(e => e.version)), publish }
   for (const [key, value] of Object.entries(outputs)) appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`)
   summary(`## DSH ${mode === 'watch' ? '上游巡检' : '兼容矩阵'} · ${publish ? '自动开单' : '只读'}\n\n比较基线：\`${baseline}\` · 已追踪跳过 ${found - entries.length} · 待测 ${entries.length}\n\n` +
+    (mode === 'watch' && !override && HANDLED_DSH_RELEASES.length ? `已适配（未推进验证基线）：${HANDLED_DSH_RELEASES.join(', ')}\n\n` : '') +
     (metadata.distTags ? WATCHED_DIST_TAGS.map(k => `\`${k}=${metadata.distTags[k] ?? '-'}\``).join(' · ') : `指定版本：${target}`))
 }
 

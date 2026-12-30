@@ -155,6 +155,15 @@ test('browser evidence must confirm both reloads, both widths and successful exe
   assert.equal(assess(version, p).failed, true)
 })
 
+test('watch skips the handled alpha without hiding a later stable release or manual checks', () => {
+  const alpha = '0.4.1-alpha.1'
+  const options = { mode: 'watch', distTags: { latest: '0.4.0', alpha } }
+  assert.deepEqual(makePlan(options).map(x => x.version), ['0.4.0'])
+  assert.deepEqual(makePlan({ ...options, baseline: '0.4.0-rc.2' }).map(x => x.version), [alpha, '0.4.0'])
+  assert.ok(makePlan({ ...options, mode: 'matrix' }).some(x => x.version === alpha))
+  assert.deepEqual(makePlan({ mode: 'watch', distTags: { alpha: '0.4.1-alpha.2' } }).map(x => x.version), ['0.4.1-alpha.2'])
+})
+
 test('daily watch excludes superseded alpha, existing issues and equal baseline', () => {
   assert.deepEqual(makePlan(watch), [{ ...release, publishedAt: null }])
   assert.deepEqual(makePlan({ ...watch, issues: [{ body: issueMarkerFor(version), state: 'closed' }] }), [])
