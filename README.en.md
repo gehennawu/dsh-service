@@ -2,7 +2,9 @@
 
 [中文](./README.md)
 
-# 🛠️ dsh-service
+<img src="./icon.svg" width="80" height="80" alt="dsh-service">
+
+# dsh-service
 
 <p align="center">
   <strong>A service-control &amp; operations plugin for DeepSeek Harness (DSH) Web.</strong><br>

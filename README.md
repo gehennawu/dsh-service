@@ -2,7 +2,9 @@
 
 [English](./README.en.md)
 
-# 🛠️ dsh-service
+<img src="./icon.svg" width="80" height="80" alt="dsh-service">
+
+# dsh-service
 
 <p align="center">
   <strong>DeepSeek Harness (DSH) Web 服务控制与运维插件</strong><br>
