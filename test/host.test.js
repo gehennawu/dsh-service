@@ -13224,6 +13224,9 @@ test('unified config：额度卡排序区块读写与设置栏标签区块互不
   assert.deepEqual(diskRaw.quotaCards, { order: ['智谱 中转', 'relay@corp', 'kimi-row'], hidden: ['硅基流动', 'relay@corp'] })
   assert.deepEqual(diskRaw.settingsNav, { order: ['general', 'dsh-service'], hidden: ['plugins'] })
   assert.equal((await stat(configFile)).mode & 0o777, 0o600)
+  const shortcuts = await host.handler('config-set', { section: 'overviewWidgets', value: { shortcuts: ['providers'] } })
+  assert.deepEqual(shortcuts.value, { ...diskRaw.overviewWidgets, shortcuts: ['providers'] })
+  assert.deepEqual((await host.handler('config-get', { section: 'overviewWidgets' })).value, shortcuts.value)
 
   // 4. 重置只清自己这一块，设置栏标签配置必须完好。
   assert.deepEqual(await host.handler('config-set', { section: 'quotaCards', value: null }), { ok: true, value: null })

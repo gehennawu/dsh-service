@@ -6030,37 +6030,29 @@
         const shortcuts = normalizeOverviewShortcuts(raw.shortcuts)
         return shortcuts === null ? { order, enabled, spans } : { order, enabled, spans, shortcuts }
       }
-      const readOverviewWidgetLayout = () => {
+      const hasOverviewLayout = (value) => Array.isArray(value?.order)
+        || [value?.enabled, value?.spans].some(field => field && typeof field === 'object' && !Array.isArray(field))
+      const readStoredOverview = () => {
         try {
-          const raw = localStorage.getItem(OVERVIEW_WIDGETS_STORAGE_KEY)
-          if (!raw) return defaultOverviewWidgetLayout()
-          return normalizeOverviewWidgetLayout(JSON.parse(raw))
+          return JSON.parse(localStorage.getItem(OVERVIEW_WIDGETS_STORAGE_KEY))
         } catch (_) {
-          return defaultOverviewWidgetLayout()
+          return null
         }
       }
+      const readOverviewWidgetLayout = () => normalizeOverviewWidgetLayout(readStoredOverview())
       const writeOverviewWidgetLayout = (layout) => {
         try {
           localStorage.setItem(OVERVIEW_WIDGETS_STORAGE_KEY, JSON.stringify(normalizeOverviewWidgetLayout(layout)))
         } catch (_) {}
       }
-      const resetOverviewWidgetLayoutStorage = () => {
-        try { localStorage.removeItem(OVERVIEW_WIDGETS_STORAGE_KEY) } catch (_) {}
-      }
-      // 卡片布局仅保存在本浏览器。旧区块只同步常用操作，绝不合并远端布局字段。
-      let applyRemoteShortcuts = null
+      // 后台布局只用于首次初始化；快捷入口仍独立同步。
+      let applyRemoteOverview = null
       const overviewShortcutsBackend = createSectionValueSync({
         section: 'overviewWidgets',
         refreshOnMount: true,
         readLocal: () => ({ shortcuts: readOverviewWidgetLayout().shortcuts }),
-        writeLocal: (value) => {
-          const shortcuts = normalizeOverviewShortcuts(value.shortcuts)
-          const local = readOverviewWidgetLayout()
-          if (JSON.stringify(local.shortcuts ?? null) === JSON.stringify(shortcuts)) return
-          writeOverviewWidgetLayout({ ...local, shortcuts })
-          applyRemoteShortcuts?.(shortcuts)
-        },
-        hasPayload: (value) => Array.isArray(value?.shortcuts),
+        writeLocal: value => applyRemoteOverview?.(value),
+        hasPayload: (value) => hasOverviewLayout(value) || Array.isArray(value?.shortcuts),
         isBlank: (value) => !Array.isArray(value.shortcuts),
       })
       // ── 模型配置页（src/client/model-config.js）─────────────────
@@ -6212,6 +6204,7 @@
         const [overviewErrors, setOverviewErrors] = useState({ models: [], tools: [] })
         // 概览组件化卡片布局（显隐 + 顺序，localStorage 持久化）与按需自选组件状态。
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
+        const editedOverview = useRef(null)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
         const [quotaCustomizeOpen, setQuotaCustomizeOpen] = useState(false)
         const [quotaCanEdit, setQuotaCanEdit] = useState(false)
@@ -6438,11 +6431,20 @@
 
         useEffect(() => {
           ensureSettingsNavBackendSynced()
-          const applyShortcuts = (shortcuts) => setOverviewWidgets(current => ({ ...current, shortcuts }))
-          applyRemoteShortcuts = applyShortcuts
+          const applyOverview = (value) => {
+            // 返回时优先保留本次编辑，即使浏览器禁止持久化也不覆盖。
+            const local = editedOverview.current ?? readStoredOverview()
+            const seed = !hasOverviewLayout(local) && hasOverviewLayout(value)
+            const shortcuts = normalizeOverviewShortcuts(value.shortcuts ?? local?.shortcuts)
+            if (!seed && JSON.stringify(local?.shortcuts ?? null) === JSON.stringify(shortcuts)) return
+            const next = normalizeOverviewWidgetLayout({ ...(seed ? value : local), shortcuts })
+            writeOverviewWidgetLayout(next)
+            setOverviewWidgets(next)
+          }
+          applyRemoteOverview = applyOverview
           overviewShortcutsBackend.ensureSynced()
           return () => {
-            if (applyRemoteShortcuts === applyShortcuts) applyRemoteShortcuts = null
+            if (applyRemoteOverview === applyOverview) applyRemoteOverview = null
           }
         }, [])
 
@@ -10781,6 +10783,7 @@
           const columns = overviewTier === 'wide' ? 3 : overviewTier === 'dual' ? 2 : 1
           const commitOverviewWidgets = (next) => {
             const normalized = normalizeOverviewWidgetLayout(next)
+            editedOverview.current = normalized
             setOverviewWidgets(normalized)
             writeOverviewWidgetLayout(normalized)
           }
@@ -10944,13 +10947,8 @@
             },
           })
           const resetOverviewWidgets = () => {
-            const defaults = defaultOverviewWidgetLayout()
-            if (Array.isArray(overviewWidgets.shortcuts)) {
-              commitOverviewWidgets({ ...defaults, shortcuts: overviewWidgets.shortcuts })
-            } else {
-              setOverviewWidgets(defaults)
-              resetOverviewWidgetLayoutStorage()
-            }
+            // 显式保存默认值，避免下次打开时再次套用后台模板。
+            commitOverviewWidgets({ ...defaultOverviewWidgetLayout(), shortcuts: overviewWidgets.shortcuts })
           }
 
           const overviewCustomizePanel = !overviewCustomizeOpen ? null : React.createElement('div', {

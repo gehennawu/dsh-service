@@ -18447,7 +18447,7 @@ test('settings nav order: backend sync on startup and local migration', async ()
   })
 })
 
-test('overview widgets layout: independent browser stores ignore legacy server layout and only sync shortcuts', async () => {
+test('overview widgets layout: seed only new browser stores and only sync shortcuts', async () => {
   const key = 'dsh-service-overview-widgets'
   const writes = []
   const remote = { order: ['storage'], enabled: { usageTrend: true }, spans: { runtime: 2 }, shortcuts: ['providers'] }
@@ -18475,8 +18475,8 @@ test('overview widgets layout: independent browser stores ignore legacy server l
   assert.deepEqual(saved().shortcuts, ['providers'])
   first.disposeFactory()
   const second = await open({})
-  assert.equal(saved().order[0], 'status')
-  assert.equal(saved().spans.runtime, 3)
+  assert.equal(saved().order[0], 'storage')
+  assert.equal(saved().spans.runtime, 2)
   assert.equal(saved().enabled.usageTrend, true)
   second.disposeFactory()
   const reopened = await open({ [key]: snapshot })
@@ -18488,6 +18488,30 @@ test('overview widgets layout: independent browser stores ignore legacy server l
   assert.equal(saved().spans.runtime, 3)
   assert.deepEqual(saved().shortcuts, ['providers'])
   assert.deepEqual(writes, [])
+  reopened.disposeFactory()
+})
+
+test('overview fallback ignores a late server layout after local reset and survives reopening', async () => {
+  const key = 'dsh-service-overview-widgets'
+  let resolveRead
+  const delayed = new Promise(resolve => { resolveRead = resolve })
+  const rpc = async (_, endpoint, payload) => payload?.section === 'overviewWidgets' && endpoint === 'config-get' ? delayed : { ok: false }
+  const renderer = createRenderer(rpc)
+  await renderer.load()
+  await renderer.flush()
+  renderer.findByTestId('overview-customize-toggle').props.onClick()
+  await renderer.flush()
+  renderer.findByTestId('overview-customize-reset').props.onClick()
+  await renderer.flush()
+  resolveRead({ ok: true, value: { order: ['runtime'], spans: { runtime: 1 } } })
+  await settle(renderer)
+  const snapshot = localStorage.getItem(key)
+  assert.equal(JSON.parse(snapshot).spans.runtime, 3)
+  renderer.disposeFactory()
+  const reopened = createRenderer(rpc, { initialStorage: { [key]: snapshot } })
+  await reopened.load()
+  await settle(reopened)
+  assert.equal(localStorage.getItem(key), snapshot)
   reopened.disposeFactory()
 })
 

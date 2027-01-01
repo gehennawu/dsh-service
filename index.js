@@ -5808,6 +5808,10 @@ function updateUnifiedConfigSection(dshHome, section, value, onlyIfAbsent = fals
     const updated = Object.assign({}, current, { version: UNIFIED_CONFIG_VERSION })
     if (value === null || value === undefined) {
       delete updated[section]
+    } else if (section === 'overviewWidgets' && Array.isArray(value.shortcuts)
+      && value.order == null && value.enabled == null && value.spans == null) {
+      // 快捷入口独立保存，不能覆盖供新浏览器初始化的布局。
+      updated[section] = { ...current[section], shortcuts: value.shortcuts }
     } else {
       updated[section] = value
     }
