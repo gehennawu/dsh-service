@@ -11,7 +11,7 @@
   <em>A service-control &amp; operations plugin for DeepSeek Harness (DSH) Web.</em>
 </p>
 
-[![Version](https://img.shields.io/badge/version-2.4.6-3b82f6.svg?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.4.7-3b82f6.svg?style=flat-square)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/gehennawu/dsh-service/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/gehennawu/dsh-service/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg?style=flat-square)](LICENSE)
 [![DSH Compatibility](https://img.shields.io/badge/DSH-%E2%89%A50.2.0--rc.2-6366f1.svg?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
@@ -266,7 +266,7 @@ flowchart TB
 1. 打开侧栏**插件**。
 2. 点击右上角 **+ 添加插件**。
 3. 在输入框中任选一种来源：
-   - **npm（推荐）**：`@gehennawu/dsh-service@2.4.6`
+   - **npm（推荐）**：`@gehennawu/dsh-service@2.4.7`
    - **GitHub**：`https://github.com/gehennawu/dsh-service` 或 `github:gehennawu/dsh-service`
    - **本地绝对路径**：`/path/to/dsh-service`
 4. 按包名安装默认用 **npm 官方源**，访问受限时可选**中国大陆镜像源**。
@@ -283,11 +283,11 @@ flowchart TB
 
 | 方式 | 命令 |
 | --- | --- |
-| npm（推荐） | `dsh plugin --profile web add @gehennawu/dsh-service@2.4.6` |
+| npm（推荐） | `dsh plugin --profile web add @gehennawu/dsh-service@2.4.7` |
 | GitHub | `dsh plugin --profile web add github:gehennawu/dsh-service` |
 | 本地开发 | `dsh plugin --profile web add link:/path/to/dsh-service` |
 
-命令行使用 npm / pnpm 默认源。如需镜像，请先设置 registry。指定 `@gehennawu/dsh-service@2.4.6` 可避免观察期内装到旧版。
+命令行使用 npm / pnpm 默认源。如需镜像，请先设置 registry。指定 `@gehennawu/dsh-service@2.4.7` 可避免观察期内装到旧版。
 
 安装或更新后重启 DSH Web：
 
