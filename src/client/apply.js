@@ -7850,9 +7850,8 @@
           // `usage.days` 由宿主按本地日折叠；热力图的显示范围独立于主图切换。
           // 维度选择：格 = 一个自然日（本地日，与宿主分桶口径一致），强度 = 当日 token 总量。
           // 整年视图与仓库提交活跃度卡片同口径：列 = 周（周一起始），行 = 周一..周日，支持年份切换；
-          // 单格仍为 20px + 4px 间距，整年约 53 列，横向滚动查看（默认滚到今天，往年停在 1 月）。
+          // 复用概览的自适应周列；仅窄容器滚动（当前年定位今天，往年停在 1 月）。
           // 打卡图是 24 列，在 484px 预算下专用 16px 格：24×16 + 23×4 = 476 恰好进。
-          const HEAT_CELL = 20
           const HEAT_GAP = 4
           const PUNCH_CELL = 16
           // 文案走词典，星期/月份名走 Intl（与仓库既有 toLocaleString 用法同源），避免 19 个一次性死键。
@@ -8178,11 +8177,8 @@
               'data-level': level,
               'aria-label': label,
               ...tip,
+              className: 'dshsvc-git-cell',
               style: {
-                width: `${HEAT_CELL}px`,
-                height: `${HEAT_CELL}px`,
-                borderRadius: '4px',
-                flex: 'none',
                 cursor: entry.total > 0 ? 'pointer' : 'default',
                 background: heatColors[level],
                 boxShadow: heatBorder,
@@ -8271,22 +8267,21 @@
                   },
                 }, String(year))))
             : null
-          const heatWeekdayColumn = React.createElement('div', { 'aria-hidden': 'true', style: { display: 'flex', flexDirection: 'column', gap: `${HEAT_GAP}px`, flex: 'none', paddingTop: '19px' } },
-            heatWeekdays.map((label, row) => React.createElement('div', { key: row, style: { height: `${HEAT_CELL}px`, fontSize: '12px', lineHeight: `${HEAT_CELL}px`, color: 'var(--dsw-alias-label-secondary)' } }, row % 2 === 0 ? label : '')))
-          const heatMonthRow = React.createElement('div', { 'aria-hidden': 'true', style: { display: 'flex', gap: `${HEAT_GAP}px`, height: '15px' } },
-            heatColumns.map((column) => React.createElement('div', { key: `month-${column.key}`, style: { width: `${HEAT_CELL}px`, flex: 'none', fontSize: '12px', lineHeight: '15px', color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap' } }, column.monthLabel)))
-          const heatGrid = React.createElement('div', { 'data-testid': 'usage-heatmap-grid', role: 'group', 'aria-label': translate('usage.heatmap.gridLabel'), style: { display: 'flex', gap: `${HEAT_GAP}px` } },
-            heatColumns.map((column) => React.createElement('div', { key: column.key, style: { display: 'flex', flexDirection: 'column', gap: `${HEAT_GAP}px`, flex: 'none' } },
+          const heatTracks = { gridTemplateColumns: `repeat(${heatColumns.length}, minmax(0, 1fr))` }
+          const heatWeekdayColumn = React.createElement('div', { 'aria-hidden': 'true', className: 'dshsvc-git-weekdays' },
+            heatWeekdays.map((label, row) => React.createElement('span', { key: row }, row % 2 === 0 ? label : '')))
+          const heatMonthRow = React.createElement('div', { 'aria-hidden': 'true', className: 'dshsvc-git-months', style: heatTracks },
+            heatColumns.map((column) => React.createElement('span', { key: `month-${column.key}`, style: { fontSize: '9.5px', lineHeight: '14px', color: 'var(--dsw-alias-label-tertiary)', whiteSpace: 'nowrap' } }, column.monthLabel)))
+          const heatGrid = React.createElement('div', { 'data-testid': 'usage-heatmap-grid', role: 'group', 'aria-label': translate('usage.heatmap.gridLabel'), className: 'dshsvc-git-grid', style: heatTracks },
+            heatColumns.map((column) => React.createElement('div', { key: column.key, className: 'dshsvc-git-col' },
               column.days.map((cell) => cell.inRange
                 ? React.createElement('div', heatCellStyle(cell.date))
-                : React.createElement('div', { key: cell.key, 'aria-hidden': 'true', style: { width: `${HEAT_CELL}px`, height: `${HEAT_CELL}px`, visibility: 'hidden' } })))))
+                : React.createElement('div', { key: cell.key, 'aria-hidden': 'true', className: 'dshsvc-git-cell', style: { visibility: 'hidden' } })))))
           const heatScrollWrap = React.createElement('div', { style: { position: 'relative', minWidth: 0 } },
             React.createElement('div', { 'data-testid': 'usage-heatmap-scroll', ref: heatScrollRef, onScroll: handleUsageHeatScroll, style: { overflowX: 'auto', paddingBottom: '2px' } },
-              React.createElement('div', { style: { display: 'flex', gap: '8px', alignItems: 'flex-start', width: 'max-content' } },
-                heatWeekdayColumn,
-                React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: `${HEAT_GAP}px`, minWidth: 0, flex: 'none' } },
-                  heatMonthRow,
-                  heatGrid))),
+              React.createElement('div', { className: 'dshsvc-git-matrix' },
+                React.createElement('div', { 'aria-hidden': 'true' }),
+                heatMonthRow, heatWeekdayColumn, heatGrid)),
             heatScrollFade.left ? React.createElement('span', { 'data-testid': 'usage-heatmap-fade-left', 'aria-hidden': 'true', style: { position: 'absolute', top: 0, bottom: '2px', left: 0, width: '16px', pointerEvents: 'none', zIndex: 2, background: 'linear-gradient(to right,var(--dsh-svc-card-bg),transparent)' } }) : null,
             heatScrollFade.right ? React.createElement('span', { 'data-testid': 'usage-heatmap-fade-right', 'aria-hidden': 'true', style: { position: 'absolute', top: 0, bottom: '2px', right: 0, width: '16px', pointerEvents: 'none', zIndex: 2, background: 'linear-gradient(to left,var(--dsh-svc-card-bg),transparent)' } }) : null)
           const dayHeatCalendar = React.createElement(React.Fragment, null,

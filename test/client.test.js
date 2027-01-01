@@ -1505,8 +1505,7 @@ test('usage heatmap calendar covers the full calendar year, switches years, and 
   assert.equal(currentColumns.length, expectedColumns(currentYear))
   for (const column of currentColumns) assert.equal(column.children[0].length, 7)
   assert.equal(renderer.findByTestId('usage-heatmap-scroll').props.style.overflowX, 'auto')
-  assert.match(currentCells[0].props.style.width, /^20px$/)
-  assert.match(currentCells[0].props.style.height, /^20px$/)
+  assert.equal(currentCells[0].props.className, 'dshsvc-git-cell')
   const currentStats = nodeText(renderer.findByTestId('usage-calendar-stats'))
   assert.match(currentStats, new RegExp(`^${currentYear}`))
   assert.match(currentStats, /活跃 1 天/)
@@ -1593,8 +1592,8 @@ test('usage heatmap calendar covers the full calendar year, switches years, and 
   assert.ok(order.indexOf('usage-model-list') < order.indexOf('usage-heatmap'), 'heatmap must come after the model list')
 })
 
-// 整年视图：固定 20px 格、横向滚动；不再按 20 周封顶。
-test('usage heatmap renders the full selected calendar year with 20px cells and horizontal scrolling', async () => {
+// 与概览复用自适应年度网格，仅窄屏需要横向滚动。
+test('usage heatmap fits the selected calendar year using the overview grid', async () => {
   const pad = (value) => String(value).padStart(2, '0')
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -1641,8 +1640,12 @@ test('usage heatmap renders the full selected calendar year with 20px cells and 
   for (const cursor = new Date(gridStart); cursor.getTime() <= end.getTime(); cursor.setDate(cursor.getDate() + 7)) expectedColumns += 1
   assert.equal(columns.length, expectedColumns)
   for (const column of columns) assert.equal(column.children[0].length, 7)
-  assert.match(cells[0].props.style.width, /^20px$/)
-  assert.match(cells[0].props.style.height, /^20px$/)
+  const grid = renderer.findByTestId('usage-heatmap-grid')
+  assert.equal(grid.props.className, 'dshsvc-git-grid')
+  assert.equal(grid.props.style.gridTemplateColumns, `repeat(${expectedColumns}, minmax(0, 1fr))`)
+  assert.equal(cells[0].props.className, 'dshsvc-git-cell')
+  assert.equal(cells[0].props.style.width, undefined)
+  assert.equal(cells[0].props.style.height, undefined)
   const scroll = renderer.findByTestId('usage-heatmap-scroll')
   assert.equal(scroll.props.style.overflowX, 'auto')
   assert.match(nodeText(renderer.findByTestId('usage-calendar-stats')), new RegExp(`活跃 ${previousYearDays} 天`))
