@@ -8045,8 +8045,8 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   assert.equal(cellOf('version').props['data-span'], 'full')
   assert.equal(cellOf('runtime').props['data-span'], 'half')
   assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.version, 3)
-  assert.equal(savedWrites.at(-1)?.spans?.version, 3)
-  assert.equal(savedWrites.at(-1)?.spans?.runtime, 1)
+  assert.equal(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).spans.runtime, 1)
+  assert.deepEqual(savedWrites, [])
 
   // 3. 编辑时落单的 1 格卡仍为半宽，退出编辑后才补满。
   renderer.findByTestId('overview-card-span-2-runtime').props.onClick()
@@ -8105,7 +8105,7 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
     preventDefault() {},
   })
   // 按住整张卡片空白区域拖到下一张卡片：尚未松手即实时预览重排，但尚未写入存储
-  const writeCountBefore = savedWrites.length
+  const beforePreview = localStorage.getItem('dsh-service-overview-widgets')
   const dragEvt = {
     button: 0, pointerId: 12, clientX: 80, clientY: 20,
     target: { closest: () => null },
@@ -8119,12 +8119,12 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   gridProps().onPointerMove({ ...dragEvt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'dragging previews reordered grid before pointerup')
-  assert.equal(savedWrites.length, writeCountBefore, 'live preview does not persist until drop')
+  assert.equal(localStorage.getItem('dsh-service-overview-widgets'), beforePreview)
   // 取消拖动还原预览顺序、释放捕获且不持久化
   gridProps().onPointerCancel({ ...dragEvt, currentTarget: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['version', 'status'], 'cancelled drag restores original visual order')
-  assert.equal(savedWrites.length, writeCountBefore)
+  assert.equal(localStorage.getItem('dsh-service-overview-widgets'), beforePreview)
   assert.deepEqual(released, [12])
 
   // 按 Escape 取消拖拽同样还原顺序并释放网格指针捕获
@@ -8169,7 +8169,8 @@ test('overview cards support 1/2-column width toggle, auto-fill when unpaired, b
   gridProps().onPointerUp({ ...mouse, target: grid })
   await renderer.flush()
   assert.deepEqual(gridCells().slice(0, 2), ['status', 'version'], 'mouse drop keeps the dragged card in its new slot')
-  assert.equal(savedWrites.length, writeCountBefore + 1)
+  assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).order.slice(0, 2), ['status', 'version'])
+  assert.deepEqual(savedWrites, [])
 
   // 退出编辑态后自动隐藏占位卡，且卡片不再挂拖拽监听
   renderer.findByTestId('overview-widget-toggle-errors').props.onClick()
@@ -8226,7 +8227,7 @@ test('overview quick actions card renders icons for every subpage and lets users
   const customized = ['providers', 'subagent', 'sessions', 'cleanup', 'diagnostics', 'alerts']
   assert.deepEqual(shortcutIds(), customized)
   assert.deepEqual(JSON.parse(localStorage.getItem('dsh-service-overview-widgets')).shortcuts, customized)
-  assert.deepEqual(writes.at(-1)?.shortcuts, customized)
+  assert.deepEqual(writes.at(-1), { shortcuts: customized })
 
   renderer.findByTestId('overview-customize-toggle').props.onClick()
   await renderer.flush()
@@ -18446,160 +18447,48 @@ test('settings nav order: backend sync on startup and local migration', async ()
   })
 })
 
-test('overview widgets layout: backend wins over local, persists changes, and migrates customized local on first pull', async () => {
-  const rpcCalls = []
-  let remoteLayout = null
-  const todayKey = new Date().toLocaleDateString('en-CA')
-  const dayTotals = { steps: 2, inputTokens: 100, outputTokens: 50, cacheReadTokens: 200, cacheWriteTokens: 0, cacheHitRate: 2 / 3 }
-  const baseRpc = async (channel, endpoint) => {
-    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'inst-widgets-sync' } }
-    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
-    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1048576, platform: 'linux', arch: 'x64', nodeVersion: 'v24.22.3', liveSessions: 1, persistedSessions: 3, activeAgents: 0, activeJobs: 0 } }
-    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 3 } }
-    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
-    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
-    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
-    if (endpoint === 'usage' || endpoint === 'usage-refresh') {
-      return { ok: true, value: { updatedAt: Date.now(), indexedSessions: 1, totals: dayTotals, projects: [], days: { [todayKey]: { totals: dayTotals, projects: [] } } } }
-    }
-    if (endpoint === 'cleanup-history') return { ok: true, value: { latest: null, history: [] } }
-    if (endpoint === 'git-activity') {
-      return { ok: true, value: { generatedAt: Date.now(), available: false, year: new Date().getFullYear(), years: [], repos: [], days: {} } }
-    }
-    throw new Error(`unexpected endpoint ${endpoint}`)
-  }
-  const syncRpc = async (channel, endpoint, payload) => {
-    rpcCalls.push({ endpoint, payload })
-    if (endpoint.startsWith('config-') && payload?.section !== 'overviewWidgets') return { ok: true, value: null }
-    if (endpoint === 'config-get') return { ok: true, value: remoteLayout }
-    if (endpoint === 'config-set') { remoteLayout = payload.value; return { ok: true, value: remoteLayout } }
-    return baseRpc(channel, endpoint)
-  }
-
-  // 1. 远端权威：后端已有布局（usage 前置并开启）时覆盖本地缓存，且不做迁移。
-  remoteLayout = {
-    order: ['usage', 'status', 'runtime', 'version', 'errors', 'usageTrend', 'storage', 'gitActivity'],
-    enabled: { status: true, runtime: true, version: true, errors: true, usage: true, usageTrend: false, storage: false, gitActivity: false },
-  }
-  const localFirst = { order: ['gitActivity', 'status', 'runtime', 'version', 'errors', 'usage', 'usageTrend', 'storage'], enabled: { status: true, runtime: true, version: true, errors: true, usage: false, usageTrend: false, storage: false, gitActivity: true } }
-  const renderer = createRenderer(syncRpc, {
-    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify(localFirst) },
-  })
-  await renderer.load()
-  await renderer.flush()
-  assert.ok(rpcCalls.some((c) => c.endpoint === 'config-get' && c.payload?.section === 'overviewWidgets'))
-  assert.equal(rpcCalls.some((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false, 'existing backend layout must not be migrated over')
-  const defaultSpans = { status: 3, version: 3, runtime: 3, errors: 1, usage: 2, usageTrend: 2, storage: 1, gitActivity: 3, quota: 1, actions: 1 }
-  const upgraded = layout => ({ order: [...layout.order, 'quota', 'actions'], enabled: { ...layout.enabled, quota: false, actions: false }, spans: { ...defaultSpans, ...(layout.spans || {}) } })
-  assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')), upgraded(remoteLayout))
-  assert.equal(renderer.hasTest('overview-quota-snapshot'), false, 'legacy layouts must not silently gain new cards')
-
-  assert.equal(rpcCalls.some(({ endpoint }) => endpoint === 'git-activity'), false)
-  // 2. 面板内改动即时推后端；恢复默认保留空布局标记并清本地缓存。
-  rpcCalls.length = 0
-  await renderer.findByTestId('overview-customize-toggle').props.onClick()
-  await renderer.flush()
-  await renderer.findByTestId('overview-widget-toggle-usage').props.onClick({ stopPropagation() {} })
-  await renderer.flush()
-  const toggleCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
-  assert.ok(toggleCall, 'widget toggle must persist to backend')
-  assert.equal(toggleCall.payload.value.enabled.usage, false)
-  assert.equal(toggleCall.payload.value.spans.status, 3)
-  await renderer.findByTestId('overview-customize-reset').props.onClick()
-  await renderer.flush()
-  const resetCall = rpcCalls.filter((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets').pop()
-  assert.deepEqual(resetCall.payload.value, { order: [], enabled: {}, spans: {} })
-  assert.equal(globalThis.localStorage.getItem('dsh-service-overview-widgets'), null)
-  // 另一端仍有旧缓存，重挂载应读取重置标记而不是重新迁移。
-  globalThis.localStorage.setItem('dsh-service-overview-widgets', JSON.stringify(localFirst))
-  rpcCalls.length = 0
-  renderer.unmount('settings.section')
-  renderer.mount('settings.section')
-  await renderer.flush()
-  const resetLocal = JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets'))
-  assert.equal(resetLocal.enabled.gitActivity, true)
-  assert.equal(resetLocal.enabled.usage, true)
-  assert.equal(resetLocal.enabled.errors, false)
-  assert.deepEqual(resetLocal.spans, defaultSpans)
-  assert.deepEqual(resetLocal.order, ['status', 'version', 'runtime', 'usage', 'storage', 'quota', 'usageTrend', 'actions', 'gitActivity', 'errors'])
-  assert.deepEqual(resetLocal.order.filter(id => !resetLocal.enabled[id]), ['quota', 'errors'])
-  assert.equal(rpcCalls.some(c => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets'), false)
-  await renderer.advanceTimer(2500)
-  assert.equal(rpcCalls.some(c => c.endpoint === 'git-activity'), true)
-  renderer.disposeFactory()
-
-  // 2.5 兼容旧宿主（远端返回不含 spans 字段）时保留本地自定义宽度，不被重置为默认。
-  remoteLayout = {
-    order: ['status', 'version', 'runtime', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity', 'quota', 'actions'],
-    enabled: { status: true, version: true, runtime: true, errors: true, usage: false, usageTrend: false, storage: false, gitActivity: false, quota: true, actions: true },
-  }
-  const rendererLegacyHost = createRenderer(syncRpc, {
-    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify({ ...remoteLayout, spans: { ...defaultSpans, version: 1, runtime: 2 } }) },
-  })
-  await rendererLegacyHost.load()
-  await rendererLegacyHost.flush()
-  const preserved = JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets'))
-  assert.equal(preserved.spans.version, 3)
-  assert.equal(preserved.spans.runtime, 2)
-  rendererLegacyHost.disposeFactory()
-
-  // 3. 后端为空且本地有自定义 → 首次拉取时自动迁移上后端。
-  rpcCalls.length = 0
-  remoteLayout = null
-  const customized = { order: ['storage', 'status', 'runtime', 'version', 'errors', 'usage', 'usageTrend', 'gitActivity'], enabled: { status: true, runtime: true, version: true, errors: true, usage: false, usageTrend: false, storage: true, gitActivity: false } }
-  const rendererMigrate = createRenderer(syncRpc, {
-    initialStorage: { 'dsh-service-overview-widgets': JSON.stringify(customized) },
-  })
-  await rendererMigrate.load()
-  await rendererMigrate.flush()
-  const migrateCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
-  assert.ok(migrateCall, 'customized local layout must migrate to backend on first pull')
-  assert.deepEqual(migrateCall.payload.value, upgraded(customized))
-  assert.equal(migrateCall.payload.onlyIfAbsent, true)
-  rendererMigrate.disposeFactory()
-
-  // 4. 全新浏览器不能抢先占用迁移机会或覆盖并发写。
-  rpcCalls.length = 0
-  remoteLayout = null
-  globalThis.localStorage.removeItem('dsh-service-overview-widgets')
-  const rendererPristine = createRenderer(syncRpc)
-  await rendererPristine.load()
-  await rendererPristine.flush()
-  const pristineCall = rpcCalls.find((c) => c.endpoint === 'config-set' && c.payload?.section === 'overviewWidgets')
-  assert.equal(pristineCall, undefined)
-  rendererPristine.disposeFactory()
-})
-
-test('overview layout ignores stale reads after edits and retries a failed reset on remount', async (t) => {
-  let resolveRead
-  const delayed = new Promise(resolve => { resolveRead = resolve })
+test('overview widgets layout: independent browser stores ignore legacy server layout and only sync shortcuts', async () => {
+  const key = 'dsh-service-overview-widgets'
   const writes = []
-  let fail = false
-  const renderer = createRenderer(async (_, endpoint, payload) => {
-    if (payload?.section !== 'overviewWidgets') throw new Error(endpoint)
-    if (endpoint === 'config-get') return delayed
-    writes.push(payload.value)
-    return { ok: !fail, value: payload.value }
-  })
-  t.after(() => renderer.disposeFactory())
-  await renderer.load()
-  await renderer.flush()
-  await renderer.findByTestId('overview-customize-toggle').props.onClick()
-  await renderer.flush()
-  await renderer.findByTestId('overview-widget-toggle-usageTrend').props.onClick({ stopPropagation() {} })
-  await renderer.flush()
-  resolveRead({ ok: true, value: { order: [], enabled: { usageTrend: true } } })
-  await renderer.flush()
-  assert.equal(writes[0].enabled.usageTrend, false)
-  assert.equal(JSON.parse(globalThis.localStorage.getItem('dsh-service-overview-widgets')).enabled.usageTrend, false)
-  fail = true
-  await renderer.findByTestId('overview-customize-reset').props.onClick()
-  await renderer.flush()
-  fail = false
-  renderer.unmount('settings.section')
-  renderer.mount('settings.section')
-  await renderer.flush()
-  assert.deepEqual(writes.slice(1), [{ order: [], enabled: {}, spans: {} }, { order: [], enabled: {}, spans: {} }])
+  const remote = { order: ['storage'], enabled: { usageTrend: true }, spans: { runtime: 2 }, shortcuts: ['providers'] }
+  const rpc = async (_, endpoint, payload) => {
+    if (payload?.section !== 'overviewWidgets') return { ok: false }
+    if (endpoint === 'config-set') writes.push(payload.value)
+    return { ok: true, value: remote }
+  }
+  const open = async initialStorage => {
+    const renderer = createRenderer(rpc, { initialStorage })
+    await renderer.load()
+    await settle(renderer)
+    return renderer
+  }
+  const saved = () => JSON.parse(localStorage.getItem(key))
+  const first = await open({ [key]: JSON.stringify({ order: ['runtime', 'usageTrend'], spans: { runtime: 1 } }) })
+  first.findByTestId('overview-customize-toggle').props.onClick()
+  await first.flush()
+  first.findByTestId('overview-widget-toggle-usageTrend').props.onClick({ stopPropagation() {} })
+  await first.flush()
+  const snapshot = localStorage.getItem(key)
+  assert.equal(saved().order[0], 'runtime')
+  assert.equal(saved().spans.runtime, 1)
+  assert.equal(saved().enabled.usageTrend, false)
+  assert.deepEqual(saved().shortcuts, ['providers'])
+  first.disposeFactory()
+  const second = await open({})
+  assert.equal(saved().order[0], 'status')
+  assert.equal(saved().spans.runtime, 3)
+  assert.equal(saved().enabled.usageTrend, true)
+  second.disposeFactory()
+  const reopened = await open({ [key]: snapshot })
+  assert.equal(localStorage.getItem(key), snapshot)
+  reopened.findByTestId('overview-customize-toggle').props.onClick()
+  await reopened.flush()
+  reopened.findByTestId('overview-customize-reset').props.onClick()
+  await reopened.flush()
+  assert.equal(saved().spans.runtime, 3)
+  assert.deepEqual(saved().shortcuts, ['providers'])
+  assert.deepEqual(writes, [])
+  reopened.disposeFactory()
 })
 
 test('settings nav order: backend sync retries after failure and re-pushes pending writes', async () => {

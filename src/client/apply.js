@@ -4227,7 +4227,7 @@
             : 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z' })))
       }
 
-      // 两个入口先读同一份快照；概览等布局同步完成后再拉取，避免隐藏卡片触发请求。
+      // 两个入口先读同一份快照；概览按本地布局决定是否请求。
       function useQuotaPageRefresh(page) {
         useEffect(() => {
           if (!page) return
@@ -6047,56 +6047,21 @@
       const resetOverviewWidgetLayoutStorage = () => {
         try { localStorage.removeItem(OVERVIEW_WIDGETS_STORAGE_KEY) } catch (_) {}
       }
-      // 「本地视为未配置」判据：顺序、显隐与列宽都与默认一致时不做远端迁移，
-      // 避免从未自定义过的浏览器把默认布局写上后端。
-      const isDefaultOverviewWidgetLayout = (layout) => {
-        const fallback = defaultOverviewWidgetLayout()
-        if (!layout || typeof layout !== 'object') return true
-        const shortcuts = normalizeOverviewShortcuts(layout.shortcuts)
-        if (shortcuts !== null && JSON.stringify(shortcuts) !== JSON.stringify(DEFAULT_OVERVIEW_SHORTCUTS)) return false
-        if (JSON.stringify(layout.order) !== JSON.stringify(fallback.order)) return false
-        return OVERVIEW_WIDGET_IDS.every((id) =>
-          (layout.enabled?.[id] === true) === (fallback.enabled[id] === true)
-          && (layout.spans?.[id] === 1 || layout.spans?.[id] === 2 ? layout.spans[id] : fallback.spans[id]) === fallback.spans[id])
-      }
-      // 概览组件布局的后端同步：沿用统一配置三步（远端权威覆盖本地、写后端失败挂 pending
-      // 重推、远端为空且本地有自定义时首次迁移上后端）。writeLocal 经间接层落到当前面板
-      // 实例的 setState——这里位于工厂作用域，早于组件创建、拿不到 hook。
-      let applyRemoteOverviewWidgetLayout = null
-      const overviewWidgetsBackend = createSectionValueSync({
+      // 卡片布局仅保存在本浏览器。旧区块只同步常用操作，绝不合并远端布局字段。
+      let applyRemoteShortcuts = null
+      const overviewShortcutsBackend = createSectionValueSync({
         section: 'overviewWidgets',
         refreshOnMount: true,
-        readLocal: () => readOverviewWidgetLayout(),
+        readLocal: () => ({ shortcuts: readOverviewWidgetLayout().shortcuts }),
         writeLocal: (value) => {
-          const isResetMarker = value !== null && typeof value === 'object'
-            && Array.isArray(value.order) && value.order.length === 0
-            && value.enabled !== null && typeof value.enabled === 'object' && Object.keys(value.enabled).length === 0
-            && (value.spans === undefined || value.spans === null || (typeof value.spans === 'object' && Object.keys(value.spans).length === 0))
-            && (value.shortcuts === undefined || value.shortcuts === null)
-          let merged = value
-          if (!isResetMarker && value !== null && typeof value === 'object') {
-            // 兼容未重启的旧宿主（会剥离 spans / shortcuts）：远端未下发对应字段时保留本地自定义。
-            const local = readOverviewWidgetLayout()
-            const fallback = defaultOverviewWidgetLayout()
-            const patch = {}
-            if (value.spans === undefined && OVERVIEW_WIDGET_IDS.some((id) => local.spans[id] !== fallback.spans[id])) {
-              patch.spans = local.spans
-            }
-            if (value.shortcuts === undefined && Array.isArray(local.shortcuts)) {
-              patch.shortcuts = local.shortcuts
-            }
-            if (Object.keys(patch).length > 0) merged = Object.assign({}, value, patch)
-          }
-          const normalized = normalizeOverviewWidgetLayout(merged)
-          writeOverviewWidgetLayout(normalized)
-          if (applyRemoteOverviewWidgetLayout !== null) applyRemoteOverviewWidgetLayout(normalized)
+          const shortcuts = normalizeOverviewShortcuts(value.shortcuts)
+          const local = readOverviewWidgetLayout()
+          if (JSON.stringify(local.shortcuts ?? null) === JSON.stringify(shortcuts)) return
+          writeOverviewWidgetLayout({ ...local, shortcuts })
+          applyRemoteShortcuts?.(shortcuts)
         },
-        hasPayload: (value) => value !== null && typeof value === 'object'
-          && (Array.isArray(value.order)
-            || (value.enabled !== null && typeof value.enabled === 'object')
-            || (value.spans !== null && typeof value.spans === 'object')
-            || Array.isArray(value.shortcuts)),
-        isBlank: (value) => isDefaultOverviewWidgetLayout(value),
+        hasPayload: (value) => Array.isArray(value?.shortcuts),
+        isBlank: (value) => !Array.isArray(value.shortcuts),
       })
       // ── 模型配置页（src/client/model-config.js）─────────────────
       // 页面内提供供应商、子代理路由与当前会话的主模型回退设置。
@@ -6247,7 +6212,6 @@
         const [overviewErrors, setOverviewErrors] = useState({ models: [], tools: [] })
         // 概览组件化卡片布局（显隐 + 顺序，localStorage 持久化）与按需自选组件状态。
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
-        const [overviewLayoutReady, setOverviewLayoutReady] = useState(false)
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
         const [quotaCustomizeOpen, setQuotaCustomizeOpen] = useState(false)
         const [quotaCanEdit, setQuotaCanEdit] = useState(false)
@@ -6474,16 +6438,11 @@
 
         useEffect(() => {
           ensureSettingsNavBackendSynced()
-          // 概览组件布局：挂载即拉后端（远端权威 → 写本地缓存并更新当前视图；远端为空且
-          // 本地有自定义 → 首次迁移）。间接层只在本面板存活期有效。
-          const applyLayout = (value) => setOverviewWidgets(value)
-          applyRemoteOverviewWidgetLayout = applyLayout
-          // 缓存只负责首帧展示，待权威布局返回（或失败降级）后才启动自选卡的数据请求。
-          overviewWidgetsBackend.ensureSynced().then(() => {
-            if (applyRemoteOverviewWidgetLayout === applyLayout) setOverviewLayoutReady(true)
-          })
+          const applyShortcuts = (shortcuts) => setOverviewWidgets(current => ({ ...current, shortcuts }))
+          applyRemoteShortcuts = applyShortcuts
+          overviewShortcutsBackend.ensureSynced()
           return () => {
-            if (applyRemoteOverviewWidgetLayout === applyLayout) applyRemoteOverviewWidgetLayout = null
+            if (applyRemoteShortcuts === applyShortcuts) applyRemoteShortcuts = null
           }
         }, [])
 
@@ -6806,7 +6765,7 @@
         //   ② 页面从后台切回前台：`visibilitychange` → 可见时补一次。
         //   ③ 进入统计页或概览启用用量卡片：首次先读持久缓存立即出画，随后增量折叠到最新；后续切回直接补折叠。
         // 概览未开启用量/走势卡片时完全不触发，保持默认概览零折叠开销。
-        const overviewNeedsUsage = overviewLayoutReady && (overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true)
+        const overviewNeedsUsage = (overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true)
         const usageConsumerActive = activeTab === 'usage' || (activeTab === 'overview' && overviewNeedsUsage)
         useEffect(() => {
           if (!featureEnabled('modelUsage')) return () => {}
@@ -7055,11 +7014,11 @@
           }
         }
         useEffect(() => {
-          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
+          if (activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
           return deferOverview(2200, () => {
             if (!overviewFresh(overviewCache.current.storage)) void reloadOverviewStorage()
           })
-        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.storage, features.spaceCleanup])
+        }, [activeTab, overviewWidgets.enabled.storage, features.spaceCleanup])
         // 概览自选「仓库提交活跃度」卡：仅开启并在概览页时读取宿主工作区 Git 提交统计。
         const reloadOverviewGit = async (force = false, targetYear = gitYear, isCurrent = () => true) => {
           const requestId = ++overviewGitRequestRef.current
@@ -7091,7 +7050,7 @@
           }
         }
         useEffect(() => {
-          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
+          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
           let active = true
           const load = () => {
             if (active) void reloadOverviewGit(false, gitYear, () => active)
@@ -7100,7 +7059,7 @@
           overviewCache.current.year = gitYear
           const cancel = deferOverview(2500, load, changedYear)
           return () => { active = false; cancel() }
-        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
+        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
           if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) chartTip.hide()
         }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
@@ -7163,9 +7122,9 @@
           updateGitScrollFade(event && event.currentTarget ? event.currentTarget : gitScrollRef.current)
         }
         useEffect(() => {
-          const active = overviewLayoutReady && activeTab === 'overview' && overviewWidgets.enabled.gitActivity === true && features.gitActivity !== false
+          const active = activeTab === 'overview' && overviewWidgets.enabled.gitActivity === true && features.gitActivity !== false
           if (active) gitScrollPendingRef.current = true
-        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
+        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
           const node = gitScrollRef.current
           if (!node) return undefined
@@ -7181,7 +7140,7 @@
             return () => window.removeEventListener('resize', onResize)
           }
           return undefined
-        }, [overviewGit, overviewGitReady, gitYear, activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity])
+        }, [overviewGit, overviewGitReady, gitYear, activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
 
         // 日用量日历整年视图的横向滚动定位/渐隐：当前年滚到今天，往年停在 1 月。
         const updateUsageHeatScrollFade = (node) => {
@@ -9894,7 +9853,7 @@
           const expandLabel = translate(alertsExpanded ? 'overview.lessAlerts' : 'overview.moreAlerts', { count: moreCount })
           const observation = {
             health, updateInfo, updateError, updateNetwork, version, installedVersion, backupLoaded,
-            permissions, diagnostics, overviewLayoutReady, quotaEnabled: features.quotaLookup !== false,
+            permissions, diagnostics, quotaEnabled: features.quotaLookup !== false,
           }
           const resolved = Object.keys(muted).filter(key => {
             const entry = muted[key]
@@ -10824,8 +10783,6 @@
             const normalized = normalizeOverviewWidgetLayout(next)
             setOverviewWidgets(normalized)
             writeOverviewWidgetLayout(normalized)
-            // 本地已生效即推后端（失败由同步器挂 pending，下次挂载重推收窄多端漂移）。
-            overviewWidgetsBackend.persist(normalized)
           }
           const toggleOverviewWidget = (id) => {
             if (REQUIRED_OVERVIEW_WIDGETS.has(id)) return
@@ -10988,10 +10945,12 @@
           })
           const resetOverviewWidgets = () => {
             const defaults = defaultOverviewWidgetLayout()
-            setOverviewWidgets(defaults)
-            resetOverviewWidgetLayoutStorage()
-            // 空名单按当前默认值归一化；保留区块，防止其他设备把旧缓存重新迁移回来。
-            overviewWidgetsBackend.persist({ order: [], enabled: {}, spans: {} })
+            if (Array.isArray(overviewWidgets.shortcuts)) {
+              commitOverviewWidgets({ ...defaults, shortcuts: overviewWidgets.shortcuts })
+            } else {
+              setOverviewWidgets(defaults)
+              resetOverviewWidgetLayoutStorage()
+            }
           }
 
           const overviewCustomizePanel = !overviewCustomizeOpen ? null : React.createElement('div', {
@@ -11048,6 +11007,7 @@
           const updateOverviewShortcuts = (nextIds) => {
             const base = { order: overviewWidgets.order, enabled: overviewWidgets.enabled, spans: overviewWidgets.spans }
             commitOverviewWidgets(nextIds === null ? base : Object.assign(base, { shortcuts: nextIds }))
+            overviewShortcutsBackend.persist({ shortcuts: nextIds ?? DEFAULT_OVERVIEW_SHORTCUTS })
           }
           const toggleOverviewShortcut = (id) => {
             const current = selectedShortcutItems.map((item) => item.id)
@@ -11380,7 +11340,7 @@
         const visibleModelTabs = getVisibleModelTabs(features, Boolean(mainModelFallback.SettingsSection))
         const warningTabs = primaryTabs.filter((item) => item.warning).map((item) => translate(item.labelKey))
         const visiblePrimaryTab = primaryTabs.some((item) => item.id === activeTab) ? activeTab : 'overview'
-        const overviewNeedsQuota = visiblePrimaryTab === 'overview' && overviewLayoutReady && overviewWidgets.enabled.quota && features.quotaLookup !== false
+        const overviewNeedsQuota = visiblePrimaryTab === 'overview' && overviewWidgets.enabled.quota && features.quotaLookup !== false
         useQuotaPageRefresh(visiblePrimaryTab === 'quota' || overviewNeedsQuota ? visiblePrimaryTab : null)
         const visibleMaintenanceTab = normalizeMaintenanceTab(maintenanceTab, features)
         const visibleModelsTab = visibleModelTabs.some((item) => item.id === modelsTab) ? modelsTab : (visibleModelTabs[0]?.id ?? null)

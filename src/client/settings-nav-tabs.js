@@ -314,7 +314,7 @@ function createSettingsNavTabs({ ctx, rpcCall }) {
         }
       }
 
-      // 统一配置区块的后端同步（设置栏标签、额度卡排序、概览组件布局共用一份实现）：
+      // 统一配置区块的后端同步（设置栏标签、额度卡排序、概览常用操作共用一份实现）：
       // 拉取失败本会话内可重试；写后端失败挂 pending，下次拉取成功后重推本地。
       // localStorage 仍是首帧缓存，后端成功拉到时为权威事实源。
       // 值形态通用核心：readLocal/writeLocal 操作整个区块值；hasPayload 判远端是否已存过该区块；
