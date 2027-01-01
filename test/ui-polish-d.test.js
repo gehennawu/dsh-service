@@ -258,7 +258,8 @@ const storageFixture = (now = Date.now()) => ({
   ],
 })
 
-test('storage KPIs expose exact bytes/shares, disk bar explains reserved, and trend drops guides/hollows latest', async () => {
+test('storage KPIs expose exact bytes/shares, disk bar explains reserved, and trend drops guides/hollows latest', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 5, 15, 12).getTime() })
   const now = Date.now()
   const renderer = createRenderer(overviewRpc({ storage: storageFixture(now) }), overviewOptions(true))
   try {

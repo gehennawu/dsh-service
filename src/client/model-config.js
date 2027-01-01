@@ -924,7 +924,7 @@ function createModelConfig({ useTranslation, rpcCall, SvcTabs, SvcPageHeader, us
     if (!opened || !draft) {
       if (error && !opened) return el('div', { style: card, role: 'alert' }, el(ErrorText, { error }),
         el('div', { style: actions },
-          el(Button, { id: 'model-route-retry', onClick: () => { setError(''); void load() } }, tr('editor.retry'))))
+          el(Button, { id: 'model-route-retry', onClick: () => { setError(''); void load() } }, tr('common.retry'))))
       return el('div', { style: card }, el('p', { role: 'status' }, tr('models.smart.loading')))
     }
     const fields = routeFields

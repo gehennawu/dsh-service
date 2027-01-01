@@ -24,7 +24,7 @@ const README_EN = read('README.en.md')
 
 const declared = manifest.engines?.dsh
 const FLOOR = '0.2.0-rc.2'
-const VERIFIED = '0.4.0-rc.2'
+const VERIFIED = '0.4.1-alpha.2'
 test('the workflow and packaged diagnostics use the documented baseline', async () => {
   const { VERIFIED_DSH_BASELINE } = await import('../compat-self-check.js')
   assert.equal(VERIFIED_DSH_BASELINE, VERIFIED)
@@ -139,6 +139,8 @@ const EXPECTED = new Map([
   ['0.4.0-alpha.2', true],
   ['0.4.0-rc.1', true],
   ['0.4.0-rc.2', true],
+  ['0.4.1-alpha.1', true],
+  ['0.4.1-alpha.2', true],
   ['0.3.0', true],
   ['1.0.0', true],
   ['2.5.7', true],

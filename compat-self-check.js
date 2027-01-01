@@ -6,7 +6,7 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export const VERIFIED_DSH_BASELINE = '0.4.0-rc.2'
+export const VERIFIED_DSH_BASELINE = '0.4.1-alpha.2'
 export const BUILD_META_FILE = 'build-meta.json'
 const BUILD_ID_RE = /^[0-9a-f]{7,40}$/i
 

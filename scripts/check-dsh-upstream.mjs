@@ -3,7 +3,7 @@
  *
  * 工作流程：
  *   1. 查询 npm registry 上 `@deepseek-ai/dsh` 的 dist-tags（latest / next / alpha）；
- *   2. 按 SemVer 2.0 规则与 `compat-self-check.js` 中的 `VERIFIED_DSH_BASELINE` 比较，
+ *   2. 按 SemVer 2.0 规则与巡检比较基线比较，
  *      找出所有严格高于基线的新版本（忽略 0.0.0-* 等占位版）；
  *   3. 本地 CLI 仅预览；正式开单由 dsh-matrix.mjs 汇总隔离探测结果后执行：
  *      - 可选安装到临时目录并运行 `runHostCompatCheck` 做静态兼容预检；
@@ -25,8 +25,9 @@ import { runHostCompatCheck } from './check-host-compat.mjs'
 export const DSH_PACKAGE_NAME = '@deepseek-ai/dsh'
 export const DSH_REGISTRY_URL = 'https://registry.npmjs.org/@deepseek-ai%2Fdsh'
 export const WATCHED_DIST_TAGS = Object.freeze(['latest', 'next', 'alpha'])
-// 已适配但未推进完整验证基线；精确匹配，避免 alpha 遮蔽较低版本线的正式发布。
-export const HANDLED_DSH_RELEASES = Object.freeze(['0.4.1-alpha.1']) // v2.4.4, #10
+// alpha 验证进度不能盖住较低版本线的正式发布；默认巡检保留上一个稳定通道基点。
+export const WATCH_BASELINE = VERIFIED_DSH_BASELINE.includes('-alpha.') ? '0.4.0-rc.2' : VERIFIED_DSH_BASELINE
+export const HANDLED_DSH_RELEASES = Object.freeze(['0.4.1-alpha.1', VERIFIED_DSH_BASELINE])
 export const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 
 const DEFAULT_TIMEOUT_MS = 20_000
@@ -82,7 +83,7 @@ function isPlaceholderVersion(parsed) {
 }
 
 /**
- * 从 npm registry 的 `dist-tags` 与 `time` 中筛选出严格高于当前已验证基线的新版本。
+ * 从 npm registry 的 `dist-tags` 与 `time` 中筛选出严格高于巡检比较基线的新版本。
  * 同一版本若同时位于多个 dist-tag 下，合并为一条并保留全部来源通道。
  */
 export function findNewerDshReleases({
@@ -92,7 +93,7 @@ export function findNewerDshReleases({
   watchedTags = WATCHED_DIST_TAGS,
 }) {
   if (!distTags || typeof distTags !== 'object') return []
-  const baseline = override ?? VERIFIED_DSH_BASELINE
+  const baseline = override ?? WATCH_BASELINE
   const parsedBaseline = parseSemver(baseline)
   if (!parsedBaseline) {
     throw new Error(`Invalid baseline version: "${baseline}"`)
@@ -228,10 +229,6 @@ export function formatUpstreamIssueBody({
     lines.push('', '### Chromium 配置卡', '', `${verdict?.browserOk ? '✅' : '⚠️'} ${detail}`,
       `- 认证 /healthz（初始、关闭、刷新、恢复、再刷新）：${statuses.join(' → ') || '未完成'}`,
       `- 通过的窄屏宽度（px）：${widths.join('、') || '无'}`)
-  }
-  if (runtime?.fileWrite) {
-    lines.push('', '### 右栏文件保存', '', `${verdict?.fileWriteOk ? '✅' : '⚠️'} ${runtime.fileWrite.detail}`,
-      `- 已完成：${runtime.fileWrite.steps.join(' → ') || '无'}`)
   }
   if (runUrl) lines.push('', `[工作流日志与预检报告](${runUrl})`)
   if (diff) lines.push('', diff)
@@ -403,7 +400,7 @@ async function main() {
   const { distTags, time } = await fetchDshRegistryMetadata()
   const newer = findNewerDshReleases({ distTags, time, baseline: args.baseline })
   const handled = args.baseline ? [] : HANDLED_DSH_RELEASES
-  const baseline = args.baseline ?? VERIFIED_DSH_BASELINE
+  const baseline = args.baseline ?? WATCH_BASELINE
 
   const results = []
   for (const release of newer) {

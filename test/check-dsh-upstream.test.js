@@ -85,6 +85,7 @@ test('formatUpstreamIssueBody renders compat precheck results and install errors
   const driftBody = formatUpstreamIssueBody({
     release,
     baseline: '0.4.0-rc.1',
+    runtime: { ok: true, detail: 'RPC OK', fileWrite: { ok: false, detail: 'legacy editor failed', steps: ['saved'] } },
     compatReport: {
       ok: false,
       dshVersion: '0.4.0-rc.2',
@@ -101,6 +102,7 @@ test('formatUpstreamIssueBody renders compat precheck results and install errors
   assert.ok(driftBody.includes('`ABC123_missing`'))
   assert.ok(driftBody.includes('`shell.missing`'))
   assert.ok(driftBody.includes('`subagents`'))
+  assert.doesNotMatch(driftBody, /右栏文件保存|legacy editor failed/)
 
   const errBody = formatUpstreamIssueBody({
     release,

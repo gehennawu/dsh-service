@@ -11,6 +11,7 @@ const cordisOriginal = Symbol.for('cordis.original')
 const serviceIdentity = (service) => service?.[cordisOriginal] ?? service
 
 function deletionMode(ctx, persistence) {
+  if (ctx.get('workspaceRegistry')?.canDeleteSessions === false) return null
   if (!persistence) return null
   if (persistence.capabilities === undefined && persistence.reserveDeletion === undefined) {
     // 仅保留旧宿主的目录删除路径；新版后端未实现契约时不能退回 rm。
@@ -21,7 +22,7 @@ function deletionMode(ctx, persistence) {
   return typeof persistence.reserveDeletion === 'function' ? 'reserved' : null
 }
 
-// alpha.2 会级联删除 subagent/side，插件确认框仅覆盖单项，不得隐式扩展。
+// 0.4.0-alpha.2 起会级联删除 subagent/side，插件确认框仅覆盖单项，不得隐式扩展。
 async function checkSingleDeletion(ctx, ids) {
   const query = ctx.get('sessionQuery')
   if (typeof query?.listSessions !== 'function') return 'delete-failed'
@@ -143,7 +144,17 @@ export function createSessionsRoutes({
       if (changed) throw new SessionOperationRejected(changed)
       if (!valid()) throw new SessionOperationRejected('unknown-delete-plan')
       if (registry) {
-        const deleted = await registry.deleteSession(id)
+        // 0.4.1-alpha.2 起，持有全部删除锁后、移除历史之前再次核实。
+        // 保留锁前检查：锁内回调之前宿主已尝试停止关联会话。
+        const precondition = async () => {
+          const blocked = await checkSingleDeletion(ctx, [id])
+          const reason = blocked || deleteGuard(id)
+          if (reason || !valid()) throw new SessionOperationRejected(reason || 'unknown-delete-plan')
+          return true
+        }
+        const deleted = registry.canDeleteSessions === true
+          ? await registry.deleteSession(id, { precondition })
+          : await registry.deleteSession(id)
         if (!Array.isArray(deleted) || deleted.length !== 1 || deleted[0] !== id) throw new SessionOperationRejected('delete-result-unknown')
       } else if (reservation) await reservation.delete()
       else await rm(dir, { recursive: true, force: true })
@@ -261,6 +272,8 @@ export function createSessionsRoutes({
       try {
         await sessionTitlesReady
         const value = await listSessionsForManage(ctx, dshHome, scope, sessionTitleCache)
+        const canDelete = ctx.get('workspaceRegistry')?.canDeleteSessions
+        if (typeof canDelete === 'boolean') return { ok: true, value: { ...value, canDelete } }
         // 已删除记录独立下发（供「已删除」筛选）：字段只为展示，绝不包含内容。
         return { ok: true, value }
       } catch (error) {
@@ -450,7 +463,7 @@ export function createSessionsRoutes({
       try {
         const persistence = ctx.get('sessionPersistence')
         const mode = deletionMode(ctx, persistence)
-        if (!mode) return { ok: false, error: 'delete-failed' }
+        if (!mode) return { ok: false, error: ctx.get('workspaceRegistry')?.canDeleteSessions === false ? 'delete-unsupported' : 'delete-failed' }
         const backend = serviceIdentity(persistence)
         const registry = serviceIdentity(ctx.get('workspaceRegistry'))
         if (mode === 'registry') {
@@ -476,7 +489,9 @@ export function createSessionsRoutes({
         const expiresAt = now + (batch ? planTtl(ids.length) : SESSIONS_DELETE_PLAN_TTL_MS)
         sessionDeletePlans.set(planId, { targets, batch, expires: expiresAt, backend, mode, registry })
         const sessions = targets.map(({ id, title, cwd, bytes }) => ({ id, title, cwd, bytes, archived: true }))
-        return { ok: true, value: { planId, ...(batch ? { sessions, expiresAt } : { session: sessions[0] }), consequences: ['deletes-session-log'] } }
+        const consequences = ['deletes-session-log']
+        if (mode === 'registry' && ctx.get('workspaceRegistry')?.canDeleteSessions === true) consequences.push('deletes-bound-schedules')
+        return { ok: true, value: { planId, ...(batch ? { sessions, expiresAt } : { session: sessions[0] }), consequences } }
       } catch (error) {
         return rpcTechnicalFailure(error)
       } finally {

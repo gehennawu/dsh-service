@@ -106,7 +106,7 @@ test('both halves default the sidebarPanel feature to true and translate it', as
   assert.match(host, /DEFAULT_FEATURE_SETTINGS = Object\.freeze\(\{[\s\S]*?sidebarPanel: true,/)
   const apply = await read('src/client/apply.js')
   assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: true \}/)
-  assert.match(apply, /'fileEditor', 'sidebarPanel'\]/, 'the switch belongs to the interaction group')
+  assert.match(apply, /'features.group.interaction', \[[^\]]*'sidebarPanel'\]/, 'the switch belongs to the interaction group')
 
   const dictionaries = await read('src/client.js')
   assert.match(dictionaries, /'features\.sidebarPanel': '侧栏运维面板',/)

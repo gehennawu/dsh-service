@@ -139,6 +139,7 @@ test('browser probe runs after authentication and before teardown, without expos
   assert.equal(verified, true)
   assert.equal(report.ok, true, 'RPC status is independent of browser status')
   assert.equal(report.browser.ok, false)
+  assert.equal(Object.hasOwn(report, 'fileWrite'), false)
   assert.doesNotMatch(JSON.stringify(report), /sensitive|test-cookie/)
   assert.throws(() => process.kill(marker(fake, 'web').pid, 0), { code: 'ESRCH' })
 })

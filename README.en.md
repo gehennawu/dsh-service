@@ -47,7 +47,7 @@ Manage DSH Web services, models and sessions. Check usage and quotas, diagnose i
   - [Overview](#overview) · [Maintenance and Configuration pages](#maintenance-and-configuration-pages) · [Version and updates](#version-and-updates) · [Safe restart](#safe-restart) · [Health diagnostics](#health-diagnostics)
   - [Model statistics](#model-statistics) · [Quota lookup](#quota-lookup) · [Backup management](#backup-management) · [Space cleanup](#space-cleanup) · [Skills management](#skills-management)
   - [Model configuration](#model-configuration) · [Subagent model](#subagent-model) · [Main model quota fallback](#main-model-quota-fallback) · [Task notifications](#task-notifications)
-  - [Session manager](#session-manager) · [Mobile adaptation](#mobile-adaptation) · [Model provider icons](#model-provider-icons) · [Right-Sidebar file editing](#right-sidebar-file-editing) · [External liveness probe](#external-liveness-probe)
+  - [Session manager](#session-manager) · [Mobile adaptation](#mobile-adaptation) · [Model provider icons](#model-provider-icons) · [External liveness probe](#external-liveness-probe)
 - [🏗️ Architecture](#-architecture)
 - [⚡ Installation](#-installation) · [🔄 Automatic restart](#-automatic-restart) · [🖥️ Platform support](#-platform-support)
 - [🔒 Security design](#-security-design) · [🤝 Contributing](#-contributing) · [📄 License](#-license)
@@ -187,7 +187,8 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - Read session details or export ZIPs individually or in batches.
 - Archive inactive sessions. Enable worktree retention first if needed.
 - Unarchiving restores visibility, not deleted worktrees or uncommitted files.
-- **Only archived sessions can be deleted**, excluding running sessions. Review the list before bulk actions.
+- **Only archived sessions can be deleted** here. Live sessions and those with linked children are excluded. Review the list first: starting with DSH 0.4.1-alpha.2, tasks targeting those specific sessions are removed too.
+- Deletion history covers only sessions deleted through the plugin. It is not a recycle bin and does not track deletions from DSH’s own menu.
 
 ### Mobile adaptation
 
@@ -204,15 +205,6 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - If the name is unknown, try the chosen adapter type before using the default icon.
 - Bundled icons are matched locally without sending provider names online.
 - Sources: [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT) and [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0); brand marks belong to their owners.
-
-### Right-Sidebar file editing
-
-- Edit from the sidebar preview or tab menu and switch back to preview anytime.
-- Links with line numbers open the editor at the referenced line.
-- Save with `Ctrl/Cmd + S` and keep typing while the save completes.
-- Preview and reload warn about unsaved edits. Save before closing a tab.
-- External changes block automatic overwrites. Reload or confirm replacement.
-- Editing respects session permissions. Large files and read-only sessions allow previews only.
 
 ### External liveness probe
 
@@ -351,11 +343,11 @@ pm2 start "dsh web --host 127.0.0.1" --name dsh-web
 
 **Current release**: DSH `>=0.2.0-rc.2` (**no upper bound**). Older hosts may not enforce this minimum. Upgrade DSH first or keep your existing plugin.
 
-**Testing**: verified through `0.4.0-rc.2` for [loading, authentication, saved settings and narrow layouts](https://github.com/gehennawu/dsh-service/actions/runs/52531515655).
+**Testing**: verified through `0.4.1-alpha.2` for loading, authentication, saved settings and narrow layouts.
 
 **Windows (experimental)**: repair affects only the credentials file and disables permission inheritance. Back up its permissions first.
 
-**Linux permissions**: forced saves may recreate deleted files. Restrict directory access and check permissions for sensitive files.
+**Before updating**, save any drafts. The plugin no longer edits files. Use the Code viewer in the right sidebar on DSH `0.4.1-alpha.2` or later to edit UTF-8 files, or an external editor on older hosts.
 
 Stop writes and snapshot DSH data, external storage and linked plugins before upgrading. Restore them together when downgrading.
 
@@ -370,7 +362,7 @@ Computer Use may be enabled by default on macOS and Windows. Check the target se
 
 | Area | Boundary |
 | --- | --- |
-| Input | The host restricts commands and paths. Sidebar edits respect session permissions. |
+| Input | The host restricts commands and paths. |
 | Network | Update checks use fixed npm endpoints. |
 | RPC | DSH authenticates requests. Only owners have access when identity is available. Use HTTPS or a secure tunnel remotely. |
 | Data | Usage indexes exclude messages, prompts, tool arguments and credentials. |

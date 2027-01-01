@@ -119,6 +119,7 @@
         if (code === 'session-not-found') return translate('sessions.error.session-not-found')
         if (code === 'live-session-rejected') return translate('sessions.error.live-session-rejected')
         if (code === 'delete-linked') return translate('sessions.error.delete-linked')
+        if (code === 'delete-unsupported') return translate('sessions.error.delete-unsupported')
         if (code === 'session-not-archived') return translate('sessions.error.session-not-archived')
         if (code === 'unknown-delete-plan') return translate('sessions.error.unknown-delete-plan')
         if (code === 'delete-plan-expired') return translate('sessions.delete.error.expired')
@@ -253,6 +254,7 @@
         ['delete-result-unknown', 'sessions.delete.error.unknown', false],
         ['live-session-rejected', 'sessions.error.live-session-rejected', true],
         ['delete-linked', 'sessions.error.delete-linked', true],
+        ['delete-unsupported', 'sessions.error.delete-unsupported', true],
         ['session-not-archived', 'sessions.error.session-not-archived', true],
         ['session-not-found', 'sessions.error.session-not-found', true],
         ['feature-disabled', 'sessions.error.feature-disabled', true],
@@ -1596,7 +1598,7 @@
           }
           // 危险动作也直出图标，不再藏进三点菜单：已归档（非运行中）→ 删除；已删除记录 → 清除。
           if (!isDeleted) {
-            if (!live && isArchived) {
+            if (!live && isArchived && list?.canDelete !== false) {
               actions.push(React.createElement('button', {
                 key: 'delete',
                 type: 'button',
@@ -1964,6 +1966,8 @@
             batchSessions === null ? React.createElement('ul', { style: { margin: '0 0 6px', paddingLeft: '18px', fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
               React.createElement('li', null, translate('sessions.delete.consequence.log', { bytes: formatBytes(session.bytes) })),
               deletePlan.consequences && deletePlan.consequences.includes('hides-from-official-sidebar') ? React.createElement('li', null, translate('sessions.delete.consequence.sidebar')) : null) : null,
+            deletePlan.consequences?.includes('deletes-bound-schedules')
+              ? React.createElement('p', { 'data-testid': 'sessions-delete-schedules', style: hint }, translate('sessions.delete.consequence.schedules')) : null,
             batchSessions !== null && deleteProgress !== null
               ? React.createElement('p', { 'data-testid': 'sessions-delete-progress', role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.5, margin: '6px 0 0' } },
                   translate(deleteProgress.stage === 'prepare' ? 'sessions.delete.progress.prepare' : 'sessions.delete.progress.execute', { done: deleteProgress.done, total: deleteProgress.total }))
@@ -2234,7 +2238,7 @@
                   React.createElement('button', { key: 'export', type: 'button', 'data-testid': 'sessions-batch-export', className: svcButtonClass(batchExportItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchExportItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchExport() }, batchWorking === 'export' ? translate('sessions.status.working') : translate('sessions.batch.export', { count: batchExportItems.length })),
                   React.createElement('button', { key: 'archive', type: 'button', 'data-testid': 'sessions-batch-archive', className: svcButtonClass(batchArchiveItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchArchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchArchive() }, batchWorking === 'archive' ? translate('sessions.status.working') : translate('sessions.batch.archive', { count: batchArchiveItems.length })),
                   list?.canUnarchive !== false ? React.createElement('button', { key: 'unarchive', type: 'button', 'data-testid': 'sessions-batch-unarchive', className: svcButtonClass(batchUnarchiveItems.length > 0 ? 'neutral' : 'row', 'sm'), disabled: batchUnarchiveItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void runBatchUnarchive() }, batchWorking === 'unarchive' ? translate('sessions.status.working') : translate('sessions.batch.unarchive', { count: batchUnarchiveItems.length })) : null,
-                  React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-batch-delete', className: svcButtonClass('dangerGhost', 'sm'), ...(batchDeleteItems.length > 0 ? { style: { fontWeight: 650, background: 'rgba(235, 71, 71, 0.08)' } } : {}), disabled: batchDeleteItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchDelete() }, batchWorking === 'delete-plan' ? translate('sessions.status.working') : translate('sessions.batch.delete', { count: batchDeleteItems.length })),
+                  list?.canDelete !== false ? React.createElement('button', { key: 'delete', type: 'button', 'data-testid': 'sessions-batch-delete', className: svcButtonClass('dangerGhost', 'sm'), ...(batchDeleteItems.length > 0 ? { style: { fontWeight: 650, background: 'rgba(235, 71, 71, 0.08)' } } : {}), disabled: batchDeleteItems.length === 0 || batchWorking !== '' || deleting || clearing, onClick: () => void requestBatchDelete() }, batchWorking === 'delete-plan' ? translate('sessions.status.working') : translate('sessions.batch.delete', { count: batchDeleteItems.length })) : null,
                 ]) : null,
           detail === null && filter !== 'deleted' ? React.createElement('div', { 'data-testid': 'sessions-search-row', style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap' } },
             React.createElement('div', { 'data-testid': 'sessions-search-field', style: { position: 'relative', flex: '1 1 200px', minWidth: '160px', display: 'flex', alignItems: 'center' } },
@@ -2274,6 +2278,7 @@
               React.createElement('input', { type: 'checkbox', 'data-testid': 'sessions-filter-subagent', checked: subagentOnly, onChange: (event) => setSubagentOnly(event.target.checked) }),
               translate('sessions.filter.subagent'))) : null,
           React.createElement('span', { role: 'status', 'aria-live': 'polite', 'data-testid': 'sessions-archive-announcement', style: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, archiveAnnouncement),
+          filter === 'deleted' && detail === null ? React.createElement('p', { style: hint }, translate('sessions.deleted.scope')) : null,
           archiveError !== '' ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, archiveError + (list?.canUnarchive !== false ? '' : (' · ' + translate('sessions.oneWayHint')))) : null,
           refreshError !== '' ? React.createElement('p', { 'data-testid': 'sessions-refresh-stale', role: 'status', style: { ...hint, color: 'var(--dsw-alias-state-warn-primary)' } }, `${translate('sessions.refreshStale', { time: formatLocalDateTime(listUpdatedAt) || '—' })} · ${refreshError}`) : null,
           exportError !== '' ? React.createElement('p', { role: 'alert', style: { ...hint, color: 'var(--dsw-alias-state-error-primary)' } }, exportError) : null,

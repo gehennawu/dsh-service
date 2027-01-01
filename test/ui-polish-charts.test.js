@@ -311,7 +311,8 @@ test('shared usage tooltip follows the pointer, flips at edges, expands cache ro
   }
 })
 
-test('usage heatmap keeps today unringed and outlines cells only on hover', async () => {
+test('usage heatmap keeps today unringed and outlines cells only on hover', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 5, 15, 12).getTime() })
   const today = localToday()
   const todayKey = dayKeyOf(today)
   const olderKey = dayKeyOf(shiftDay(today, -2))

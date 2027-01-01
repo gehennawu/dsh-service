@@ -91,7 +91,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Install Chromium for isolated configuration checks
         run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
-      - name: Check contracts, RPC authentication, settings and file editing in Chromium
+      - name: Check contracts, RPC authentication and settings in Chromium
         env:
           VERSION: ${{ matrix.version }}
         run: node scripts/dsh-matrix.mjs probe

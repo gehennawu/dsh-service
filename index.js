@@ -274,8 +274,6 @@ const DEFAULT_FEATURE_SETTINGS = Object.freeze({
   mobileAdaptation: false,
   // v0.35：会话管理（查看/导出/归档/搜索/删除）。
   sessionManager: true,
-  // v1.6 用户点名：官方右栏文件预览的「编辑」档位（写盘走会话沙箱 + 版本守卫）。
-  fileEditor: true,
   // v1.8 新增：composer 模型按钮显示厂家/渠道图标（宽态加在模型名前，
   // 窄态替换官方默认图标；未适配渠道保留官方默认图标）。
   modelProviderIcons: true,
@@ -354,11 +352,6 @@ const USAGE_FOLD_ALIGNED_FROM_INDEX_VERSION = 5
 // （publicUsage）与「落盘前修剪」（refreshUsageIndex），三者必须一致，否则会出现
 // 收录了却被下一轮清掉的半衰状态。窗口只影响报错计数，与永久保留的用量无关。
 const USAGE_ERROR_WINDOW_MS = 48 * 60 * 60 * 1000
-// 官方右栏文件编辑（v1.6 用户点名）：浏览器只送资源地址，宿主解析会话后按 ctx.fs +
-// sandboxPolicy 读写；单文件上限双向生效（读取、保存、撤销通道都受它约束）。
-const FILE_RESOURCE_PREFIX = 'dsh-resource://file/session/'
-const FILE_EDITOR_MAX_BYTES = 2 * 1024 * 1024
-
 // 技能管理（v0.22）：来源 rank 表复制自 @deepseek-ai/dsh-skill-filesystem 0.1.1-rc.2
 // 常量，只用于展示与同名遮蔽判定；官方升级改值时此处同步。
 const SKILL_SOURCE_RANK = Object.freeze({ 'project-dsh': 100, 'project-agents': 200, custom: 300, 'user-dsh': 400, 'user-agents': 500, bundled: 600 })
@@ -1247,143 +1240,6 @@ function createRpcDispatcher({ endpoints, featureEnabled = () => true, logger, n
       return result
     }
   }
-}
-
-// ── 官方右栏文件编辑（v1.6 用户点名）：地址解析与错误码归一（宿主半的纯函数层）──────
-// 地址文法与 @deepseek-ai/dsh-util-workspace-path 的 sessionFileAddress/parseFileAddress
-// 同口径：`dsh-resource://file/session/<encoded id>/<encoded path>`，`?`/`#` 后缀忽略，
-// 路径逐段 decodeURIComponent。插件不 import 官方包（依赖里没有），这里保持最小同口径实现：
-// 任一段解码失败或路径为空即整体拒绝——浏览器送来的地址是「不可信输入」，宁可拒绝不可猜。
-function decodeFileAddressSegment(segment) {
-  try {
-    return decodeURIComponent(segment)
-  } catch (_) {
-    return undefined
-  }
-}
-
-function parseSessionFileAddress(address) {
-  if (typeof address !== 'string' || !address.startsWith(FILE_RESOURCE_PREFIX)) return undefined
-  const end = address.search(/[?#]/)
-  // 显式执行主机不是本机文件授权；不能去掉 host 后复用相同路径。
-  if (address[end] === '?' && new URLSearchParams(address.slice(end + 1).split('#')[0]).has('host')) return undefined
-  const segments = address.slice(FILE_RESOURCE_PREFIX.length, end === -1 ? undefined : end).split('/')
-  const rawId = segments.shift()
-  if (rawId === undefined || rawId === '') return undefined
-  const sessionId = decodeFileAddressSegment(rawId)
-  if (sessionId === undefined || sessionId === '') return undefined
-  if (segments.length === 0) return undefined
-  const path = []
-  for (const segment of segments) {
-    const decoded = decodeFileAddressSegment(segment)
-    if (decoded === undefined) return undefined
-    path.push(decoded)
-  }
-  const joined = path.join('/')
-  if (joined === '') return undefined
-  return { sessionId, path: joined }
-}
-
-// ctx.fs 的错误码 → 客户端词典码。未列出的码原样透出（客户端兜底 internal），
-// 便于排障时仍能看到真实原因。
-const FILE_EDITOR_ERROR_CODES = Object.freeze({
-  FS_STALE_VERSION: 'file-stale',
-  FS_NOT_FOUND: 'file-not-found',
-  FS_NOT_REGULAR_FILE: 'not-regular-file',
-  FS_NOT_DIRECTORY: 'not-regular-file',
-  FS_TOO_LARGE: 'too-large',
-  FS_NOT_TEXT: 'binary-file',
-  FS_SANDBOX_DENIED: 'file-forbidden',
-  FS_PERMISSION_DENIED: 'file-forbidden',
-})
-
-function fileEditorErrorCode(error, fallback = 'file-failed') {
-  const code = typeof error?.code === 'string' ? error.code : ''
-  return FILE_EDITOR_ERROR_CODES[code] ?? fallback
-}
-
-// 旧宿主会静默忽略嵌套守卫，不能试写探测或换格式重试。版本只取自宿主。
-const FILE_WRITE_OPTIONS_MIN_DSH = '0.4.1-alpha.1'
-
-function fileWriteOptionsFor(dshVersion, { version, force } = {}) {
-  if (!parseSemver(dshVersion)) return { ok: false, error: 'file-failed' }
-  if (force !== true && (typeof version !== 'string' || !version)) return { ok: false, error: 'invalid-payload' }
-  const expected = force === true ? undefined : { kind: 'replaceIfVersion', version }
-  if (!atLeastSemver(dshVersion, FILE_WRITE_OPTIONS_MIN_DSH)) return { ok: true, value: expected }
-  // 与 rc.2 工作区文本新建一致；替换已有文件时宿主保留其权限。
-  return { ok: true, value: { createMode: 0o644, ...(expected ? { expected } : {}) } }
-}
-
-function fileEditorFailure(code) {
-  const error = new Error(code)
-  error.code = code
-  return rpcFailure(error)
-}
-
-/**
- * 把浏览器送来的资源地址解析成宿主侧的读写目标。
- *
- * 会话必须是**活的**（`ctx.sessions.get` 取得到且 `header.cwd` 非空）：工作区根只能由宿主给，
- * 冷会话（只剩持久化记录）没有权威根可用，一律拒绝——「不接受浏览器送 root」是安全教义硬约束。
- * @param ctx - 插件上下文，只读 `sessions`/`fs`/`sandboxPolicy` 三个可选服务。
- * @param address - `dsh-resource://file/session/<sessionId>/<path>` 资源地址。
- * @returns 成功时给出 fs、目标与沙箱策略；失败时给出可直接返回的 RPC 失败信封。
- */
-async function resolveFileEditorTarget(ctx, address) {
-  const parsed = parseSessionFileAddress(address)
-  if (parsed === undefined) return { ok: false, failure: fileEditorFailure('invalid-address') }
-  const sessions = ctx.get('sessions')
-  const session = typeof sessions?.get === 'function' ? sessions.get(parsed.sessionId) : undefined
-  const cwd = typeof session?.header?.cwd === 'string' && session.header.cwd !== '' ? session.header.cwd : undefined
-  if (session === undefined || cwd === undefined) return { ok: false, failure: fileEditorFailure('session-not-live') }
-  const workingDirectory = ctx.get('workingDirectory')
-  if (typeof workingDirectory?.host === 'function') {
-    if (workingDirectory.host(session) != null) return { ok: false, failure: fileEditorFailure('file-forbidden') }
-  } else if (typeof ctx.get('workspaceRegistry')?.deleteSession === 'function' && session.seq !== 0) {
-    return { ok: false, failure: fileEditorFailure('file-forbidden') }
-  }
-  const fs = ctx.get('fs')
-  if (fs == null || typeof fs.resolve !== 'function' || typeof fs.stat !== 'function' || typeof fs.readText !== 'function' || typeof fs.writeText !== 'function') {
-    return { ok: false, failure: fileEditorFailure('unavailable') }
-  }
-  let target
-  try {
-    target = await fs.resolve(parsed.path, { cwd })
-  } catch (error) {
-    return { ok: false, failure: fileEditorFailure(fileEditorErrorCode(error, 'invalid-address')) }
-  }
-  const sandbox = ctx.get('sandboxPolicy')
-  // A resource address is not a permission grant. Never fall back to an
-  // unscoped filesystem policy when the session policy service is absent.
-  if (typeof sandbox?.resolve !== 'function') return { ok: false, failure: fileEditorFailure('unavailable') }
-  const policy = sandbox.resolve({ session })
-  if (policy == null || !['read-only', 'workspace-write', 'danger-full-access'].includes(policy.mode)) {
-    return { ok: false, failure: fileEditorFailure('unavailable') }
-  }
-  return { ok: true, fs, target, policy, sessionId: parsed.sessionId, path: parsed.path }
-}
-
-// stat 与读取之间文件可能膨胀，而 readText 契约没有 maxBytes——优先走官方 streamText
-// 流式读取，累计字节超过上限立即中止（for-await 抛出会触发迭代器 return，后端负责关流），
-// 不给巨型文件整读进内存的机会；旧后端没有 streamText 时退回整读后校验（原有行为）。
-async function readBoundedFileText(fs, target) {
-  if (typeof fs.streamText !== 'function') {
-    const text = await fs.readText(target)
-    if (Buffer.byteLength(text, 'utf8') > FILE_EDITOR_MAX_BYTES) {
-      throw Object.assign(new Error('file too large'), { code: 'FS_TOO_LARGE' })
-    }
-    return text
-  }
-  let text = ''
-  let bytes = 0
-  for await (const chunk of await fs.streamText(target)) {
-    text += chunk
-    bytes += Buffer.byteLength(chunk, 'utf8')
-    if (bytes > FILE_EDITOR_MAX_BYTES) {
-      throw Object.assign(new Error('file too large'), { code: 'FS_TOO_LARGE' })
-    }
-  }
-  return text
 }
 
 async function assertSafeBackupTree(path) {
@@ -6107,9 +5963,9 @@ function pickCompressionEncoding(acceptEncoding) {
 // ── 会话管理（v0.35）：查看/导出/归档/搜索/删除 ─────────────────────────
 // 官方能力边界见 AGENTS.md「会话管理官方能力全貌」：官方有 sessionQuery（listSessions/
 // readTitleSnapshots/filterSessions/filterEvents 文本谓词）、workspaceRegistry.archiveSession、
-// /api/session.export；官方 sqlite 全文搜索默认禁用（openAt:never）；官方无会话删除 API。
-// 本插件的搜索走 filterEvents 语义文本谓词（不依赖 sqlite）；删除 = 删会话目录 + 插件侧
-// 已删除清单（不动官方存储，残留 archivedSessionIds 死 id 无 UI 影响）。
+// /api/session.export；官方 sqlite 全文搜索默认禁用（openAt:never）。0.4.0-alpha.2 起优先
+// 经 workspaceRegistry.deleteSession 处理删除与关联索引；各版都记录插件删除历史，仅旧宿主回退目录删除。
+// 本插件的搜索走 filterEvents 语义文本谓词（不依赖 sqlite）。
 
 /** 已删除会话清单：{version, items: [{id, title, cwd, deletedAt}]} */
 function createEmptyDeletedSessions() {
@@ -8317,47 +8173,6 @@ function apply(ctx, featureConfig) {
       }
 
     } },
-    'file-read': { feature: 'fileEditor', handle: async (payload) => {
-      const resolved = await resolveFileEditorTarget(ctx, payload?.address)
-      if (resolved.ok !== true) return resolved.failure
-      const { fs, target } = resolved
-      try {
-        const info = await fs.stat(target)
-        if (info === undefined) return fileEditorFailure('file-not-found')
-        if (info.type !== 'file') return fileEditorFailure('not-regular-file')
-        if (typeof info.size === 'number' && info.size > FILE_EDITOR_MAX_BYTES) return fileEditorFailure('too-large')
-        const text = await readBoundedFileText(fs, target)
-        const bytes = Buffer.byteLength(text, 'utf8')
-        if (bytes > FILE_EDITOR_MAX_BYTES) return fileEditorFailure('too-large')
-        return { ok: true, value: { path: target.displayPath, text, version: info.version, bytes } }
-      } catch (error) {
-        return fileEditorFailure(fileEditorErrorCode(error))
-      }
-    } },
-    'file-write': { feature: 'fileEditor', audit: true, handle: async (payload) => {
-      const text = typeof payload?.text === 'string' ? payload.text : undefined
-      if (text === undefined) return fileEditorFailure('invalid-payload')
-      if (Buffer.byteLength(text, 'utf8') > FILE_EDITOR_MAX_BYTES) return fileEditorFailure('too-large')
-      // force = 用户在冲突横幅上确认「用我的内容覆盖磁盘」；此时不带走版本守卫（无条件写）。
-      const force = payload?.force === true
-      const version = typeof payload?.version === 'string' && payload.version !== '' ? payload.version : undefined
-      if (!force && version === undefined) return fileEditorFailure('invalid-payload')
-      const resolved = await resolveFileEditorTarget(ctx, payload?.address)
-      if (resolved.ok !== true) return resolved.failure
-      const { fs, target, policy } = resolved
-      const options = fileWriteOptionsFor(dshVersion, { version, force })
-      if (options.ok !== true) return fileEditorFailure(options.error)
-      try {
-        const outcome = await fs.writeText(target, text, options.value, undefined, policy)
-        // 广播观察：官方预览的「文件已变化」提示与文件变动视图都挂在这条链路上；
-        // 监听器抛错只影响它自己，绝不能反过来把已落盘的保存报成失败。
-        try { ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, undefined) } catch (_) {}
-        const before = typeof outcome.before === 'string' && Buffer.byteLength(outcome.before, 'utf8') <= FILE_EDITOR_MAX_BYTES ? outcome.before : undefined
-        return { ok: true, value: { path: target.displayPath, version: outcome.version, operation: outcome.operation, bytes: Buffer.byteLength(outcome.after, 'utf8'), ...(before !== undefined ? { before } : {}) } }
-      } catch (error) {
-        return fileEditorFailure(fileEditorErrorCode(error))
-      }
-    } },
     'config-get': { handle: async (payload) => {
       try {
         const config = await loadUnifiedConfig(dshHome)
@@ -8515,8 +8330,6 @@ export {
   fetchProviderUsage,
   fetchStepFunStepPlanUsage,
   fetchXiaomiTokenPlanUsage,
-  fileEditorErrorCode,
-  fileWriteOptionsFor,
   fixLegacySkillInvocationKeys,
   inferQuotaKind,
   inject,
@@ -8546,7 +8359,6 @@ export {
   isResetCardExpired,
   pruneExpiredResetCards,
   resetCardExpiryMs,
-  parseSessionFileAddress,
   parseSkillFrontmatterData,
   parseSubagentRouteText,
   pickCompressionEncoding,
@@ -8563,7 +8375,6 @@ export {
   readLlmProvidersFromDescribe,
   normalizeLlmProviderEntries,
   usageSessionFailure,
-  resolveFileEditorTarget,
   resolveSkillInvocationState,
   resolveSubagentInjection,
   pickSubagentCandidate,
@@ -8656,8 +8467,6 @@ export default {
   fetchProviderUsage,
   fetchStepFunStepPlanUsage,
   fetchXiaomiTokenPlanUsage,
-  fileEditorErrorCode,
-  fileWriteOptionsFor,
   fixLegacySkillInvocationKeys,
   inferQuotaKind,
   inject,
@@ -8687,7 +8496,6 @@ export default {
   isResetCardExpired,
   pruneExpiredResetCards,
   resetCardExpiryMs,
-  parseSessionFileAddress,
   parseSkillFrontmatterData,
   parseSubagentRouteText,
   pickCompressionEncoding,
@@ -8704,7 +8512,6 @@ export default {
   readLlmProvidersFromDescribe,
   normalizeLlmProviderEntries,
   usageSessionFailure,
-  resolveFileEditorTarget,
   resolveSkillInvocationState,
   resolveSubagentInjection,
   pickSubagentCandidate,

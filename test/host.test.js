@@ -21,7 +21,7 @@ import pluginDefault from '../index.js'
 import { createHostContext } from './host-context-fixture.js'
 import { createQuotaAdapterCatalog } from '../quota-adapters.js'
 import { collectPlatformNotices, normalizeProfileMapping, restoreFailureCode } from '../backup-integrity.js'
-import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, fileEditorErrorCode, fileWriteOptionsFor, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, parseSessionFileAddress, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveFileEditorTarget, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
+import { apply, appendVaryToken, assistantMessageCarriesOnlyToolCalls, buildCliproxyAccountPlan, buildSubagentDispatchRecord, cliproxyFetchGuard, cliproxyPinHostFromBaseURL, cliproxyProjectFor, createDshHomeBytesCounter, createHealthRuntime, createQuotaThrottle, DEFAULT_FEATURE_SETTINGS, detectRuntimeEnv, ensureMobileResponseCompression, evaluateSkillFile, extractSkillDraftJson, fetchCliproxyUsage, fetchProviderUsage, fetchStepFunStepPlanUsage, fetchXiaomiTokenPlanUsage, inferQuotaKind, installMobileResponseCompression, isCompressibleJsonType, lastSubagentTurn, listSubagentDispatches, listSubagentModels, loadUnifiedConfig, name, normalizeAntigravityModels, normalizeAntigravityQuotaSummary, normalizeCodexRateLimit, normalizeCommandCodeQuota, normalizeDeepseekBalance, normalizeGeminiBuckets, normalizeKimiBalance, normalizeOpenRouterCredits, normalizeOpencodeUsage, normalizeSiliconFlowInfo, normalizeStepfunBalance, normalizeStepFunStepPlanUsage, normalizeXiaomiTokenPlanUsage, normalizeZaiCodingUsage, parseQuotaConfigText, isResetCardExpired, pruneExpiredResetCards, resetCardExpiryMs, parseSubagentRouteText, pickCompressionEncoding, publicSubagentReasoning, pushSubagentDispatchRecord, quotaCredentialConfigured, quotaCredentialHintNames, quotaEndpointFor, quotaErrorCode, quotaProviderUnusable, quotaQuerySuperseded, readLlmProviders, readLlmProvidersFromDescribe, titleRevisionKey, usageSessionFailure, resolveSubagentInjection, pickSubagentCandidate, subagentRouteOrderedCandidates, noteSubagentRouteFailure, subagentRouteFailureViews, SUBAGENT_ROUTE_FAILURE_TTL_MS, SUBAGENT_ROUTE_FAILURE_MAX, runtimeEnvCheck, safeCliproxyOrigin, sessionEventCollapseKind, sessionEventText, stepfunWebIdFromToken, unwrapCliproxyApiCallEnvelope, unwrapXiaomiConsoleEnvelope, updateUnifiedConfigSection } from '../index.js'
 
 // 插件 Config（0.1.7-alpha.1 起的宿主配置面）：schema 契约在下面直接断言。
 const pluginConfig = pluginDefault.Config
@@ -3042,7 +3042,7 @@ test('plugin Config edits reach the Host through loader/volatile-update without 
 test('feature switch defaults come from the Config schema and disabled capabilities hot-enable through public Host seams', async () => {
   const routes = []
   const { handler, updateFeatureSettings } = createHost({
-    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, gitActivity: false, healthz: false, subagentRoute: false, sessionManager: false, fileEditor: false },
+    featureSettings: { healthDiagnostics: false, modelUsage: false, quotaLookup: false, backupMaintenance: false, spaceCleanup: false, gitActivity: false, healthz: false, subagentRoute: false, sessionManager: false },
     services: {
       webServer: {
         register(route) {
@@ -3056,11 +3056,11 @@ test('feature switch defaults come from the Config schema and disabled capabilit
   assert.equal(routes.some((route) => route.path === '/healthz'), false)
   assert.equal(routes.some((route) => route.path === '/dsh-backup-download'), true)
 
-  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'git-activity', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'file-read', 'file-write', 'cleanup-settings-save', 'cleanup-scan-version', 'cleanup-history', 'cleanup-scan', 'cleanup-scan-cancel', 'cleanup-plan', 'cleanup-commit', 'project-folders', 'project-start', 'project-status', 'project-cancel']) {
+  for (const endpoint of ['diagnostics', 'permissions-plan', 'permissions-deep', 'permissions-repair', 'plugin-restart', 'usage', 'usage-errors', 'usage-refresh', 'git-activity', 'quota', 'quota-refresh', 'quota-config', 'quota-reset-card', 'backup-list', 'backup-create', 'backup-export', 'backup-delete', 'backup-inspect', 'backup-restore-prepare', 'backup-restore-commit', 'backup-restore', 'backup-import', 'subagent-route', 'subagent-route-save', 'subagent-dispatches', 'sessions-list', 'sessions-bytes', 'sessions-view', 'sessions-search', 'sessions-export', 'sessions-archive-plan', 'sessions-archive-status', 'sessions-archive', 'sessions-unarchive', 'sessions-delete-plan', 'sessions-delete', 'cleanup-settings-save', 'cleanup-scan-version', 'cleanup-history', 'cleanup-scan', 'cleanup-scan-cancel', 'cleanup-plan', 'cleanup-commit', 'project-folders', 'project-start', 'project-status', 'project-cancel']) {
     assert.deepEqual(await handler(endpoint, {}), { ok: false, error: 'feature-disabled' }, endpoint)
   }
 
-  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true, fileEditor: true })
+  await updateFeatureSettings({ healthDiagnostics: true, modelUsage: true, quotaLookup: true, backupMaintenance: true, spaceCleanup: true, gitActivity: true })
   assert.notDeepEqual(await handler('cleanup-history', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('project-folders', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('diagnostics', {}), { ok: false, error: 'feature-disabled' })
@@ -3072,7 +3072,32 @@ test('feature switch defaults come from the Config schema and disabled capabilit
   assert.notDeepEqual(await handler('git-activity', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('quota', {}), { ok: false, error: 'feature-disabled' })
   assert.notDeepEqual(await handler('backup-list', {}), { ok: false, error: 'feature-disabled' })
-  assert.notDeepEqual(await handler('file-read', { address: 'dsh-resource://file/session/missing/a.md' }), { ok: false, error: 'feature-disabled' })
+})
+
+test('legacy fileEditor setting is accepted without restoring editor RPCs', async () => {
+  assert.equal(Object.hasOwn(DEFAULT_FEATURE_SETTINGS, 'fileEditor'), false)
+  assert.doesNotThrow(() => pluginConfig({ fileEditor: true }))
+  assert.equal(Object.hasOwn(pluginConfig({}), 'fileEditor'), false)
+
+  let io = 0
+  const host = createHost({
+    featureSettings: { fileEditor: true },
+    services: {
+      fs: {
+        resolve() { io += 1 },
+        stat() { io += 1 },
+        readText() { io += 1 },
+        writeText() { io += 1 },
+      },
+      sessions: { get() { io += 1 } },
+      sandboxPolicy: { resolve() { io += 1 } },
+    },
+  })
+  const address = 'dsh-resource://file/session/session-1/note.md'
+  assert.deepEqual(await host.handler('file-read', { address }), { ok: false, error: 'unknown-endpoint' })
+  assert.deepEqual(await host.handler('file-write', { address, text: 'x', version: 'v', force: true }), { ok: false, error: 'unknown-endpoint' })
+  assert.equal(io, 0)
+  assert.deepEqual(host.logs.error, [])
 })
 
 function runGitActivityFixtureGit(args, cwd, extraEnv = {}) {
@@ -12395,15 +12420,6 @@ test('session management unarchive calls workspace registry unarchiveSession and
   assert.deepEqual(unsupported, { ok: false, error: 'unarchive-unsupported' })
 })
 
-test('alpha.2 editor refuses remote session even when host query is omitted', async () => {
-  const ctx = { get(key) {
-    if (key === 'sessions') return { get: () => ({ header: { cwd: '/local' } }) }
-    if (key === 'workingDirectory') return { host: () => ({ id: 'remote' }) }
-    throw new Error('unexpected local IO')
-  } }
-  assert.equal((await resolveFileEditorTarget(ctx, 'dsh-resource://file/session/s1/note.md')).ok, false)
-})
-
 test('alpha.2 registry delete refuses linked sessions before confirmation and immediately before execution', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-registry-'))
   t.after(() => rm(home, { recursive: true, force: true }))
@@ -12829,272 +12845,6 @@ test('session management clear deleted removes tombstones by id or all, and upda
   // 再次全选清除（空记录）：返回 count: 0
   const clearEmpty = await handler('sessions-clear-deleted', { all: true })
   assert.deepEqual(clearEmpty, { ok: true, value: { cleared: true, count: 0, ids: [] } })
-})
-
-// ── 官方右栏文件编辑（v1.6 用户点名）：地址解析 / 读写端点 / 沙箱与版本守卫 ──────────
-// fs 替身语义对齐 @deepseek-ai/dsh-fs-local：resolve 归一化、stat 给 version（size-mtime）、
-// writeText 按 FsWriteIntent 做版本守卫、只读策略拒绝（FS_SANDBOX_DENIED）、非 UTF-8 拒读。
-function createFileEditorFs(workspace, options = {}) {
-  const written = []
-  const versionOf = async (file) => {
-    const info = await stat(file)
-    return `${info.size}-${Math.round(info.mtimeMs)}`
-  }
-  const service = {
-    async resolve(path, opts = {}) {
-      const absolute = path.startsWith('/') ? path : join(opts.cwd ?? workspace, path)
-      return { targetKey: absolute, displayPath: absolute }
-    },
-    async stat(target) {
-      try {
-        const info = await stat(target.displayPath)
-        if (info.isDirectory()) return { version: await versionOf(target.displayPath), type: 'directory' }
-        return { version: await versionOf(target.displayPath), type: 'file', size: info.size }
-      } catch (_) {
-        return undefined
-      }
-    },
-    async readText(target) {
-      const text = (await readFile(target.displayPath)).toString('utf8')
-      if (options.binary === true || text.includes('\u0000')) throw Object.assign(new Error('not text'), { code: 'FS_NOT_TEXT' })
-      return text
-    },
-    async writeText(target, content, options, signal, policy) {
-      const expected = options?.createMode === undefined ? options : options.expected
-      written.push({ path: target.displayPath, content, expected, policy })
-      if (policy !== undefined && policy.mode === 'read-only') throw Object.assign(new Error('sandbox denied'), { code: 'FS_SANDBOX_DENIED' })
-      let before
-      try {
-        before = (await readFile(target.displayPath)).toString('utf8')
-      } catch (_) {
-        throw Object.assign(new Error('missing'), { code: 'FS_NOT_FOUND' })
-      }
-      if (expected !== undefined) {
-        if (expected.version !== await versionOf(target.displayPath)) throw Object.assign(new Error('stale'), { code: 'FS_STALE_VERSION' })
-      }
-      await writeFile(target.displayPath, content)
-      return { operation: 'update', version: await versionOf(target.displayPath), before, after: content }
-    },
-  }
-  if (options.failResolve === true) {
-    service.resolve = async () => { throw Object.assign(new Error('missing'), { code: 'FS_NOT_FOUND' }) }
-  }
-  return { service, written }
-}
-
-function createFileEditorFixture(workspace, options = {}) {
-  const session = { id: 'session-1', header: { cwd: workspace } }
-  const fileEditorFs = createFileEditorFs(workspace, options)
-  const services = { fs: fileEditorFs.service }
-  if (options.sessions !== false) {
-    services.sessions = { get: (id) => (id === 'session-1' ? session : undefined) }
-  }
-  if (options.sandboxPolicy !== false) {
-    services.sandboxPolicy = { resolve: ({ session: target }) => ({ mode: options.mode ?? 'workspace-write', workspaceRoot: target.header.cwd, sessionId: target.id }) }
-  }
-  return { session, fileEditorFs, services }
-}
-
-const fileAddress = (name) => `dsh-resource://file/session/session-1/${name}`
-
-test('session file addresses parse with the official grammar and reject everything else', () => {
-  assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/session-1/src/a%20b/c.ts'), { sessionId: 'session-1', path: 'src/a b/c.ts' })
-  assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/s1/note.md?line=3#L3'), { sessionId: 's1', path: 'note.md' })
-  for (const query of ['host=remote', 'line=2&%68ost=other', 'host=', 'host=a&host=b']) {
-    assert.equal(parseSessionFileAddress(`dsh-resource://file/session/s1/note.md?${query}`), undefined)
-  }
-  assert.deepEqual(parseSessionFileAddress('dsh-resource://file/session/s%2D1/a.md'), { sessionId: 's-1', path: 'a.md' })
-  // 绝对路径 scope（官方 absoluteFileAddress）不属于会话文件，编辑端点不认。
-  assert.equal(parseSessionFileAddress('dsh-resource://file/absolute/tmp/a.md'), undefined)
-  assert.equal(parseSessionFileAddress('dsh-resource://file/session/s1'), undefined)
-  assert.equal(parseSessionFileAddress('dsh-resource://file/session//a.md'), undefined)
-  assert.equal(parseSessionFileAddress('dsh-resource://file/session/s1/%E0%A4%A'), undefined)
-  assert.equal(parseSessionFileAddress('/workspace/a.md'), undefined)
-  assert.equal(parseSessionFileAddress(undefined), undefined)
-  assert.equal(parseSessionFileAddress(42), undefined)
-})
-
-test('filesystem error codes normalize to the client vocabulary', () => {
-  const code = (value) => fileEditorErrorCode(Object.assign(new Error('x'), { code: value }))
-  assert.equal(code('FS_STALE_VERSION'), 'file-stale')
-  assert.equal(code('FS_NOT_FOUND'), 'file-not-found')
-  assert.equal(code('FS_NOT_REGULAR_FILE'), 'not-regular-file')
-  assert.equal(code('FS_NOT_DIRECTORY'), 'not-regular-file')
-  assert.equal(code('FS_TOO_LARGE'), 'too-large')
-  assert.equal(code('FS_NOT_TEXT'), 'binary-file')
-  assert.equal(code('FS_SANDBOX_DENIED'), 'file-forbidden')
-  assert.equal(code('FS_PERMISSION_DENIED'), 'file-forbidden')
-  assert.equal(code('SOMETHING_ELSE'), 'file-failed')
-  assert.equal(fileEditorErrorCode(new Error('x')), 'file-failed')
-  assert.equal(fileEditorErrorCode(new Error('x'), 'invalid-address'), 'invalid-address')
-})
-
-test('file editor target resolution refuses foreign addresses, dead sessions, and a missing fs service', async () => {
-  const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-'))
-  const { services } = createFileEditorFixture(workspace)
-  const { handler } = createHost({ services })
-
-  assert.deepEqual(await handler('file-read', { address: 'https://example.com/a.md' }), { ok: false, error: 'invalid-address' })
-  assert.deepEqual(await handler('file-read', { address: fileAddress('a.md') }), { ok: false, error: 'file-not-found' })
-  assert.deepEqual(await handler('file-write', { address: 'dsh-resource://file/absolute/tmp/a.md', text: 'x', version: 'v' }), { ok: false, error: 'invalid-address' })
-  assert.deepEqual(await handler('file-write', { address: fileAddress('a.md'), text: 'x', version: 'v' }), { ok: false, error: 'file-not-found' })
-  assert.deepEqual(await handler('file-read', { address: 'dsh-resource://file/session/other/a.md' }), { ok: false, error: 'session-not-live' })
-  await rm(workspace, { recursive: true, force: true })
-
-  const withoutFs = createHost({ services: { sessions: { get: () => ({ id: 'session-1', header: { cwd: '/tmp' } }) } } })
-  assert.deepEqual(await withoutFs.handler('file-read', { address: fileAddress('a.md') }), { ok: false, error: 'unavailable' })
-})
-
-test('file editor fails closed without a usable session sandbox policy', async (t) => {
-  const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-policy-'))
-  t.after(() => rm(workspace, { recursive: true, force: true }))
-  const file = join(workspace, 'note.md')
-  await writeFile(file, 'keep\n')
-  for (const sandboxPolicy of [undefined, {}, { resolve: () => undefined }, { resolve: () => ({ mode: 'unknown' }) }]) {
-    const fixture = createFileEditorFixture(workspace, { sandboxPolicy: false })
-    fixture.services.sandboxPolicy = sandboxPolicy
-    const { handler } = createHost({ services: fixture.services })
-    assert.deepEqual(await handler('file-read', { address: fileAddress('note.md') }), { ok: false, error: 'unavailable' })
-    assert.deepEqual(await handler('file-write', { address: fileAddress('note.md'), text: 'replace', force: true }), { ok: false, error: 'unavailable' })
-    assert.equal(fixture.fileEditorFs.written.length, 0)
-    assert.equal(await readFile(file, 'utf8'), 'keep\n')
-  }
-})
-
-test('file-read bounds streaming reads at the 2 MiB cap and falls back to readText', async (t) => {
-  const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-stream-'))
-  t.after(() => rm(workspace, { recursive: true, force: true }))
-  await writeFile(join(workspace, 'note.md'), '# hi\n')
-  await writeFile(join(workspace, 'big.md'), 'x'.repeat(3 * 1024 * 1024))
-  const fixture = createFileEditorFixture(workspace)
-  const chunkSize = 1024 * 1024
-  // 流式替身：按官方 streamText 契约把真实文件内容按 1 MiB 分片产出。
-  fixture.services.fs.streamText = async (target) => (async function* generate() {
-    const content = await readFile(target.displayPath, 'utf8')
-    for (let offset = 0; offset < content.length; offset += chunkSize) {
-      yield content.slice(offset, offset + chunkSize)
-    }
-  })()
-  const { handler } = createHost({ services: fixture.services })
-  const read = await handler('file-read', { address: fileAddress('note.md') })
-  assert.equal(read.ok, true)
-  assert.equal(read.value.text, '# hi\n')
-  // stat 谎报小文件（替身 stat 按 size-mtime 报告真实大小），读取途中超过上限也必须中止。
-  assert.deepEqual(await handler('file-read', { address: fileAddress('big.md') }), { ok: false, error: 'too-large' })
-
-  // 无 streamText 的旧后端：整读后校验（原有行为，磁盘上的超大文件仍然拒绝）。
-  delete fixture.services.fs.streamText
-  assert.deepEqual(await handler('file-read', { address: fileAddress('big.md') }), { ok: false, error: 'too-large' })
-})
-
-test('file-read returns text, version and byte size, and reports each failure shape', async (t) => {
-  const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-read-'))
-  t.after(() => rm(workspace, { recursive: true, force: true }))
-  const { services } = createFileEditorFixture(workspace)
-  const { handler } = createHost({ services })
-
-  await writeFile(join(workspace, 'note.md'), '# hi\n')
-  const read = await handler('file-read', { address: fileAddress('note.md') })
-  assert.equal(read.ok, true)
-  assert.equal(read.value.text, '# hi\n')
-  assert.equal(read.value.bytes, 5)
-  assert.equal(read.value.path, join(workspace, 'note.md'))
-  assert.equal(typeof read.value.version, 'string')
-  assert.notEqual(read.value.version, '')
-
-  await mkdir(join(workspace, 'dir'))
-  assert.deepEqual(await handler('file-read', { address: fileAddress('dir') }), { ok: false, error: 'not-regular-file' })
-  assert.deepEqual(await handler('file-read', { address: fileAddress('missing.md') }), { ok: false, error: 'file-not-found' })
-  await writeFile(join(workspace, 'big.md'), 'x'.repeat(2 * 1024 * 1024 + 1))
-  assert.deepEqual(await handler('file-read', { address: fileAddress('big.md') }), { ok: false, error: 'too-large' })
-
-  const binaryWorkspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-binary-'))
-  t.after(() => rm(binaryWorkspace, { recursive: true, force: true }))
-  await writeFile(join(binaryWorkspace, 'blob.md'), 'anything')
-  const binaryHost = createHost({ services: createFileEditorFixture(binaryWorkspace, { binary: true }).services })
-  assert.deepEqual(await binaryHost.handler('file-read', { address: fileAddress('blob.md') }), { ok: false, error: 'binary-file' })
-})
-
-test('file-write guards the version, fenced by sandbox policy, and broadcasts the observation', async (t) => {
-  const workspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-write-'))
-  t.after(() => rm(workspace, { recursive: true, force: true }))
-  const fixture = createFileEditorFixture(workspace)
-  const { handler, emitted } = createHost({ services: fixture.services })
-  const file = join(workspace, 'note.md')
-  await writeFile(file, 'before\n')
-
-  const read = await handler('file-read', { address: fileAddress('note.md') })
-  const written = await handler('file-write', { address: fileAddress('note.md'), text: 'after\n', version: read.value.version })
-  assert.equal(written.ok, true)
-  assert.equal(written.value.operation, 'update')
-  assert.equal(written.value.before, 'before\n')
-  assert.equal(written.value.bytes, 6)
-  assert.equal(await readFile(file, 'utf8'), 'after\n')
-  // 沙箱围栏与会话权威：policy 来自 sandboxPolicy.resolve({ session })，不是浏览器送的。
-  assert.deepEqual(fixture.fileEditorFs.written[0].policy, { mode: 'workspace-write', workspaceRoot: workspace, sessionId: 'session-1' })
-  // fs/observed 广播（官方预览的「文件已变化」链路）带上了新版本号。
-  const observation = emitted.find((entry) => entry.event === 'fs/observed')
-  assert.ok(observation)
-  assert.deepEqual(observation.args[1], { kind: 'present', version: written.value.version })
-
-  // 版本守卫：拿旧版本再写 → file-stale，磁盘不动。
-  const stale = await handler('file-write', { address: fileAddress('note.md'), text: 'stale\n', version: read.value.version })
-  assert.deepEqual(stale, { ok: false, error: 'file-stale' })
-  assert.equal(await readFile(file, 'utf8'), 'after\n')
-
-  // force = 冲突横幅上的「用我的内容覆盖」：不带版本守卫也能落盘。
-  const forced = await handler('file-write', { address: fileAddress('note.md'), text: 'forced\n', version: read.value.version, force: true })
-  assert.equal(forced.ok, true)
-  assert.equal(await readFile(file, 'utf8'), 'forced\n')
-
-  // payload 校验：缺文本 / 缺版本（且没 force）/ 超上限。
-  assert.deepEqual(await handler('file-write', { address: fileAddress('note.md'), version: 'v' }), { ok: false, error: 'invalid-payload' })
-  assert.deepEqual(await handler('file-write', { address: fileAddress('note.md'), text: 'x' }), { ok: false, error: 'invalid-payload' })
-  assert.deepEqual(await handler('file-write', { address: fileAddress('note.md'), text: 'x'.repeat(2 * 1024 * 1024 + 1), version: 'v' }), { ok: false, error: 'too-large' })
-  assert.equal(await readFile(file, 'utf8'), 'forced\n')
-
-  // 只读沙箱策略：写被拒（不落盘），读仍然可用。
-  const readOnlyWorkspace = await mkdtemp(join(tmpdir(), 'dsh-service-file-editor-readonly-'))
-  t.after(() => rm(readOnlyWorkspace, { recursive: true, force: true }))
-  await writeFile(join(readOnlyWorkspace, 'note.md'), 'keep\n')
-  const readOnlyHost = createHost({ services: createFileEditorFixture(readOnlyWorkspace, { mode: 'read-only' }).services })
-  const readOnlyRead = await readOnlyHost.handler('file-read', { address: fileAddress('note.md') })
-  assert.equal(readOnlyRead.ok, true)
-  assert.deepEqual(await readOnlyHost.handler('file-write', { address: fileAddress('note.md'), text: 'nope\n', version: readOnlyRead.value.version }), { ok: false, error: 'file-forbidden' })
-  assert.equal(await readFile(join(readOnlyWorkspace, 'note.md'), 'utf8'), 'keep\n')
-})
-
-// fs.writeText 第三参契约分界（0.4.1-alpha.1 起）：旧宿主直接传守卫或 undefined；
-// 新宿主用必填的 { createMode, expected? }。两种形态互不兼容：旧守卫在新宿主被
-// FS_INVALID_ARGUMENT 拒写；新对象在旧宿主却会**绕过版本守卫**（真实 npm 包实测，
-// rc.2 对嵌套的过期 version 照样覆盖）。所以必须按宿主可信版本选形态，且版本
-// 未知时拒写而不是猜——绝不能试写探测或在用户文件上回退重试。
-test('fileWriteOptionsFor picks the legacy guard shape before 0.4.1-alpha.1', () => {
-  const save = fileWriteOptionsFor('0.4.0-rc.2', { version: 'v1', force: false })
-  assert.deepEqual(save, { ok: true, value: { kind: 'replaceIfVersion', version: 'v1' } })
-  const force = fileWriteOptionsFor('0.4.0-rc.2', { version: 'v1', force: true })
-  assert.deepEqual(force, { ok: true, value: undefined })
-  // 下界附近的旧宿主同样走旧形态（开区间最低版 0.2.0-rc.2 也要覆盖）。
-  assert.deepEqual(fileWriteOptionsFor('0.2.0-rc.2', { version: 'v1' }), { ok: true, value: { kind: 'replaceIfVersion', version: 'v1' } })
-})
-
-test('fileWriteOptionsFor nests the guard in FsWriteOptions from 0.4.1-alpha.1', () => {
-  const save = fileWriteOptionsFor('0.4.1-alpha.1', { version: 'v1', force: false })
-  assert.equal(save.ok, true)
-  assert.equal(Number.isInteger(save.value.createMode), true, 'createMode must be an explicit integer')
-  assert.equal(save.value.createMode, 0o644, 'workspace text files default to 0644, matching upstream guidance')
-  assert.deepEqual(save.value.expected, { kind: 'replaceIfVersion', version: 'v1' })
-  const force = fileWriteOptionsFor('0.4.1-alpha.1', { version: 'v1', force: true })
-  assert.deepEqual(force, { ok: true, value: { createMode: 0o644 } }, 'forced write keeps createMode but drops the guard')
-  // 只有 createMode / expected 两个键：多余键在 alpha.1 会被 FS_INVALID_ARGUMENT 拒绝。
-  assert.deepEqual(Object.keys(save.value).sort(), ['createMode', 'expected'])
-})
-
-test('fileWriteOptionsFor refuses instead of guessing when the host version is unknown', () => {
-  for (const version of ['unknown', '', 'garbage', '0.x', undefined]) {
-    assert.deepEqual(fileWriteOptionsFor(version, { version: 'v1' }), { ok: false, error: 'file-failed' }, String(version))
-    assert.equal(fileWriteOptionsFor(version, { force: true }).ok, false)
-  }
 })
 
 test('unified config：统一配置文件读写、白名单校验与单功能隔离更新', async (t) => {

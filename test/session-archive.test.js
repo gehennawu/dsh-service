@@ -17,6 +17,68 @@ function fixture({ persistenceListSnapshots, sessionTitleCache } = {}) {
   return { invoke, calls, records, registry, services, listeners, emit: info => listeners.get('worktree/cleanup')(info), dispose: () => disposers.forEach(fn => fn()) }
 }
 
+function deletionFixture() {
+  const records = [{ header: { id: 'a' } }, { header: { id: 'b' } }]
+  const deleted = []
+  let history = []
+  const registry = {
+    archivedSessionIds: ['a', 'b'], canDeleteSessions: true,
+    async deleteSession(id, options) {
+      this.afterLock?.(id)
+      if (options && !await options.precondition()) return []
+      deleted.push(id)
+      return [id]
+    },
+  }
+  const services = { workspaceRegistry: registry, sessionPersistence: { capabilities: () => ({ delete: true }) },
+    sessionQuery: { listSessions: async () => records } }
+  const routes = createSessionsRoutes({
+    ctx: { get: key => services[key] }, sessionIsLive: () => false, sessionDeletePlans: new Map(),
+    SESSIONS_DELETE_PLAN_TTL_MS: 300000, sessionBytesCache: new Map(), sessionViewCache: {},
+    listSessionsForManage: async () => ({ items: records }),
+    resolveSessionsForDelete: async (_, ids) => ids.map(id => ({ id, dir: '/' + id, archived: true })),
+    loadDeletedSessions: async () => ({ items: history }), saveDeletedSessions: async (_, next) => { history = next.items },
+    rpcTechnicalFailure: error => { throw error },
+  })
+  return { records, registry, deleted, history: () => history.map(item => item.id),
+    list: () => routes['sessions-list'].handle({}), plan: payload => routes['sessions-delete-plan'].handle(payload),
+    execute: plan => routes['sessions-delete'].handle({ planId: plan.value.planId }) }
+}
+
+test('deletion checks relationships inside the registry lock and rolls back only the refused record', async () => {
+  const f = deletionFixture()
+  const plan = await f.plan({ ids: ['a', 'b'] })
+  assert.deepEqual(plan.value.consequences, ['deletes-session-log', 'deletes-bound-schedules'])
+  f.registry.afterLock = id => {
+    if (id === 'b') f.records.push({ header: { id: 'child', parentSession: id, origin: 'side' } })
+  }
+  assert.deepEqual((await f.execute(plan)).value.results, [{ id: 'a', ok: true }, { id: 'b', ok: false, error: 'delete-linked' }])
+  assert.deepEqual(f.deleted, ['a'])
+  assert.deepEqual(f.history(), ['a'])
+})
+
+test('single deletion rechecks archived state under lock and respects unsupported storage', async () => {
+  const f = deletionFixture()
+  const plan = await f.plan({ id: 'a' })
+  assert.ok(plan.value.consequences.includes('deletes-bound-schedules'))
+  f.registry.afterLock = () => { f.registry.archivedSessionIds = [] }
+  assert.equal((await f.execute(plan)).error, 'session-not-archived')
+  assert.deepEqual(f.history(), [])
+  assert.deepEqual(f.deleted, [])
+  f.registry.canDeleteSessions = false
+  assert.equal((await f.list()).value.canDelete, false)
+  assert.equal((await f.plan({ id: 'a' })).error, 'delete-unsupported')
+})
+
+test('older registry keeps the one-argument API and original preview', async () => {
+  const f = deletionFixture()
+  delete f.registry.canDeleteSessions
+  f.registry.deleteSession = async (...args) => { assert.deepEqual(args, ['a']); return args }
+  const plan = await f.plan({ id: 'a' })
+  assert.deepEqual(plan.value.consequences, ['deletes-session-log'])
+  assert.equal((await f.execute(plan)).ok, true)
+})
+
 test('archive requires a one-time Host plan; preview is read-only and rejects ID override', async () => {
   const f = fixture()
   assert.equal((await f.invoke('sessions-archive', { id: 'a' })).error, 'archive-confirmation-required')

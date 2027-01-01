@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { VERIFIED_DSH_BASELINE as baseline } from '../compat-self-check.js'
 import { issueMarkerFor, formatUpstreamIssueBody } from '../scripts/check-dsh-upstream.mjs'
-import { assess, FILE_WRITE_STEPS, makePlan, readProbe, report } from '../scripts/dsh-matrix.mjs'
-import { fileWriteCheck } from '../scripts/dsh-file-write-check.mjs'
+import { assess, makePlan, readProbe, report } from '../scripts/dsh-matrix.mjs'
 
 const version = '9.1.0-rc.1'
 const distTags = { latest: version, next: version, alpha: '9.1.0-alpha.3' }
@@ -17,8 +16,7 @@ function goodProbe() {
   return {
     runtime: { ok: true, detail: 'RPC OK', auth: { unauthorizedStatus: 401, authenticatedStatus: 200 },
       browser: { ok: true, detail: '配置通过', statuses: [200, 404, 404, 200, 200], widths: [390, 360] },
-      // The real editor save round trip is mandatory evidence on every non-legacy release.
-      fileWrite: { ok: true, detail: '写盘通过', steps: [...FILE_WRITE_STEPS] } },
+    },
     compatReport: {
       ok: true, openCeiling: true, enginesDsh: '>=0.2.0-rc.2',
       stems: { activeHit: ['stem'], activeMissing: [], legacyOnlyCount: 0 },
@@ -28,79 +26,23 @@ function goodProbe() {
   }
 }
 
-test('a release without a completed file-save round trip fails even when every static probe is green', () => {
-  // This is the exact shape of the 0.4.1-alpha.1 miss: stems, slots, services, auth and
-  // browser config all passed while every save from the editor failed.
+test('legacy file-save evidence is ignored without breaking probe or verdict compatibility', () => {
   const probe = goodProbe()
-  delete probe.runtime.fileWrite
-  const missing = assess(version, probe)
-  assert.equal(missing.label, '🔴 文件保存失败')
-  assert.equal(missing.failed, true)
-  assert.equal(missing.browserOk, true, 'browser evidence stays green so the verdict isolates the save path')
-
-  const partial = goodProbe()
-  partial.runtime.fileWrite.steps = ['preview-open', 'saved', 'external-change-reflected', 'back-to-preview']
-  assert.equal(assess(version, partial).label, '🔴 文件保存失败')
-  assert.deepEqual(FILE_WRITE_STEPS.slice(4), [
-    'stale-rejected', 'forced-overwrite',
-    'draft-preserved', 'conflict-shown', 'conflict-overwrite', 'undo-retained', 'undo-restored',
-  ])
-
-  const failed = goodProbe()
-  failed.runtime.fileWrite = { ok: false, detail: '文件写盘回归失败：保存。', steps: ['preview-open'] }
-  const verdict = assess(version, failed)
-  assert.equal(verdict.label, '🔴 文件保存失败')
-  assert.equal(verdict.fileWriteOk, false)
-})
-
-test('editor draft, conflict and undo evidence is mandatory and ordered', () => {
-  for (const missing of ['draft-preserved', 'conflict-shown', 'conflict-overwrite', 'undo-retained', 'undo-restored']) {
-    const probe = goodProbe()
-    probe.runtime.fileWrite.steps = FILE_WRITE_STEPS.filter((step) => step !== missing)
-    const verdict = assess(version, probe)
-    assert.equal(verdict.label, '🔴 文件保存失败', missing)
-    assert.equal(verdict.failed, true, missing)
-  }
-  const swapped = goodProbe()
-  swapped.runtime.fileWrite.steps = [...FILE_WRITE_STEPS]
-  const [first, second] = [swapped.runtime.fileWrite.steps.length - 2, swapped.runtime.fileWrite.steps.length - 1]
-  ;[swapped.runtime.fileWrite.steps[first], swapped.runtime.fileWrite.steps[second]] = [swapped.runtime.fileWrite.steps[second], swapped.runtime.fileWrite.steps[first]]
-  assert.equal(assess(version, swapped).failed, true)
-})
-
-test('the file probe never overwrites or cleans up an existing file', async t => {
-  const workspaceDir = mkdtempSync(join(tmpdir(), 'dsh-probe-collision-'))
-  t.after(() => rmSync(workspaceDir, { recursive: true, force: true }))
-  const file = join(workspaceDir, 'dsh-service-watch-probe.md')
-  writeFileSync(file, 'keep')
-  const result = await fileWriteCheck({ origin: 'http://127.0.0.1:1234', cookie: 'dsh-auth-test=example', workspaceDir },
-    { loadPlaywright: async () => { throw new Error('browser unavailable') } })
-  assert.equal(result.ok, false)
-  assert.equal(readFileSync(file, 'utf8'), 'keep')
-})
-
-test('legacy hosts without a web editor are exempt from the file-save requirement', () => {
-  const probe = goodProbe()
-  delete probe.runtime.fileWrite
-  // 0.1.x releases report `unsupported` before the save check; the exemption must hold
-  // for a legacy release that nonetheless reached a complete runtime result.
-  const verdict = assess('0.1.5-rc.2', probe)
-  assert.equal(verdict.fileWriteOk, true)
-  assert.notEqual(verdict.label, '🔴 文件保存失败')
-})
-
-test('file-save evidence is read back with markup stripped and only fixed step names kept', () => {
+  assert.equal(assess(version, probe).failed, false)
+  probe.runtime.fileWrite = { ok: false, detail: '旧编辑器保存失败', steps: ['saved'] }
+  assert.equal(assess(version, probe).failed, false)
+  assert.equal(assess('0.1.5-rc.2', probe).failed, false)
   const dir = mkdtempSync(join(tmpdir(), 'dsh-matrix-fw-'))
   try {
     writeFileSync(join(dir, `probe-${version}.json`), JSON.stringify({
       version,
-      runtime: { ok: true, fileWrite: { ok: true, detail: 'ok <script>alert(1)</script>\u0000|inject', steps: [...FILE_WRITE_STEPS, 'not a step!', '/etc/passwd'] } },
+      runtime: { ok: true, fileWrite: { ok: false, detail: 'ok <script>alert(1)</script>\u0000|inject', steps: ['/etc/passwd'] } },
       compatReport: null,
     }))
-    const fw = readProbe(version, dir).runtime.fileWrite
-    assert.equal(fw.ok, true)
-    assert.deepEqual(fw.steps, [], 'an invalid step list must not be repaired into a passing report')
-    assert.doesNotMatch(fw.detail, /[<>\\\u0000]|alert\(1\)/)
+    const result = readProbe(version, dir)
+    assert.equal(result.missing, undefined)
+    assert.equal(Object.hasOwn(result.runtime, 'fileWrite'), false)
+    assert.doesNotMatch(JSON.stringify(result), /旧编辑器|alert\(1\)|\/etc\/passwd/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -161,7 +103,9 @@ test('watch skips the handled alpha without hiding a later stable release or man
   assert.deepEqual(makePlan(options).map(x => x.version), ['0.4.0'])
   assert.deepEqual(makePlan({ ...options, baseline: '0.4.0-rc.2' }).map(x => x.version), [alpha, '0.4.0'])
   assert.ok(makePlan({ ...options, mode: 'matrix' }).some(x => x.version === alpha))
-  assert.deepEqual(makePlan({ mode: 'watch', distTags: { alpha: '0.4.1-alpha.2' } }).map(x => x.version), ['0.4.1-alpha.2'])
+  assert.deepEqual(makePlan({ mode: 'watch', distTags: { alpha: '0.4.1-alpha.3' } }).map(x => x.version), ['0.4.1-alpha.3'])
+  assert.deepEqual(makePlan({ mode: 'watch', distTags: { alpha: baseline } }), [])
+  assert.deepEqual(makePlan({ mode: 'matrix', target: baseline }), [{ version: baseline, tags: ['手动'] }])
 })
 
 test('daily watch excludes superseded alpha, existing issues and equal baseline', () => {
@@ -231,10 +175,12 @@ test('report shows failures and comparison without posting for dry runs', async 
   assert.doesNotMatch(output[0], /检测到上游/)
   assert.equal(await report(plan, { load: () => ({ missing: true }) }), false)
   assert.match(output[1], /无报告/)
-  const badSave = goodProbe()
-  badSave.runtime.fileWrite.steps.pop()
-  assert.equal(await report(plan, { ...options, load: () => badSave }), false)
-  assert.match(output[2], /文件保存失败[\s\S]*右栏文件保存[\s\S]*stale-rejected/)
+  const badBrowser = goodProbe()
+  badBrowser.runtime.browser.ok = false
+  assert.equal(await report(plan, { ...options, load: () => badBrowser }), false)
+  assert.match(output[2], /配置验证失败/)
+  assert.match(output[0], /\| 配置与窄屏 \| 结论 \|/)
+  assert.doesNotMatch(output.join('\n'), /文件保存|右栏文件保存/)
   const body = formatUpstreamIssueBody({ release, runtime: { ok: true, detail: 'RPC OK' }, diff: 'source diff' })
   assert.ok(body.includes(issueMarkerFor(version)))
   assert.match(body, /RPC OK[\s\S]*source diff/)

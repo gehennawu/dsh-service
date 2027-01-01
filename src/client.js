@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const NS = 'dsh-service'
     // ── 模型厂家/渠道图标（v1.8 新增）静态面 ──
-    // 静态常量与纯解析函数放在工厂作用域（与 FILE_EDITOR_* 同规），既让 exports 能直接
+    // 静态常量与纯解析函数放在工厂作用域，既让 exports 能直接
     // 引用（apply 内的局部声明在导出点不可见），也便于测试直达。
     // 渲染路径由数据里的 c 字段决定，全部实测过（scripts/probe-model-icon-dom.mjs）：
     //   c=0（mono）mask + background-color:currentColor —— 颜色交给主题文字色，
@@ -425,41 +425,10 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       } catch (_) {}
     }
 
-    // ── 右栏文件编辑（v1.6 / v1.6.1）静态面：档位 id、可编辑后缀表、头部入口的纯函数 ──
-    // 官方右栏文档预览把「渲染器」做成公开注册面（ctx.documentPreviews + keyed 正文槽）。
-    // 这里注册一个「编辑」档位：priority 'builtin' 表示**故意不夺默认位**——官方渲染器仍是
-    // 各后缀的默认，编辑器由预览头部的注入按钮或渲染器下拉进入。
-    const FILE_EDITOR_ID = '@gehennawu/dsh-service/editor'
-    // 首版固定表：纯文本/代码类后缀。官方按后缀匹配，故不列 tar.gz 这类复合后缀。
-    const FILE_EDITOR_EXTENSION_TABLE = [
-      'md', 'markdown', 'mdx', 'txt', 'text', 'log', 'ini', 'toml', 'conf', 'cfg', 'env',
-      'json', 'jsonc', 'json5', 'yml', 'yaml', 'xml', 'csv', 'tsv', 'diff', 'patch',
-      'ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'jsx', 'tsx', 'vue', 'svelte', 'astro',
-      'css', 'scss', 'sass', 'less', 'html', 'htm', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd',
-      'py', 'pyi', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh',
-      'cs', 'php', 'sql', 'swift', 'lua', 'pl', 'pm', 'r', 'dart', 'scala', 'clj', 'ex', 'exs', 'erl',
-      'hs', 'ml', 'nim', 'zig', 'vim', 'el', 'emacs', 'lisp', 'scm', 'gradle', 'properties',
-      'dockerfile', 'makefile', 'gitignore', 'gitattributes', 'gitconfig', 'editorconfig',
-      'npmrc', 'nvmrc', 'eslintignore', 'prettierignore',
-    ]
-    // 头部「编辑」入口只用稳定钩子：官方渲染器下拉钮 + 官方 Menu 渲染的菜单项。
-    const EDITOR_ENTRY_ATTR = 'data-dshsvc-editor-entry'
-    // 本插件在标签 ⋯ 菜单里的条目（官方 sidebar.right.tab.menu.item 座）：官方菜单同样把条目
-    // 渲染成 [role=menuitem]，选档位时必须能把自己排除掉，否则点它会自我递归。
-    const EDITOR_MENU_ITEM_ATTR = 'data-dshsvc-editor-menu-item'
-    const VIEWER_MENU_SELECTOR = '[data-document-viewer-menu]'
-    const VIEWER_ITEM_SELECTOR = '[role="menuitem"], [role="option"]'
     const docOrNull = () => {
       try { return typeof document === 'undefined' || document === null ? null : document } catch (_) { return null }
     }
-    const queryAll = (doc, selector) => {
-      try { return Array.from(doc.querySelectorAll(selector)) } catch (_) { return [] }
-    }
-    const textOfNode = (node) => String(node?.textContent ?? '').trim()
-    /** 节点是否带某属性（替身/极简桩可能没有 getAttribute）。 */
-    const hasAttr = (node, name) => {
-      try { return typeof node?.getAttribute === 'function' && node.getAttribute(name) !== null } catch (_) { return false }
-    }
+
     /**
      * 整圆/胶囊几何：官方 ui-theme 的 corner-shape.css 在 @supports 内用通配选择器给
      * **所有元素**加 corner-shape: superellipse(1.5)（全局圆角平滑，官方既定设计，不是缺陷）。
@@ -469,131 +438,6 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
      * 忽略它，几何自动回落普通圆弧。
      */
     const fullRound = (radius) => ({ borderRadius: radius, cornerShape: 'round' })
-    /**
-     * 地址后缀是否落在可编辑表内（与官方按解码后文件名后缀匹配同口径）。
-     * 只用于「⋯ 菜单要不要露出编辑入口」这类显示判定，真正的档位匹配仍由官方注册面负责。
-     * @param address - `dsh-resource://file/…` 地址。
-     * @returns 是否可能有「编辑」档位可选。
-     */
-    const editorExtensionMatches = (address) => {
-      let name = ''
-      try {
-        const cut = address.search(/[?#]/)
-        const raw = (cut === -1 ? address : address.slice(0, cut)).slice(address.lastIndexOf('/') + 1)
-        name = decodeURIComponent(raw)
-      } catch (_) {
-        return false
-      }
-      const lower = name.toLowerCase()
-      return FILE_EDITOR_EXTENSION_TABLE.some((extension) => lower.endsWith('.' + extension) || lower === extension)
-    }
-    /**
-     * 从 pane 内节点（编辑器正文根 / 注入按钮）定位**所属 pane** 的官方下拉钮。
-     *
-     * 官方右栏支持双分栏，每个 pane 各有一份头部与 `[data-document-viewer-menu]`；
-     * 入口必须操作自己 pane 的下拉，「全文档取第一个」就是多 pane 选错文件档位的根因。
-     * 定位失败返回 null，由调用方安全失败（宁可不动作，也不操作别的 pane）。
-     * @param root - pane 内的任意元素节点。
-     * @returns 所属 pane 的下拉钮；无法确定所属时 null。
-     */
-    const findViewerMenuForNode = (root) => {
-      if (root === null || root === undefined) return null
-      try {
-        if (typeof root.closest === 'function') {
-          const pane = root.closest('[data-document-preview]')
-          if (pane !== null && pane !== undefined) {
-            const menu = pane.querySelector(VIEWER_MENU_SELECTOR)
-            if (menu !== null && menu !== undefined) return menu
-          }
-        }
-      } catch (_) {}
-      // 兜底：壳版本没有 data-document-preview 时沿祖先逐层就近找——第一个包含下拉钮
-      // 的祖先就是自己的 pane（分栏 pane 是兄弟节点，不会嵌套）。
-      try {
-        let node = typeof root.closest === 'function' ? root.parentElement : root.parentNode
-        const ownerDoc = docOrNull()
-        while (node !== null && node !== undefined && node !== ownerDoc) {
-          if (typeof node.querySelector !== 'function') break
-          const menu = node.querySelector(VIEWER_MENU_SELECTOR)
-          if (menu !== null && menu !== undefined) return menu
-          node = node.parentNode
-        }
-      } catch (_) {}
-      return null
-    }
-    /** 延迟选档位的活性守卫登记表：入口引擎 teardown 时统一作废未决重试。 */
-    const viewerSelectionGuards = new Set()
-    const createViewerSelectionGuard = () => {
-      const guard = { alive: true }
-      viewerSelectionGuards.add(guard)
-      return {
-        isAlive: () => guard.alive === true,
-        dispose: () => { guard.alive = false; viewerSelectionGuards.delete(guard) },
-      }
-    }
-    // 入口引擎当前守卫；startEditorEntries 装配时替换，销毁时作废。
-    let editorEntriesGuard = { isAlive: () => false, dispose: () => {} }
-    const cancelPendingViewerSelections = () => {
-      for (const guard of viewerSelectionGuards) guard.alive = false
-      viewerSelectionGuards.clear()
-    }
-    /**
-     * 在官方渲染器下拉里选中一个档位。
-     *
-     * 与旧版的关键差异：
-     * - `options.menu` 必须是调用方 pane 自己的下拉钮（经 findViewerMenuForNode 取得），
-     *   缺失即安全失败——绝不全局取第一个，杜绝多 pane 操作错面板；
-     * - `options.isAlive` 活性守卫：功能关闭 / 插件卸载后，未决的延迟点击一律作废；
-     * - 菜单条目仍全文档查找（官方 Menu portal 到 body，就近查不到），但打开动作只发生在
-     *   自己 pane 的下拉钮上：先关掉别的 pane 可能开着的菜单，portal 里留下的才是本 pane 条目；
-     *   就地命中仅在「全文档只有这一个下拉」时采用（此时任何已开 portal 都属于它）。
-     * @param doc - 宿主 document（测试可传桩）。
-     * @param match - 菜单项文案判定。
-     * @param options - `{ menu: 本 pane 下拉钮, isAlive: 活性守卫 }`。
-     * @returns 是否已经点中（重试路径返回 false，由定时器继续）。
-     */
-    const selectViewerItem = (doc, match, options = {}) => {
-      const menu = options?.menu
-      if (doc === null || menu === null || menu === undefined) return false
-      const alive = typeof options?.isAlive === 'function' ? options.isAlive : () => true
-      if (!alive()) return false
-      const pick = () => queryAll(doc, VIEWER_ITEM_SELECTOR).find((item) => {
-        // 官方 ⋯ 菜单的条目同样是 [role=menuitem]：必须跳过本插件自己的项，
-        // 否则「点菜单项 → 找菜单项 → 又点自己」会自我递归。
-        if (hasAttr(item, EDITOR_MENU_ITEM_ATTR)) return false
-        return match(textOfNode(item))
-      })
-      const clickItem = (item) => {
-        try { item.click() } catch (_) { return false }
-        return true
-      }
-      let anchorCount = 0
-      try { anchorCount = queryAll(doc, VIEWER_MENU_SELECTOR).length } catch (_) { anchorCount = 0 }
-      if (anchorCount <= 1) {
-        const opened = pick()
-        if (opened !== undefined) return clickItem(opened)
-      }
-      try { menu.click() } catch (_) { return false }
-      if (!alive()) return false
-      const afterOpen = pick()
-      if (afterOpen !== undefined) return clickItem(afterOpen)
-      let remaining = 12
-      const retry = () => {
-        if (remaining <= 0 || !alive()) return
-        remaining -= 1
-        if (typeof setTimeout !== 'function') return
-        setTimeout(() => {
-          if (!alive()) return
-          try {
-            const late = pick()
-            if (late !== undefined) { clickItem(late); return }
-          } catch (_) {}
-          retry()
-        }, 60)
-      }
-      retry()
-      return false
-    }
 
     // BEGIN shared locale keys
     const zh = {
@@ -790,6 +634,9 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.delete.body': '将永久删除以下会话的日志文件，删除后不可恢复。',
       'sessions.delete.consequence.log': '删除会话日志（{bytes}）',
       'sessions.delete.consequence.sidebar': '会话从官方侧栏隐藏',
+      'sessions.delete.consequence.schedules': '固定投递到所选会话的定时任务也会一并删除。',
+      'sessions.error.delete-unsupported': '当前会话存储不支持永久删除。',
+      'sessions.deleted.scope': '这里只显示通过本插件删除的会话记录，无法从记录恢复会话。',
       'sessions.delete.confirm': '确认删除',
       'sessions.delete.cancel': '取消',
       'sessions.delete.done': '已删除',
@@ -2271,8 +2118,6 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'quota.peak.caption': '空闲时段价格为高峰时段价格的一半。高峰时段：北京时间周一至周五（不含中国法定节假日）09:00–12:00、14:00–18:00；其余时段，包括周末及中国法定节假日全天均为空闲时段。',
       'quota.peak.caption.degraded': '暂未收录 {year} 年的中国法定节假日安排，本年度按「周一至周五 09:00–12:00、14:00–18:00」估算，节假日期内可能显示为高峰；更新插件后即可自动收录当年安排。',
       'quota.peak.caption.zai': '非高峰时段模型调用按基础积分的 50% 抵扣。高峰时段：每周一至周五 14:00–18:00（UTC+8）；其余时间为非高峰时段，周六和周日全天空闲。',
-      // ── 官方右栏文件编辑（v1.6 用户点名）────────────────────────────────
-      'features.fileEditor': '右栏文件编辑',
       'features.modelProviderIcons': '模型厂家图标',
       'features.sidebarPanel': '侧栏运维面板',
       'features.summaryEnabled': '已启用 {enabled} / {total} 项功能',
@@ -2290,50 +2135,10 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'features.desc.taskNotifications': '任务结束、授权与提问时发送桌面提醒',
       'features.desc.mobileAdaptation': '优化手机与窄屏下的触控及沉浸体验',
       'features.desc.modelProviderIcons': '在输入框、额度与菜单显示模型厂家图标',
-      'features.desc.fileEditor': '在会话右栏直接预览并编辑工作区文件',
       'features.desc.sidebarPanel': '在左侧栏提供独立的运维面板页面',
       'features.desc.healthz': '暴露只读 /healthz 探活状态码供监控',
-      'editor.viewer': '编辑',
-      'editor.loading': '正在读取文件…',
-      'editor.preview': '预览',
-      'editor.save': '保存',
-      'editor.saving': '保存中…',
-      'editor.saved': '已保存',
-      'editor.unsaved': '未保存',
-      'editor.reload': '重新加载',
-      'editor.undo': '撤销保存',
-      'editor.keyHint': 'Ctrl/Cmd + S 保存',
-      'editor.conflict.title': '磁盘内容已变化，保存被拒绝',
-      'editor.conflict.body': '文件在打开后被其他改动覆盖（Agent 或其他窗口写入）。重新加载会丢弃你的修改，覆盖会把当前编辑内容直接写盘。',
-      'editor.conflict.reload': '重新加载（丢弃修改）',
-      'editor.conflict.overwrite': '用我的内容覆盖',
-      'editor.confirm.previewTitle': '返回预览',
-      'editor.confirm.previewBody': '有未保存的修改，返回官方预览将丢弃这些修改。',
-      'editor.confirm.saveBack': '保存并返回',
-      'editor.confirm.discardBack': '丢弃并返回',
-      'editor.confirm.reloadTitle': '重新加载',
-      'editor.confirm.reloadBody': '有未保存的修改，重新加载将丢弃这些修改并读取磁盘当前内容。',
-      'editor.confirm.reloadGo': '丢弃并重新加载',
-      'editor.confirm.undoTitle': '撤销保存',
-      'editor.confirm.undoBody': '将把文件恢复为本次保存之前的内容；未保存的修改会一并丢弃。',
-      'editor.confirm.cancel': '继续编辑',
-      'editor.undoConflict.title': '无法自动撤销',
-      'editor.undoConflict.body': '磁盘内容在本次保存之后又发生了变化，不能自动恢复为保存前内容；可重新加载查看当前内容。',
-      'editor.undoConflict.dismiss': '关闭',
-      'editor.readonlyHint': '只读',
-      'editor.retry': '重试',
-      'editor.error.file-not-found': '文件不存在（可能已被移动或删除）。',
-      'editor.error.not-regular-file': '这不是普通文件，无法编辑。',
-      'editor.error.too-large': '文件超过 {limit}，右栏编辑器只读：请用其他预览器查看。',
-      'editor.error.binary-file': '不是 UTF-8 文本文件，右栏编辑器无法编辑。',
-      'editor.error.session-not-live': '该会话当前未激活，无法编辑（可切换到其他预览器查看）。',
-      'editor.error.file-forbidden': '当前会话的沙箱策略不允许写入这个文件。',
-      'editor.error.unavailable': '宿主文件服务不可用，暂时无法编辑。',
-      'editor.error.invalid-address': '文件地址无法识别，无法编辑。',
-      'editor.error.file-stale': '磁盘内容已变化，请重新加载后再保存。',
-      'editor.error.file-failed': '读写失败，请重试。',
-      'editor.error.feature-disabled': '「右栏文件编辑」已在插件配置里关闭。',
-      'editor.error.internal': '操作失败，请重试。',
+
+      'common.retry': '重试',
     }
     const en = {
       'nav.brand': 'DSH Service',
@@ -2527,6 +2332,9 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'sessions.delete.body': 'This permanently deletes the session log below. This cannot be undone.',
       'sessions.delete.consequence.log': 'Delete session log ({bytes})',
       'sessions.delete.consequence.sidebar': 'Session disappears from the official sidebar',
+      'sessions.delete.consequence.schedules': 'Scheduled tasks targeting the selected sessions will also be deleted.',
+      'sessions.error.delete-unsupported': 'The current session storage does not support permanent deletion.',
+      'sessions.deleted.scope': 'Only deletions made through this plugin appear here. These records cannot restore sessions.',
       'sessions.delete.confirm': 'Delete',
       'sessions.delete.cancel': 'Cancel',
       'sessions.delete.done': 'Deleted',
@@ -4000,8 +3808,6 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'quota.peak.caption': 'Off-peak price is half the peak price. Peak hours (GMT+8): Mon–Fri 09:00–12:00 and 14:00–18:00, excluding Chinese public holidays. All other times — including all day on weekends and Chinese public holidays — are off-peak.',
       'quota.peak.caption.degraded': 'The {year} Chinese public holiday schedule is not yet included; this year is estimated as "Mon–Fri 09:00–12:00 and 14:00–18:00", so holidays may still show as peak. Updating the plugin picks up the current year\'s schedule automatically.',
       'quota.peak.caption.zai': 'Off-peak calls deduct 50% of the base credits. Peak hours: Mon–Fri 14:00–18:00 (UTC+8). All other times are off-peak, including all day Saturday and Sunday.',
-      // ── Official right-Sidebar file editing (v1.6) ──────────────────────
-      'features.fileEditor': 'Right-Sidebar file editing',
       'features.modelProviderIcons': 'Model provider icons',
       'features.sidebarPanel': 'Sidebar ops panel',
       'features.summaryEnabled': '{enabled} / {total} features enabled',
@@ -4019,50 +3825,10 @@ html [${MENU_GROUP_ATTR}][${MODEL_ICON_SEAT_ATTR}="color"] [${MENU_GROUP_ICON_AT
       'features.desc.taskNotifications': 'Desktop alerts on completion or approvals',
       'features.desc.mobileAdaptation': 'Optimize touch layout and gestures on mobile',
       'features.desc.modelProviderIcons': 'Show provider icons in composer and menus',
-      'features.desc.fileEditor': 'Preview and edit workspace files in right pane',
       'features.desc.sidebarPanel': 'Open a standalone ops panel from the sidebar',
       'features.desc.healthz': 'Expose read-only /healthz probe for monitors',
-      'editor.viewer': 'Edit',
-      'editor.loading': 'Reading file…',
-      'editor.preview': 'Preview',
-      'editor.save': 'Save',
-      'editor.saving': 'Saving…',
-      'editor.saved': 'Saved',
-      'editor.unsaved': 'Unsaved',
-      'editor.reload': 'Reload',
-      'editor.undo': 'Undo save',
-      'editor.keyHint': 'Ctrl/Cmd + S to save',
-      'editor.conflict.title': 'The file changed on disk; save rejected',
-      'editor.conflict.body': 'Another change (an Agent or another window) overwrote this file after it was opened. Reload discards your edits; overwrite writes the current editor content to disk.',
-      'editor.conflict.reload': 'Reload (discard edits)',
-      'editor.conflict.overwrite': 'Overwrite with mine',
-      'editor.confirm.previewTitle': 'Back to preview',
-      'editor.confirm.previewBody': 'You have unsaved changes; going back to the preview discards them.',
-      'editor.confirm.saveBack': 'Save & back',
-      'editor.confirm.discardBack': 'Discard & back',
-      'editor.confirm.reloadTitle': 'Reload',
-      'editor.confirm.reloadBody': 'You have unsaved changes; reloading discards them and reads the current disk content.',
-      'editor.confirm.reloadGo': 'Discard & reload',
-      'editor.confirm.undoTitle': 'Undo save',
-      'editor.confirm.undoBody': 'This restores the file to its content before the last save; unsaved changes are discarded as well.',
-      'editor.confirm.cancel': 'Keep editing',
-      'editor.undoConflict.title': 'Cannot undo automatically',
-      'editor.undoConflict.body': 'The file changed on disk again after your save, so the previous content cannot be restored automatically; reload to see the current content.',
-      'editor.undoConflict.dismiss': 'Dismiss',
-      'editor.readonlyHint': 'Read-only',
-      'editor.retry': 'Retry',
-      'editor.error.file-not-found': 'The file does not exist (it may have been moved or deleted).',
-      'editor.error.not-regular-file': 'This is not a regular file and cannot be edited.',
-      'editor.error.too-large': 'The file exceeds {limit}; the right-Sidebar editor is read-only. Use another viewer.',
-      'editor.error.binary-file': 'This is not a UTF-8 text file, so the right-Sidebar editor cannot edit it.',
-      'editor.error.session-not-live': 'This session is not active right now, so it cannot be edited (switch to another viewer to read it).',
-      'editor.error.file-forbidden': 'The sandbox policy of this session does not allow writing this file.',
-      'editor.error.unavailable': 'The host file service is unavailable, so editing is not possible right now.',
-      'editor.error.invalid-address': 'The file address is not recognized, so it cannot be edited.',
-      'editor.error.file-stale': 'The file changed on disk; reload before saving again.',
-      'editor.error.file-failed': 'Read or write failed. Please retry.',
-      'editor.error.feature-disabled': '“Right-Sidebar file editing” is turned off in the plugin configuration.',
-      'editor.error.internal': 'The operation failed. Please retry.',
+
+      'common.retry': 'Retry',
     }
     // END shared locale keys
 
