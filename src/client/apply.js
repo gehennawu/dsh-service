@@ -6206,6 +6206,7 @@
         // 概览组件化卡片布局（显隐 + 顺序，localStorage 持久化）与按需自选组件状态。
         const [overviewWidgets, setOverviewWidgets] = useState(readOverviewWidgetLayout)
         const editedOverview = useRef(null)
+        const [overviewLayoutReady, setOverviewLayoutReady] = useState(() => hasOverviewLayout(readStoredOverview()))
         const [overviewCustomizeOpen, setOverviewCustomizeOpen] = useState(false)
         const [quotaCustomizeOpen, setQuotaCustomizeOpen] = useState(false)
         const [quotaCanEdit, setQuotaCanEdit] = useState(false)
@@ -6443,8 +6444,12 @@
             setOverviewWidgets(next)
           }
           applyRemoteOverview = applyOverview
-          overviewShortcutsBackend.ensureSynced()
+          let mounted = true
+          overviewShortcutsBackend.ensureSynced().finally(() => {
+            if (mounted) setOverviewLayoutReady(true)
+          })
           return () => {
+            mounted = false
             if (applyRemoteOverview === applyOverview) applyRemoteOverview = null
           }
         }, [])
@@ -6768,7 +6773,7 @@
         //   ② 页面从后台切回前台：`visibilitychange` → 可见时补一次。
         //   ③ 进入统计页或概览启用用量卡片：首次先读持久缓存立即出画，随后增量折叠到最新；后续切回直接补折叠。
         // 概览未开启用量/走势卡片时完全不触发，保持默认概览零折叠开销。
-        const overviewNeedsUsage = (overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true)
+        const overviewNeedsUsage = overviewLayoutReady && (overviewWidgets.enabled.usage === true || overviewWidgets.enabled.usageTrend === true)
         const usageConsumerActive = activeTab === 'usage' || (activeTab === 'overview' && overviewNeedsUsage)
         useEffect(() => {
           if (!featureEnabled('modelUsage')) return () => {}
@@ -7017,11 +7022,11 @@
           }
         }
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
+          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.storage !== true || !featureEnabled('spaceCleanup')) return () => {}
           return deferOverview(2200, () => {
             if (!overviewFresh(overviewCache.current.storage)) void reloadOverviewStorage()
           })
-        }, [activeTab, overviewWidgets.enabled.storage, features.spaceCleanup])
+        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.storage, features.spaceCleanup])
         // 概览自选「仓库提交活跃度」卡：仅开启并在概览页时读取宿主工作区 Git 提交统计。
         const reloadOverviewGit = async (force = false, targetYear = gitYear, isCurrent = () => true) => {
           const requestId = ++overviewGitRequestRef.current
@@ -7053,7 +7058,7 @@
           }
         }
         useEffect(() => {
-          if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
+          if (!overviewLayoutReady || activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || !featureEnabled('gitActivity')) return () => {}
           let active = true
           const load = () => {
             if (active) void reloadOverviewGit(false, gitYear, () => active)
@@ -7062,7 +7067,7 @@
           overviewCache.current.year = gitYear
           const cancel = deferOverview(2500, load, changedYear)
           return () => { active = false; cancel() }
-        }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
+        }, [activeTab, overviewLayoutReady, overviewWidgets.enabled.gitActivity, features.gitActivity, gitYear])
         useEffect(() => {
           if (activeTab !== 'overview' || overviewWidgets.enabled.gitActivity !== true || features.gitActivity === false) chartTip.hide()
         }, [activeTab, overviewWidgets.enabled.gitActivity, features.gitActivity])
@@ -10780,6 +10785,7 @@
           const commitOverviewWidgets = (next) => {
             const normalized = normalizeOverviewWidgetLayout(next)
             editedOverview.current = normalized
+            setOverviewLayoutReady(true)
             setOverviewWidgets(normalized)
             writeOverviewWidgetLayout(normalized)
           }
@@ -11334,7 +11340,7 @@
         const visibleModelTabs = getVisibleModelTabs(features, Boolean(mainModelFallback.SettingsSection))
         const warningTabs = primaryTabs.filter((item) => item.warning).map((item) => translate(item.labelKey))
         const visiblePrimaryTab = primaryTabs.some((item) => item.id === activeTab) ? activeTab : 'overview'
-        const overviewNeedsQuota = visiblePrimaryTab === 'overview' && overviewWidgets.enabled.quota && features.quotaLookup !== false
+        const overviewNeedsQuota = overviewLayoutReady && visiblePrimaryTab === 'overview' && overviewWidgets.enabled.quota && features.quotaLookup !== false
         useQuotaPageRefresh(visiblePrimaryTab === 'quota' || overviewNeedsQuota ? visiblePrimaryTab : null)
         const visibleMaintenanceTab = normalizeMaintenanceTab(maintenanceTab, features)
         const visibleModelsTab = visibleModelTabs.some((item) => item.id === modelsTab) ? modelsTab : (visibleModelTabs[0]?.id ?? null)

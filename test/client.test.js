@@ -17429,6 +17429,21 @@ test('overview widgets layout: seed only new browser stores and only sync shortc
   reopened.disposeFactory()
 })
 
+test('overview waits for the initial server layout before scheduling hidden cards', async () => {
+  let resolveRead
+  const delayed = new Promise(resolve => { resolveRead = resolve })
+  const renderer = createRenderer(async (_, endpoint, payload) => payload?.section === 'overviewWidgets' && endpoint === 'config-get' ? delayed : { ok: false })
+  await renderer.load()
+  await renderer.flush()
+  const scheduled = () => renderer.pendingTimerDelays().filter(ms => ms === 2200 || ms === 2500)
+  assert.deepEqual(scheduled(), [])
+  resolveRead({ ok: true, value: { enabled: { storage: false, gitActivity: false, usage: false, usageTrend: false } } })
+  await settle(renderer)
+  assert.deepEqual(scheduled(), [])
+  assert.equal(renderer.hasTest('overview-card-storage'), false)
+  renderer.disposeFactory()
+})
+
 test('overview fallback ignores a late server layout after local reset and survives reopening', async () => {
   const key = 'dsh-service-overview-widgets'
   let resolveRead

@@ -64,7 +64,7 @@ Choose features under **Plugins → Plugin configuration**. All except mobile ad
 - See urgent issues first and open the relevant page from an alert.
 - Compare model usage, storage and repository activity.
 - Show quotas and recent errors or add shortcuts to frequent tasks.
-- Resize and reorder cards. Your layout syncs across devices.
+- Card order, width and visibility are saved in this browser. If no local layout exists, the server layout is used initially. Shortcuts still sync across devices.
 - Adjust alert thresholds. You can dismiss reminders but not errors.
 
 ### Maintenance and Configuration pages
