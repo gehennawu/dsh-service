@@ -9,14 +9,15 @@
 //   - 先记录后变更：侧车仓库以 0600 原子写持久化删除/回滚与可用性状态，
 //     损坏或版本不匹配时整体 fail-closed。
 
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as nodeModule from 'node:module'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import https from 'node:https'
+import { writeJsonAtomic } from './host-fs.js'
 
 /** 宿主包名（只用于锚点校验；DSH 由宿主安装，不作为插件依赖打包）。 */
 const DSH_PACKAGE = '@deepseek-ai/dsh'
@@ -728,15 +729,7 @@ export async function loadWorkbenchSidecar(dshHome) {
 
 /** 0600 原子写（临时文件 + rename）；失败不留下半套状态。 */
 export async function saveWorkbenchSidecar(dshHome, sidecar) {
-  await mkdir(dshHome, { recursive: true })
-  const target = join(dshHome, WORKBENCH_SIDECAR_FILE)
-  const temporary = `${target}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temporary, JSON.stringify({ schemaVersion: WORKBENCH_SIDECAR_VERSION, ...sidecar }), { mode: 0o600 })
-    await rename(temporary, target)
-  } finally {
-    await rm(temporary, { force: true })
-  }
+  await writeJsonAtomic(join(dshHome, WORKBENCH_SIDECAR_FILE), { schemaVersion: WORKBENCH_SIDECAR_VERSION, ...sidecar })
 }
 
 /** 写串行化容器：所有分区写从同一内存快照复制、保存成功后才替换快照——并发写互不覆盖，

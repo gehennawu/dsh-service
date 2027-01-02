@@ -2,8 +2,9 @@
 // 依赖显式注入（工厂解构名单即本模块完整依赖面）；变更类端点带 audit，只挂 loopback channel。
 
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { writeFileAtomic } from './host-fs.js'
 import { SYSTEM_CATEGORY_NAMES } from './project-space.js'
 import { createScanCoordinator } from './scan-coordinator.js'
 import { isKnownItemId, ITEM_GROUP } from './space-cleanup.js'
@@ -225,15 +226,14 @@ export function createCleanupRoutes({ spaceCleanup, rpcFailure, ctx, dshHome,
         payload = JSON.stringify(persisted)
         if (Buffer.byteLength(payload) > HISTORY_MAX_FILE_BYTES) return false
       }
-      const tmp = historyFile + '.' + randomUUID()
       try {
-        await writeFile(tmp, payload, { flag: 'wx', mode: 0o600 })
-        if (disposed) throw new Error('disposed')
-        await rename(tmp, historyFile)
+        await writeFileAtomic(historyFile, payload, {
+          mkdirParent: false,
+          beforeRename: () => { if (disposed) throw new Error('disposed') },
+        })
         next.history = persisted.history
         return true
       } catch {
-        await unlink(tmp).catch(() => {})
         return false
       }
     } catch { return false }

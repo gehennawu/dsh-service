@@ -1,6 +1,7 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeFileAtomicSync } from './host-fs.js'
 
 const fields = ['purpose', 'provider', 'kind', 'ref', 'target']
 const maxBytes = 1024 * 1024
@@ -57,17 +58,9 @@ export function createCredentialGrants(dir) {
   }
   // 只在用户确认时写入。先原子替换，再发布内存状态，失败不得放行。
   function commit(next, removed = []) {
-    const temp = path + '.' + randomUUID()
     const data = JSON.stringify({ version: 1, grants: next })
     if (Buffer.byteLength(data) > maxBytes) throw new Error('grant-store-full')
-    const fd = openSync(temp, 'wx', 0o600)
-    try {
-      try { writeFileSync(fd, data, { flush: true }) } finally { closeSync(fd) }
-      renameSync(temp, path)
-    } catch (error) {
-      try { unlinkSync(temp) } catch {}
-      throw error
-    }
+    writeFileAtomicSync(path, data, { mode: 0o600, flush: true })
     rows = next
     for (const row of removed) for (const fn of listeners) fn({ ...row })
     return true

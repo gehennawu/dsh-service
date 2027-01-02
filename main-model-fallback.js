@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { open, readFile, rename, unlink } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { writeJsonAtomic } from './host-fs.js'
 import { listenRequestFailure } from './request-failure.js'
 
 const QUOTA_CODES = new Set(['ACCOUNT_QUOTA', 'QUOTA'])
@@ -108,15 +109,7 @@ function decodeConfig(text) {
 }
 
 async function persist(file, config) {
-  const temporary = `${file}.${randomUUID()}.tmp`
-  const handle = await open(temporary, 'wx', 0o600)
-  try {
-    try { await handle.writeFile(JSON.stringify({ version: 1, sessions: [...config.sessions], global: config.global }) + '\n') }
-    finally { await handle.close() }
-    await rename(temporary, file)
-  } finally {
-    await unlink(temporary).catch(() => {})
-  }
+  await writeJsonAtomic(file, { version: 1, sessions: [...config.sessions], global: config.global }, { mkdirParent: false, trailingNewline: true })
 }
 
 function agentSupported(agent) {
