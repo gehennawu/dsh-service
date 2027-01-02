@@ -164,6 +164,7 @@ export function createRenderer(rpcCall, options = {}) {
   let currentComponent
   let currentSlot
   let currentEntry
+  let renderActiveComponents = null
   const entryPrefix = (slot, key) => `${slot}:${JSON.stringify(key)}:`
   let hookCursor = 0
   const hookCounts = new Map()
@@ -281,6 +282,7 @@ export function createRenderer(rpcCall, options = {}) {
       const epochSuffix = currentSlot === 'conversation.input.right' && options.strictSessionSlots === true ? ':' + sessionSlot.epoch : ''
       if (!componentIds.has(node.type)) componentIds.set(node.type, ++nextComponentId)
       currentComponent = currentSlot === undefined ? node.type : entryPrefix(currentSlot, currentEntry) + componentIds.get(node.type) + epochSuffix
+      if (renderActiveComponents !== null) renderActiveComponents.add(currentComponent)
       hookCursor = 0
       // 真实 react-dom 语义：createElement 的第三参及之后会成为 props.children
       // （单子为值本身、多子为数组、无子为 undefined）。替身此前只转交 props，
@@ -320,46 +322,68 @@ export function createRenderer(rpcCall, options = {}) {
 
   function renderAll() {
     const next = new Map()
-    for (const [slot, entries] of slotComponents) {
-      if (!mountedSlots.has(slot)) continue
-      currentSlot = slot
-      const rendered = []
-      for (const [entryKey, { component, options: entryOptions }] of entries) {
-        currentEntry = entryKey
-        let occupantProps
-        if (options.strictSessionSlots === true && slot === 'conversation.input.right') {
-          // strict 语义：会话未就绪不渲染；同 (entry,binding) 缓存首次注入产物。
-          if (sessionSlot.mounted !== true || sessionSlot.sessionId === undefined || sessionSlot.sessionId === null) continue
-          if (entryOptions === undefined || typeof entryOptions.inject !== 'function') continue
-          let perBinding = sessionInjectCache.get(entryOptions)
-          if (perBinding === undefined) {
-            perBinding = new WeakMap()
-            sessionInjectCache.set(entryOptions, perBinding)
+    const activeComponents = new Set()
+    const previousActive = renderActiveComponents
+    renderActiveComponents = activeComponents
+    try {
+      for (const [slot, entries] of slotComponents) {
+        if (!mountedSlots.has(slot)) continue
+        currentSlot = slot
+        const rendered = []
+        for (const [entryKey, { component, options: entryOptions }] of entries) {
+          currentEntry = entryKey
+          let occupantProps
+          if (options.strictSessionSlots === true && slot === 'conversation.input.right') {
+            // strict 语义：会话未就绪不渲染；同 (entry,binding) 缓存首次注入产物。
+            if (sessionSlot.mounted !== true || sessionSlot.sessionId === undefined || sessionSlot.sessionId === null) continue
+            if (entryOptions === undefined || typeof entryOptions.inject !== 'function') continue
+            let perBinding = sessionInjectCache.get(entryOptions)
+            if (perBinding === undefined) {
+              perBinding = new WeakMap()
+              sessionInjectCache.set(entryOptions, perBinding)
+            }
+            occupantProps = perBinding.get(sessionSlot.binding)
+            if (occupantProps === undefined) {
+              occupantProps = entryOptions.inject(sessionSlot.sessionId)
+              perBinding.set(sessionSlot.binding, occupantProps)
+            }
+          } else {
+            // 与真实外壳一致：条目 meta 的 inject(sessionId) 产物作为组件 props。
+            occupantProps = entryOptions && typeof entryOptions.inject === 'function'
+              ? entryOptions.inject(entryOptions.testSessionId === undefined ? 'session-1' : entryOptions.testSessionId)
+              : null
           }
-          occupantProps = perBinding.get(sessionSlot.binding)
-          if (occupantProps === undefined) {
-            occupantProps = entryOptions.inject(sessionSlot.sessionId)
-            perBinding.set(sessionSlot.binding, occupantProps)
+          // 槽主注入的 owner props（如右栏文档槽的 resourceAddress/content/wrap）：
+          // 真实运行由槽主 renderSlot 时给出，测试用 options.slotProps[槽名] 提供同一形态。
+          const ownerProps = (options.slotProps || {})[slot]
+          if (ownerProps !== undefined) {
+            occupantProps = Object.assign({}, occupantProps === null || occupantProps === undefined ? {} : occupantProps, ownerProps)
           }
-        } else {
-          // 与真实外壳一致：条目 meta 的 inject(sessionId) 产物作为组件 props。
-          occupantProps = entryOptions && typeof entryOptions.inject === 'function'
-            ? entryOptions.inject(entryOptions.testSessionId === undefined ? 'session-1' : entryOptions.testSessionId)
-            : null
+          rendered.push(evaluate(React.createElement(component, occupantProps)))
         }
-        // 槽主注入的 owner props（如右栏文档槽的 resourceAddress/content/wrap）：
-        // 真实运行由槽主 renderSlot 时给出，测试用 options.slotProps[槽名] 提供同一形态。
-        const ownerProps = (options.slotProps || {})[slot]
-        if (ownerProps !== undefined) {
-          occupantProps = Object.assign({}, occupantProps === null || occupantProps === undefined ? {} : occupantProps, ownerProps)
-        }
-        rendered.push(evaluate(React.createElement(component, occupantProps)))
+        currentSlot = undefined
+        renderedComponents.set(slot, entries)
+        next.set(slot, rendered)
       }
-      currentSlot = undefined
-      renderedComponents.set(slot, entries)
-      next.set(slot, rendered)
+    } finally {
+      renderActiveComponents = previousActive
     }
     roots = next
+    // 真实 React 语义：本轮不再渲染的条件子组件视作卸载，必须重置其本地 state/hook
+    // 并执行所有 useEffect cleanup（否则切页卸载的子组件会残留旧定时器与旧局部态）。
+    if (previousActive === null) {
+      const staleCleanups = []
+      for (const key of [...hookCounts.keys()]) {
+        if (activeComponents.has(key)) continue
+        const cleanups = effectCleanups.get(key)
+        effectCleanups.delete(key)
+        effectState.delete(key)
+        hookState.delete(key)
+        hookCounts.delete(key)
+        if (cleanups) for (const cleanup of cleanups.values()) staleCleanups.push(cleanup)
+      }
+      for (const cleanup of staleCleanups) cleanup()
+    }
     return roots
   }
 

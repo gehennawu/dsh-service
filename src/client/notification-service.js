@@ -127,3 +127,108 @@ function createNotificationService() {
   return { notifyState, useNotifyState, NOTIFY_KIND_KEYS, fireNotification, subscribeBellVisible,
     subscribeNotify: (listener) => { notifyListeners.add(listener); return () => notifyListeners.delete(listener) }, notifyPermissionGranted }
 }
+
+// 对话输入栏通知铃铛入口：自 src/client/apply.js 迁入通知服务同域分片。
+function createInlineNotifyBell({ useNotifyState, useTranslation }) {
+      const bellPaths = {
+        on: ['M10.268 21a2 2 0 0 0 3.464 0', 'm15 8 2 2 4-4', 'M16.8607 4.4824A6 6 0 0 0 6 8C6 12.499 4.589 13.956 3.262 15.326', 'M3.262 15.326A1 1 0 0 0 4 17H20A1 1 0 0 0 20.74 15.327C20.209 14.779 19.665 14.218 19.203 13.454'],
+        off: ['M10.268 21a2 2 0 0 0 3.464 0', 'M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742', 'm2 2 20 20', 'M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05'],
+      }
+      function BellIcon(on) {
+        return React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block' } },
+          (on ? bellPaths.on : bellPaths.off).map(function (d, i) { return React.createElement('path', { key: i, d: d }) }))
+      }
+      function InlineNotifyBell() {
+        const { enabled, setEnabled } = useNotifyState()
+        const translate = useTranslation()
+        return React.createElement('button', {
+          type: 'button',
+          title: translate(enabled ? 'notification.bellOn' : 'notification.bellOff'),
+          style: { background: 'transparent', border: 0, cursor: 'pointer', padding: '2px 4px', color: 'inherit', opacity: enabled ? 1 : 0.45, lineHeight: 0 },
+          onClick: () => {
+            if (typeof Notification === 'undefined') return
+            if (Notification.permission !== 'granted') {
+              Notification.requestPermission().then((p) => { if (p === 'granted') setEnabled(true) })
+              return
+            }
+            setEnabled(!enabled)
+          },
+        }, BellIcon(enabled))
+      }
+  return { InlineNotifyBell }
+}
+
+// 配置页通知子页组件（权限申请与四档开关）：自 ServicePanel 拆出并下沉本地权限请求态。
+function createNotificationsSection({ useNotifyState, useTranslation, featureEnabled }) {
+  const { useState, useRef } = React
+  function NotificationsSection({ settingsEntry, features, hint, sectionTitle }) {
+    const translate = useTranslation()
+        const [permissionRequest, setPermissionRequest] = useState('idle')
+        const requestingPermission = useRef(false)
+        const { enabled: notifyOn, done: notifyDoneOn, input: notifyInputOn, bell: notifyBellOn, setEnabled: setNotifyOn, setDone: setNotifyDoneOn, setInput: setNotifyInputOn, setBell: setNotifyBellOn } = useNotifyState()
+          const notifSupported = typeof Notification !== 'undefined'
+          const notifPermission = notifSupported ? Notification.permission : 'denied'
+          const paused = features.taskNotifications === false
+          const requestPermission = async () => {
+            if (paused || requestingPermission.current || !notifSupported) return
+            requestingPermission.current = true
+            setPermissionRequest('pending')
+            try {
+              const permission = await Notification.requestPermission()
+              if (permission === 'granted' && featureEnabled('taskNotifications')) setNotifyOn(true)
+              setPermissionRequest('idle')
+            } catch (_) { setPermissionRequest('failed') }
+            finally { requestingPermission.current = false }
+          }
+          const notifyRow = (testId, label, labelHint, on, onChange, disabled, withDivider) => {
+            return React.createElement('div', {
+              'data-testid': testId,
+              className: 'dshsvc-switch-row',
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '16px',
+                padding: '10px 16px',
+                borderTop: withDivider ? '1px solid var(--dsw-alias-border-l1)' : undefined,
+                minWidth: 0,
+                opacity: disabled || paused ? 0.85 : 1,
+              },
+            },
+            React.createElement('div', { style: { minWidth: 0, flex: '1 1 auto', display: 'grid', gap: '2px', opacity: 1 } },
+              React.createElement('span', { style: { fontSize: '14px', fontWeight: 550, lineHeight: '22px', color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' } }, label),
+              labelHint ? React.createElement('span', { style: { fontSize: '12px', lineHeight: 1.45, color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere' } }, labelHint) : null),
+            React.createElement(SvcSwitch, { checked: on === true, ariaLabel: label,
+              ariaDisabled: disabled || paused ? 'true' : undefined,
+              title: paused ? translate('config.notificationsDisabled') : disabled ? translate('notification.needMaster') : label,
+              onClick: disabled || paused ? undefined : () => onChange(!on),
+            }))
+          }
+          const permBadgeTone = notifPermission === 'granted' ? 'success' : notifPermission === 'denied' ? 'danger' : 'warning'
+          const permBadgeText = notifPermission === 'granted'
+            ? translate('notification.perm.granted')
+            : notifPermission === 'denied'
+              ? translate('notification.perm.denied')
+              : translate('notification.perm.default')
+          // 仅被「配置 → 通知」页消费；不带自身 marginTop——页内定位统一交给该页的 card 容器。
+          const panel = { minWidth: 0, borderRadius: '12px', background: 'var(--dsh-svc-card-bg)', border: '1px solid var(--dsh-svc-border)', overflowWrap: 'anywhere' }
+          return React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,380px),1fr))', gap: '16px', alignItems: 'start' } },
+            React.createElement('section', { 'data-testid': 'notify-permission-panel', style: { ...panel, padding: '16px' } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
+                React.createElement('strong', { style: { fontSize: '16px', fontWeight: 600 } }, translate('notification.permissionTitle')),
+                notifSupported ? React.createElement('span', { 'data-testid': 'notify-permission-badge', style: svcBadgeStyle(permBadgeTone) }, permBadgeText) : null),
+              React.createElement('p', { style: hint }, translate('notification.description')),
+              !notifSupported ? React.createElement('p', { role: 'status', style: hint }, translate('health.detail.notification-permission.unsupported'))
+                : notifPermission === 'denied' ? React.createElement('p', { role: 'status', style: hint }, translate('health.detail.notification-permission.denied'))
+                  : notifPermission !== 'granted' ? React.createElement('button', { type: 'button', 'data-testid': 'notify-permission-request', className: svcButtonClass('brandGhost', 'sm'), disabled: paused || permissionRequest === 'pending', onClick: requestPermission }, translate('notification.enable')) : null,
+              permissionRequest === 'failed' ? React.createElement('p', { role: 'alert', style: hint }, translate('notification.requestFailed')) : null),
+            notifSupported && notifPermission === 'granted' ? React.createElement('section', { 'data-testid': 'notify-cards-grid', style: panel },
+              settingsEntry ? React.createElement('h3', { style: { ...sectionTitle, margin: '16px 16px 0' } }, translate('notification.title')) : null,
+                        notifyRow('notify-row-master', translate('notification.master'), translate('notification.desc.master'), notifyOn, setNotifyOn, false, false),
+                        notifyRow('notify-row-done', translate('notification.done'), translate('notification.desc.done'), notifyDoneOn, setNotifyDoneOn, !notifyOn, true),
+                        notifyRow('notify-row-input', translate('notification.input'), translate('notification.desc.input'), notifyInputOn, setNotifyInputOn, !notifyOn, true),
+                        // 铃铛显隐独立于通知总开关：藏掉只是收起输入框旁的快捷入口（v0.31 用户点名）。
+                        notifyRow('notify-row-bell', translate('notification.bellShow'), translate('notification.desc.bellShow'), notifyBellOn, setNotifyBellOn, false, true)) : null)
+  }
+  return { NotificationsSection }
+}

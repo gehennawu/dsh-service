@@ -21,8 +21,11 @@ const CLIENT_SOURCE_FILES = [
   'src/client/notification-service.js',
   'src/client/version-restart.js',
   'src/client/quota-core.js',
+  'src/client/quota-card.js',
   'src/client/usage-forecast.js',
   'src/client/skills-batch-shared.js',
+  'src/client/skills-section.js',
+  'src/client/subagent-section.js',
   'src/client/session-activity.js',
   'src/client/mobile.js',
   'src/client/conversation-nav.js',
@@ -49,6 +52,10 @@ const CLIENT_SOURCE_FILES = [
   'overview-policy.js',
   'src/client/alert-settings.js',
   'src/client/sessions.js',
+  'src/client/diagnostics-section.js',
+  'src/client/backup-section.js',
+  'src/client/usage-section.js',
+  'src/client/overview-section.js',
   'src/client/apply.js',
 ]
 
