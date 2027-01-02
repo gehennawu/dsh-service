@@ -32,10 +32,9 @@
         const [modelScope, setModelScope] = useState('today')
         const [usageRange, setUsageRange] = useState('7')
         const chartTip = useChartTooltip(`${usageProject}|${heatScope}|${usageHeatYear}`)
-        const inlineTab = { background: 'transparent', color: 'var(--dsw-alias-label-secondary)', border: 0, borderBottom: '2px solid transparent', padding: '8px 10px', cursor: 'pointer', fontSize: '13px', fontWeight: 550, transition: 'color 120ms, border-color 120ms' }
-        const inlineTabActive = { color: 'var(--dsw-alias-brand-primary)', borderBottom: '2px solid var(--dsw-alias-brand-primary)', fontWeight: 700 }
-        // 模型列表头部的紧凑口径切换：沿用下划线标签语言，但按 11px 行高缩比。
-        const compactTab = Object.assign({}, inlineTab, { padding: '3px 6px', fontSize: '11px' })
+        const inlineTab = SVC_INLINE_TAB_STYLE
+        const inlineTabActive = SVC_INLINE_TAB_ACTIVE_STYLE
+        const compactTab = SVC_COMPACT_TAB_STYLE
         // 跳过会话告警的关闭记忆：mount 时读回（与维护子页记忆同法），读失败按未关闭处理。
         useEffect(() => {
           try { setUsageFailureDismissed(localStorage.getItem(USAGE_FAILURE_DISMISS_KEY)) } catch (_) { setUsageFailureDismissed(null) }

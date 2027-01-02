@@ -2164,13 +2164,13 @@
 
 
         // 按钮改走类驱动原语（svcButtonClass + SVC_PRIMITIVE_CSS），仅保留折叠行触发钮与布局常量。
-        const toggle = { minHeight: 'var(--dsh-svc-control-h, 36px)', fontSize: '13px', lineHeight: '20px', cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-primary)', border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', borderRadius: 0, padding: '10px 2px', width: '100%', textAlign: 'left', fontWeight: 600 }
-        const row = { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }
-        const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
-        const card = svcCardStyle()
-        const displaySurface = svcSurfaceStyle()
+        const toggle = SVC_TOGGLE_STYLE
+        const row = SVC_ROW_STYLE
+        const hint = SVC_HINT_STYLE
+        const card = SVC_CARD_STYLE
+        const displaySurface = SVC_SURFACE_STYLE
         const tabPanel = SVC_TAB_PANEL_STYLE
-        const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' }
+        const sectionTitle = SVC_SECTION_TITLE_STYLE
 
         const formatSize = (bytes) => {
           const value = Number(bytes)

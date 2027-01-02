@@ -291,3 +291,14 @@
         '.dshsvc-switch:hover:not(:disabled):not([aria-disabled="true"]){filter:brightness(.96)}',
         '.dshsvc-switch:disabled,.dshsvc-switch[aria-disabled="true"]{cursor:not-allowed}',
       ].join('')
+
+      // 高频面板共享样式常量（冻结单例）：避免主面板与各子页每次 render 重复分配同一批基础 style 对象。
+      const SVC_HINT_STYLE = Object.freeze({ color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 })
+      const SVC_SECTION_TITLE_STYLE = Object.freeze({ fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' })
+      const SVC_ROW_STYLE = Object.freeze({ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', flexWrap: 'wrap' })
+      const SVC_TOGGLE_STYLE = Object.freeze({ minHeight: 'var(--dsh-svc-control-h, 36px)', fontSize: '13px', lineHeight: '20px', cursor: 'pointer', background: 'transparent', color: 'var(--dsw-alias-label-primary)', border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', borderRadius: 0, padding: '10px 2px', width: '100%', textAlign: 'left', fontWeight: 600 })
+      const SVC_CARD_STYLE = Object.freeze(svcCardStyle())
+      const SVC_SURFACE_STYLE = Object.freeze(svcSurfaceStyle())
+      const SVC_INLINE_TAB_STYLE = Object.freeze({ background: 'transparent', color: 'var(--dsw-alias-label-secondary)', border: 0, borderBottom: '2px solid transparent', padding: '8px 10px', cursor: 'pointer', fontSize: '13px', fontWeight: 550, transition: 'color 120ms, border-color 120ms' })
+      const SVC_INLINE_TAB_ACTIVE_STYLE = Object.freeze({ color: 'var(--dsw-alias-brand-primary)', borderBottom: '2px solid var(--dsw-alias-brand-primary)', fontWeight: 700 })
+      const SVC_COMPACT_TAB_STYLE = Object.freeze(Object.assign({}, SVC_INLINE_TAB_STYLE, { padding: '3px 6px', fontSize: '11px' }))

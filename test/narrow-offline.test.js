@@ -407,7 +407,7 @@ function assertMenuFits(measurement, width, label) {
 }
 
 const pluginCss = await extractPluginCss()
-const clientSourceText = await readFile('src/client.js', 'utf8')
+const { source: clientSourceText } = await readClientSource()
 const translations = extractTranslations(clientSourceText)
 const modelStoreSource = await readFile('src/client/model-menu-store.js', 'utf8')
 const sessionSource = await readFile('src/client/subagent-session.js', 'utf8')

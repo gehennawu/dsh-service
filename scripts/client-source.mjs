@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { renderSharedLocaleBlock } from '../src/client/locales/index.js'
 
 // 客户端半的源码清单：**唯一权威源**。
 //
@@ -31,6 +32,7 @@ const CLIENT_SOURCE_FILES = [
   'src/client/conversation-nav.js',
   'src/client/subagent-dispatch-ring.js',
   'src/client/settings-nav-tabs.js',
+  'src/client/settings-nav-order.js',
   'src/client/model-icons.js',
   'src/client/runtime-icons.js',
   'src/client/model-menu-store.js',
@@ -75,15 +77,27 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
  *
  * @returns {Promise<{ source: string, files: string[] }>} 拼接后的源码与参与的文件（相对仓库根）
  */
+const LOCALE_ANCHOR = '// INLINE_SHARED_LOCALE_KEYS'
+
+export async function readClientFragment(file) {
+  const raw = await readFile(resolve(ROOT, file), 'utf8')
+  let text = raw
+  if (file === 'src/client.js' && text.includes(LOCALE_ANCHOR)) {
+    text = text.replace(LOCALE_ANCHOR, () => renderSharedLocaleBlock())
+  }
+  // Shared pure declarations are ESM on the host and local to the browser factory.
+  // Preserve offsets used by clientSourceBounds for diagnostics.
+  if (file === 'overview-policy.js') {
+    text = text.replace(/^export (?=const |function )/gm, '       ')
+  }
+  if (text === '') throw new Error(`client source part is empty: ${file}`)
+  return text.endsWith('\n') ? text : text + '\n'
+}
+
 export async function readClientSource() {
   const parts = []
   for (const file of CLIENT_SOURCE_FILES) {
-    const raw = await readFile(resolve(ROOT, file), 'utf8')
-    // Shared pure declarations are ESM on the host and local to the browser factory.
-    // Preserve offsets used by clientSourceBounds for diagnostics.
-    const text = file === 'overview-policy.js' ? raw.replace(/^export (?=const |function )/gm, '       ') : raw
-    if (text === '') throw new Error(`client source part is empty: ${file}`)
-    parts.push(text.endsWith('\n') ? text : text + '\n')
+    parts.push(await readClientFragment(file))
   }
   const source = parts.join('')
 

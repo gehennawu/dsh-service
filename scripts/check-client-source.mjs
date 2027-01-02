@@ -38,7 +38,7 @@ import { pathToFileURL } from 'node:url'
 
 import { minify } from 'terser'
 
-import { ROOT, readClientSource } from './client-source.mjs'
+import { ROOT, readClientFragment, readClientSource } from './client-source.mjs'
 
 /**
  * 允许作为自由名（global ref）出现并正常解析的名字白名单——**当前恰好是全部在用的集合**，
@@ -385,10 +385,10 @@ export async function clientSourceBounds(files, totalLength) {
   let offset = 0
   let line = 0
   for (const file of files) {
-    const text = await readFile(resolve(ROOT, file), 'utf8')
-    const end = offset + (text.endsWith('\n') ? text.length : text.length + 1)
+    const text = await readClientFragment(file)
+    const end = offset + text.length
     bounds.push({ file, start: offset, end, line })
-    line += text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+    line += text.split('\n').length - 1
     offset = end
   }
   if (offset !== totalLength) {

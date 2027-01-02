@@ -63,7 +63,7 @@ test('the fallback keeps a visible standalone switch, reads official reasoning m
 
 test('every fallback locale key used by the fragment exists in both zh and en dictionaries', async () => {
   const fragment = await read('src/client/main-model-fallback.js')
-  const dictionarySource = await read('src/client.js')
+  const { source: dictionarySource } = await readClientSource()
   const keys = new Set()
   for (const match of fragment.matchAll(/'((?:mainModelFallback)\.[^']+)'/g)) keys.add(match[1])
   assert.ok(keys.size >= 10, 'expected the fragment to consume its locale dictionary')

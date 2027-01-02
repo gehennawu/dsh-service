@@ -108,7 +108,7 @@ test('both halves default the sidebarPanel feature to true and translate it', as
   assert.match(apply, /const DEFAULT_FEATURES = \{[^}]*sidebarPanel: true \}/)
   assert.match(apply, /'features.group.interaction', \[[^\]]*'sidebarPanel'\]/, 'the switch belongs to the interaction group')
 
-  const dictionaries = await read('src/client.js')
+  const { source: dictionaries } = await readClientSource()
   assert.match(dictionaries, /'features\.sidebarPanel': '侧栏运维面板',/)
   assert.match(dictionaries, /'features\.sidebarPanel': 'Sidebar ops panel',/)
 })

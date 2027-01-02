@@ -1307,8 +1307,8 @@
       function RemoteQuotaCard({ editing, onEditingChange, onCanEditChange } = {}) {
         const translate = useTranslation()
         const { value: features } = useFeatures()
-        const hint = { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px', marginTop: '8px', lineHeight: 1.5 }
-        const sectionTitle = { fontSize: '16px', fontWeight: 600, margin: '0 0 12px', color: 'var(--dsw-alias-label-primary)' }
+        const hint = SVC_HINT_STYLE
+        const sectionTitle = SVC_SECTION_TITLE_STYLE
         // 刷新反馈状态在卡片容器里按 provider 记账（每个按钮独立，共享同一份手动刷新语义）。
         const { run: runRefreshFeedback, phaseOf: refreshPhaseOf, messageOf: refreshMessageOf } = useRefreshFeedback()
         const quota = useQuotaPageSnapshot()

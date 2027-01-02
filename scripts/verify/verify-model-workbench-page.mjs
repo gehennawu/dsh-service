@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { chromium } from 'playwright'
-import { authedContext, BASE } from '../../../.dsh-e2e/scripts/lib.mjs'
+import { authedContext, BASE } from '../../../../.dsh-e2e/scripts/lib.mjs'
 
 const OUT = process.env.DSH_E2E_OUT || join(tmpdir(), `dshsvc-model-wb-${new Date().toISOString().replace(/[:.]/g, '-')}`)
 mkdirSync(OUT, { recursive: true })
