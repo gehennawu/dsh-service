@@ -6,6 +6,7 @@ import { minify } from 'terser'
 import { VERIFIED_DSH_BASELINE, readGitShortHead } from '../compat-self-check.js'
 import { checkClientSource, clientSourceBounds } from './check-client-source.mjs'
 import { INLINE_ANCHOR as ANCHOR, readClientSource } from './client-source.mjs'
+import { minifyInlineCssInSource } from './minify-inline-css.mjs'
 
 // 构建期内联的生成物数据（均由 scripts/ 下的生成器联网生成、已入库）在这里被
 // **内联**进客户端源，再一起过 terser：
@@ -52,7 +53,6 @@ const { source, files } = await readClientSource()
 
 const at = source.indexOf(ANCHOR)
 if (at === -1) throw new Error(`client source anchor not found: ${ANCHOR} (read ${files.join(', ')})`)
-const insertAt = at + ANCHOR.length
 
 // 保留可独立阅读的两份源码词典。只打包纯字符串字面量，按键配对而不依赖译文顺序。
 // 运行时保留中文对象，通过同一组键恢复英文对象，不依赖外部语言包。
@@ -85,6 +85,9 @@ async function shareLocaleKeys(text) {
 }
 
 let inlined = await shareLocaleKeys(source)
+const anchorAt = inlined.indexOf(ANCHOR)
+if (anchorAt === -1) throw new Error(`client source anchor lost after shareLocaleKeys: ${ANCHOR}`)
+const insertOffset = anchorAt + ANCHOR.length
 for (const bundle of INLINE_BUNDLES) {
   const generated = await readFile(new URL(bundle.file, import.meta.url), 'utf8')
   // generated 文件自带 leading 注释行，取其声明本体即可。
@@ -107,8 +110,10 @@ for (const bundle of INLINE_BUNDLES) {
       .map((line) => (line.trim() === '' ? '' : '    ' + line))
       .join('\n')
 
-  inlined = inlined.slice(0, insertAt) + block + inlined.slice(insertAt)
+  inlined = inlined.slice(0, insertOffset) + block + inlined.slice(insertOffset)
 }
+
+inlined = (await minifyInlineCssInSource(inlined)).code
 
 const result = await minify(inlined, {
   compress: {

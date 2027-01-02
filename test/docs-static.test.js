@@ -32,20 +32,27 @@ function localSection(path, heading) {
   return section(read(path), heading)
 }
 
-test('README image references exist and screenshots ship in the npm package', () => {
+test('README screenshot references map to repo assets and screenshots are excluded from the npm package', () => {
   const slides = JSON.parse(read('screenshots.json'))
   assert.equal(new Set(slides).size, 7)
   assert.equal(slides.length, 7)
   const gallery = read('screenshots/README.md')
+  const rawBase = 'https://raw.githubusercontent.com/gehennawu/dsh-service/main/'
+  const blobBase = 'https://github.com/gehennawu/dsh-service/blob/main/'
   for (const [path, suffix] of [['README.md', ''], ['README.en.md', '_en']]) {
     const doc = read(path)
     const preview = `preview-dark${suffix}.webp`
-    assert.deepEqual(imageTargets(doc).filter(url => url.startsWith('./screenshots/')), [`./screenshots/${preview}`])
+    assert.equal(existsSync(resolve(root, 'screenshots', preview)), true, preview)
+    assert.deepEqual(
+      imageTargets(doc).filter((url) => url.includes('/screenshots/')),
+      [`${rawBase}screenshots/${preview}`],
+    )
+    assert.equal(doc.includes('./screenshots/'), false, `${path} should reference screenshots via repository URLs so npm tarballs stay slim`)
     assert.ok(gallery.includes(`](./${preview})`))
     for (const slide of slides) {
       const target = slide.replace(/-dark\.png$/, `-dark${suffix}.png`)
       assert.ok(existsSync(resolve(root, target)), target)
-      assert.ok(doc.includes(`](./${target})`), `${path}: ${target}`)
+      assert.ok(doc.includes(`](${blobBase}${target})`), `${path}: ${target}`)
       assert.ok(gallery.includes(`](./${target.slice('screenshots/'.length)})`), target)
     }
   }
@@ -56,7 +63,7 @@ test('README image references exist and screenshots ship in the npm package', ()
     }
   }
   const packageJson = JSON.parse(read('package.json'))
-  assert.ok(packageJson.files.includes('screenshots'), 'package files must include screenshots used by the READMEs')
+  assert.equal(packageJson.files.includes('screenshots'), false, 'screenshots (~5 MB) should stay in the repo rather than inflating the npm tarball')
 })
 
 // 安装章节里的精确版本号（`包名@x.y.z`）是「当前 npm 最新版」的展示副本，必须等于 package.json

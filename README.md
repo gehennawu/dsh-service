@@ -37,9 +37,9 @@
 
 在 DSH Web 中管理服务、模型和会话，查看用量与额度，完成诊断、备份、升级和重启。
 
-![DSH Service 七个功能页面轮播](./screenshots/preview-dark.webp)
+![DSH Service 七个功能页面轮播](https://raw.githubusercontent.com/gehennawu/dsh-service/main/screenshots/preview-dark.webp)
 
-**高清原图** · [服务概览](./screenshots/overview-dark.png) · [模型统计](./screenshots/model-usage-dark.png) · [额度查询](./screenshots/quota-lookup-dark.png) · [供应商与模型](./screenshots/model-configuration-dark.png) · [会话管理](./screenshots/session-manager-dark.png) · [空间清理](./screenshots/space-cleanup-dark.png) · [功能开关](./screenshots/configuration-dark.png)
+**高清原图** · [服务概览](https://github.com/gehennawu/dsh-service/blob/main/screenshots/overview-dark.png) · [模型统计](https://github.com/gehennawu/dsh-service/blob/main/screenshots/model-usage-dark.png) · [额度查询](https://github.com/gehennawu/dsh-service/blob/main/screenshots/quota-lookup-dark.png) · [供应商与模型](https://github.com/gehennawu/dsh-service/blob/main/screenshots/model-configuration-dark.png) · [会话管理](https://github.com/gehennawu/dsh-service/blob/main/screenshots/session-manager-dark.png) · [空间清理](https://github.com/gehennawu/dsh-service/blob/main/screenshots/space-cleanup-dark.png) · [功能开关](https://github.com/gehennawu/dsh-service/blob/main/screenshots/configuration-dark.png)
 
 ## 📑 目录
 

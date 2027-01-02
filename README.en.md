@@ -37,9 +37,9 @@
 
 Manage DSH Web services, models and sessions. Check usage and quotas, diagnose issues, back up data, upgrade and restart.
 
-![DSH Service: seven views of the dashboard](./screenshots/preview-dark_en.webp)
+![DSH Service: seven views of the dashboard](https://raw.githubusercontent.com/gehennawu/dsh-service/main/screenshots/preview-dark_en.webp)
 
-**Full-size screenshots** · [Overview](./screenshots/overview-dark_en.png) · [Model usage](./screenshots/model-usage-dark_en.png) · [Quota lookup](./screenshots/quota-lookup-dark_en.png) · [Providers & Models](./screenshots/model-configuration-dark_en.png) · [Sessions](./screenshots/session-manager-dark_en.png) · [Space cleanup](./screenshots/space-cleanup-dark_en.png) · [Features](./screenshots/configuration-dark_en.png)
+**Full-size screenshots** · [Overview](https://github.com/gehennawu/dsh-service/blob/main/screenshots/overview-dark_en.png) · [Model usage](https://github.com/gehennawu/dsh-service/blob/main/screenshots/model-usage-dark_en.png) · [Quota lookup](https://github.com/gehennawu/dsh-service/blob/main/screenshots/quota-lookup-dark_en.png) · [Providers & Models](https://github.com/gehennawu/dsh-service/blob/main/screenshots/model-configuration-dark_en.png) · [Sessions](https://github.com/gehennawu/dsh-service/blob/main/screenshots/session-manager-dark_en.png) · [Space cleanup](https://github.com/gehennawu/dsh-service/blob/main/screenshots/space-cleanup-dark_en.png) · [Features](https://github.com/gehennawu/dsh-service/blob/main/screenshots/configuration-dark_en.png)
 
 ## 📑 Contents
 
