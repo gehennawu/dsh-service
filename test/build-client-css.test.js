@@ -69,8 +69,38 @@ test('minifyInlineCssInSource targets explicit CSS carriers (including template 
   assert.equal(runtime.copy.tip, '"Check & fix" requests {baseURL}/models once: see docs.', 'ordinary copy untouched')
 })
 
+test('minifyInlineCssInSource preserves descendant combinator spaces across + concatenations and Array.join("")', async () => {
+  const sample = `
+    const SEL = '[data-dshsvc-main-panel]'
+    const PANEL_CSS = [
+      SEL + ' .dshsvc-brand-row{font-size:17px;font-weight:650}',
+      SEL + ' .dshsvc-theme-btn{border:0;background:transparent}',
+      SEL + ' .dshsvc-width-toggle{margin-inline-start:auto}',
+      '[data-sidebar-drawer] ' + SEL + ' .dshsvc-page-header{padding-left:0}',
+      SEL + ' .dshsvc-card {\\n  /* comment */\\n  max-width: 1200px;\\n}',
+      ' .dshsvc-tail{color:red}',
+    ].join('')
+  `
+  const { code } = await minifyInlineCssInSource(sample)
+  const runtime = new Function(`${code}\nreturn PANEL_CSS`)()
+  assert.ok(runtime.includes('[data-dshsvc-main-panel] .dshsvc-brand-row{font-size:17px;font-weight:650}'))
+  assert.ok(runtime.includes('[data-dshsvc-main-panel] .dshsvc-theme-btn{border:0;background:transparent}'))
+  assert.ok(runtime.includes('[data-dshsvc-main-panel] .dshsvc-width-toggle{margin-inline-start:auto}'))
+  assert.ok(runtime.includes('[data-sidebar-drawer] [data-dshsvc-main-panel] .dshsvc-page-header{padding-left:0}'))
+  assert.ok(runtime.includes('[data-dshsvc-main-panel] .dshsvc-card {\nmax-width: 1200px;\n}'))
+  assert.ok(runtime.includes(' .dshsvc-tail{color:red}'))
+  assert.equal(runtime.includes('/* comment */'), false)
+})
+
 test('minifyInlineCssInSource strips at least 30 KiB of CSS comments and indentation from client source', async () => {
   const { source } = await readClientSource()
-  const { stats } = await minifyInlineCssInSource(source)
+  const { code, stats } = await minifyInlineCssInSource(source)
   assert.ok(stats.savedBytes >= 30 * 1024, `expected >=30 KiB CSS savings, got ${stats.savedBytes}`)
+  // 真实主面板 CSS 拼接的后代选择器空格不得被裁掉（防止退化为复合选择器）。
+  assert.match(code, /MAIN_PANEL_SELECTOR\+" \.dshsvc-brand-row\{/)
+  assert.match(code, /MAIN_PANEL_SELECTOR\+" \.dshsvc-theme-btn\{/)
+  assert.match(code, /MAIN_PANEL_SELECTOR\+" \.dshsvc-width-toggle\{/)
+  assert.match(code, /MAIN_PANEL_SELECTOR\+" \.dshsvc-service-body > \*\{/)
+  assert.doesNotMatch(code, /MAIN_PANEL_SELECTOR\+"\.dshsvc-/)
+  assert.doesNotMatch(code, /MAIN_PANEL_SELECTOR\+"\[data-dshsvc-/)
 })

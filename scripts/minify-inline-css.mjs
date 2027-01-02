@@ -120,14 +120,15 @@ export function minifyCssText(css) {
   return lines.join('\n')
 }
 
-function minifyTemplateNodeInPlace(tplNode) {
+function minifyTemplateNodeInPlace(tplNode, preserveOuterSpace = false) {
   const segments = tplNode.segments
   if (!Array.isArray(segments) || segments.length === 0) return null
 
   if (segments.length === 1 && segments[0].TYPE === 'TemplateSegment') {
     const raw = segments[0].value
     if (!raw.includes('{') || !raw.includes('}')) return null
-    const min = minifyCssText(raw)
+    let min = minifyCssText(raw)
+    if (preserveOuterSpace) min = preserveOuterHorizontalSpace(raw, min)
     if (min.length >= raw.length) return null
     const origBytes = Buffer.byteLength(raw)
     const minBytes = Buffer.byteLength(min)
@@ -155,7 +156,8 @@ function minifyTemplateNodeInPlace(tplNode) {
     }
   }
 
-  const minified = minifyCssText(combined)
+  let minified = minifyCssText(combined)
+  if (preserveOuterSpace) minified = preserveOuterHorizontalSpace(combined, minified)
   const pieces = []
   let cursor = 0
   for (let idx = 0; idx < exprCount; idx += 1) {
@@ -175,6 +177,116 @@ function minifyTemplateNodeInPlace(tplNode) {
   for (let idx = 0; idx < staticSegments.length; idx += 1) {
     staticSegments[idx].value = pieces[idx]
     staticSegments[idx].raw = escapeTemplateSegment(pieces[idx])
+  }
+  return { origBytes, minBytes }
+}
+
+function preserveOuterHorizontalSpace(raw, min) {
+  if (min === '') return min
+  let result = min
+  const lead = raw.match(/^[ \t]+(?=[^\r\n \t])/)
+  if (lead && !/^[ \t]/.test(result)) result = lead[0] + result
+  const trail = raw.match(/(?<=[^\r\n \t])[ \t]+$/)
+  if (trail && !/[ \t]$/.test(result)) result = result + trail[0]
+  return result
+}
+
+function flattenConcatExpr(expr, out) {
+  if (expr && expr.TYPE === 'Binary' && expr.operator === '+') {
+    flattenConcatExpr(expr.left, out)
+    flattenConcatExpr(expr.right, out)
+  } else {
+    out.push(expr)
+  }
+}
+
+function minifyConcatNodeInPlace(expr, preserveOuterSpace) {
+  const parts = []
+  flattenConcatExpr(expr, parts)
+  if (parts.length === 0) return null
+
+  // 将连续的 String 节点分组，非 String 节点用占位符代替，整体交给 minifyCssText，
+  // 从而把拼接边界上的后代选择器空格（如 `SEL + ' .child{...}'`、`'[a] ' + SEL`）
+  // 视作行内语法空白完整保留。
+  const items = []
+  for (const part of parts) {
+    if (part && part.TYPE === 'String') {
+      const last = items[items.length - 1]
+      if (last && last.kind === 'str') {
+        last.nodes.push(part)
+        last.raw += part.value
+      } else {
+        items.push({ kind: 'str', nodes: [part], raw: part.value })
+      }
+    } else {
+      items.push({ kind: 'expr' })
+    }
+  }
+
+  const strItems = items.filter((item) => item.kind === 'str')
+  if (strItems.length === 0) return null
+  const staticText = strItems.map((item) => item.raw).join('')
+  if (!staticText.includes('{') || !staticText.includes('}')) return null
+
+  let tokenPrefix = '__DSH_CSS_EXPR_'
+  while (staticText.includes(tokenPrefix)) tokenPrefix += '_'
+
+  let exprCount = 0
+  let combined = ''
+  for (const item of items) {
+    if (item.kind === 'str') {
+      combined += item.raw
+    } else {
+      combined += `${tokenPrefix}${exprCount}__`
+      exprCount += 1
+    }
+  }
+
+  let minified = minifyCssText(combined)
+  if (preserveOuterSpace) {
+    minified = preserveOuterHorizontalSpace(combined, minified)
+  }
+
+  const pieces = []
+  let cursor = 0
+  for (let idx = 0; idx < exprCount; idx += 1) {
+    const token = `${tokenPrefix}${idx}__`
+    const at = minified.indexOf(token, cursor)
+    if (at === -1) return null
+    pieces.push(minified.slice(cursor, at))
+    cursor = at + token.length
+  }
+  pieces.push(minified.slice(cursor))
+
+  // 若拼接链以动态表达式开头或结尾，pieces 会多出对应的空首/尾段；按 items 顺序回填。
+  const expectedPieces = []
+  let pieceIdx = 0
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    if (item.kind === 'str') {
+      expectedPieces.push({ item, value: pieces[pieceIdx] })
+      pieceIdx += 1
+    } else if (i === 0 || items[i - 1].kind === 'expr') {
+      if (pieces[pieceIdx] !== '') return null
+      pieceIdx += 1
+    }
+  }
+  // 最后一个若为 expr，末尾空段应为空。
+  if (items[items.length - 1]?.kind === 'expr') {
+    if (pieces[pieceIdx] !== '') return null
+    pieceIdx += 1
+  }
+  if (pieceIdx !== pieces.length || expectedPieces.length !== strItems.length) return null
+
+  const origBytes = Buffer.byteLength(staticText)
+  const minBytes = Buffer.byteLength(expectedPieces.map((p) => p.value).join(''))
+  if (minBytes >= origBytes) return null
+
+  for (const { item, value } of expectedPieces) {
+    item.nodes[0].value = value
+    for (let k = 1; k < item.nodes.length; k += 1) {
+      item.nodes[k].value = ''
+    }
   }
   return { origBytes, minBytes }
 }
@@ -200,13 +312,14 @@ export async function minifyInlineCssInSource(source) {
   let origBytes = 0
   let minBytes = 0
 
-  const transformExpr = (expr) => {
+  const transformExpr = (expr, preserveOuterSpace = false) => {
     if (!expr || typeof expr !== 'object' || visited.has(expr)) return
     visited.add(expr)
     if (expr.TYPE === 'String') {
       const raw = expr.value
       if (raw.includes('{') && raw.includes('}')) {
-        const min = minifyCssText(raw)
+        let min = minifyCssText(raw)
+        if (preserveOuterSpace) min = preserveOuterHorizontalSpace(raw, min)
         if (min.length < raw.length) {
           origBytes += Buffer.byteLength(raw)
           minBytes += Buffer.byteLength(min)
@@ -217,7 +330,7 @@ export async function minifyInlineCssInSource(source) {
       return
     }
     if (expr.TYPE === 'TemplateString') {
-      const res = minifyTemplateNodeInPlace(expr)
+      const res = minifyTemplateNodeInPlace(expr, preserveOuterSpace)
       if (res) {
         origBytes += res.origBytes
         minBytes += res.minBytes
@@ -226,16 +339,22 @@ export async function minifyInlineCssInSource(source) {
       return
     }
     if (expr.TYPE === 'Array') {
-      for (const el of expr.elements) transformExpr(el)
+      for (const el of expr.elements) transformExpr(el, preserveOuterSpace)
       return
     }
     if (expr.TYPE === 'Binary' && expr.operator === '+') {
-      transformExpr(expr.left)
-      transformExpr(expr.right)
+      const res = minifyConcatNodeInPlace(expr, preserveOuterSpace)
+      if (res) {
+        origBytes += res.origBytes
+        minBytes += res.minBytes
+        count += 1
+      }
       return
     }
     if (expr.TYPE === 'Call' && expr.expression?.TYPE === 'Dot' && expr.expression.property === 'join') {
-      transformExpr(expr.expression.expression)
+      const sepArg = expr.args?.[0]
+      const joinsWithNewline = sepArg?.TYPE === 'String' && sepArg.value.includes('\n')
+      transformExpr(expr.expression.expression, !joinsWithNewline)
     }
   }
 

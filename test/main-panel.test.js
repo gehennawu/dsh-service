@@ -112,3 +112,18 @@ test('both halves default the sidebarPanel feature to true and translate it', as
   assert.match(dictionaries, /'features\.sidebarPanel': '侧栏运维面板',/)
   assert.match(dictionaries, /'features\.sidebarPanel': 'Sidebar ops panel',/)
 })
+
+test('built client.js preserves descendant combinator spaces in MAIN_PANEL_CSS rules', async () => {
+  const built = await read('client.js')
+  for (const selector of [
+    ' .dshsvc-brand-row{',
+    ' .dshsvc-theme-btn{',
+    ' .dshsvc-width-toggle{',
+    ' .dshsvc-service-body{',
+    ' .dshsvc-service-body > *{',
+    ' [data-dshsvc-main-panel-inner]{',
+    ' [data-dshsvc-root]{background:transparent;border-radius:0;padding:0}',
+  ]) {
+    assert.ok(built.includes(`"${selector}`) || built.includes(`'${selector}`), `built client.js must preserve leading space for ${selector}`)
+  }
+})
