@@ -27,7 +27,7 @@ test('minifyCssText strips comments and indentation while keeping calc, strings,
   assert.equal(actual.includes('\n\n'), false, 'blank lines are removed')
   assert.equal(actual.includes('calc(100vw - 215px)'), true, 'calc subtraction spaces stay intact')
   assert.equal(actual.includes('calc(100% + 4px)'), true, 'calc addition spaces stay intact')
-  assert.equal(actual.includes('border: 1px solid var(--line);'), true, 'adjacent tokens across comment do not merge')
+  assert.equal(actual.includes('border: 1px/**/solid var(--line);'), true, 'adjacent tokens across comment do not merge')
   assert.equal(actual.includes('.card.active, a:hover, div[data-x] { opacity: 1; }'), true, 'selector boundary comments do not turn compound selectors into descendant selectors')
   assert.equal(actual.includes('content: "/* keep */ a  b ; }";'), true, 'quoted strings stay byte-identical')
   assert.equal(actual.includes('url(data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>)'), true, 'unquoted data url stays intact')
@@ -36,6 +36,21 @@ test('minifyCssText strips comments and indentation while keeping calc, strings,
   assert.equal(actual.includes('\n[class*="wSkVaW_tabs" i] { gap: 20px; }'), true, 'leading indentation is trimmed')
   assert.equal(actual.includes('\n }\n'), true, 'nested closing brace keeps 1-space indent to distinguish outer @media close')
   assert.equal(actual.endsWith('\n}'), true, 'outer @media closing brace stays flush-left')
+})
+
+test('inline CSS keeps token boundaries without adding descendant whitespace', async () => {
+  const cases = [
+    ['padding:0/* gap */.5em', 'padding:0/**/.5em'],
+    ['screen and/* gap */(min-width:1px)', 'screen and/**/(min-width:1px)'],
+    ['color:#/* gap */fff', 'color:#/**/fff'],
+    ['@/* gap */media', '@/**/media'],
+    ['translate/* gap */(0)', 'translate/**/(0)'],
+    ['0 /* gap */.5em', '0 .5em'],
+    ['0/* gap */ .5em', '0 .5em'],
+  ]
+  for (const [input, expected] of cases) assert.equal(minifyCssText(input), expected)
+  const { code } = await minifyInlineCssInSource('const BOX_CSS = ".box{padding:0/* gap */.5em}"')
+  assert.ok(code.includes('padding:0/**/.5em'))
 })
 
 test('minifyInlineCssInSource targets explicit CSS carriers (including template interpolations) without touching ordinary copy', async () => {

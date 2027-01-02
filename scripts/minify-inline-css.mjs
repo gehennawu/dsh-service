@@ -5,8 +5,8 @@
 // 词典、提示文案与普通业务逻辑字符串。
 //
 // 策略：保留行内 CSS 语法空白与规则换行（确保 calc()、@media、后代选择器与全部
-// 样式守卫测试 100% 兼容且 DevTools 可读），安全剥离引号与 `url(...)` 之外的
-// `/* ... */` 块注释、删除空行并裁剪每行首尾缩进空白（占客户端 CSS 冗余的 ~95%）。
+// 样式守卫测试兼容且 DevTools 可读），压缩引号与 `url(...)` 之外的块注释，
+// 删除空行并裁剪每行首尾缩进空白。
 // 直接在 terser AST 节点上改写字符串 / 模板段，零字符偏移拼接风险。
 
 import { minify } from 'terser'
@@ -22,8 +22,7 @@ const escapeTemplateSegment = (text) => text
   .replace(/\$\{/g, '\\${')
 
 /**
- * 剥离引号与无引号 `url(...)` 之外的 CSS 块注释，并清除空行与行首尾缩进空白。
- * 保留单行内语法空白与换行分隔，零 CSS 语义风险。
+ * 压缩 CSS 块注释，保留必要的词法分隔，并清除空行与行首尾缩进空白。
  *
  * @param {string} css
  * @returns {string}
@@ -37,17 +36,16 @@ export function minifyCssText(css) {
   while (i < n) {
     const ch = css[i]
 
-    // 块注释：仅当左右两侧均为可能发生 CSS 词法粘连的标识符/数值字符时用单个空格占位
-    // （如 `1px/*c*/solid` → `1px solid`），绝不对 `.card/**/.active`、`a/**/:hover` 等
-    // 选择器分隔符边界插入空格，避免将复合选择器误改写为后代选择器。
+    // CSS 注释分隔 token，却不产生空白。直接删除可能合并数值或函数名，
+    // 换成空格又会引入后代选择器；无法确定时只清空注释正文。
     if (ch === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2)
       if (end === -1) break
       const prev = stripped.length > 0 ? stripped[stripped.length - 1] : ''
       const next = end + 2 < n ? css[end + 2] : ''
-      const isCssWordChar = (c) => c !== '' && (/[A-Za-z0-9_%$-]/.test(c) || c.charCodeAt(0) >= 0x80)
-      if (isCssWordChar(prev) && isCssWordChar(next)) {
-        stripped += ' '
+      const separator = next === ':' || next === '[' || (next === '.' && !/[0-9]/.test(css[end + 3]))
+      if (prev && next && !/[ \t\r\n\f]/.test(prev + next) && !separator) {
+        stripped += '/**/'
       }
       i = end + 2
       continue
