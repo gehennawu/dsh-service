@@ -1810,6 +1810,7 @@
         const [permissionError, setPermissionError] = useState(null)
         const [backups, setBackups] = useState({ items: [], totalBytes: 0 })
         const [backupListReady, setBackupListReady] = useState(false)
+        const [backupListRetry, setBackupListRetry] = useState(0)
         const backupDirectoryFailed = useRef(false)
         const [backupBusy, setBackupBusy] = useState(false)
         const [backupCreating, setBackupCreating] = useState(false)
@@ -2087,6 +2088,11 @@
             }
           }
         }, [features.modelUsage, usageConsumerActive, activeTab])
+        const retryBackupList = () => {
+          if (!featureEnabled('backupMaintenance')) return
+          if (lazyLoads.current.backup) return
+          setBackupListRetry((tick) => tick + 1)
+        }
         useEffect(() => {
           if (!featureEnabled('backupMaintenance')) {
             lazyLoads.current.backup = false
@@ -2100,12 +2106,17 @@
           }
           if ((activeTab !== 'overview' && !(activeTab === 'maintenance' && panelMaintenancePage === 'backup')) || lazyLoads.current.backup) return undefined
           lazyLoads.current.backup = true
+          setBackupError(null)
           let active = true
           let settled = false
           rpcCall('backup-list', {}).then((res) => {
             settled = true
             if (!active) return
-            if (!res || res.ok === false) setBackupError(translate('backup.error'))
+            if (!res || res.ok === false) {
+              setBackupError(translate('backup.error'))
+              // 首次读取失败不能永久锁死：复位后切页回来或点重试都会重新发起。
+              lazyLoads.current.backup = false
+            }
             else {
               setBackupError(null)
               setBackups(res.value)
@@ -2114,13 +2125,16 @@
             }
           }).catch(() => {
             settled = true
-            if (active) setBackupError(translate('backup.error'))
+            if (active) {
+              setBackupError(translate('backup.error'))
+              lazyLoads.current.backup = false
+            }
           })
           return () => {
             active = false
             if (!settled) lazyLoads.current.backup = false
           }
-        }, [features.backupMaintenance, activeTab, panelMaintenancePage, backupDirIssue])
+        }, [features.backupMaintenance, activeTab, panelMaintenancePage, backupDirIssue, backupListRetry])
         useEffect(() => {
           if (activeTab !== 'overview') setOverviewCustomizeOpen(false)
           if (activeTab !== 'quota') {
@@ -2345,7 +2359,7 @@
                     : visibleMaintenanceTab === 'restart'
                       ? React.createElement(RestartSection, { showTitle: settingsEntry })
                       : visibleMaintenanceTab === 'backup'
-                        ? React.createElement(BackupSection, { features, backups, setBackups, backupListReady, backupBusy, setBackupBusy, backupCreating, setBackupCreating, backupProgress, setBackupProgress, backupProgressPercentRef, backupImportBusy, setBackupImportBusy, backupExportId, setBackupExportId, backupExportLockRef, backupManualRestart, setBackupManualRestart, backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending, version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint })
+                        ? React.createElement(BackupSection, { features, backups, setBackups, backupListReady, backupBusy, setBackupBusy, backupCreating, setBackupCreating, backupProgress, setBackupProgress, backupProgressPercentRef, backupImportBusy, setBackupImportBusy, backupExportId, setBackupExportId, backupExportLockRef, backupManualRestart, setBackupManualRestart, backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending, retryBackupList, version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint })
                         : visibleMaintenanceTab === 'cleanup'
                           ? React.createElement(CleanupSection, null)
                         : visibleMaintenanceTab === 'skills'

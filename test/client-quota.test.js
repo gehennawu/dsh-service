@@ -3809,7 +3809,11 @@ test('a previewed authorization stays available when legacy credential hints are
     if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
     if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
     if (endpoint === 'usage') return { ok: true, value: { indexedSessions: 0, projects: [], days: [], models: [], totals: {}, errors: [] } }
-    if (endpoint === 'quota') return { ok: true, value: { providers: [{ ...quotaGrantRow(grants.length === 0 ? 'required' : 'granted', true), credentialHints: [] }], serverTime: Date.now() } }
+    if (endpoint === 'quota') {
+      const row = quotaGrantRow(grants.length === 0 ? 'required' : 'granted', true)
+      row.grant.generation = 4
+      return { ok: true, value: { providers: [{ ...row, credentialHints: [] }], serverTime: Date.now() } }
+    }
     if (endpoint === 'quota-grant') { grants.push(payload); return { ok: true } }
     if (endpoint === 'quota-refresh') return { ok: true }
     throw new Error(`unexpected endpoint ${endpoint}`)
@@ -3826,7 +3830,7 @@ test('a previewed authorization stays available when legacy credential hints are
   assert.doesNotMatch(renderer.findByTestId('quota-grant-state-cpa').children.join(''), /credential-target|aaaaaaaa/)
   renderer.findByTestId('quota-grant-confirm-cpa').props.onClick()
   await settle(renderer)
-  assert.deepEqual(grants[0], { provider: 'cpa', scope: { purpose: 'quota', provider: 'cpa', ref: 'CPA_DEDICATED_REF', target: quotaGrantRow('required').grant.target, kind: 'cliproxy' } })
+  assert.deepEqual(grants[0], { provider: 'cpa', scope: { purpose: 'quota', provider: 'cpa', ref: 'CPA_DEDICATED_REF', target: quotaGrantRow('required').grant.target, kind: 'cliproxy', generation: 4 } })
   renderer.disposeFactory()
 })
 

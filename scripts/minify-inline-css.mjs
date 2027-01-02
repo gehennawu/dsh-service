@@ -129,7 +129,7 @@ function minifyTemplateNodeInPlace(tplNode, preserveOuterSpace = false) {
     const raw = segments[0].value
     if (!raw.includes('{') || !raw.includes('}')) return null
     let min = minifyCssText(raw)
-    if (preserveOuterSpace) min = preserveOuterHorizontalSpace(raw, min)
+    if (preserveOuterSpace) min = preserveJoinSpace(raw, min)
     if (min.length >= raw.length) return null
     const origBytes = Buffer.byteLength(raw)
     const minBytes = Buffer.byteLength(min)
@@ -158,7 +158,7 @@ function minifyTemplateNodeInPlace(tplNode, preserveOuterSpace = false) {
   }
 
   let minified = minifyCssText(combined)
-  if (preserveOuterSpace) minified = preserveOuterHorizontalSpace(combined, minified)
+  if (preserveOuterSpace) minified = preserveJoinSpace(combined, minified)
   const pieces = []
   let cursor = 0
   for (let idx = 0; idx < exprCount; idx += 1) {
@@ -182,14 +182,12 @@ function minifyTemplateNodeInPlace(tplNode, preserveOuterSpace = false) {
   return { origBytes, minBytes }
 }
 
-function preserveOuterHorizontalSpace(raw, min) {
+function preserveJoinSpace(raw, min) {
   if (min === '') return min
-  let result = min
-  const lead = raw.match(/^[ \t]+(?=[^\r\n \t])/)
-  if (lead && !/^[ \t]/.test(result)) result = lead[0] + result
-  const trail = raw.match(/(?<=[^\r\n \t])[ \t]+$/)
-  if (trail && !/[ \t]$/.test(result)) result = result + trail[0]
-  return result
+  // join('') 的相邻片段可能属于同一个选择器，换行也是后代组合符。
+  const lead = /^[ \t\r\n\f]/.test(raw) && !/^[ \t\r\n\f]/.test(min)
+  const trail = /[ \t\r\n\f]$/.test(raw) && !/[ \t\r\n\f]$/.test(min)
+  return (lead ? ' ' : '') + min + (trail ? ' ' : '')
 }
 
 function flattenConcatExpr(expr, out) {
@@ -245,7 +243,7 @@ function minifyConcatNodeInPlace(expr, preserveOuterSpace) {
 
   let minified = minifyCssText(combined)
   if (preserveOuterSpace) {
-    minified = preserveOuterHorizontalSpace(combined, minified)
+    minified = preserveJoinSpace(combined, minified)
   }
 
   const pieces = []
@@ -320,7 +318,7 @@ export async function minifyInlineCssInSource(source) {
       const raw = expr.value
       if (raw.includes('{') && raw.includes('}')) {
         let min = minifyCssText(raw)
-        if (preserveOuterSpace) min = preserveOuterHorizontalSpace(raw, min)
+        if (preserveOuterSpace) min = preserveJoinSpace(raw, min)
         if (min.length < raw.length) {
           origBytes += Buffer.byteLength(raw)
           minBytes += Buffer.byteLength(min)

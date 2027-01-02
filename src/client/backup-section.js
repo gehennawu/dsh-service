@@ -7,7 +7,7 @@
         backupCreating, setBackupCreating, backupProgress, setBackupProgress, backupProgressPercentRef,
         backupImportBusy, setBackupImportBusy, backupExportId, setBackupExportId, backupExportLockRef,
         backupManualRestart, setBackupManualRestart,
-        backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending,
+        backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending, retryBackupList,
         version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint,
       }) {
         const translate = useTranslation()
@@ -535,6 +535,10 @@
                 React.createElement('p', { style: Object.assign({}, hint, { margin: '4px 0 0' }) }, translate(runtimeEnv !== null && runtimeEnv.electronShell === true ? 'backup.manualRestartBodyDesktop' : 'backup.manualRestartBody'))) : null,
               restoreCleanupPending ? React.createElement('p', { role: 'status', 'data-testid': 'backup-cleanup-pending', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-warn-primary)' }) }, translate('backup.cleanupPending')) : null,
               backupError ? React.createElement('p', { role: 'alert', style: Object.assign({}, hint, { color: 'var(--dsw-alias-state-error-primary)' }) }, backupError) : null,
+              !backupListReady && backupError && typeof retryBackupList === 'function' ? React.createElement('button', {
+                type: 'button', 'data-testid': 'backup-list-retry', className: svcButtonClass('ghost', 'sm'),
+                style: { marginBottom: '8px' }, onClick: retryBackupList,
+              }, translate('common.retry')) : null,
               backupCount === 0
                 ? backupListReady ? React.createElement('p', { style: hint }, translate('backup.empty'))
                   : !backupError ? React.createElement('p', { role: 'status', style: hint }, translate('version.loading')) : null

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createQuotaAdapterCatalog, quotaGrantTarget } from '../quota-adapters.js'
 import { createQuotaCredentials, deriveQuotaCredentialRef, quotaGrantScope } from '../quota-credentials.js'
+import { createCredentialRefGates } from '../credential-grants.js'
 
 function createStores() {
   let rows = [], seq = 0, failRevoke = false
   const listeners = new Set()
+  const refGates = createCredentialRefGates()
   const ensure = () => { if (failRevoke) throw new Error('disk-full-secret') }
   const same = (a, b) => ['purpose', 'provider', 'kind', 'ref', 'target'].every(key => a[key] === b?.[key])
   const store = {
@@ -15,6 +17,7 @@ function createStores() {
     revoke(scope) { ensure(); const old = rows.find(row => same(row, scope) && (!scope.id || row.id === scope.id)); if (!old) return false; rows = rows.filter(row => row !== old); for (const fn of listeners) fn(old); return true },
     revokeRef(ref) { ensure(); const old = rows.filter(row => row.ref === ref); rows = rows.filter(row => row.ref !== ref); for (const row of old) for (const fn of listeners) fn(row); return old.length },
     onRevoke(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    ...refGates,
   }
   return { store, rows: () => rows, setFail: value => { failRevoke = value } }
 }
@@ -70,7 +73,7 @@ test('quotaGrantTarget binds origins and hashes dynamic paths without query or s
 test('no grant means no resolve and no authorization before previewed scope matches', async () => {
   const { controller, creds, stores } = harness()
   const before = await controller.inspect('alpha')
-  assert.deepEqual(before.value, { state: 'required', ref: 'ALPHA_KEY', target: 'https://api.example.test', kind: 'alpha', independent: false, configured: true })
+  assert.deepEqual(before.value, { state: 'required', ref: 'ALPHA_KEY', target: 'https://api.example.test', kind: 'alpha', independent: false, configured: true, generation: 0 })
   assert.equal(controller.authorize('alpha', { kinds: {}, allowedHosts: {}, credentialRefs: {} }), undefined)
   await assert.rejects(controller.resolve('alpha', 'alpha', { name: 'alpha' }, {}, 'ALPHA_KEY'), /grant-required/)
   assert.equal(creds.resolveCalls, 0)
@@ -117,7 +120,7 @@ test('independent set writes dedicated ref and does not overwrite shared hint', 
   assert.equal(inspected.value.ref, dedicated)
   assert.equal(inspected.value.state, 'required')
   assert.equal(inspected.value.independent, true)
-  await controller.grant({ provider: 'alpha', scope: quotaGrantScope({ provider: 'alpha', ref: dedicated, kind: 'alpha', target: state.target }) })
+  await controller.grant({ provider: 'alpha', scope: { ...quotaGrantScope({ provider: 'alpha', ref: dedicated, kind: 'alpha', target: state.target }), generation: inspected.value.generation } })
   assert.equal(await controller.resolve('alpha', 'alpha', { name: 'alpha' }, state.config, dedicated), 'Bearer dedicated')
 })
 
@@ -248,4 +251,76 @@ test('replacing a dedicated credential revokes its existing authorization', asyn
   assert.equal(stores.rows().length, 0, 'rotating dedicated value invalidates old grant')
   assert.equal((await controller.inspect('alpha')).value.state, 'required')
   assert.equal(creds.values.get(dedicated), 'new-dedicated')
+})
+
+test('shared credential writes advance generation so a stale confirmation fails even after another panel inspects again', async () => {
+  const { controller, state, stores } = harness()
+  const oldScope = { ...quotaGrantScope({ provider: 'alpha', ref: 'ALPHA_KEY', kind: 'alpha', target: state.target }), generation: 0 }
+  const preview = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true, preview: true })
+  assert.equal(preview.ok, true)
+  const written = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true, planId: preview.value.planId, confirm: true })
+  assert.equal(written.ok, true)
+  // Panel B re-inspects after the write, so provider-level preview state is overwritten.
+  const inspected = await controller.inspect('alpha')
+  assert.equal(inspected.value.state, 'required')
+  assert.ok(inspected.value.generation > 0)
+  // Panel A still holds the pre-write confirmation generation and must be rejected.
+  assert.deepEqual(await controller.grant({ provider: 'alpha', scope: oldScope }), { ok: false, error: 'grant-changed' })
+  assert.equal(stores.rows().length, 0)
+  const fresh = await controller.grant({ provider: 'alpha', scope: { ...oldScope, generation: inspected.value.generation } })
+  assert.deepEqual(fresh, { ok: true })
+  assert.equal(stores.rows().length, 1)
+  assert.equal(await controller.resolve('alpha', 'alpha', { name: 'alpha' }, state.config, 'ALPHA_KEY'), 'Bearer new-shared')
+})
+
+test('a write in flight holds the reference lock so a concurrent grant cannot authorize the old value', async () => {
+  const { controller, state, creds, stores } = harness()
+  const oldScope = { ...quotaGrantScope({ provider: 'alpha', ref: 'ALPHA_KEY', kind: 'alpha', target: state.target }), generation: 0 }
+  const preview = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true, preview: true })
+  let started
+  let release
+  const startedPromise = new Promise((resolve) => { started = resolve })
+  const gate = new Promise((resolve) => { release = resolve })
+  creds.set = async (ref, value) => {
+    started()
+    await gate
+    creds.setCalls.push([ref, value])
+    creds.values.set(ref, value)
+  }
+  const writing = controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'new-shared', shared: true, planId: preview.value.planId, confirm: true })
+  await startedPromise
+  const granting = controller.grant({ provider: 'alpha', scope: oldScope })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(stores.rows().length, 0, 'stale grant must wait and must not land during the write')
+  release()
+  const [written, stale] = await Promise.all([writing, granting])
+  assert.equal(written.ok, true)
+  assert.equal(stale.error, 'grant-changed')
+  assert.equal(stores.rows().length, 0)
+  assert.equal(creds.values.get('ALPHA_KEY'), 'new-shared')
+})
+
+test('an old replacement preview is rejected after the same reference changed', async () => {
+  const { controller, creds } = harness()
+  const first = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'one', shared: true, preview: true })
+  const second = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'two', shared: true, preview: true })
+  const applied = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'two', shared: true, planId: second.value.planId, confirm: true })
+  assert.equal(applied.ok, true)
+  const stale = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value: 'one', shared: true, planId: first.value.planId, confirm: true })
+  assert.equal(stale.error, 'plan-changed')
+  assert.equal(creds.values.get('ALPHA_KEY'), 'two')
+})
+
+test('zero-width credential values are rejected before revoking grants or writing', async () => {
+  const { controller, state, creds, stores } = harness()
+  const scope = { ...quotaGrantScope({ provider: 'alpha', ref: 'ALPHA_KEY', kind: 'alpha', target: state.target }), generation: 0 }
+  assert.equal((await controller.grant({ provider: 'alpha', scope })).ok, true)
+  const rowsBefore = stores.rows().length
+  for (const value of ['sk-\u200bsecret', 'sk-\u200csecret', 'sk-\u200dsecret', 'sk-\ufeffsecret', 'sk-\u2060secret']) {
+    const result = await controller.setCredential({ provider: 'alpha', name: 'ALPHA_KEY', value, shared: true, preview: true })
+    assert.equal(result.error, 'invalid-value')
+  }
+  assert.equal(creds.values.get('ALPHA_KEY'), 'shared-secret')
+  assert.equal(creds.setCalls.length, 0)
+  assert.equal(stores.rows().length, rowsBefore)
 })

@@ -6,8 +6,9 @@
 //   - 零输入拼接：在线发现只请求宿主读出的 baseURL，经 `probeBaseURLCheck` 与
 //     `assertPublicHost` 公网护栏（HTTPS-only、443、拒 IP 字面量、DNS 全地址校验、
 //     直连钉住 IP、禁重定向）；模型 id 等只作数据写入，绝不进 shell/路径/命令。
-//   - 先记录后变更：侧车仓库以 0600 原子写持久化删除/回滚与可用性状态，
-//     损坏或版本不匹配时整体 fail-closed。
+//   - 先记录后变更：侧车仓库以 0600 原子写持久化删除/回滚与可用性状态；
+//     仅文件不存在时初始化为空仓，损坏/版本不匹配/读取失败整体 fail-closed，
+//     阻断写入与启用直至恢复。
 
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
@@ -18,6 +19,7 @@ import * as nodeModule from 'node:module'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import https from 'node:https'
 import { writeJsonAtomic } from './host-fs.js'
+import { credentialValueValid } from './credential-grants.js'
 
 /** 宿主包名（只用于锚点校验；DSH 由宿主安装，不作为插件依赖打包）。 */
 const DSH_PACKAGE = '@deepseek-ai/dsh'
@@ -511,7 +513,7 @@ export async function fetchModelsProbe(baseURL, apiKey, api = 'openai-completion
 
 async function fetchModelsProbeBounded(baseURL, apiKey, api, deadline, beforeRequest) {
   if (!MODEL_CONFIG_DISCOVERY_PROTOCOLS.includes(api)) throw new Error('probe-protocol-unsupported')
-  if (apiKey !== undefined && (typeof apiKey !== 'string' || apiKey.length > 4096 || /[^\x20-\x7e]/.test(apiKey))) throw new Error('bad-key')
+  if (apiKey !== undefined && apiKey !== '' && !credentialValueValid(apiKey)) throw new Error('bad-key')
   const checked = probeBaseURLCheck(baseURL)
   if (!checked.ok) throw new Error(checked.code)
   const parsed = checked.parsed
@@ -712,19 +714,31 @@ export function emptyWorkbenchSidecar() {
   return { schemaVersion: WORKBENCH_SIDECAR_VERSION, providers: {}, removed: {}, bindings: {}, validations: {}, undo: {}, recovery: {} }
 }
 
-/** 读侧车：缺文件/非法 JSON/schemaVersion 不匹配/分区非对象 → 整体 fail-closed 为空仓。 */
+/** 侧车错误：message 用稳定 code（RPC 直接回传），code 用大写形式（宿主调用方判定）。 */
+function workbenchSidecarError(code) {
+  const error = new Error(code)
+  error.code = code.toUpperCase().replaceAll('-', '_')
+  return error
+}
+
+/** 读侧车：仅 ENOENT 视为空仓；非法 JSON/schemaVersion 不匹配/分区非对象/读取失败均拒绝，
+ * 不能把损坏文件静默当成空仓，否则已禁用条目会被放行且后续写入覆盖旧快照。 */
 export async function loadWorkbenchSidecar(dshHome) {
+  let raw
   try {
-    const raw = JSON.parse(await readFile(join(dshHome, WORKBENCH_SIDECAR_FILE), 'utf8'))
-    if (!isPlainObject(raw) || raw.schemaVersion !== WORKBENCH_SIDECAR_VERSION) return emptyWorkbenchSidecar()
-    const restored = emptyWorkbenchSidecar()
-    for (const key of ['providers', 'removed', 'bindings', 'validations', 'undo', 'recovery', 'disabledProviders', 'disabledModels']) {
-      if (isPlainObject(raw[key])) restored[key] = raw[key]
-    }
-    return restored
-  } catch (_) {
-    return emptyWorkbenchSidecar()
+    raw = JSON.parse(await readFile(join(dshHome, WORKBENCH_SIDECAR_FILE), 'utf8'))
+  } catch (failure) {
+    if (failure?.code === 'ENOENT') return emptyWorkbenchSidecar()
+    throw workbenchSidecarError(failure instanceof SyntaxError ? 'workbench-sidecar-corrupt' : 'workbench-sidecar-unreadable')
   }
+  if (!isPlainObject(raw) || raw.schemaVersion !== WORKBENCH_SIDECAR_VERSION) throw workbenchSidecarError('workbench-sidecar-corrupt')
+  const restored = emptyWorkbenchSidecar()
+  for (const key of ['providers', 'removed', 'bindings', 'validations', 'undo', 'recovery', 'disabledProviders', 'disabledModels']) {
+    if (raw[key] === undefined) continue
+    if (!isPlainObject(raw[key])) throw workbenchSidecarError('workbench-sidecar-corrupt')
+    restored[key] = raw[key]
+  }
+  return restored
 }
 
 /** 0600 原子写（临时文件 + rename）；失败不留下半套状态。 */

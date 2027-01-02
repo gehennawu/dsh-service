@@ -2,6 +2,7 @@
 // AI 补全与批量调度状态机及 RPC 路由；对外暴露内核函数与精简路由工厂。
 
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { constants as fsConstants } from 'node:fs'
 import { lstat, open, readFile, readdir, realpath, rename, stat, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -37,6 +38,10 @@ function skillIdFor(path) {
 
 function bodyHashOf(raw, bodyStart) {
   return createHash('sha256').update(raw.slice(bodyStart)).digest('hex')
+}
+
+function contentHashOf(raw) {
+  return createHash('sha256').update(raw).digest('hex')
 }
 
 /** 定位 frontmatter：返回内部区间索引；无 frontmatter 返回 undefined。 */
@@ -270,17 +275,18 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
       try {
         const info = await lstat(path)
         if (!info.isFile()) continue
-        if (info.size > MAX_SKILL_FILE_BYTES) { entries.push({ ...base, invalid: 'too-large' }); continue }
+        if (info.size > MAX_SKILL_FILE_BYTES) { entries.push({ ...base, invalid: 'too-large', bytes: info.size }); continue }
         const cached = fileCache?.get(path)
-        if (cached !== undefined && cached.size === info.size && cached.mtimeMs === info.mtimeMs) {
-          entries.push({ ...base, ...cached.evaluated, bodyHash: cached.bodyHash, bytes: info.size })
+        if (cached !== undefined && cached.size === info.size && cached.mtimeMs === info.mtimeMs && typeof cached.contentHash === 'string') {
+          entries.push({ ...base, ...cached.evaluated, bodyHash: cached.bodyHash, contentHash: cached.contentHash, bytes: info.size, dev: info.dev, ino: info.ino })
           continue
         }
         const raw = await readFile(path, 'utf8')
         const evaluated = evaluateSkillFile(raw)
         const bodyHash = bodyHashOf(raw, locateSkillFrontmatter(raw)?.bodyStart ?? 0)
-        fileCache?.set(path, { size: info.size, mtimeMs: info.mtimeMs, evaluated, bodyHash })
-        entries.push({ ...base, ...evaluated, bodyHash, bytes: info.size })
+        const contentHash = contentHashOf(raw)
+        fileCache?.set(path, { size: info.size, mtimeMs: info.mtimeMs, evaluated, bodyHash, contentHash })
+        entries.push({ ...base, ...evaluated, bodyHash, contentHash, bytes: info.size, dev: info.dev, ino: info.ino })
       } catch (error) {
         entries.push({ ...base, invalid: 'read-error:' + (error?.code || error?.message || String(error)).slice(0, 80) })
       }
@@ -305,6 +311,49 @@ async function scanSkillEntries(ctx, dshHome, fileCache) {
   }
   entries.sort((left, right) => left.rank - right.rank || (left.name ?? '').localeCompare(right.name ?? '') || left.path.localeCompare(right.path))
   return { roots, entries }
+}
+
+// 批量计划在排队或前序条目生成期间可能遇到项目分支切换/技能同步：计划锁定文件身份与
+// 全文摘要，发送给模型前按计划核验 realpath、文件身份、限长读取结果与内容摘要；
+// 任一项不符都按 entry-changed 失败，绝不把计划外内容送入模型。
+async function readPlannedSkillFile(planned) {
+  if (planned === null || typeof planned !== 'object' || typeof planned.path !== 'string') throw new Error('entry-changed')
+  if (skillIdFor(planned.path) !== planned.id || typeof planned.contentHash !== 'string') throw new Error('entry-changed')
+  let resolved
+  try { resolved = await realpath(planned.path) } catch (_) { throw new Error('entry-changed') }
+  if (resolved !== planned.path) throw new Error('entry-changed')
+  let before
+  try { before = await lstat(planned.path) } catch (_) { throw new Error('entry-changed') }
+  if (!before.isFile() || before.nlink !== 1) throw new Error('entry-changed')
+  if (before.dev !== planned.dev || before.ino !== planned.ino) throw new Error('entry-changed')
+  if (before.size > MAX_SKILL_FILE_BYTES) throw new Error('entry-changed')
+  let file
+  try {
+    file = await open(planned.path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)
+  } catch (_) { throw new Error('entry-changed') }
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.nlink !== 1 || info.dev !== before.dev || info.ino !== before.ino) throw new Error('entry-changed')
+    if (info.size > MAX_SKILL_FILE_BYTES) throw new Error('entry-changed')
+    const chunks = []
+    let total = 0
+    const buffer = Buffer.allocUnsafe(64 * 1024)
+    for (;;) {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, null)
+      if (bytesRead === 0) break
+      total += bytesRead
+      if (total > MAX_SKILL_FILE_BYTES) throw new Error('entry-changed')
+      chunks.push(Buffer.from(buffer.subarray(0, bytesRead)))
+    }
+    const raw = Buffer.concat(chunks).toString('utf8')
+    if (contentHashOf(raw) !== planned.contentHash) throw new Error('entry-changed')
+    return raw
+  } catch (error) {
+    if (error?.message === 'entry-changed') throw error
+    throw new Error('entry-changed')
+  } finally {
+    await file.close().catch(() => {})
+  }
 }
 
 async function loadSkillsIndex(dshHome) {
@@ -553,6 +602,9 @@ async function describeSkillDraft(llm, entryName, rawContent, provider, model, o
 
 /** 模型清单白名单：describe/批量运行时以此复核 provider/model 组合。 */
 async function listSkillModels(llm, agentDefaultModel, inspector) {
+  // 通道串行枚举期间若宿主发出模型/适配器更新事件，本轮的快照已过期：用代次标记结果，
+  // 完成时由 inspector 丢弃，避免旧清单覆盖更新后的快照。
+  const modelGeneration = typeof inspector?.begin === 'function' ? inspector.begin() : undefined
   const providers = typeof llm.listProviders === 'function' ? llm.listProviders() : []
   let complete = Array.isArray(providers) && providers.length > 0
   const models = []
@@ -577,7 +629,7 @@ async function listSkillModels(llm, agentDefaultModel, inspector) {
     const selection = agentDefaultModel?.currentSelection?.()
     if (typeof selection?.provider === 'string' && typeof selection?.model === 'string') current = { provider: selection.provider, model: selection.model }
   } catch (_) {}
-  inspector?.observe(models, { complete })
+  inspector?.observe(models, { complete, ...(modelGeneration !== undefined ? { generation: modelGeneration } : {}) })
   return { models, ...(current !== undefined ? { current } : {}) }
 }
 
@@ -828,7 +880,14 @@ export function createSkillsRoutes(options = {}) {
         const planId = randomUUID()
         // 已注释条目也进计划（单列待客户端确认），体积估算含两者——确认后整批运行。
         const planIds = new Set([...candidates, ...annotated].map((candidate) => candidate.id))
-        skillsBatchRef.current = { phase: 'planned', planId, provider, model, candidates, annotated, items: candidates, total: candidates.length + annotated.length, done: 0, failures: [], aborted: false, running: false, current: null, logs: [], estBytes: entries.filter((entry) => planIds.has(entry.id)).reduce((sum, entry) => sum + (entry.bytes ?? 0), 0) }
+        // 计划绑定每个条目的路径、文件身份与全文摘要：运行前/发送前据此核验，防止
+        // 排队期间分支切换或同步写入把计划外的内容送给模型。指纹只留在宿主内存。
+        const fingerprints = new Map()
+        for (const entry of entries) {
+          if (!planIds.has(entry.id)) continue
+          fingerprints.set(entry.id, Object.freeze({ id: entry.id, path: entry.path, contentHash: entry.contentHash, dev: entry.dev, ino: entry.ino }))
+        }
+        skillsBatchRef.current = { phase: 'planned', planId, provider, model, candidates, annotated, items: candidates, fingerprints, total: candidates.length + annotated.length, done: 0, failures: [], aborted: false, running: false, current: null, logs: [], estBytes: entries.filter((entry) => planIds.has(entry.id)).reduce((sum, entry) => sum + (entry.bytes ?? 0), 0) }
         return { ok: true, value: { planId, candidates, annotated, skipped, estBytes: skillsBatchRef.current.estBytes } }
       } catch (error) {
         return rpcTechnicalFailure(error)
@@ -874,12 +933,9 @@ export function createSkillsRoutes(options = {}) {
             if (llm === undefined) throw new Error('llm-unavailable')
             const entry = byId.get(item.id)
             if (entry === undefined || entry.invalid !== undefined) throw new Error('entry-changed')
-            let raw
-            try {
-              raw = await readFile(entry.path, 'utf8')
-            } catch (_) {
-              throw new Error('entry-changed')
-            }
+            const planned = skillsBatchRef.current.fingerprints?.get(item.id)
+            if (planned === undefined || planned.path !== entry.path) throw new Error('entry-changed')
+            const raw = await readPlannedSkillFile(planned)
             const evaluated = evaluateSkillFile(raw)
             if (evaluated.invalid !== undefined) throw new Error('entry-changed')
             const located = locateSkillFrontmatter(raw)

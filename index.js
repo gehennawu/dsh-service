@@ -1640,7 +1640,7 @@ async function runFixedCommand(ctx, argv) {
 }
 
 // 非抛出的命令执行：返回退出码/信号/stdout/stderr，供升级流程做失败分类与一次性恢复。
-async function runCommandResult(ctx, argv) {
+async function runCommandResult(ctx, argv, deadlineMs) {
   const subprocess = ctx.get('subprocess')
   if (subprocess === undefined) throw new Error('subprocess-unavailable')
   const executable = await subprocess.resolveExecutable(argv[0])
@@ -1663,7 +1663,29 @@ async function runCommandResult(ctx, argv) {
     },
     graceMs: 5000,
   })
-  const outcome = await handle.done
+  let expired = false
+  let cancelDeadline
+  if (deadlineMs !== undefined) {
+    const terminate = () => {
+      expired = true
+      handle.terminate()
+    }
+    const timer = ctx.get('std:timer') ?? ctx.get('timer')
+    if (timer) cancelDeadline = timer.timeout(terminate, deadlineMs)
+    else {
+      const id = setTimeout(terminate, deadlineMs)
+      cancelDeadline = () => clearTimeout(id)
+    }
+  }
+  let outcome
+  try {
+    outcome = await handle.done
+  } finally {
+    cancelDeadline?.()
+    // 主进程先退出时，仍要等宿主结束同组的安装进程再释放升级锁。
+    if (expired) await handle.waitForExit?.()
+  }
+  if (expired) throw new Error('upgrade-timeout')
   const stderr = handle.collected.stderr?.readFrom(0).text || ''
   const stdout = handle.collected.stdout?.readFrom(0).text || ''
   return { exitCode: outcome.exitCode ?? 1, signal: outcome.signal, stdout, stderr }
@@ -1790,7 +1812,8 @@ async function upgradePlugin(ctx, dshHome, runtimeEnv, maintenanceBusy) {
 
   const addArgs = profile.workspace ? ['add', '-w'] : ['add']
   const dshArgs = ['dsh', 'plugin', '--profile', profile.name]
-  const run = (extra) => runCommandResult(ctx, [...dshArgs, ...extra])
+  // 每次安装允许 pnpm 完成 10 分钟的网络重试；graceMs 仅控制终止宽限。
+  const run = (extra) => runCommandResult(ctx, [...dshArgs, ...extra], 15 * 60_000)
   const ok = (result) => result.exitCode === 0 && result.signal === null
 
   // pnpm 中断（signal 非 null）表示进程被终止，不做自动恢复。
@@ -2569,13 +2592,16 @@ function detectRuntimeEnv(options = {}) {
 // （退出 / 重启 / 禁用第三方插件），没有自动重拉，且官方没有任何可编程重启 RPC。因此桌面端一律
 // 不 exit(42)，把「已是最新状态、需要重启」这一事实交给调用方转述（客户端改示桌面端重启指引）。
 // 返回值：scheduled=false + desktopManaged=true 时调用方不得再启动恢复轮询（不会出现新实例）。
-function scheduleRestart(ctx, runtimeEnv, blocked = () => false) {
+function scheduleRestart(ctx, runtimeEnv, blocked = () => false, retryWhenBusy = false) {
   if (runtimeEnv !== undefined && runtimeEnv !== null && runtimeEnv.electronShell === true) {
     return { scheduled: false, desktopManaged: true }
   }
   const doExit = () => {
     try {
-      if (blocked()) return
+      if (blocked()) {
+        if (retryWhenBusy && timer) timer.timeout(doExit, 500)
+        return
+      }
       // 退出码 42 交给 Docker/systemd/pm2 的重启策略处理。
       process.exit(42)
     } catch (error) {
@@ -3543,7 +3569,7 @@ function apply(ctx, featureConfig) {
     isEnabled: () => featureEnabled('backupMaintenance'),
     runtimeEnv,
     previousInstanceId: instanceId,
-    scheduleRestart: () => scheduleRestart(ctx, runtimeEnv, restartBlocked),
+    scheduleRestart: () => scheduleRestart(ctx, runtimeEnv, restartBlocked, true),
     resumeCommittedCleanup: true,
     // 目标平台与目标 profile 清单都由宿主侧事实提供：恢复发生在哪台机器上，
     // 就以哪台机器的进程平台与 profiles 目录为准，浏览器不参与判定。
@@ -4856,7 +4882,8 @@ function apply(ctx, featureConfig) {
       workbenchStore,
       providerAvailability,
       notifyProviderAvailability,
-      // 移除守卫的只读引用面：子代理路由配置 + 官方默认模型选择（都是宿主侧事实，浏览器不参与）。
+      // 移除守卫统一读取宿主已确认的主模型与子代理路由。
+      loadMainModelFallbackConfig: mainModelFallback.loadConfig,
       loadSubagentRoute: async () => {
         await subagentRouteLoadPromise
         return subagentRouteRef.current

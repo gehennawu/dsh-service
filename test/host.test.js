@@ -1649,6 +1649,15 @@ test('backup integrity preflight inspects, plans, restores once, and rejects rep
   assert.equal(committed.ok, true)
   assert.equal(committed.value.restoredFrom, name)
   assert.equal(committed.value.restart.scheduled, true)
+  const exit = t.mock.method(process, 'exit', () => {})
+  const nextWrite = handler('backup-delete', { id: 'missing' })
+  scheduled.find(entry => entry.delay === 500).callback()
+  assert.equal(exit.mock.callCount(), 0)
+  await nextWrite
+  const retries = scheduled.filter(entry => entry.delay === 500)
+  assert.equal(retries.length, 2)
+  retries[1].callback()
+  assert.deepEqual(exit.mock.calls[0].arguments, [42])
   assert.equal(committed.value.restart.previousInstanceId, committed.value.previousInstanceId)
   assert.equal(scheduled.some((entry) => entry.delay === 500), true)
   assert.equal(await readFile(join(dshHome, 'sessions', 'workspace', 'session-1.jsonl'), 'utf8'), '{"type":"restored"}\n')
@@ -4461,6 +4470,40 @@ function mockPluginRegistry(t, latest = '9.9.9') {
   }
   t.after(() => { https.get = originalGet })
 }
+
+test('upgrade deadline terminates the managed range and retains the restart lock through exit', async t => {
+  mockPluginRegistry(t)
+  const home = await makeHome(t)
+  await scaffoldProfile(home, { installedVersion: pluginVersion })
+  const started = Promise.withResolvers()
+  const done = Promise.withResolvers()
+  const exited = Promise.withResolvers()
+  let terminated = false
+  let deadline
+  const subprocess = {
+    resolveExecutable: async () => '/usr/bin/dsh',
+    spawn() {
+      started.resolve()
+      return {
+        done: done.promise,
+        terminate() { terminated = true; done.resolve({ signal: 'SIGTERM' }) },
+        waitForExit: () => exited.promise,
+      }
+    },
+  }
+  const timer = { timeout(fn, delay) { if (delay === 900_000) deadline = fn; return () => {} } }
+  const { handler } = createHost({ env: { DSH_HOME: home }, services: { subprocess, 'std:timer': timer } })
+  const pending = handler('upgrade', {})
+  await started.promise
+  assert.equal(typeof deadline, 'function')
+  deadline()
+  assert.equal(terminated, true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await handler('web', { force: true })).error, 'active-work')
+  exited.resolve(true)
+  assert.match((await pending).error, /upgrade-timeout/)
+  assert.equal((await handler('web', {})).ok, true)
+})
 
 test('upgrade shares one install, blocks forced restart and defers exit if work starts during installation', async t => {
   mockPluginRegistry(t, '9.9.9')

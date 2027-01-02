@@ -1,8 +1,11 @@
+import { createCredentialRefGates } from '../../credential-grants.js'
+
 const FIELDS = ['purpose', 'provider', 'ref', 'target', 'kind']
 const scopeOf = (value) => Object.fromEntries(FIELDS.map((field) => [field, value[field]]))
 export function createCredentialGrantsFixture({ failRevokeRef = false } = {}) {
   const scopes = new Map()
   const listeners = new Set()
+  const refGates = createCredentialRefGates()
   let nextId = 1
   const same = (left, right) => FIELDS.every((field) => left[field] === right[field])
   const remove = (entry) => {
@@ -39,5 +42,6 @@ export function createCredentialGrantsFixture({ failRevokeRef = false } = {}) {
     },
     list() { return [...scopes.values()].map((entry) => ({ ...entry })) },
     onRevoke(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    ...refGates,
   }
 }

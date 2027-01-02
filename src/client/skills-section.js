@@ -249,7 +249,7 @@
         const openDescribe = async (entry) => {
           const dialog = {}
           const stored = readStoredSkillModel()
-          setDescribe({ dialog, entry, models: null, modelItem: null, draft: null, busy: false, error: '', applied: false, preferred: stored })
+          setDescribe({ dialog, entry, models: null, modelItem: null, draft: null, draftModel: null, busy: false, error: '', applied: false, preferred: stored })
           setDescribeLogs([])
           const res = await describeRpc('skills-models', {})
           if (!res.ok) { updateDialog(dialog, { error: res.error || 'unknown' }); return }
@@ -259,21 +259,25 @@
         const runDescribe = async () => {
           if (describe === null || describe.modelItem === null) return
           const { entry, modelItem, dialog } = describe
+          // 草稿绑定生成时模型：之后即使下拉改选别的模型，应用时也回写真实生成模型。
+          const generatedModel = { provider: modelItem.provider, id: modelItem.id }
           setDescribeLogs([])
           updateDialog(dialog, { busy: true, generating: true, run: {}, error: '' })
           const res = await describeRpc('skills-describe', { id: entry.id, provider: modelItem.provider, model: modelItem.id, lang: currentUiLocale() })
           if (res.ok) {
             try { localStorage.setItem(SKILLS_MODEL_STORAGE_KEY, JSON.stringify({ provider: modelItem.provider, model: modelItem.id })) } catch (_) {}
-            updateDialog(dialog, { draft: res.value.draft, busy: false, generating: false })
+            updateDialog(dialog, { draft: res.value.draft, draftModel: generatedModel, busy: false, generating: false })
           } else {
             updateDialog(dialog, { busy: false, generating: false, error: res.error + (res.detail ? ':' + res.detail : '') })
           }
         }
         const applyDraft = async () => {
-          if (describe === null || describe.draft === null || describe.modelItem === null) return
-          const { entry, draft, modelItem, dialog } = describe
+          if (describe === null || describe.draft === null) return
+          const draftModel = describe.draftModel ?? describe.modelItem
+          if (draftModel === null) return
+          const { entry, draft, dialog } = describe
           updateDialog(dialog, { busy: true, error: '' })
-          const res = await describeRpc('skills-note-save', { id: entry.id, patch: { description: draft.description, usage: draft.usage }, model: modelItem.provider + '/' + modelItem.id })
+          const res = await describeRpc('skills-note-save', { id: entry.id, patch: { description: draft.description, usage: draft.usage }, model: draftModel.provider + '/' + draftModel.id })
           if (res.ok) {
             patchEntry(res.value.entry)
             updateDialog(dialog, { busy: false, applied: true })

@@ -1348,10 +1348,21 @@ export function createBackupIntegrity(options) {
     const source = await resolveSource(plan.source.id)
     if (source === undefined) { await rm(plan.staging, { recursive: true, force: true }); throw domainError('restore-source-changed') }
     // 提交是不可逆动作：绕过预检缓存重新读取当前字节并核对指纹，不信任缓存报告。
-    const inspected = await inspectArchive(source, { platform, dshHome, fresh: true })
+    // 提交需要重建暂存树：重新解析并收集条目内容，不能使用预检阶段的落盘副本。
+    const inspected = await inspectArchive(source, { collectEntries: true, platform, dshHome, fresh: true })
     if (!inspected.report.validForRestore || inspected.report.source.sha256 !== plan.sourceFingerprint) {
       await rm(plan.staging, { recursive: true, force: true })
       throw domainError('restore-source-changed')
+    }
+    await checkPlanLayout(plan)
+    // 预检后暂存文件可能被移走或隔离：由本次重新复验的归档字节重建整棵暂存树，
+    // 不信任计划阶段的落盘副本；重建失败时目标尚未改动。
+    try {
+      await rm(plan.staging, { recursive: true, force: true })
+      await materialize(inspected.parsed, plan.staging)
+    } catch (error) {
+      await rm(plan.staging, { recursive: true, force: true }).catch(() => {})
+      throw domainError(restoreFailureCode(error, platform))
     }
     const targetState = await fingerprintTargets(dshHome, plan.targetProfiles, platform, undefined, plan.storageTargets ?? []).catch(async (error) => {
       await rm(plan.staging, { recursive: true, force: true }).catch(() => {})
@@ -1363,13 +1374,15 @@ export function createBackupIntegrity(options) {
     }
 
     const rollbackDir = join(dshHome, 'backups', `.restore-rollback-${plan.planId}`)
+    const archivedConfigFiles = new Set((inspected.report.sections?.config?.files ?? []).map((item) => item.name))
     const operations = []
-    const addOperation = async (target, staged, logical) => {
+    const addOperation = async (target, staged, logical, required = true) => {
       const existed = await pathExists(target)
-      operations.push({ target, staged, rollback: join(rollbackDir, ...logical.split('/')), existed })
+      operations.push({ target, staged, rollback: join(rollbackDir, ...logical.split('/')), existed, required })
     }
     await addOperation(join(dshHome, 'sessions'), join(plan.staging, 'sessions'), 'sessions')
-    for (const name of CONFIG_FILES) await addOperation(join(dshHome, name), join(plan.staging, 'config', name), `config/${name}`)
+    // 归档里没有的配置是「按快照移除」，不算缺件；归档带了的必须在暂存树里真的存在。
+    for (const name of CONFIG_FILES) await addOperation(join(dshHome, name), join(plan.staging, 'config', name), `config/${name}`, archivedConfigFiles.has(name))
     // profile 操作完全由计划的 mapping 派生：源决定读哪份暂存文件，目标决定写到哪里。
     for (const entry of plan.mapping ?? []) {
       if (entry.manifest === true) {
@@ -1394,15 +1407,24 @@ export function createBackupIntegrity(options) {
       await mkdir(rollbackDir, { recursive: true, mode: 0o700 })
       await writeJournal(journalPath, { version: 1, rollbackDir, operations }, platform)
       for (const operation of operations) {
+        if (operation.required && !(await pathExists(operation.staged))) throw domainError('backup-archive-incomplete')
         operation.started = true
         await writeJournal(journalPath, { version: 1, rollbackDir, operations }, platform)
         if (operation.existed) {
           await mkdir(dirname(operation.rollback), { recursive: true, mode: 0o700 })
           await renameForRestore(operation.target, operation.rollback, platform)
         }
-        if (await pathExists(operation.staged)) {
+        if (operation.required) {
           await mkdir(dirname(operation.target), { recursive: true, mode: 0o700 })
           await renameForRestore(operation.staged, operation.target, platform)
+        }
+      }
+      // sessions 整目录改名成功不代表内部文件齐全；在回滚副本仍可用时逐项检查。
+      for (const entry of inspected.parsed.entries) {
+        if (!entry.path.startsWith('sessions/')) continue
+        const info = await lstat(join(dshHome, entry.path))
+        if (entry.type === 'directory' ? !info.isDirectory() : !info.isFile() || info.size !== entry.data.length) {
+          throw domainError('backup-archive-incomplete')
         }
       }
       // 同一目录内原子切换日志：切换前仍能回滚，切换后只允许清理，不能回滚。
@@ -1414,6 +1436,9 @@ export function createBackupIntegrity(options) {
         await rm(plan.staging, { recursive: true, force: true })
         await rm(journalPath, { force: true })
       } catch (_) {
+        // 回滚或清理未完成时目录处于混合状态：锁存到本次进程结束，
+        // 后续备份/恢复一律在 ensureRecovered 处拒绝，直到下次启动恢复成功。
+        recoveryError = domainError('recovery-required')
         throw domainError('recovery-required')
       }
       throw domainError(restoreFailureCode(error, platform))

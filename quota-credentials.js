@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { credentialValueValid } from './credential-grants.js'
 
 export const QUOTA_CREDENTIAL_REF_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 const QUOTA_CREDENTIAL_PLAN_TTL_MS = 5 * 60 * 1000
@@ -47,6 +48,11 @@ export function createQuotaCredentials({
   const plans = new Map()
   // 撤销落盘失败过的授权 row id 永久不再信任，即使下一步目标又回到旧值。
   const invalidated = new Set()
+  const refLock = (ref, work) => typeof credentialGrants.withRefLock === 'function'
+    ? credentialGrants.withRefLock(ref, work)
+    : Promise.resolve().then(() => work({ generation: 0, changing: false, change: fn => Promise.resolve().then(fn) }))
+  const generationOf = (ref) => typeof credentialGrants.refGeneration === 'function' ? credentialGrants.refGeneration(ref) : 0
+  const changingOf = (ref) => typeof credentialGrants.refChanging === 'function' ? credentialGrants.refChanging(ref) : false
 
   const forgetPlans = () => {
     const now = Date.now()
@@ -181,12 +187,12 @@ export function createQuotaCredentials({
     const row = authorize(provider, config)
     const candidate = await candidateRef(provider, kind, profile, config)
     if (row !== undefined && row.kind === kind && row.target === target) {
-      return { ok: true, value: { state: 'granted', ref: row.ref, target, kind, independent: row.ref === deriveQuotaCredentialRef(provider), configured: true } }
+      return { ok: true, value: { state: 'granted', ref: row.ref, target, kind, independent: row.ref === deriveQuotaCredentialRef(provider), configured: true, generation: generationOf(row.ref) } }
     }
     if (target === undefined || target === '') {
-      return { ok: true, value: { state: 'missing', ref: candidate.ref, target: target ?? '', kind, independent: candidate.independent, configured: false } }
+      return { ok: true, value: { state: 'missing', ref: candidate.ref, target: target ?? '', kind, independent: candidate.independent, configured: false, generation: generationOf(candidate.ref) } }
     }
-    return { ok: true, value: { state: candidate.available === false ? 'missing' : 'required', ref: candidate.ref, target, kind, independent: candidate.independent, configured: candidate.available === true } }
+    return { ok: true, value: { state: candidate.available === false ? 'missing' : 'required', ref: candidate.ref, target, kind, independent: candidate.independent, configured: candidate.available === true, generation: generationOf(candidate.ref) } }
   }
 
   // 用稳定的渠道标识去重，不能把同名渠道合并。计划摘要覆盖全部使用者，不只覆盖显示的前 64 项。
@@ -238,7 +244,8 @@ export function createQuotaCredentials({
     if (plan.action !== entry.action || plan.provider !== entry.provider || plan.ref !== entry.ref
       || plan.kind !== entry.kind || plan.target !== entry.target || plan.name !== entry.name
       || plan.shared !== entry.shared || plan.digest !== entry.digest || plan.impact !== entry.impact
-      || plan.selectedBefore !== entry.selectedBefore || plan.candidateBefore !== entry.candidateBefore) return { ok: false, error: 'plan-changed' }
+      || plan.selectedBefore !== entry.selectedBefore || plan.candidateBefore !== entry.candidateBefore
+      || plan.generation !== entry.generation) return { ok: false, error: 'plan-changed' }
     plans.delete(payload.planId)
     return { ok: true, plan }
   }
@@ -268,14 +275,14 @@ export function createQuotaCredentials({
       if (shared ? !hints.includes(name) : !(hints.includes(name) || name === dedicated)) return { ok: false, error: 'unknown-hint' }
       if (typeof service.set !== 'function') return { ok: false, error: 'credentials-unavailable' }
       const value = typeof payload?.value === 'string' ? payload.value.trim() : ''
-      if (value === '' || value.length > 4096 || /[\r\n\0]/.test(value)) return { ok: false, error: 'invalid-value' }
+      if (!credentialValueValid(value)) return { ok: false, error: 'invalid-value' }
       const preview = payload?.preview === true
       const commit = payload?.confirm === true || typeof payload?.planId === 'string'
       const candidateBefore = await candidateRef(provider, kind, profile, config)
       const selectedBefore = config?.credentialRefs?.[provider] ?? ''
       const impactBefore = await impactOf(ref, provider)
       const needsConfirm = shared || impactBefore.otherUsers > 0
-      const planEntry = { action: 'set', provider, ref, kind, target: target ?? '', name, shared, digest: digestOf(value), impact: impactBefore.digest, selectedBefore, candidateBefore: candidateBefore.ref }
+      const planEntry = { action: 'set', provider, ref, kind, target: target ?? '', name, shared, digest: digestOf(value), impact: impactBefore.digest, selectedBefore, candidateBefore: candidateBefore.ref, generation: generationOf(ref) }
       if (needsConfirm && preview && !commit) {
         const { planId, expires } = rememberPlan(planEntry)
         return { ok: true, value: { requiresConfirm: true, planId, expires, provider, action: 'set', ref, target: target ?? '', kind, shared, name,
@@ -285,21 +292,27 @@ export function createQuotaCredentials({
         const checked = takePlan(payload, planEntry)
         if (checked.ok !== true) return checked
       }
-      const latest = await contextFor(provider)
-      if (latest.error !== undefined || latest.kind !== kind || (latest.target ?? '') !== (target ?? '')) return { ok: false, error: 'plan-changed' }
-      const candidateNow = await candidateRef(provider, latest.kind, latest.profile, latest.config)
-      if (candidateNow.ref !== candidateBefore.ref || (latest.config?.credentialRefs?.[provider] ?? '') !== selectedBefore) return { ok: false, error: 'plan-changed' }
-      const impactNow = await impactOf(ref, provider)
-      if (impactNow.digest !== impactBefore.digest) return { ok: false, error: 'plan-changed' }
-      // 任何写入都会替换该引用的值：先撤销所有引用它的授权（含专用引用与模型共用），
-      // 使旧 scope 作废，必须重新授权才能用新值查询。
-      try { revokeRef(ref) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
-      try { await service.set(ref, value) } catch (_) { return { ok: false, error: 'credential-write-failed' } }
-      try { await writeSelection(provider, ref) } catch (_) { return { ok: false, error: 'config-write-failed' } }
-      const after = await refreshConfig()
-      reconcile(provider, after)
-      throttle.resetGates(provider)
-      return { ok: true, value: { ref, shared } }
+      return await refLock(ref, async (state) => {
+        if (planEntry.generation !== state.generation || state.changing) return { ok: false, error: 'plan-changed' }
+        const latest = await contextFor(provider)
+        if (latest.error !== undefined || latest.kind !== kind || (latest.target ?? '') !== (target ?? '')) return { ok: false, error: 'plan-changed' }
+        const candidateNow = await candidateRef(provider, latest.kind, latest.profile, latest.config)
+        if (candidateNow.ref !== candidateBefore.ref || (latest.config?.credentialRefs?.[provider] ?? '') !== selectedBefore) return { ok: false, error: 'plan-changed' }
+        const impactNow = await impactOf(ref, provider)
+        if (impactNow.digest !== impactBefore.digest) return { ok: false, error: 'plan-changed' }
+        if (!credentialValueValid(value)) return { ok: false, error: 'invalid-value' }
+        return await state.change(async () => {
+          // 任何写入都会替换该引用的值：先撤销所有引用它的授权（含专用引用与模型共用），
+          // 使旧 scope 作废，必须重新授权才能用新值查询。
+          try { revokeRef(ref) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
+          try { await service.set(ref, value) } catch (_) { return { ok: false, error: 'credential-write-failed' } }
+          try { await writeSelection(provider, ref) } catch (_) { return { ok: false, error: 'config-write-failed' } }
+          const after = await refreshConfig()
+          reconcile(provider, after)
+          throttle.resetGates(provider)
+          return { ok: true, value: { ref, shared } }
+        })
+      })
     } catch (_) {
       return { ok: false, error: 'credential-write-failed' }
     }
@@ -324,33 +337,38 @@ export function createQuotaCredentials({
       const shared = ref !== dedicated
       const impactBefore = await impactOf(ref, provider)
       const candidateBefore = await candidateRef(provider, kind, profile, config)
-      const entry = { action: 'unset', provider, ref, kind, target: target ?? '', name, shared, digest: '', impact: impactBefore.digest, selectedBefore: selected ?? '', candidateBefore: candidateBefore.ref }
+      const entry = { action: 'unset', provider, ref, kind, target: target ?? '', name, shared, digest: '', impact: impactBefore.digest, selectedBefore: selected ?? '', candidateBefore: candidateBefore.ref, generation: generationOf(ref) }
       if (payload?.preview === true && payload?.confirm !== true) {
         const { planId, expires } = rememberPlan(entry)
         return { ok: true, value: { requiresConfirm: true, planId, expires, provider, action: 'unset', ref, target: target ?? '', kind, shared, name, users: impactBefore.users, truncated: impactBefore.truncated, externalConsumersUnknown: shared || impactBefore.otherUsers > 0 } }
       }
       const checked = takePlan(payload, entry)
       if (checked.ok !== true) return checked
-      const latest = await contextFor(provider)
-      if (latest.error !== undefined || latest.kind !== kind || (latest.target ?? '') !== (target ?? '')) return { ok: false, error: 'plan-changed' }
-      const selectedNow = latest.config?.credentialRefs?.[provider]
-      const candidateNow = await candidateRef(provider, latest.kind, latest.profile, latest.config)
-      if (candidateNow.ref !== candidateBefore.ref) return { ok: false, error: 'plan-changed' }
-      const impactNow = await impactOf(ref, provider)
-      if (impactNow.digest !== impactBefore.digest) return { ok: false, error: 'plan-changed' }
-      try { revokeRef(ref) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
-      try { await service.unset(ref) } catch (_) { return { ok: false, error: 'credential-write-failed' } }
-      if (selectedNow === ref && typeof serializeConfigWrite === 'function') {
-        try {
-          await serializeConfigWrite(async draft => {
-            if (draft.credentialRefs?.[provider] === ref) delete draft.credentialRefs[provider]
-            return { value: { ok: true } }
-          })
-        } catch (_) { return { ok: false, error: 'config-write-failed' } }
-      }
-      try { revokeRows(grantRows().filter(item => item.provider === provider && item.ref === ref)) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
-      throttle.forget(provider)
-      return { ok: true, value: { ref, shared } }
+      return await refLock(ref, async (state) => {
+        if (entry.generation !== state.generation || state.changing) return { ok: false, error: 'plan-changed' }
+        const latest = await contextFor(provider)
+        if (latest.error !== undefined || latest.kind !== kind || (latest.target ?? '') !== (target ?? '')) return { ok: false, error: 'plan-changed' }
+        const selectedNow = latest.config?.credentialRefs?.[provider]
+        const candidateNow = await candidateRef(provider, latest.kind, latest.profile, latest.config)
+        if (candidateNow.ref !== candidateBefore.ref) return { ok: false, error: 'plan-changed' }
+        const impactNow = await impactOf(ref, provider)
+        if (impactNow.digest !== impactBefore.digest) return { ok: false, error: 'plan-changed' }
+        return await state.change(async () => {
+          try { revokeRef(ref) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
+          try { await service.unset(ref) } catch (_) { return { ok: false, error: 'credential-write-failed' } }
+          if (selectedNow === ref && typeof serializeConfigWrite === 'function') {
+            try {
+              await serializeConfigWrite(async draft => {
+                if (draft.credentialRefs?.[provider] === ref) delete draft.credentialRefs[provider]
+                return { value: { ok: true } }
+              })
+            } catch (_) { return { ok: false, error: 'config-write-failed' } }
+          }
+          try { revokeRows(grantRows().filter(item => item.provider === provider && item.ref === ref)) } catch (_) { return { ok: false, error: 'grant-store-unavailable' } }
+          throttle.forget(provider)
+          return { ok: true, value: { ref, shared } }
+        })
+      })
     } catch (_) {
       return { ok: false, error: 'credential-write-failed' }
     }
@@ -359,20 +377,40 @@ export function createQuotaCredentials({
   const grant = async (payload) => {
     try {
       const provider = typeof payload?.provider === 'string' ? payload.provider : ''
-      const current = await contextFor(provider)
-      if (current.error !== undefined) return { ok: false, error: current.error }
-      const { profile, config, kind, target } = current
-      if (target === undefined || target === '') return { ok: false, error: 'unsafe-provider-endpoint' }
-      const candidate = await candidateRef(provider, kind, profile, config)
-      if (candidate.ref === '' || candidate.available === false) return { ok: false, error: 'credential-missing' }
-      const scope = quotaGrantScope({ provider, ref: candidate.ref, kind, target })
-      const presented = payload?.scope
-      if (scope === undefined || presented === null || typeof presented !== 'object'
-        || !sameScope(presented, scope)) return { ok: false, error: 'grant-changed' }
-      authorize(provider, config)
-      credentialGrants.grant(scope)
-      if (!authorize(provider, config)) return { ok: false, error: 'grant-changed' }
-      return { ok: true }
+      const check = async () => {
+        const current = await contextFor(provider)
+        if (current.error !== undefined) return { error: current.error }
+        const { profile, config, kind, target } = current
+        if (target === undefined || target === '') return { error: 'unsafe-provider-endpoint' }
+        const candidate = await candidateRef(provider, kind, profile, config)
+        if (candidate.ref === '' || candidate.available === false) return { error: 'credential-missing' }
+        const scope = quotaGrantScope({ provider, ref: candidate.ref, kind, target })
+        const presented = payload?.scope
+        if (scope === undefined || presented === null || typeof presented !== 'object'
+          || !sameScope(presented, scope)) return { error: 'grant-changed' }
+        // Confirmation is bound to the credential generation the client previewed.
+        // Legacy callers without a generation stay compatible only before any write.
+        const expected = presented.generation
+        const currentGeneration = generationOf(scope.ref)
+        if (expected === undefined) {
+          if (currentGeneration !== 0) return { error: 'grant-changed' }
+        } else if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 0
+          || expected !== currentGeneration) {
+          return { error: 'grant-changed' }
+        }
+        if (changingOf(scope.ref)) return { error: 'grant-changed' }
+        return { scope, config }
+      }
+      const initial = await check()
+      if (initial.error !== undefined) return { ok: false, error: initial.error }
+      return await refLock(initial.scope.ref, async () => {
+        const current = await check()
+        if (current.error !== undefined) return { ok: false, error: current.error }
+        authorize(provider, current.config)
+        credentialGrants.grant(current.scope)
+        if (!authorize(provider, current.config)) return { ok: false, error: 'grant-changed' }
+        return { ok: true }
+      })
     } catch (_) {
       return { ok: false, error: 'grant-store-unavailable' }
     }

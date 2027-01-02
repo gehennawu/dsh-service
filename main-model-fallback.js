@@ -467,6 +467,7 @@ export function createMainModelFallback({ ctx, dir, providerAvailability, rpcTec
   return {
     install,
     dispose: () => { disposed = true; lifetime.abort() },
+    loadConfig: async () => { await writeTail; return config ?? read() },
     routes: { 'main-model-fallback': route(false),  'main-model-fallback-save': route(true),
       'main-model-fallback-defaults': route(false, true), 'main-model-fallback-defaults-save': route(true, true),
       'main-model-fallback-notices': { feature: 'mainModelFallback', handle: (payload, _, signal) => {

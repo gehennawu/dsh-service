@@ -7,6 +7,7 @@ import { buildPiEvidence } from '../model-smart-fill.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, ROUTE_READONLY_FIELDS, COMPAT_GATES, displayProfile, containsSensitive, sensitiveHeader, validateField, patchFields } from '../model-config-schema.js'
 import { createWriteScopeFixture, volatileProviderSchema } from './helpers/write-scope-fixture.js'
 import { createCredentialGrantsFixture } from './helpers/credential-grants-fixture.js'
+import { createQuotaCredentials } from '../quota-credentials.js'
 
 test('built-in provider accepts and persists models outside its installed catalog', async () => {
   const env = host({ profiles: { builtin: { models: [{ id: 'existing' }] } } })
@@ -1335,4 +1336,108 @@ test('creating a provider with an entered key grants only that new reference and
   assert.equal(scopes[0].ref, ref)
   assert.equal(scopes[0].target, credentialTargetId(baseURL))
   assert.equal(scopes[0].kind, 'openai-completions')
+})
+
+test('credential writes reject zero-width characters before revoking grants or touching stored keys', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'original' } })
+  const opened = await env.open()
+  const authorization = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  assert.equal((await env.call('models3-authorization-commit', { planId: authorization.value.planId })).ok, true)
+  const grantsBefore = env.grants.list().length
+  const preview = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  assert.equal(preview.ok, true, preview.error)
+  for (const key of ['sk-\u200bsecret', 'sk-\u200csecret', 'sk-\u200dsecret', 'sk-\ufeffsecret', 'sk-\u2060secret']) {
+    assert.equal((await env.call('models3-credential-commit', { planId: preview.value.planId, key })).error, 'bad-key')
+  }
+  assert.equal(env.keys.SHARED, 'original')
+  assert.equal(env.credentialCalls.length, 0)
+  assert.equal(env.grants.list().length, grantsBefore)
+  const create = await env.call('models3-create-preview', { route: 'fresh', key: 'sk-\u200bsecret', profile: { api: 'openai-completions', baseURL: 'https://fresh.example/v1', models: [{ id: 'one' }] } })
+  assert.equal(create.error, 'bad-key')
+  assert.equal(env.credentialCalls.length, 0)
+})
+
+test('authorization preview is bound to the credential generation it was created from', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
+  const opened = await env.open()
+  const stale = await env.call('models3-authorization-preview', { sessionId: opened.sessionId })
+  // Change the shared value from the quota panel: model configuration stays on
+  // the same session baseline, so only the credential generation can reject.
+  const quota = createQuotaCredentials({
+    credentialGrants: env.grants,
+    profiles: () => [{ name: 'relay', displayName: 'Relay', apiKeyEnv: 'SHARED', baseURL: 'https://quota.example.test', runtimeKind: 'deepseek' }],
+    refreshConfig: async () => ({ kinds: { relay: 'deepseek' }, allowedHosts: {}, credentialRefs: {} }),
+    resolveKind: () => ({ adapter: { kind: 'deepseek' }, kind: 'deepseek' }),
+    credentialPolicy: () => ({ hints: ['SHARED'], format: (value) => `Bearer ${value}` }),
+    grantTarget: () => 'https://quota.example.test',
+    throttle: { resetGates() {}, forget() {} },
+    credentials: () => env.services.credentials,
+    env: {},
+  })
+  const quotaPreview = await quota.setCredential({ provider: 'relay', name: 'SHARED', value: 'new-secret', shared: true, preview: true })
+  assert.equal(quotaPreview.ok, true, JSON.stringify(quotaPreview))
+  const written = await quota.setCredential({ provider: 'relay', name: 'SHARED', value: 'new-secret', shared: true, planId: quotaPreview.value.planId, confirm: true })
+  assert.equal(written.ok, true, JSON.stringify(written))
+  assert.equal(env.keys.SHARED, 'new-secret')
+  const denied = await env.call('models3-authorization-commit', { planId: stale.value.planId })
+  assert.equal(denied.error, 'authorization-target-changed')
+  const reopened = await env.open()
+  const fresh = await env.call('models3-authorization-preview', { sessionId: reopened.sessionId })
+  assert.equal(fresh.ok, true, fresh.error)
+  assert.equal((await env.call('models3-authorization-commit', { planId: fresh.value.planId })).ok, true)
+})
+
+test('credential replacement preview is bound to the reference generation', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-secret' } })
+  const opened = await env.open()
+  const first = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  const second = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  const written = await env.call('models3-credential-commit', { planId: first.value.planId, key: 'one' })
+  assert.equal(written.value.saved, true)
+  const stale = await env.call('models3-credential-commit', { planId: second.value.planId, key: 'two' })
+  assert.equal(stale.error, 'conflict')
+  assert.equal(env.keys.SHARED, 'one')
+  assert.equal(env.credentialCalls.length, 1)
+})
+
+test('model and quota writes share the per-reference lock and generation', async () => {
+  const env = host({ profiles: { relay: { api: 'openai-completions', baseURL: 'https://gateway.example/v1', apiKeyEnv: 'SHARED', models: [{ id: 'one' }] } }, secret: { SHARED: 'old-shared' } })
+  const opened = await env.open()
+  const modelPreview = await env.call('models3-credential-preview', { sessionId: opened.sessionId, shared: true })
+  let started
+  let release
+  const startedPromise = new Promise((resolve) => { started = resolve })
+  const gate = new Promise((resolve) => { release = resolve })
+  let blocking = false
+  const originalSet = env.services.credentials.set
+  env.services.credentials.set = async (ref, value) => {
+    if (blocking) { blocking = false; started(); await gate }
+    return originalSet(ref, value)
+  }
+  const quota = createQuotaCredentials({
+    credentialGrants: env.grants,
+    profiles: () => [{ name: 'relay', displayName: 'Relay', apiKeyEnv: 'SHARED', baseURL: 'https://quota.example.test', runtimeKind: 'deepseek' }],
+    refreshConfig: async () => ({ kinds: { relay: 'deepseek' }, allowedHosts: {}, credentialRefs: {} }),
+    resolveKind: () => ({ adapter: { kind: 'deepseek' }, kind: 'deepseek' }),
+    credentialPolicy: () => ({ hints: ['SHARED'], format: (value) => `Bearer ${value}` }),
+    grantTarget: () => 'https://quota.example.test',
+    throttle: { resetGates() {}, forget() {} },
+    credentials: () => env.services.credentials,
+    env: {},
+  })
+  const quotaPreview = await quota.setCredential({ provider: 'relay', name: 'SHARED', value: 'quota-shared', shared: true, preview: true })
+  assert.equal(quotaPreview.ok, true, JSON.stringify(quotaPreview))
+  blocking = true
+  const quotaWrite = quota.setCredential({ provider: 'relay', name: 'SHARED', value: 'quota-shared', shared: true, planId: quotaPreview.value.planId, confirm: true })
+  await startedPromise
+  const modelCommit = env.call('models3-credential-commit', { planId: modelPreview.value.planId, key: 'model-shared' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(env.credentialCalls.length, 0, 'model write must wait on the shared reference lock')
+  assert.equal(env.keys.SHARED, 'old-shared')
+  release()
+  const [quotaResult, modelResult] = await Promise.all([quotaWrite, modelCommit])
+  assert.equal(quotaResult.ok, true, JSON.stringify(quotaResult))
+  assert.equal(modelResult.error, 'conflict')
+  assert.equal(env.keys.SHARED, 'quota-shared')
+  assert.equal(env.credentialCalls.length, 1)
 })

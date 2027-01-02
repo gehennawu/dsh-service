@@ -467,6 +467,77 @@ test('subagent fallback list: load/add/move/remove rows and save ordered fallbac
   assert.deepEqual(state.saves[1], { mode: 'custom', provider: 'deepseek-official', model: 'deepseek-v4-flash', fallbacks: [{ provider: 'cpa', model: 'gpt-5.6-sol' }] })
 })
 
+test('subagent fallback provider switch clears an incompatible reasoning effort (and keeps a compatible one)', async () => {
+  const models = [
+    { provider: 'alpha', providerName: 'Alpha', id: 'a1', name: 'A1', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+    { provider: 'beta', providerName: 'Beta', id: 'b1', name: 'B1' },
+    { provider: 'gamma', providerName: 'Gamma', id: 'g1', name: 'G1', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+  ]
+  const { renderer, state } = createSubagentRenderer({
+    models,
+    route: { available: true, mode: 'follow', fallbacks: [{ provider: 'alpha', model: 'a1', reasoningEffort: 'high' }] },
+  })
+  await renderer.load()
+  renderer.mount('settings.section')
+  await openSubagentPage(renderer)
+  assert.equal(renderer.findByTestId('subagent-fallback-effort-0').props.value, 'high')
+  // 切到同样支持 high 的供应商：等级保留，合法草稿不丢。
+  renderer.findByTestId('subagent-fallback-provider-0').props.onChange({ target: { value: 'gamma' } })
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('subagent-fallback-model-0').props.value, 'g1')
+  assert.equal(renderer.findByTestId('subagent-fallback-effort-0').props.value, 'high')
+  // 切到不支持该等级的供应商：模型联动到首项，旧等级必须清除，否则保存会被宿主 invalid-fallback-route 拒绝。
+  renderer.findByTestId('subagent-fallback-provider-0').props.onChange({ target: { value: 'beta' } })
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('subagent-fallback-model-0').props.value, 'b1')
+  assert.equal(renderer.hasTest('subagent-fallback-effort-0'), false)
+  renderer.findByTestId('subagent-save').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.deepEqual(state.saves[0], { mode: 'follow', fallbacks: [{ provider: 'beta', model: 'b1' }] })
+  assert.equal(Object.prototype.hasOwnProperty.call(state.saves[0].fallbacks[0], 'reasoningEffort'), false)
+})
+
+test('subagent initial fetch disables every route editor (including modes and sorting) until it resolves', async () => {
+  const models = [
+    { provider: 'alpha', providerName: 'Alpha', id: 'a1', name: 'A1', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+    { provider: 'beta', providerName: 'Beta', id: 'b1', name: 'B1' },
+  ]
+  const cached = {
+    mode: 'custom', provider: 'alpha', model: 'a1', reasoningEffort: 'high',
+    fallbacks: [{ provider: 'alpha', model: 'a1', reasoningEffort: 'high' }, { provider: 'beta', model: 'b1' }],
+    models, available: true,
+  }
+  let release = () => {}
+  const gate = new Promise((resolve) => { release = resolve })
+  const pending = createSubagentRenderer({
+    models,
+    route: { available: true, mode: 'custom', provider: 'beta', model: 'b1', fallbacks: [{ provider: 'beta', model: 'b1' }, { provider: 'alpha', model: 'a1', reasoningEffort: 'high' }] },
+    initialStorage: { 'dsh-service-subagent-route-cache': JSON.stringify(cached) },
+    beforeRoute: () => gate,
+  })
+  await pending.renderer.load()
+  pending.renderer.mount('settings.section')
+  pending.renderer.findButton('模型配置').props.onClick()
+  pending.renderer.findButton('子代理路由').props.onClick()
+  await pending.renderer.flush()
+  // 首帧来自缓存且宿主尚未响应：加载期间路由编辑控件全部禁用（含模式、排序与移除）。
+  for (const id of ['subagent-mode-inherit', 'subagent-mode-follow', 'subagent-mode-custom', 'subagent-provider', 'subagent-model', 'subagent-reasoning-effort', 'subagent-fallback-provider-0', 'subagent-fallback-model-0', 'subagent-fallback-effort-0', 'subagent-fallback-provider-1', 'subagent-fallback-model-1', 'subagent-fallback-add', 'subagent-fallback-remove-0', 'subagent-fallback-sort']) {
+    assert.equal(pending.renderer.findByTestId(id).props.disabled, true, `${id} must be disabled while loading`)
+  }
+  release()
+  await pending.renderer.flush()
+  await pending.renderer.flush()
+  assert.equal(pending.renderer.findByTestId('subagent-provider').props.value, 'beta')
+  assert.equal(pending.renderer.findByTestId('subagent-model').props.value, 'b1')
+  assert.equal(pending.renderer.findByTestId('subagent-fallback-provider-0').props.value, 'beta')
+  assert.equal(pending.renderer.findByTestId('subagent-fallback-provider-1').props.value, 'alpha')
+  assert.equal(pending.renderer.findByTestId('subagent-mode-custom').props.disabled, false)
+  assert.equal(pending.renderer.findByTestId('subagent-provider').props.disabled, false)
+  assert.equal(pending.renderer.findByTestId('subagent-fallback-provider-0').props.disabled, false)
+  assert.equal(pending.renderer.findByTestId('subagent-fallback-sort').props.disabled, false)
+})
+
 test('subagent recent failures: snapshot failures are summarized and only matching candidate rows are badged', async () => {
   const route = {
     available: true,

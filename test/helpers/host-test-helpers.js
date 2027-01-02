@@ -246,8 +246,12 @@ function createHost(overrides = {}) {
   }
   services.set('timer', {
     timeout(callback, delay) {
-      scheduled.push({ callback, delay })
-      return () => {}
+      const entry = { callback, delay }
+      scheduled.push(entry)
+      return () => {
+        const index = scheduled.indexOf(entry)
+        if (index !== -1) scheduled.splice(index, 1)
+      }
     },
   })
 
@@ -470,7 +474,7 @@ async function grantQuota(host, provider) {
   if (grant === undefined) return false
   if (grant.state === 'granted') return true
   if (grant.state === 'missing') return false
-  const scope = { purpose: 'quota', provider, ref: grant.ref, kind: grant.kind, target: grant.target }
+  const scope = { purpose: 'quota', provider, ref: grant.ref, kind: grant.kind, target: grant.target, ...(typeof grant.generation === 'number' ? { generation: grant.generation } : {}) }
   const result = await host.handler('quota-grant', { provider, scope })
   assert.equal(result.ok, true, `quota-grant ${provider}: ${JSON.stringify(result)}`)
   return true

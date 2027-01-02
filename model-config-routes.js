@@ -3,6 +3,7 @@ import { createMetadataCache, createSourceFetcher, loadPiEvidenceFromDir, queryS
 import { WRITE_SCOPE_CHANGED, isWriteScopeError, modelSettingsFor, redactSensitive, sameWriteScope } from './model-workbench-settings.js'
 import { createPiCatalogCache, loadPiAiCatalog, locatePiAiDataDir, profileFingerprint, selfCheckModelsPatch, fetchModelsProbe, probeBaseURLCheck, deriveKeyRefFor, MAX_MODELS_PROFILE_ROWS, MODEL_ID_RE, MODELS_ROUTE_RE, MODELS_KEY_REF_RE, WORKBENCH_PLAN_TTL_MS } from './model-workbench.js'
 import { MODEL_FIELDS, ROUTE_FIELDS, PROTOCOLS, additionalCompatFor, object, displayProfile, containsSensitive, sensitiveHeader, patchFields, schemaVocabulary, validateField, validateImageCountPair } from './model-config-schema.js'
+import { credentialValueValid } from './credential-grants.js'
 
 const clone = (value) => structuredClone(value)
 const has = (value, key) => object(value) && Object.hasOwn(value, key)
@@ -45,7 +46,7 @@ export function modelTestFailure(failure, fallback = 'stream-failed') {
 }
 
 /** No product write path uses normalized catalog/display values as a baseline. */
-export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants, quotaUsers = async () => [], loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
+export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants, quotaUsers = async () => [], loadPiCatalog = loadPiAiCatalog, loadSubagentRoute, loadAgentDefaultModelSelection, loadMainModelFallbackConfig, smartFill, providerAvailability, notifyProviderAvailability = () => {}, clearProviderAuth = () => {}, uuid = randomUUID }) {
   // 目录（1 MB 上下、单次解析约 30 ms）按进程缓存一次：models3 各端点每次点开都要它的
   // 能力字段，直连 loadPiCatalog 会让一次操作重复付 7 次解析钱。
   const ensurePiCatalog = createPiCatalogCache(loadPiCatalog)
@@ -87,6 +88,19 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     if (current?.provider === route && (!ids || ids.includes(current.model))) rows.push({ kind: 'agent-default-model', provider: route, model: current.model })
     if (subagent?.mode === 'custom' && subagent.provider === route && (!ids || ids.includes(subagent.model))) rows.push({ kind: 'subagent-route', provider: route, model: subagent.model })
     for (const fallback of subagent?.fallbacks ?? []) if (fallback.provider === route && (!ids || ids.includes(fallback.model))) rows.push({ kind: 'subagent-fallback', provider: route, model: fallback.model })
+    // 主模型限额回退的全局和单会话备用模型同样是删除/停用引用面。配置由
+    // 宿主注入加载器读取，读取失败会中止操作而不是漏检引用。
+    const mainFallback = typeof loadMainModelFallbackConfig === 'function' ? await loadMainModelFallbackConfig() : undefined
+    if (mainFallback) {
+      const matches = (selection) => selection?.provider === route && typeof selection.model === 'string' && (!ids || ids.includes(selection.model))
+      if (matches(mainFallback.global)) rows.push({ kind: 'main-model-fallback-global', provider: route, model: mainFallback.global.model })
+      const seen = new Set()
+      for (const selection of mainFallback.sessions?.values?.() ?? []) {
+        if (!matches(selection) || seen.has(selection.model)) continue
+        seen.add(selection.model)
+        rows.push({ kind: 'main-model-fallback-session', provider: route, model: selection.model })
+      }
+    }
     return rows
   }
   function planModelRemoval(raw, ids, refs, skipReferenced, allowReplacement) {
@@ -126,6 +140,13 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
   const requireProtocol = (access, api) => { if (api === 'google-generative-ai' && !access.protocols?.includes(api)) error('protocol-unsupported') }
   const grantServiceReady = () => credentialGrants !== undefined && credentialGrants !== null &&
     ['has', 'grant', 'list', 'revoke'].every((method) => typeof credentialGrants[method] === 'function')
+  // Per-reference credential write mutex shared with the quota panel. Previewed
+  // plans capture the generation so a concurrent value replacement rejects them.
+  const refGeneration = (ref) => typeof credentialGrants?.refGeneration === 'function' ? credentialGrants.refGeneration(ref) : 0
+  const refChanging = (ref) => typeof credentialGrants?.refChanging === 'function' ? credentialGrants.refChanging(ref) : false
+  const refLock = (ref, work) => typeof credentialGrants?.withRefLock === 'function'
+    ? credentialGrants.withRefLock(ref, work)
+    : Promise.resolve().then(() => work({ generation: 0, changing: false, change: fn => Promise.resolve().then(fn) }))
   const routeTargetInfo = (route, raw, catalog) => {
     const catalogModel = [...(catalog?.byModelId?.values?.() ?? [])].flat().find((entry) => entry?.channel === route && entry.api)
     const catalogChannel = catalog?.channels?.find?.((entry) => entry.id === route)
@@ -268,51 +289,61 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     }
     const credential = createPlanId && session.key ? ctx.get('credentials') : null
     if (createPlanId && session.key) {
+      if (!credentialValueValid(session.key)) error('bad-key')
       if (!credential?.set) error('credential-rejected')
       const info = await credential.describe?.(session.credentialRef)
       if (info?.configured) error('credential-taken')
       if (info?.writable === false) error('credential-rejected')
     }
-    const backup = await persistBefore(session.route, before, next, session.baseline)
-    // 授权撤销必须先于目标变更。存储不可写时保留原配置，避免改回原地址后恢复旧授权。
-    if (!before || !next || before.baseURL !== next.baseURL || before.api !== next.api || before.apiKeyEnv !== next.apiKeyEnv) {
-      try { revokeProviderGrants(session.route, true) } catch {
-        try { await rollbackSnapshot(session.route, backup) } catch {}
-        error('credential-authorization-revoke-failed')
+    const applyBody = async () => {
+      const backup = await persistBefore(session.route, before, next, session.baseline)
+      // 授权撤销必须先于目标变更。存储不可写时保留原配置，避免改回原地址后恢复旧授权。
+      if (!before || !next || before.baseURL !== next.baseURL || before.api !== next.api || before.apiKeyEnv !== next.apiKeyEnv) {
+        try { revokeProviderGrants(session.route, true) } catch {
+          try { await rollbackSnapshot(session.route, backup) } catch {}
+          error('credential-authorization-revoke-failed')
+        }
       }
-    }
-    if (credential) {
+      if (credential) {
+        try {
+          access = latestWritable(session)
+          access.assertOwner?.()
+          try { await credential.set(session.credentialRef, session.key) } catch (_) { error('credential-rejected') }
+        } catch (failure) {
+          try { await rollbackSnapshot(session.route, backup) } catch (_) {}
+          throw failure
+        }
+        plans.delete(createPlanId)
+      }
       try {
-        access = latestWritable(session)
-        access.assertOwner?.()
-        try { await credential.set(session.credentialRef, session.key) } catch (_) { error('credential-rejected') }
+        if (credential) access = latestWritable(session)
+        await access.mutate('llm-pi-ai', ops ?? [{ op: next === undefined ? 'unset' : 'set', path: ['providers', session.route], ...(next === undefined ? {} : { value: next }) }], access.revision)
       } catch (failure) {
         try { await rollbackSnapshot(session.route, backup) } catch (_) {}
-        throw failure
+        // 与换密钥一致：引用可能已经被其他使用方采用，不能自动删除。
+        if (credential) return { route: session.route, saved: false, configurationFailed: true, ref: session.credentialRef, undoable: false }
+        if (conflict(failure)) error('conflict')
+        if (isWriteScopeError(failure)) throw failure
+        // Host errors may embed configuration; return only a stable non-sensitive code.
+        error('configuration-rejected')
       }
-      plans.delete(createPlanId)
+      let recoveryRecorded = true
+      try { await workbenchStore.mutate((state) => { const row = (next === undefined ? state.removed : state.providers)?.[session.route]; if (row?.token === backup.token) row.status = 'applied' }) } catch (_) { recoveryRecorded = false }
+      if (credential && session.key && next) {
+        const afterScope = routeCredentialScope(session.route, next, await ensurePiCatalog())
+        if (afterScope) grantCredential(afterScope)
+      }
+      if (!next || before?.apiKeyEnv !== next.apiKeyEnv || before?.baseURL !== next.baseURL) clearProviderAuth(session.route)
+      return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false,
+        ...(['remove', 'replaceModels'].includes(session.kind) && !remove ? { restoreToken: backup.token } : {}) }
     }
-    try {
-      if (credential) access = latestWritable(session)
-      await access.mutate('llm-pi-ai', ops ?? [{ op: next === undefined ? 'unset' : 'set', path: ['providers', session.route], ...(next === undefined ? {} : { value: next }) }], access.revision)
-    } catch (failure) {
-      try { await rollbackSnapshot(session.route, backup) } catch (_) {}
-      // 与换密钥一致：引用可能已经被其他使用方采用，不能自动删除。
-      if (credential) return { route: session.route, saved: false, configurationFailed: true, ref: session.credentialRef, undoable: false }
-      if (conflict(failure)) error('conflict')
-      if (isWriteScopeError(failure)) throw failure
-      // Host errors may embed configuration; return only a stable non-sensitive code.
-      error('configuration-rejected')
-    }
-    let recoveryRecorded = true
-    try { await workbenchStore.mutate((state) => { const row = (next === undefined ? state.removed : state.providers)?.[session.route]; if (row?.token === backup.token) row.status = 'applied' }) } catch (_) { recoveryRecorded = false }
-    if (credential && session.key && next) {
-      const afterScope = routeCredentialScope(session.route, next, await ensurePiCatalog())
-      if (afterScope) grantCredential(afterScope)
-    }
-    if (!next || before?.apiKeyEnv !== next.apiKeyEnv || before?.baseURL !== next.baseURL) clearProviderAuth(session.route)
-    return { route: session.route, saved: true, undoable: true, recoveryRecorded, credentialValueRestored: false,
-      ...(['remove', 'replaceModels'].includes(session.kind) && !remove ? { restoreToken: backup.token } : {}) }
+    if (!credential) return await applyBody()
+    return await refLock(session.credentialRef, async (lockState) => {
+      if (typeof session.generation === 'number' && (session.generation !== lockState.generation || lockState.changing)) error('conflict')
+      // Revocation, credential write, configuration landing and post-write grant
+      // share one reference critical section: another write cannot slip between.
+      return await lockState.change(applyBody)
+    })
   }
   // A forgettable record is exactly the sidecar's route-scoped removal snapshot:
   // no channel snapshot, no transaction (undo) snapshot, no credential data.
@@ -758,12 +789,16 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     'models3-restore-commit': route(async ({ planId }) => {
       const plan = get(plans, planId)
       if (plan.kind !== 'restore') error('unknown-plan')
-      const state = await storeLoad()
-      if ((state.removed?.[plan.route] ?? state.providers?.[plan.route])?.token !== plan.restoreToken) error('restore-conflict')
-      const access = latestWritable(plan)
-      const current = routeRaw(access, plan.route)
-      const removedIds = (current?.models ?? []).filter((row) => !(plan.next?.models ?? []).some((x) => x.id === row.id)).map((row) => row.id)
-      const result = await apply(plan, plan.next, { remove: plan.remove, deletedIds: removedIds })
+      // 令牌复核与恢复写入必须同处写串行段：否则并发的遗忘可在复核通过后
+      // 删除记录，恢复却仍按旧快照重建渠道。
+      const result = await serialize(async () => {
+        const state = await storeLoad()
+        if ((state.removed?.[plan.route] ?? state.providers?.[plan.route])?.token !== plan.restoreToken) error('restore-conflict')
+        const access = latestWritable(plan)
+        const current = routeRaw(access, plan.route)
+        const removedIds = (current?.models ?? []).filter((row) => !(plan.next?.models ?? []).some((x) => x.id === row.id)).map((row) => row.id)
+        return applyLocked(plan, plan.next, { remove: plan.remove, deletedIds: removedIds })
+      })
       plans.delete(planId)
       return result
     }),
@@ -812,6 +847,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       if (routeRaw(access, id)) error('route-taken')
       requireProtocol(access, profile?.api)
       if (profile?.api === 'google-generative-ai' && !(typeof key === 'string' && key.trim())) error('gemini-key-required')
+      if (typeof key === 'string' && key.trim() && !credentialValueValid(key.trim())) error('bad-key')
       if (!object(profile) || Object.keys(profile).some((key) => ![...ROUTE_FIELDS.filter((x) => x !== 'apiKeyEnv'), 'models'].includes(key))) error('unknown-field')
       for (const [field, value] of Object.entries(profile)) if (field !== 'models') validateField(field, value, { api: profile.api, compat: access.compat.route })
       validateImageCountPair(profile)
@@ -819,7 +855,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       if (!PROTOCOLS.includes(profile.api) || !profile.baseURL || !selfCheckModelsPatch(profile.models).ok) error('schema-invalid')
       for (const row of profile.models) { if (Object.keys(row).some((x) => !['id', ...MODEL_FIELDS].includes(x))) error('unknown-field'); for (const [field, value] of Object.entries(row)) if (field !== 'id') validateField(field, value, { api: profile.api, compat: access.compat.model }) }
       const credentialRef = typeof key === 'string' && key.trim() ? `${deriveKeyRefFor(id)}_${uuid().replaceAll('-', '').slice(0, 12)}` : null
-      const planId = remember(plans, { kind: 'create', route: id, baseline: fingerprint(access), writeScope: access.writeScope, next: clone(profile), key: typeof key === 'string' && key.trim() ? key.trim() : null, credentialRef })
+      const planId = remember(plans, { kind: 'create', route: id, baseline: fingerprint(access), writeScope: access.writeScope, next: clone(profile), key: typeof key === 'string' && key.trim() ? key.trim() : null, credentialRef, generation: credentialRef ? refGeneration(credentialRef) : undefined })
       return { planId, route: id, profile: displayProfile(profile), credentialStored: false }
     }),
     'models3-create-commit': route(async ({ planId }) => serialize(async () => {
@@ -894,7 +930,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       const scope = routeCredentialScope(session.route, raw, catalog)
       if (!scope) error('credential-authorization-unavailable')
       requireGrantService()
-      const planId = remember(plans, { ...session, kind: 'authorization', scope })
+      const planId = remember(plans, { ...session, kind: 'authorization', scope, generation: refGeneration(scope.ref) })
       return {
         planId,
         scope,
@@ -917,9 +953,12 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       const current = routeCredentialScope(plan.route, raw, catalog)
       if (!current || !sameGrant(current, plan.scope)) error('authorization-target-changed')
       requireGrantService()
-      if (!grantCredential(plan.scope)) error('credential-authorization-failed')
-      plans.delete(planId)
-      return { authorized: true, scope: current }
+      return await refLock(plan.scope.ref, async (state) => {
+        if (plan.generation !== state.generation || state.changing || refChanging(plan.scope.ref)) error('authorization-target-changed')
+        if (!grantCredential(plan.scope)) error('credential-authorization-failed')
+        plans.delete(planId)
+        return { authorized: true, scope: current }
+      })
     })),
     'models3-credential-preview': route(async ({ sessionId, shared = false }) => {
       const session = get(sessions, sessionId)
@@ -941,7 +980,7 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
       const catalog = await ensurePiCatalog()
       const scope = routeCredentialScope(session.route, { ...(raw ?? {}), apiKeyEnv: ref }, catalog)
       const planId = remember(plans, { ...session, kind: 'credential', credentialRef: ref, shared: shared === true, configured: info?.configured === true,
-        postWriteScope: scope,
+        postWriteScope: scope, generation: refGeneration(ref),
         ...(shared === true ? { quotaUsers: cards, sharedUsers: users, sharedGrantUsers: grantUsersUnavailable ? null : grantUsers } : {}) })
       // Shared previews also describe known grant holders in other purposes.
       return { planId, ref, shared: shared === true, users, externalConsumersUnknown: true, configured: info?.configured === true,
@@ -950,69 +989,77 @@ export function createModelConfigRoutes({ ctx, workbenchStore, credentialGrants,
     'models3-credential-commit': route(async ({ planId, key }) => serialize(async () => {
       const plan = get(plans, planId)
       if (plan.kind !== 'credential' || !plan.credentialRef) error('unknown-plan')
-      if (typeof key !== 'string' || !key.trim() || key.length > 4096) error('bad-key')
-      let access = latestWritable(plan)
-      if (access.revisionTracked !== true) error('model-config-revision-unavailable')
-      if (own((await storeLoad()).recovery, plan.route)) error('recovery-pending')
-      const service = ctx.get('credentials')
-      const info = await service?.describe?.(plan.credentialRef)
-      if (!plan.shared && info?.configured) error('credential-taken')
-      if (info?.writable === false) error('credential-rejected')
-      if (plan.shared) {
-        if (JSON.stringify(await quotaUsers(plan.credentialRef)) !== JSON.stringify(plan.quotaUsers)) error('shared-users-changed')
-        const currentUsers = sharedProviderUsers(access, plan.credentialRef)
-        if (JSON.stringify([...currentUsers].sort()) !== JSON.stringify([...(plan.sharedUsers ?? [])].sort())) error('shared-users-changed')
-        if (grantServiceReady()) {
-          const currentGrants = knownGrantScopes(plan.credentialRef)
-          if (currentGrants === null || plan.sharedGrantUsers === null || JSON.stringify(currentGrants) !== JSON.stringify(plan.sharedGrantUsers ?? [])) error('shared-users-changed')
+      const normalizedKey = typeof key === 'string' ? key.trim() : ''
+      if (typeof key !== 'string' || !credentialValueValid(normalizedKey)) error('bad-key')
+      return await refLock(plan.credentialRef, async (state) => {
+        // Reject a confirmation captured before a concurrent replacement of this
+        // reference; the value generation advances at both ends of every write.
+        if (plan.generation !== state.generation || state.changing || refChanging(plan.credentialRef)) error('conflict')
+        let access = latestWritable(plan)
+        if (access.revisionTracked !== true) error('model-config-revision-unavailable')
+        if (own((await storeLoad()).recovery, plan.route)) error('recovery-pending')
+        const service = ctx.get('credentials')
+        const info = await service?.describe?.(plan.credentialRef)
+        if (!plan.shared && info?.configured) error('credential-taken')
+        if (info?.writable === false) error('credential-rejected')
+        if (plan.shared) {
+          if (JSON.stringify(await quotaUsers(plan.credentialRef)) !== JSON.stringify(plan.quotaUsers)) error('shared-users-changed')
+          const currentUsers = sharedProviderUsers(access, plan.credentialRef)
+          if (JSON.stringify([...currentUsers].sort()) !== JSON.stringify([...(plan.sharedUsers ?? [])].sort())) error('shared-users-changed')
+          if (grantServiceReady()) {
+            const currentGrants = knownGrantScopes(plan.credentialRef)
+            if (currentGrants === null || plan.sharedGrantUsers === null || JSON.stringify(currentGrants) !== JSON.stringify(plan.sharedGrantUsers ?? [])) error('shared-users-changed')
+          }
         }
-      }
-      const raw = routeRaw(access, plan.route)
-      const next = { ...raw, apiKeyEnv: plan.credentialRef }
-      const backup = await persistBefore(plan.route, raw, next, plan.baseline)
-      try { access = latestWritable(plan); access.assertOwner?.() } catch (failure) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; throw failure }
-      // Replacing a shared secret changes the key used by every consumer. Invalidate
-      // all known grants for that reference across plugin purposes before touching
-      // the credential or configuration; a failed revocation aborts the replacement
-      // and rolls back the pending snapshot.
-      if (grantServiceReady()) {
-        try {
-          if (plan.shared) revokeGrantReference(plan.credentialRef)
-          else revokeProviderGrants(plan.route)
-        } catch (_) {
-          try { await rollbackSnapshot(plan.route, backup) } catch (_) {}
-          error('credential-authorization-revoke-failed')
-        }
-      }
-      try { await service.set(plan.credentialRef, key) } catch (_) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; error('credential-rejected') }
-      plans.delete(planId)
-      try { await access.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', plan.route, 'apiKeyEnv'], value: plan.credentialRef }], access.revision) } catch (_) {
-        try { await rollbackSnapshot(plan.route, backup) } catch (_) {}
-        // Never delete a credential during compensation. A concurrent consumer
-        // may have adopted even a newly allocated reference after its creation.
-        return { saved: false, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, configurationFailed: true, undoable: false }
-      }
-      let recoveryRecorded = true
-      try { await workbenchStore.mutate((state) => { if (state.providers?.[plan.route]?.token === backup.token) state.providers[plan.route].status = 'applied' }) } catch (_) { recoveryRecorded = false }
-      clearProviderAuth(plan.route)
-      if (plan.shared) {
-        for (const [id, profile] of Object.entries(access.get('llm-pi-ai').providers ?? {})) {
-          if (id !== plan.route && profile?.apiKeyEnv === plan.credentialRef) clearProviderAuth(id)
-        }
-      }
-      // The operator explicitly supplied this key for this provider and target.
-      // Any prior provider grant is invalidated; replacing a shared reference also
-      // invalidates every other provider's grant for the changed key value.
-      let credentialAuthorized = false
-      try {
-        const writtenScope = routeCredentialScope(plan.route, next, await ensurePiCatalog())
-        // Only grant the exact scope the user previewed for this write. Never read
-        // back a potentially replaced target and authorize it implicitly.
-        if (writtenScope && plan.postWriteScope && sameGrant(writtenScope, plan.postWriteScope)) {
-          credentialAuthorized = grantCredential(plan.postWriteScope)
-        }
-      } catch (_) { /* The key is stored; a missing grant will simply require explicit authorization later. */ }
-      return { saved: true, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, undoable: true, recoveryRecorded, credentialAuthorized }
+        const raw = routeRaw(access, plan.route)
+        const next = { ...raw, apiKeyEnv: plan.credentialRef }
+        return await state.change(async () => {
+          const backup = await persistBefore(plan.route, raw, next, plan.baseline)
+          try { access = latestWritable(plan); access.assertOwner?.() } catch (failure) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; throw failure }
+          // Replacing a shared secret changes the key used by every consumer. Invalidate
+          // all known grants for that reference across plugin purposes before touching
+          // the credential or configuration; a failed revocation aborts the replacement
+          // and rolls back the pending snapshot.
+          if (grantServiceReady()) {
+            try {
+              if (plan.shared) revokeGrantReference(plan.credentialRef)
+              else revokeProviderGrants(plan.route)
+            } catch (_) {
+              try { await rollbackSnapshot(plan.route, backup) } catch (_) {}
+              error('credential-authorization-revoke-failed')
+            }
+          }
+          try { await service.set(plan.credentialRef, normalizedKey) } catch (_) { try { await rollbackSnapshot(plan.route, backup) } catch (_) {}; error('credential-rejected') }
+          plans.delete(planId)
+          try { await access.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', plan.route, 'apiKeyEnv'], value: plan.credentialRef }], access.revision) } catch (_) {
+            try { await rollbackSnapshot(plan.route, backup) } catch (_) {}
+            // Never delete a credential during compensation. A concurrent consumer
+            // may have adopted even a newly allocated reference after its creation.
+            return { saved: false, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, configurationFailed: true, undoable: false }
+          }
+          let recoveryRecorded = true
+          try { await workbenchStore.mutate((state) => { if (state.providers?.[plan.route]?.token === backup.token) state.providers[plan.route].status = 'applied' }) } catch (_) { recoveryRecorded = false }
+          clearProviderAuth(plan.route)
+          if (plan.shared) {
+            for (const [id, profile] of Object.entries(access.get('llm-pi-ai').providers ?? {})) {
+              if (id !== plan.route && profile?.apiKeyEnv === plan.credentialRef) clearProviderAuth(id)
+            }
+          }
+          // The operator explicitly supplied this key for this provider and target.
+          // Any prior provider grant is invalidated; replacing a shared reference also
+          // invalidates every other provider's grant for the changed key value.
+          let credentialAuthorized = false
+          try {
+            const writtenScope = routeCredentialScope(plan.route, next, await ensurePiCatalog())
+            // Only grant the exact scope the user previewed for this write. Never read
+            // back a potentially replaced target and authorize it implicitly.
+            if (writtenScope && plan.postWriteScope && sameGrant(writtenScope, plan.postWriteScope)) {
+              credentialAuthorized = grantCredential(plan.postWriteScope)
+            }
+          } catch (_) { /* The key is stored; a missing grant will simply require explicit authorization later. */ }
+          return { saved: true, credentialStored: true, ref: plan.credentialRef, shared: plan.shared, undoable: true, recoveryRecorded, credentialAuthorized }
+        })
+      })
     })),
     'models3-test-preview': route(async ({ sessionId, modelId }) => {
       const session = get(sessions, sessionId)

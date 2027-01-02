@@ -4704,6 +4704,41 @@ test('backup records show the first ten without a click and expand locally', asy
   renderer.disposeFactory()
 })
 
+test('a failed first backup-list releases its load flag and can be retried from the backup page', async () => {
+  let attempts = 0
+  const item = { id: 'b1', name: 'backup.tar.gz', sizeBytes: 10, createdAt: Date.now() }
+  const renderer = createRenderer(async (channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0', instanceId: 'test' } }
+    if (endpoint === 'backup-list') {
+      attempts += 1
+      if (attempts < 3) return { ok: false, error: 'storage unavailable' }
+      return { ok: true, value: { items: [item], totalBytes: item.sizeBytes } }
+    }
+    return { ok: false, error: 'offline' }
+  })
+  await renderer.load()
+  await settle(renderer)
+  assert.equal(attempts, 1, 'overview starts the first backup-list read')
+  assert.match(renderer.text(), /备份操作失败/)
+  // 首次失败后切到备份页：标志已复位，重新发起读取（第二次仍失败 → 页面显示错误与重试按钮）。
+  renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+  assert.equal(attempts, 2, 're-entering the backup page refetches after a failed first load')
+  assert.equal(renderer.hasTest('backup-list-retry'), true)
+  assert.match(renderer.text(), /备份操作失败/)
+  // 点击重试：第三次成功，列表出现、错误与重试按钮清除。
+  renderer.findByTestId('backup-list-retry').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(attempts, 3)
+  assert.equal(renderer.hasTest('backup-list'), true)
+  assert.equal(renderer.hasTest('backup-list-retry'), false)
+  assert.doesNotMatch(renderer.text(), /备份操作失败/)
+  renderer.disposeFactory()
+})
+
 test('notification settings explain permission limits and never prompt while the feature is off', async () => {
   for (const [permission, enabled, message] of [
     [undefined, true, /不支持系统通知/], ['denied', true, /站点设置/],

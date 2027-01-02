@@ -4,6 +4,8 @@ import test from 'node:test'
 import {
   createQuotaAdapterCatalog,
   fetchCommandCodeQuota,
+  fetchXiaomiTokenPlanUsage,
+  fetchStepFunStepPlanUsage,
   fetchCliproxyUsage,
   findQuotaAdapter,
   normalizeCommandCodeQuota,
@@ -243,6 +245,25 @@ test('built-in route defaults derive the endpoint only for the Adapter that owns
     'https://open.bigmodel.cn/api/monitor/usage/quota/limit',
     'https://api.z.ai/api/monitor/usage/quota/limit',
   ])
+})
+
+test('business details redact actual headers and bare credentials before truncation', async () => {
+  const adapter = findQuotaAdapter(createCatalog(), 'zai-coding-cn')
+  const key = 'fixture-secret-0123456789'
+  for (const payload of [{ code: 1001, msg: `reject Bearer ${key} or ${key}` },
+    { error: { message: `reject Bearer ${key} or ${key}` } }]) {
+    await assert.rejects(adapter.fetchUsage({ profile: { name: 'zai-coding-cn' },
+      credential: async () => `Bearer ${key}`, fetchJson: async () => payload,
+    }), error => error.detail === 'reject *** or ***')
+  }
+  await assert.rejects(fetchXiaomiTokenPlanUsage({ credential: `Cookie: sid=${key}; lang=en`,
+    requestJson: async () => ({ code: 401, message: 'x'.repeat(248) + key }),
+  }), error => error.detail === 'x'.repeat(248) + '***')
+  const webId = 'device-fixture'
+  const token = 'stub.' + Buffer.from(JSON.stringify({ device_id: webId })).toString('base64url') + '.stub'
+  await assert.rejects(fetchStepFunStepPlanUsage({ credential: `Oasis-Token: ${token}`,
+    requestJson: async () => ({ status: 0, desc: `invalid ${token} ${webId}` }),
+  }), error => error.detail === 'invalid *** ***')
 })
 
 test('dual-domain quota keeps a business failure over an auth miss in either order', async () => {

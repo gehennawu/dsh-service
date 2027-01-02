@@ -183,8 +183,17 @@
 
         // 回退模型（v1.1）：有序候选列表，custom/follow 共用；上限与宿主常量一致。
         const FALLBACK_MAX = 10
+        const clearIncompatibleEffort = (entry, effort) => (
+          typeof effort === 'string' && effort !== '' && !effortsFor(entry).some((option) => option.id === effort)
+            ? { reasoningEffort: undefined } : {}
+        )
         const updateFallback = (index, patch) => {
-          setFallbacks((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+          setFallbacks((rows) => rows.map((row, i) => {
+            if (i !== index) return row
+            const next = { ...row, ...patch }
+            for (const key of Object.keys(patch)) if (patch[key] === undefined) delete next[key]
+            return next
+          }))
         }
         const removeFallback = (index) => {
           setFallbacks((rows) => rows.filter((_, i) => i !== index))
@@ -253,7 +262,7 @@
           'data-testid': testId,
           'aria-label': label,
           title: label,
-          disabled: disabled || saving,
+          disabled: loading || disabled || saving,
           onClick,
           style: {
             display: 'inline-flex',
@@ -285,7 +294,7 @@
           type: 'button',
           'data-testid': testId,
           'aria-label': translate(glyph === '▲' ? 'subagent.fallback.up' : 'subagent.fallback.down'),
-          disabled: disabled || saving,
+          disabled: loading || disabled || saving,
           onClick,
           style: {
             fontSize: '12px',
@@ -350,17 +359,17 @@
             // 供应商行
             React.createElement('label', { style: fieldStyle },
               React.createElement('span', { style: fieldLabelStyle }, translate('subagent.provider')),
-              React.createElement('select', { 'data-testid': 'subagent-provider', value: effectiveProvider, disabled: providers.length === 0 || saving, onChange: (event) => { setSavedTick(0); setProvider(event.target.value) }, style: selectStyle },
+              React.createElement('select', { 'data-testid': 'subagent-provider', value: effectiveProvider, disabled: loading || providers.length === 0 || saving, onChange: (event) => { setSavedTick(0); setProvider(event.target.value) }, style: selectStyle },
                 providers.map((id) => React.createElement('option', { key: id, value: id }, providerName[id] ?? id)))),
             // 模型行
             React.createElement('label', { style: fieldStyle },
               React.createElement('span', { style: fieldLabelStyle }, translate('subagent.model')),
-              React.createElement('select', { 'data-testid': 'subagent-model', value: effectiveModel, disabled: providerModels.length === 0 || saving, onChange: (event) => { setSavedTick(0); setModel(event.target.value) }, style: selectStyle },
+              React.createElement('select', { 'data-testid': 'subagent-model', value: effectiveModel, disabled: loading || providerModels.length === 0 || saving, onChange: (event) => { setSavedTick(0); setModel(event.target.value) }, style: selectStyle },
                 providerModels.map((item) => React.createElement('option', { key: item.id, value: item.id }, item.name ?? item.id)))),
             // 思考等级行：选模型后出现；无等级信息时给提示。
             effectiveModel !== '' ? React.createElement('label', { 'data-testid': 'subagent-reasoning-row', style: fieldStyle },
               React.createElement('span', { style: fieldLabelStyle }, translate('subagent.reasoningEffort')),
-              React.createElement('select', { 'data-testid': 'subagent-reasoning-effort', value: effectiveReasoningEffort, disabled: saving || effortOptions.length === 0, onChange: (event) => { setSavedTick(0); setReasoningEffort(event.target.value) }, style: selectStyle },
+              React.createElement('select', { 'data-testid': 'subagent-reasoning-effort', value: effectiveReasoningEffort, disabled: loading || saving || effortOptions.length === 0, onChange: (event) => { setSavedTick(0); setReasoningEffort(event.target.value) }, style: selectStyle },
                 React.createElement('option', { value: '' }, translate('subagent.reasoningEffort.default')),
                 ...effortOptions.map((option) => React.createElement('option', { key: option.id, value: option.id, ...(option.description !== undefined ? { title: option.description } : {}) }, option.name))),
               effortOptions.length === 0 ? React.createElement('span', { 'data-testid': 'subagent-reasoning-effort-unavailable', style: { fontSize: '12px', color: 'var(--dsw-alias-state-warn-primary)' } }, translate('subagent.reasoningEffort.unavailable')) : null) : null)) : null,
@@ -391,19 +400,19 @@
                 React.createElement('div', { style: fieldGrid },
                 React.createElement('label', { style: fieldStyle },
                   React.createElement('span', { style: fieldLabelStyle }, translate('subagent.provider')),
-                  React.createElement('select', { 'data-testid': 'subagent-fallback-provider-' + index, value: rowKnownProvider ? fallback.provider : '', disabled: saving, onChange: (event) => { setSavedTick(0); const nextProvider = event.target.value; updateFallback(index, { provider: nextProvider, model: modelsFor(nextProvider)[0]?.id ?? '' }) }, style: selectStyle },
+                  React.createElement('select', { 'data-testid': 'subagent-fallback-provider-' + index, value: rowKnownProvider ? fallback.provider : '', disabled: loading || saving, onChange: (event) => { setSavedTick(0); const nextProvider = event.target.value; const nextEntry = modelsFor(nextProvider)[0] ?? null; const nextModel = nextEntry?.id ?? ''; updateFallback(index, { provider: nextProvider, model: nextModel, ...clearIncompatibleEffort(nextEntry, fallback.reasoningEffort) }) }, style: selectStyle },
                     React.createElement('option', { value: '' }, ''),
                     providers.map((id) => React.createElement('option', { key: id, value: id }, providerName[id] ?? id)))),
                 // 模型行
                 React.createElement('label', { style: fieldStyle },
                   React.createElement('span', { style: fieldLabelStyle }, translate('subagent.model')),
-                  React.createElement('select', { 'data-testid': 'subagent-fallback-model-' + index, value: rowProviderModels.some((item) => item.id === fallback.model) ? fallback.model : '', disabled: rowProviderModels.length === 0 || saving, onChange: (event) => { setSavedTick(0); const nextModel = event.target.value; const nextEntry = rowProviderModels.find((item) => item.id === nextModel) ?? null; const nextIds = effortsFor(nextEntry).map((option) => option.id); updateFallback(index, { model: nextModel, ...(typeof fallback.reasoningEffort === 'string' && fallback.reasoningEffort !== '' && !nextIds.includes(fallback.reasoningEffort) ? { reasoningEffort: undefined } : {}) }) }, style: selectStyle },
+                  React.createElement('select', { 'data-testid': 'subagent-fallback-model-' + index, value: rowProviderModels.some((item) => item.id === fallback.model) ? fallback.model : '', disabled: loading || rowProviderModels.length === 0 || saving, onChange: (event) => { setSavedTick(0); const nextModel = event.target.value; const nextEntry = rowProviderModels.find((item) => item.id === nextModel) ?? null; updateFallback(index, { model: nextModel, ...clearIncompatibleEffort(nextEntry, fallback.reasoningEffort) }) }, style: selectStyle },
                     rowProviderModels.map((item) => React.createElement('option', { key: item.id, value: item.id }, item.name ?? item.id)))),
                 // 思考等级行：模型无等级信息时给提示。
                 rowEffortOptions.length > 0
                   ? React.createElement('label', { 'data-testid': 'subagent-fallback-reasoning-row', style: fieldStyle },
                     React.createElement('span', { style: fieldLabelStyle }, translate('subagent.reasoningEffort')),
-                    React.createElement('select', { 'data-testid': 'subagent-fallback-effort-' + index, value: rowEffortIds.includes(fallback.reasoningEffort) ? fallback.reasoningEffort : '', disabled: saving, onChange: (event) => { setSavedTick(0); updateFallback(index, { reasoningEffort: event.target.value === '' ? undefined : event.target.value }) }, style: selectStyle },
+                    React.createElement('select', { 'data-testid': 'subagent-fallback-effort-' + index, value: rowEffortIds.includes(fallback.reasoningEffort) ? fallback.reasoningEffort : '', disabled: loading || saving, onChange: (event) => { setSavedTick(0); updateFallback(index, { reasoningEffort: event.target.value === '' ? undefined : event.target.value }) }, style: selectStyle },
                       React.createElement('option', { value: '' }, translate('subagent.reasoningEffort.default')),
                       ...rowEffortOptions.map((option) => React.createElement('option', { key: option.id, value: option.id, ...(option.description !== undefined ? { title: option.description } : {}) }, option.name))))
                   : React.createElement('span', { 'data-testid': 'subagent-fallback-effort-unavailable-' + index, style: { display: 'inline-block', marginTop: '4px', fontSize: '12px', color: 'var(--dsw-alias-state-warn-primary)' } }, translate('subagent.reasoningEffort.unavailable'))))
@@ -411,8 +420,8 @@
             React.createElement('div', { style: { display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' } },
               fallbacks.length >= FALLBACK_MAX
               ? React.createElement('p', { 'data-testid': 'subagent-fallback-limit', style: { ...hintStyle, color: 'var(--dsw-alias-state-warn-primary)' } }, translate('subagent.fallback.limit', { max: String(FALLBACK_MAX) }))
-              : React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-add', disabled: saving || providers.length === 0, onClick: () => { setSavedTick(0); addFallback() }, className: svcButtonClass('ghost', 'sm'), style: { borderStyle: 'dashed' } }, translate('subagent.fallback.add')),
-                  fallbacks.length > 1 ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-sort', 'aria-pressed': String(reorderMode), disabled: saving, onClick: () => setReorderMode((value) => !value), className: svcButtonClass('row') + ' dshsvc-btn--segment' }, translate(reorderMode ? 'subagent.fallback.sort.done' : 'subagent.fallback.sort')) : null))
+              : React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-add', disabled: loading || saving || providers.length === 0, onClick: () => { setSavedTick(0); addFallback() }, className: svcButtonClass('ghost', 'sm'), style: { borderStyle: 'dashed' } }, translate('subagent.fallback.add')),
+                  fallbacks.length > 1 ? React.createElement('button', { type: 'button', 'data-testid': 'subagent-fallback-sort', 'aria-pressed': String(reorderMode), disabled: loading || saving, onClick: () => setReorderMode((value) => !value), className: svcButtonClass('row') + ' dshsvc-btn--segment' }, translate(reorderMode ? 'subagent.fallback.sort.done' : 'subagent.fallback.sort')) : null))
               : null,
           // 独立 Agent 预设（v2.0.9）：与模式无关的统一选择；'' = 跟随父代当前预设。
           // 宿主未暴露 agentPresets（旧宿主）时禁用并说明；派生时宿主还会按 provider 能力二次把关。

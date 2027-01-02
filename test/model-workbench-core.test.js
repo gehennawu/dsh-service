@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -31,16 +31,31 @@ test('workbench sidecar: roundtrip persists partitions and 0600 mode', async (t)
   assert.deepEqual(loaded.undo, {})
 })
 
-test('workbench sidecar: corrupt or wrong-version files fail closed to an empty store', async (t) => {
+test('workbench sidecar: only a missing file starts empty; corrupt or unreadable files reject', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-workbench-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))
+  assert.deepEqual(await loadWorkbenchSidecar(dshHome), emptyWorkbenchSidecar(), 'ENOENT is the only empty-store case')
   await writeFile(join(dshHome, WORKBENCH_SIDECAR_FILE), 'not json at all', 'utf8')
-  assert.deepEqual(await loadWorkbenchSidecar(dshHome), emptyWorkbenchSidecar())
+  await assert.rejects(loadWorkbenchSidecar(dshHome), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
   await writeFile(join(dshHome, WORKBENCH_SIDECAR_FILE), JSON.stringify({ schemaVersion: 99, providers: { stale: true } }), 'utf8')
-  assert.deepEqual(await loadWorkbenchSidecar(dshHome), emptyWorkbenchSidecar())
+  await assert.rejects(loadWorkbenchSidecar(dshHome), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await writeFile(join(dshHome, WORKBENCH_SIDECAR_FILE), JSON.stringify(null), 'utf8')
+  await assert.rejects(loadWorkbenchSidecar(dshHome), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
   await writeFile(join(dshHome, WORKBENCH_SIDECAR_FILE), JSON.stringify({ schemaVersion: 1, providers: ['array'] }), 'utf8')
-  const loaded = await loadWorkbenchSidecar(dshHome)
-  assert.deepEqual(loaded.providers, {}, 'array partitions rejected')
+  await assert.rejects(loadWorkbenchSidecar(dshHome), { code: 'WORKBENCH_SIDECAR_CORRUPT' }, 'malformed partitions are not silently dropped')
+  await rm(join(dshHome, WORKBENCH_SIDECAR_FILE))
+  await mkdir(join(dshHome, WORKBENCH_SIDECAR_FILE))
+  await assert.rejects(loadWorkbenchSidecar(dshHome), { code: 'WORKBENCH_SIDECAR_UNREADABLE' })
+})
+
+test('workbench sidecar: corrupt store blocks writes and leaves the damaged snapshot untouched', async (t) => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-workbench-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const damaged = JSON.stringify({ schemaVersion: 1, disabledProviders: { relay: true }, truncated: 'true' }).slice(0, 37)
+  await writeFile(join(dshHome, WORKBENCH_SIDECAR_FILE), damaged, 'utf8')
+  const store = createWorkbenchStore(dshHome)
+  await assert.rejects(store.mutate((sidecar) => { sidecar.bindings.cpa = { m: { source: 'pi-ai' } } }), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  assert.equal(await readFile(join(dshHome, WORKBENCH_SIDECAR_FILE), 'utf8'), damaged, 'damaged snapshot must not be overwritten')
 })
 
 test('workbench sidecar: failed save keeps the in-memory partition state', async (t) => {

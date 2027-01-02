@@ -109,6 +109,11 @@ test('minifyInlineCssInSource preserves descendant combinator spaces across + co
   assert.equal(runtime.includes('/* comment */'), false)
 })
 
+test('joined CSS preserves a newline separating descendant selectors', async () => {
+  const { code } = await minifyInlineCssInSource(String.raw`const PANEL_CSS = [".p", "\n.child{ /* trim */ color:red }"].join("")`)
+  assert.match(new Function(code + ';return PANEL_CSS')(), /^\.p\s+\.child\{/)
+})
+
 test('minifyInlineCssInSource strips at least 30 KiB of CSS comments and indentation from client source', async () => {
   const { source } = await readClientSource()
   const { code, stats } = await minifyInlineCssInSource(source)

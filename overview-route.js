@@ -71,11 +71,16 @@ function issueFor(candidates) {
  */
 export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_TTL_MS, now = Date.now } = {}) {
   let snapshot = null
+  let generation = 0
   const maxAge = Number.isFinite(ttlMs) && ttlMs >= 0 ? ttlMs : SUBAGENT_ROUTE_SNAPSHOT_TTL_MS
 
-  const invalidate = () => { snapshot = null }
+  // 代次用于丢弃过期枚举：调用方在开始枚举前取 begin()，完成时随 observe 传回；
+  // 期间发生 invalidate（模型/适配器更新）则旧结果不得覆盖新快照，也不得清掉新快照。
+  const begin = () => generation
+  const invalidate = () => { snapshot = null; generation += 1 }
 
   const observe = (value, options = {}) => {
+    if (options.generation !== undefined && options.generation !== generation) return false
     if (options.complete !== true) {
       invalidate()
       return false
@@ -134,5 +139,5 @@ export function createSubagentRouteInspector({ ttlMs = SUBAGENT_ROUTE_SNAPSHOT_T
     return result === undefined ? null : result
   }
 
-  return { observe, invalidate, inspect, check }
+  return { begin, observe, invalidate, inspect, check }
 }

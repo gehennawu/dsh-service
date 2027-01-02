@@ -238,6 +238,12 @@ test('friendly titles are capped at three while the failed task count stays comp
   assert.deepEqual(await fx.monitor.inspect(), { failed: 4, names: ['Task 1', 'Task 2', 'Task 3'] })
 })
 
+test('unavailable history cannot signal a clean observation', async () => {
+  const fx = fixture({ tasks: [{ id: 'broken', status: 'active' }] })
+  fx.failHistory('broken')
+  assert.equal(await fx.monitor.inspect(), null)
+})
+
 test('malformed events, history failures, and missing services degrade without throwing', async () => {
   const fx = fixture({
     tasks: [

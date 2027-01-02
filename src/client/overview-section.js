@@ -809,6 +809,7 @@
           'no-profile-found': 'update.guardNoProfile',
           'ambiguous-profile': 'update.guardAmbiguous',
           'upgrade-stale': 'update.guardStale',
+          'upgrade-timeout': 'update.guardTimeout',
           'installed-version-unreadable': 'update.guardUnreadable',
           'pnpm-missing': 'update.failPnpmMissing',
           'transient-network': 'update.failNetwork',

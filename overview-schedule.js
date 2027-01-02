@@ -157,13 +157,9 @@ export function createScheduleFailureMonitor({ ctx, historyLimit } = {}) {
   }
 
   const inspectTask = async (schedule, task, minimum) => {
-    let page
-    try {
-      page = await schedule.history({ id: task.id, limit })
-    } catch (_) {
-      return false
-    }
-    const records = Array.isArray(page) ? page : Array.isArray(page?.records) ? page.records : []
+    const page = await schedule.history({ id: task.id, limit })
+    const records = Array.isArray(page) ? page : page?.records
+    if (!Array.isArray(records)) return null
     const receipts = records
       .filter((record) => record !== null && typeof record === 'object' &&
         typeof record.messageId === 'string' && record.messageId !== '' &&
@@ -210,17 +206,21 @@ export function createScheduleFailureMonitor({ ctx, historyLimit } = {}) {
       const active = catalog.filter((task) => task !== null && typeof task === 'object' &&
         task.status === 'active' && typeof task.id === 'string' && task.id !== '')
       const failedTasks = []
+      let incomplete = false
       for (const task of active) {
         if (disposed) return null
         let failed = false
         try {
           failed = await inspectTask(schedule, task, minimum)
         } catch (_) {
-          failed = false
+          failed = null
         }
         if (disposed) return null
+        if (failed === null) incomplete = true
         if (failed) failedTasks.push(task)
       }
+      // 已确认的故障仍可提示；只有完整观测才允许报告零故障并解除静音。
+      if (incomplete && failedTasks.length === 0) return null
       const names = []
       for (const task of failedTasks) {
         if (names.length >= SCHEDULE_FAILURE_NAMES_LIMIT) break

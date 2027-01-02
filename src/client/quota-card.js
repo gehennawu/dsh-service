@@ -2116,7 +2116,7 @@
                   const grantState = grant?.state
                   const needsEnable = grantState === 'required'
                   const grantTarget = grantTargetText(grant?.target)
-                  const scope = { purpose: 'quota', provider: String(grant?.provider ?? row.provider), ref: String(grant?.ref ?? ''), target: String(grant?.target ?? ''), kind: String(grant?.kind ?? '') }
+                  const scope = { purpose: 'quota', provider: String(grant?.provider ?? row.provider), ref: String(grant?.ref ?? ''), target: String(grant?.target ?? ''), kind: String(grant?.kind ?? ''), ...(typeof grant?.generation === 'number' ? { generation: grant.generation } : {}) }
                   const previewKey = JSON.stringify([row.provider, scope])
                   const reviewing = grantState === 'required' && quotaPreview === previewKey
                   const grantLabel = grantState === 'granted'

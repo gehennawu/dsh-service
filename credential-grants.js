@@ -5,8 +5,15 @@ import { writeFileAtomicSync } from './host-fs.js'
 
 const fields = ['purpose', 'provider', 'kind', 'ref', 'target']
 const maxBytes = 1024 * 1024
+const maxCredentialValueBytes = 4096
+const credentialValueRe = /^[\x20-\x7e]+$/
 const sameChannel = (a, b) => a.purpose === b.purpose && a.provider === b.provider
 const matches = (a, b) => fields.every(key => a[key] === b?.[key])
+
+// Header-safe credential value: no zero-width/control/non-ASCII characters may reach a header.
+export function credentialValueValid(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= maxCredentialValueBytes && credentialValueRe.test(value)
+}
 
 // 只允许宿主生成的元数据；永不序列化调用方的整个对象。
 function metadata(scope) {
@@ -47,9 +54,46 @@ function load(path) {
   }
 }
 
+/** Per-reference write serialization and credential value generation shared by every host write path. */
+export function createCredentialRefGates() {
+  const refGates = new Map()
+  const gateFor = (ref) => {
+    if (typeof ref !== 'string' || ref === '') return null
+    let gate = refGates.get(ref)
+    if (gate === undefined) {
+      gate = { tail: Promise.resolve(), generation: 0, changing: 0 }
+      refGates.set(ref, gate)
+    }
+    return gate
+  }
+  return {
+    refGeneration(ref) { return gateFor(ref)?.generation ?? 0 },
+    refChanging(ref) { return (gateFor(ref)?.changing ?? 0) > 0 },
+    // Serialize work for a reference. `state.change(fn)` advances the generation
+    // before and after a real value write so previews from either side go stale.
+    withRefLock(ref, work) {
+      const gate = gateFor(ref)
+      if (gate === null) return Promise.resolve().then(() => work({ generation: 0, changing: false, change: (fn) => Promise.resolve().then(fn) }))
+      const run = gate.tail.then(() => work({
+        generation: gate.generation,
+        changing: gate.changing > 0,
+        change: async (fn) => {
+          gate.changing += 1
+          gate.generation += 1
+          try { return await fn() }
+          finally { gate.changing -= 1; gate.generation += 1 }
+        },
+      }))
+      gate.tail = run.then(() => undefined, () => undefined)
+      return run
+    },
+  }
+}
+
 export function createCredentialGrants(dir) {
   const path = join(dir, 'dsh-service-credential-grants.json')
   const listeners = new Set()
+  const refGates = createCredentialRefGates()
   let rows
   try { rows = load(path) } catch { rows = null }
   const current = () => {
@@ -83,6 +127,7 @@ export function createCredentialGrants(dir) {
       return !affected.length || commit(rows.filter(row => row.ref !== ref), affected)
     },
     onRevoke(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    ...refGates,
   }
 }
 

@@ -4,16 +4,33 @@ export function createProviderAvailability(store) {
   let disabledModels = new Set()
   const modelKey = (provider, model) => JSON.stringify([provider, model])
   let ready = false
-  const loading = store.load().then((state) => {
+  let failure = null
+  const unavailable = () => {
+    const code = failure && typeof failure.message === 'string' && /^[a-z][a-z0-9-]+$/.test(failure.message)
+      ? failure.message
+      : failure ? 'provider-availability-unavailable' : 'provider-availability-loading'
+    const error = new Error(code)
+    error.code = code.toUpperCase().replaceAll('-', '_')
+    if (failure) error.cause = failure
+    return error
+  }
+  const loading = Promise.resolve().then(() => store.load()).then((state) => {
     disabled = new Set(Object.entries(state.disabledProviders ?? {}).filter(([, value]) => value === true).map(([id]) => id))
     disabledModels = new Set(Object.entries(state.disabledModels ?? {}).filter(([, value]) => value === true).map(([key]) => key))
     ready = true
+  }, (error) => {
+    // 保留失败原因并阻断一切启用/写入；等待加载的调用方得到稳定错误码。
+    failure = error instanceof Error ? error : new Error('provider-availability-unavailable')
+    throw unavailable()
   })
-  const enabled = (provider) => !disabled.has(provider)
-  const modelEnabled = (provider, model) => !disabledModels.has(modelKey(provider, model))
+  // 加载失败时绝不放行：目录读取与同步 enabled 判断都按不可用处理。
+  loading.catch(() => {})
+  const enabled = (provider) => !failure && !disabled.has(provider)
+  const modelEnabled = (provider, model) => !failure && !disabledModels.has(modelKey(provider, model))
   const assertEnabled = (provider, model) => {
-    if (!ready || !enabled(provider) || model !== undefined && !modelEnabled(provider, model)) {
-      const code = !ready ? 'provider-availability-loading' : !enabled(provider) ? 'provider-disabled' : 'model-disabled'
+    if (failure || !ready) throw unavailable()
+    if (!enabled(provider) || model !== undefined && !modelEnabled(provider, model)) {
+      const code = !enabled(provider) ? 'provider-disabled' : 'model-disabled'
       const error = new Error(code)
       error.code = code.toUpperCase().replaceAll('-', '_')
       throw error

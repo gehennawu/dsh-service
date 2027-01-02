@@ -1507,9 +1507,9 @@ test('quota RPC classifies the zai dual-domain candidate chain and its business 
   const providers = { 'zai-coding-cn': { baseURL: '', apiKeyEnv: 'ZAI_CODING_CN_API_KEY' } }
   const originalGet = https.get
   const requests = []
-  let envelopeBody = JSON.stringify({ code: 1001, msg: 'token expired or incorrect' })
+  let envelopeBody = JSON.stringify({ code: 1001, msg: 'token expired or incorrect: Bearer env-key / env-key' })
   https.get = (url, options, callback) => {
-    requests.push(String(url))
+    requests.push(options.headers.Authorization === 'Bearer env-key')
     const response = new EventEmitter()
     response.statusCode = 200
     response.setEncoding = () => {}
@@ -1536,11 +1536,12 @@ test('quota RPC classifies the zai dual-domain candidate chain and its business 
   const row = (await host.handler('quota', {})).value.providers.find((entry) => entry.provider === 'zai-coding-cn')
   assert.equal(row.status, 'unconfigured')
   assert.equal(row.errorCode, 'credential-rejected')
-  assert.equal(row.errorDetail, 'token expired or incorrect')
+  assert.equal(row.errorDetail, 'token expired or incorrect: *** / ***')
+  assert.equal(JSON.stringify(row).includes('env-key'), false)
   assert.equal(row.errorEndpoint, 'open.bigmodel.cn')
 
   // env 兜底生效：请求确实带上了环境变量里的 key（Bearer）。
-  assert.ok(requests.every(() => true))
+  assert.ok(requests.every(Boolean))
   envelopeBody = JSON.stringify(ZAI_FIXTURE)
   https.get = (url, options, callback) => {
     requests.push(String(url))

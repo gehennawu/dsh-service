@@ -164,6 +164,7 @@ export default {
   "update.guardNoProfile": ["没有找到安装了本插件的 profile，无法定位升级目标", "No profile with this plugin installed was found to target the upgrade at"],
   "update.guardAmbiguous": ["多个 profile 都安装了本插件且无法确定当前加载的副本，已中止", "Several profiles install this plugin and the loaded copy could not be determined; aborted"],
   "update.guardStale": ["命令报告成功但安装版本没有变化（可能被 pnpm 安全等待期拦下），保持当前版本不重启", "The command reported success but the installed version did not change (pnpm safety wait likely blocked it); keeping the current version without restarting"],
+  "update.guardTimeout": ["升级命令超时，已终止。请检查已安装版本后再重试。", "The upgrade command timed out and was stopped. Check the installed version before retrying."],
   "update.guardUnreadable": ["命令成功但无法确认安装后的版本，已中止重启", "The command succeeded but the installed version could not be confirmed; the restart was cancelled"],
   "update.failPnpmMissing": ["找不到 pnpm，无法执行升级；请先安装 pnpm 再重试", "pnpm was not found, so the upgrade cannot run; install pnpm first and retry"],
   "update.failNetwork": ["拉取依赖时网络临时失败，请稍后重试", "A transient network failure occurred while fetching dependencies; please retry shortly"],

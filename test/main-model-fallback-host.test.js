@@ -80,8 +80,26 @@ async function fixture(t) {
     const result = fallback.routes['main-model-fallback-notices'].handle(payload)
     return payload?.wait ? Promise.resolve(result).then((res) => res.value) : result.value
   }
-  return { add, create, fail, completeContinuation, get, save, state, getGlobal, saveGlobal, notices, listeners, dispose: fallback.dispose }
+  return { add, create, fail, completeContinuation, get, save, loadConfig: () => fallback.loadConfig(), state, getGlobal, saveGlobal, notices, listeners, dispose: fallback.dispose }
 }
+
+test('loadConfig waits for pending writes and returns the committed runtime configuration', async t => {
+  const h = await fixture(t)
+  const empty = await h.loadConfig()
+  assert.equal(empty.sessions.size, 0)
+  assert.deepEqual(empty.global, { enabled: false })
+  h.add('main')
+  const gate = Promise.withResolvers()
+  h.state.validation = gate.promise
+  const pending = h.save('main', { enabled: true, ...backup })
+  const loaded = h.loadConfig()
+  gate.resolve({ reasoning: { efforts: [{ id: 'high' }] } })
+  assert.equal((await pending).ok, true)
+  const config = await loaded
+  assert.equal(config.sessions.get('main').provider, 'backup')
+  assert.equal(config.sessions.get('main').model, 'two')
+  assert.equal(config.global.enabled, false)
+})
 
 test('fallback rechecks the entire provider after asynchronous model validation', async t => {
   const h = await fixture(t)

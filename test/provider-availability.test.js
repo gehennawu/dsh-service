@@ -61,3 +61,36 @@ test('policy persistence failure never flips in-memory availability', async () =
   await assert.rejects(policy.set('relay', false, true), /disk-failed/)
   assert.equal(policy.enabled('relay'), true)
 })
+
+test('failed sidecar load blocks availability reads, calls and writes instead of enabling everything', async () => {
+  const failure = new Error('workbench-sidecar-corrupt')
+  failure.code = 'WORKBENCH_SIDECAR_CORRUPT'
+  let mutations = 0
+  const policy = createProviderAvailability({
+    load: async () => { throw failure },
+    mutate: async () => { mutations += 1 },
+  })
+  await assert.rejects(policy.loading, { code: 'WORKBENCH_SIDECAR_CORRUPT', message: 'workbench-sidecar-corrupt' })
+  assert.equal(policy.enabled('relay'), false)
+  assert.equal(policy.modelEnabled('relay', 'one'), false)
+  assert.throws(() => policy.assertEnabled('relay', 'one'), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  const llm = {
+    listProviders: () => [{ id: 'relay' }, { id: 'other' }],
+    listModels: async (provider) => [{ provider, id: 'one' }],
+    resolveModelInfo: async (provider) => ({ provider }),
+    resolveCallConfig: async (config) => config,
+    prepareCall: async () => ({ stream: async function* () { yield 'ok' } }),
+    stream: async function* () { yield 'ok' },
+  }
+  const dispose = installProviderAvailability(llm, policy)
+  assert.deepEqual(llm.listProviders(), [], 'a failed policy must not expose every provider')
+  await assert.rejects(llm.listModels('relay'), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(llm.resolveModelInfo('relay', 'one'), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(llm.prepareCall({ provider: 'relay', model: 'one' }), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(async () => { for await (const _ of llm.stream({ provider: 'relay', model: 'one' })) {} }, { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(policy.set('relay', false, true), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(policy.setModel('relay', 'one', false, true), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  await assert.rejects(policy.setModels('relay', ['one'], false), { code: 'WORKBENCH_SIDECAR_CORRUPT' })
+  assert.equal(mutations, 0, 'no write may run against an unreadable sidecar')
+  dispose()
+})

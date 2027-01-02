@@ -212,6 +212,16 @@ test('P1-2: mobile and main-panel CSS eliminate global body:has(...) and dock :h
 
 // ── P1-3: 插件兼容性自诊断 ───────────────────────────────────────────────────
 
+test('checkout HEAD supersedes stale package metadata only in a checkout', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'build-id-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(join(dir, 'build-meta.json'), JSON.stringify({ buildId: '1234567890' }))
+  assert.equal(readBuildMeta(dir).buildId, '1234567890')
+  await mkdir(join(dir, '.git'))
+  await writeFile(join(dir, '.git', 'HEAD'), 'abcd'.repeat(10))
+  assert.equal(readBuildMeta(dir).buildId, 'abcdabcdab')
+})
+
 test('P1-3: compat self-check detects build metadata, install source, timer service and exposes via RPC', async (t) => {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-service-p1-compat-'))
   t.after(() => rm(dshHome, { recursive: true, force: true }))

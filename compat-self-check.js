@@ -1,7 +1,6 @@
 // 插件自身兼容性自诊断（P1）：汇总宿主版本、插件版本、安装来源、构建标识、
 // 已验证基线、计时器服务、请求事件模式、存储域版本与备份覆盖状态。
-// 不依赖生产环境存在 git 可执行文件：优先读构建期生成的 build-meta.json，
-// 开发期无该文件时只读解析 .git/HEAD（零子进程）。
+// 源码树以当前 HEAD 为准，发布包使用构建期元数据；不调用 git。
 
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -56,7 +55,7 @@ export function readBuildMeta(pluginRoot) {
         const verifiedBaseline = typeof raw.verifiedBaseline === 'string' && raw.verifiedBaseline.length > 0
           ? raw.verifiedBaseline
           : VERIFIED_DSH_BASELINE
-        return { buildId, verifiedBaseline }
+        return { buildId: readGitShortHead(pluginRoot) ?? buildId, verifiedBaseline }
       }
     } catch (_) {}
   }

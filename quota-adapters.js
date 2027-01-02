@@ -99,10 +99,10 @@ function quotaRedactCredentialText(value, secrets) {
   for (const secret of Array.isArray(secrets) ? secrets : []) {
     if (typeof secret !== 'string') continue
     const whole = secret.trim()
-    if (whole.length < 8) continue
+    if (!whole) continue
     const bare = whole.replace(/^\S+\s+/, '')
     for (const variant of new Set([whole, bare])) {
-      if (variant.length < 8) continue
+      if (!variant) continue
       redacted = redacted.split(variant).join('***')
     }
   }
@@ -298,7 +298,8 @@ function createEndpointAdapter(options) {
           const upstreamMessage = payload !== null && typeof payload === 'object'
             ? quotaUpstreamErrorMessage(payload.error)
             : undefined
-          const detail = sanitize(envelopeMessage ?? upstreamMessage)
+          // HTTP 200 的业务错误不会经过传输层错误处理，必须先脱敏，后截断。
+          const detail = sanitize(quotaRedactCredentialText(envelopeMessage ?? upstreamMessage, [authorization]))
           // 信封错误码定族：凭据类与 HTTP 401/403 同路（换候选，链尾归 credential-rejected）。
           const family = payload !== null && typeof payload === 'object'
             ? quotaEnvelopeErrorFamily(payload.code)
@@ -514,12 +515,13 @@ function normalizeStepfunBalance(payload) {
 const XIAOMI_TOKEN_PLAN_DETAIL_URL = 'https://platform.xiaomimimo.com/api/v1/tokenPlan/detail'
 const XIAOMI_TOKEN_PLAN_USAGE_URL = 'https://platform.xiaomimimo.com/api/v1/tokenPlan/usage'
 
-function unwrapXiaomiConsoleEnvelope(payload) {
+function unwrapXiaomiConsoleEnvelope(payload, cookie = '') {
   if (payload === null || typeof payload !== 'object') throw new Error('bad-payload')
   const code = Number(payload.code)
   if (!Number.isFinite(code)) throw new Error('bad-payload')
   if (code === 0 || code === 200) return payload.data !== null && typeof payload.data === 'object' ? payload.data : {}
-  const detail = sanitizeQuotaErrorDetail(typeof payload.message === 'string' ? payload.message : undefined)
+  const values = cookie.split(';').map(part => part.slice(part.indexOf('=') + 1).trim())
+  const detail = sanitizeQuotaErrorDetail(quotaRedactCredentialText(payload.message, [cookie, ...values]))
   const error = new Error(code === 401 ? 'credential-rejected' : 'bad-payload')
   if (detail !== undefined) error.detail = detail
   throw error
@@ -560,7 +562,7 @@ async function fetchXiaomiTokenPlanUsage({ credential, signal, requestJson }) {
   if (cookie === '') throw new Error('credential-missing')
   const fetchEnvelope = async (url) => {
     try {
-      return unwrapXiaomiConsoleEnvelope(await requestJson(url, { cookie, signal }))
+      return unwrapXiaomiConsoleEnvelope(await requestJson(url, { cookie, signal }), cookie)
     } catch (error) {
       if (error?.message === 'http-status:401' || error?.message === 'http-status:403') throw new Error('credential-rejected')
       throw error
@@ -690,7 +692,7 @@ async function fetchStepFunStepPlanUsage({ credential, signal, requestJson }) {
     throw error
   }
   if (payload === null || typeof payload !== 'object' || Number(payload.status) !== 1) {
-    const detail = sanitizeQuotaErrorDetail(payload !== null && typeof payload === 'object' && typeof payload.desc === 'string' ? payload.desc : undefined)
+    const detail = sanitizeQuotaErrorDetail(quotaRedactCredentialText(payload?.desc, [token, webId]))
     const error = new Error('bad-payload')
     if (detail !== undefined) error.detail = detail
     throw error
@@ -1221,7 +1223,7 @@ async function fetchCliproxyUsage({ profile, config, credential, signal, request
       }
       // 官方额度接口的错误原话（payload 里的 message/error.message 等）随失败条目带上，
       // 200 但形状不认识时同样透出，别让用户对着一个状态码猜。
-      const upstreamDetail = quotaErrorDetailFromText(payload)
+      const upstreamDetail = quotaErrorDetailFromText(payload, [credential])
       pushFailure(accountIndex, statusCode === 200 ? 'bad-payload:shape' : `upstream-status:${statusCode}`,
         upstreamDetail !== undefined ? { detail: upstreamDetail } : {})
       if (account.provider !== 'antigravity') {
