@@ -4548,6 +4548,131 @@ test('desktop backup restore asks for a desktop app restart instead of the termi
   assert.deepEqual(renderer.pendingTimerDelays().filter((delay) => delay !== 10000), [], 'recovery polling did not start')
 })
 
+test('backup manual restart notice survives switching tabs and returning', async () => {
+  const item = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+    if (endpoint === 'health') return { ok: false, error: 'not relevant' }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [item], totalBytes: item.sizeBytes } }
+    if (endpoint === 'backup-inspect') return { ok: true, value: { validForRestore: true, archive: { entryCount: 3, logicalBytes: 10 }, sections: { sessions: { files: 1 }, config: { files: [] }, profiles: { count: 0 } }, issues: [] } }
+    if (endpoint === 'backup-restore-prepare') return { ok: true, value: { planId: 'manual-plan', expiresAt: Date.now() + 300000, targets: { config: { replace: [], remove: [] }, profiles: { upsert: [] } } } }
+    if (endpoint === 'backup-restore-commit') return { ok: true, value: { restart: { scheduled: false, requiresManualRestart: true, previousInstanceId: 'old-instance' } } }
+    return { ok: false, error: 'not relevant' }
+  })
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('恢复').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('确认恢复').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-manual-restart'), true)
+  // 切到概览再返回备份维护，手动重启提示必须保留。
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-manual-restart'), true)
+  assert.match(renderer.text('settings.section'), /恢复完成，需要手动重启/)
+  renderer.disposeFactory()
+})
+
+test('backup create progress polling pauses on tab switch and resumes with monotonic percent upon return', async () => {
+  const first = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
+  const second = { id: 'signed-backup-2', name: 'dsh-backup-20250819-130000.tar.gz', sizeBytes: 2048, createdAt: '2025-08-19T13:00:00.000Z' }
+  let releaseCreate
+  const createGate = new Promise((resolve) => { releaseCreate = resolve })
+  const snapshots = [
+    { active: true, phase: 'copy', copiedBytes: 2048, totalBytes: 2048, archiveBytes: 0 },
+    { active: true, phase: 'archive', copiedBytes: 2048, totalBytes: 2048, archiveBytes: 1024 },
+  ]
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [first], totalBytes: first.sizeBytes } }
+    if (endpoint === 'backup-progress') return { ok: true, value: snapshots.length > 0 ? snapshots.shift() : { active: true, phase: 'validate', copiedBytes: 2048, totalBytes: 2048, archiveBytes: 2048 } }
+    if (endpoint === 'backup-create') {
+      await createGate
+      return { ok: true, value: { item: second, items: [second, first], totalBytes: 3584 } }
+    }
+    return { ok: false, error: 'not relevant' }
+  })
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+
+  const click = renderer.findButton('创建备份').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-progress'), true)
+  assert.equal(renderer.pendingTimerDelays().includes(1000), true)
+
+  // 切去概览时停止 1000ms 轮询定时器；切回备份页后立即恢复进度展示与 1000ms 轮询。
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false)
+
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-progress'), true)
+  assert.equal(renderer.pendingTimerDelays().includes(1000), true)
+
+  releaseCreate()
+  await click
+  await renderer.flush()
+  assert.equal(renderer.hasTest('backup-progress'), false)
+  assert.equal(renderer.pendingTimerDelays().includes(1000), false)
+  renderer.disposeFactory()
+})
+
+test('backup import busy lock survives switching tabs while FileReader is in flight', async (t) => {
+  const OriginalFileReader = globalThis.FileReader
+  let activeReader = null
+  globalThis.FileReader = class MockFileReader {
+    readAsArrayBuffer() {
+      activeReader = this
+      this.result = new Uint8Array([1, 2, 3]).buffer
+    }
+  }
+  t.after(() => { globalThis.FileReader = OriginalFileReader })
+
+  const item = { id: 'signed-backup-1', name: 'dsh-backup-20250819-120000.tar.gz', sizeBytes: 1536, createdAt: '2025-08-19T12:00:00.000Z' }
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.1.0-rc.7', instanceId: 'old-instance' } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [item], totalBytes: item.sizeBytes } }
+    if (endpoint === 'backup-import') return { ok: true, value: { items: [item], totalBytes: item.sizeBytes } }
+    return { ok: false, error: 'not relevant' }
+  })
+  await renderer.load()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('备份维护').props.onClick()
+  await renderer.flush()
+
+  const findFileInput = () => renderer.findNode((node) => node.type === 'input' && node.props?.type === 'file')?.node
+  const input = findFileInput()
+  assert.ok(input, 'file input must exist')
+  input.props.onChange({ target: { files: [{ name: 'import.tar.gz' }], value: 'import.tar.gz' } })
+  await renderer.flush()
+  assert.ok(activeReader, 'FileReader started')
+
+  // 切走再返回：导入锁和创建按钮禁用态必须保持。
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findButton('创建备份').props.disabled, true)
+  assert.equal(findFileInput().props.disabled, true)
+
+  await activeReader.onload()
+  await renderer.flush()
+  assert.equal(renderer.findButton('创建备份').props.disabled, false)
+  assert.equal(findFileInput().props.disabled, false)
+  renderer.disposeFactory()
+})
+
 test('backup records show the first ten without a click and expand locally', async () => {
   const items = Array.from({ length: 13 }, (_, i) => ({ id: `record-${i}`, name: `archive-${i}.tar.gz`, sizeBytes: 10, createdAt: Date.now() - i * 1000 }))
   const calls = []

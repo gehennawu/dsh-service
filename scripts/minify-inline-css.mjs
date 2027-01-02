@@ -37,13 +37,16 @@ export function minifyCssText(css) {
   while (i < n) {
     const ch = css[i]
 
-    // 块注释：同行内相邻词法单元之间用单个空格占位，避免 `1px/*c*/solid` 粘连。
+    // 块注释：仅当左右两侧均为可能发生 CSS 词法粘连的标识符/数值字符时用单个空格占位
+    // （如 `1px/*c*/solid` → `1px solid`），绝不对 `.card/**/.active`、`a/**/:hover` 等
+    // 选择器分隔符边界插入空格，避免将复合选择器误改写为后代选择器。
     if (ch === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2)
       if (end === -1) break
       const prev = stripped.length > 0 ? stripped[stripped.length - 1] : ''
       const next = end + 2 < n ? css[end + 2] : ''
-      if (prev !== '' && !/\s/.test(prev) && next !== '' && !/\s/.test(next)) {
+      const isCssWordChar = (c) => c !== '' && (/[A-Za-z0-9_%$-]/.test(c) || c.charCodeAt(0) >= 0x80)
+      if (isCssWordChar(prev) && isCssWordChar(next)) {
         stripped += ' '
       }
       i = end + 2

@@ -17,6 +17,7 @@ test('minifyCssText strips comments and indentation while keeping calc, strings,
         background-image: url(data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>);
       }
 
+      .card/**/.active, a/**/:hover, div/**/[data-x] { opacity: 1; }
       [class*="wSkVaW_tabs" i] { gap: 20px; }
     }
   `
@@ -27,6 +28,7 @@ test('minifyCssText strips comments and indentation while keeping calc, strings,
   assert.equal(actual.includes('calc(100vw - 215px)'), true, 'calc subtraction spaces stay intact')
   assert.equal(actual.includes('calc(100% + 4px)'), true, 'calc addition spaces stay intact')
   assert.equal(actual.includes('border: 1px solid var(--line);'), true, 'adjacent tokens across comment do not merge')
+  assert.equal(actual.includes('.card.active, a:hover, div[data-x] { opacity: 1; }'), true, 'selector boundary comments do not turn compound selectors into descendant selectors')
   assert.equal(actual.includes('content: "/* keep */ a  b ; }";'), true, 'quoted strings stay byte-identical')
   assert.equal(actual.includes('url(data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>)'), true, 'unquoted data url stays intact')
   assert.equal(actual.includes('@media (max-width: 560px) and (pointer: coarse) {'), true, 'media query syntax stays intact')

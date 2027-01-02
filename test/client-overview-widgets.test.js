@@ -3003,6 +3003,109 @@ test('overview refresh feedback is single-flight, shows one check, and keeps sta
   renderer.disposeFactory()
 })
 
+test('overview storage card renders data when an in-flight cleanup-history settles after switching tabs, and preserves stale error across tab switches', async () => {
+  const calls = []
+  const nodeText = (node) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(nodeText).join('')
+    if (typeof node === 'object') return nodeText(node.children ?? node.props?.children)
+    return ''
+  }
+  const scannedAt = new Date(Date.now() - 60_000).toISOString()
+  const historyValue = {
+    latest: {
+      scannedAt,
+      eligibleBytes: 128 * 1024 * 1024,
+      system: { bytes: 1024 * 1024 * 1024, disk: { total: 100 * 1024 * 1024 * 1024, free: 40 * 1024 * 1024 * 1024, available: 38 * 1024 * 1024 * 1024 } },
+    },
+    history: [],
+  }
+  let historyMode = 'defer'
+  let historyResolve = null
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    calls.push(endpoint)
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.4', pluginVersion: '2.3.0', instanceId: 'b-storage-tab' } }
+    if (endpoint === 'check-update') return { ok: true, value: { dsh: { current: '0.3.0-rc.4', latest: '0.3.0-rc.4', upToDate: true }, plugin: { current: '2.3.0', latest: '2.3.0', upToDate: true } } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024, liveSessions: 0, persistedSessions: 0, activeAgents: 0, activeJobs: 0 } }
+    if (endpoint === 'sessions-count') return { ok: true, value: { available: true, persisted: 0 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    if (endpoint === 'usage-errors') return { ok: true, value: { updatedAt: 0, errors: { models: [], tools: [] } } }
+    if (endpoint === 'cleanup-history') {
+      if (historyMode === 'defer') return new Promise((resolve) => { historyResolve = resolve })
+      if (historyMode === 'fail') return { ok: false, error: 'boom' }
+      return { ok: true, value: historyValue }
+    }
+    return { ok: false, error: 'not relevant' }
+  }, {
+    initialStorage: {
+      'dsh-service-overview-widgets': JSON.stringify({
+        order: ['status', 'runtime', 'version', 'errors', 'usage', 'usageTrend', 'storage', 'gitActivity'],
+        enabled: { status: true, runtime: true, version: true, errors: true, usage: false, usageTrend: false, storage: true, gitActivity: false },
+      }),
+    },
+  })
+
+  await renderer.load()
+  await renderer.flush()
+  await renderer.advanceTimer(2200)
+  assert.equal(calls.filter((ep) => ep === 'cleanup-history').length, 1)
+
+  // 请求在途时切去维护页再切回概览，随后原请求返回：必须立刻渲染出数据，而不是卡在加载中。
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  historyResolve({ ok: true, value: historyValue })
+  await renderer.flush()
+  await renderer.flush()
+  assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /1 GB/)
+  assert.equal(calls.filter((ep) => ep === 'cleanup-history').length, 1)
+
+  // 刷新失败保留旧数据并标记过期，切页返回后过期警告仍必须保留。
+  historyMode = 'fail'
+  renderer.findByTestId('overview-refresh-storage').props.onClick()
+  await renderer.flush()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-storage-stale'), true)
+
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.hasTest('overview-storage-stale'), true)
+  assert.match(nodeText(renderer.findByTestId('overview-storage-card')), /1 GB/)
+  renderer.disposeFactory()
+})
+
+test('overview update check cooldown does not restart after expiring when switching tabs and returning', async () => {
+  const renderer = createRenderer(async (_channel, endpoint) => {
+    if (endpoint === 'version') return { ok: true, value: { current: '0.3.0-rc.5', pluginVersion: '2.1.0', instanceId: 'test-cool' } }
+    if (endpoint === 'check-update') return { ok: false, error: 'offline', updateNetwork: { code: 'dns', kind: 'both', retryAfterMs: 5000 } }
+    if (endpoint === 'health') return { ok: true, value: { uptimeSeconds: 60, rssBytes: 1024 } }
+    if (endpoint === 'backup-list') return { ok: true, value: { items: [], totalBytes: 0 } }
+    if (endpoint === 'permissions-plan') return { ok: true, value: { supported: false } }
+    return { ok: true, value: { providers: [], errors: { models: [], tools: [] } } }
+  })
+
+  await renderer.load()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('overview-retry-update').props.disabled, true, 'button is disabled during initial cooldown')
+  const cooldownDelay = renderer.pendingTimerDelays().find((delay) => delay > 4000 && delay <= 5000)
+  assert.ok(cooldownDelay !== undefined, `expected cooldown timer in (4000, 5000], got ${JSON.stringify(renderer.pendingTimerDelays())}`)
+  await renderer.advanceTimer(cooldownDelay)
+  assert.equal(renderer.findByTestId('overview-retry-update').props.disabled, false, 'button becomes enabled after cooldown expires')
+
+  await renderer.findButton('维护').props.onClick()
+  await renderer.flush()
+  await renderer.findButton('概览').props.onClick()
+  await renderer.flush()
+  assert.equal(renderer.findByTestId('overview-retry-update').props.disabled, false, 'cooldown must not restart after tab switch')
+  assert.equal(renderer.pendingTimerDelays().some((delay) => delay > 4000 && delay <= 5000), false)
+  renderer.disposeFactory()
+})
+
 test('the two overview usage cards share one manual fetch, keep data on failure, and mark it stale', async () => {
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`

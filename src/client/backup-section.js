@@ -4,6 +4,9 @@
       const { useState, useEffect, useRef } = React
       function BackupSection({
         features, backups, setBackups, backupListReady, backupBusy, setBackupBusy,
+        backupCreating, setBackupCreating, backupProgress, setBackupProgress, backupProgressPercentRef,
+        backupImportBusy, setBackupImportBusy, backupExportId, setBackupExportId, backupExportLockRef,
+        backupManualRestart, setBackupManualRestart,
         backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending,
         version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint,
       }) {
@@ -33,31 +36,10 @@
             if (generation === estimateGeneration.current) setEstimate('failed')
           }
         }
-        const [backupProgress, setBackupProgress] = useState(null)
-        // v0.45.1 单调守卫：总进度只进不退（重试/异常快照不回退条幅）。
-        const backupProgressPercentRef = useRef(0)
-        const stopBackupPolling = useRef(null)
-        useEffect(() => () => stopBackupPolling.current?.(), [])
-        const [backupDeleteId, setBackupDeleteId] = useState(null)
-        const [backupRestoreId, setBackupRestoreId] = useState(null)
-        const [backupRestoreReport, setBackupRestoreReport] = useState(null)
-        const [backupRestorePlan, setBackupRestorePlan] = useState(null)
-        // 目标 profile 清单（宿主侧 readdir 结果）与用户当前选择：映射只在宿主给出的
-        // 名字里挑（或与源同名），浏览器不构造路径。
-        const [backupTargetProfiles, setBackupTargetProfiles] = useState(null)
-        const [backupProfileChoice, setBackupProfileChoice] = useState({})
-        const [backupManualRestart, setBackupManualRestart] = useState(false)
-        const [backupExportId, setBackupExportId] = useState(null)
-        const exportLock = useRef(false)
-        const [backupImportBusy, setBackupImportBusy] = useState(false)
-        const [backupDetails, setBackupDetails] = useState(false)
-        const createBackup = async () => {
-          setBackupBusy(true)
-          setBackupError(null)
-          setBackupProgress(null)
-          backupProgressPercentRef.current = 0
-          // 创建期间每 1000ms 拉一次 backup-progress；隐藏停表，恢复可见立即补拉。
-          // 单飞 + 单 timer 防止可见性切换叠加请求/链；完成/失败即停链并清快照。
+        // 备份创建进行中时按 1000ms 轮询 backup-progress；切页卸载时停表、切回备份页后自动续连，
+        // 隐藏标签页停表、恢复可见立即补拉；单飞 + 单 timer 避免可见性切换叠加请求链。
+        useEffect(() => {
+          if (!backupCreating) return undefined
           let stopped = false
           let cancelNext = null
           let inflight = false
@@ -97,15 +79,30 @@
             if (!visible()) { queued = false; clear(); return }
             void poll()
           }
-          const stop = () => {
+          if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
+          void poll()
+          return () => {
             stopped = true
             queued = false
             clear()
             if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisibility)
           }
-          stopBackupPolling.current = stop
-          if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisibility)
-          void poll()
+        }, [backupCreating])
+        const [backupDeleteId, setBackupDeleteId] = useState(null)
+        const [backupRestoreId, setBackupRestoreId] = useState(null)
+        const [backupRestoreReport, setBackupRestoreReport] = useState(null)
+        const [backupRestorePlan, setBackupRestorePlan] = useState(null)
+        // 目标 profile 清单（宿主侧 readdir 结果）与用户当前选择：映射只在宿主给出的
+        // 名字里挑（或与源同名），浏览器不构造路径。
+        const [backupTargetProfiles, setBackupTargetProfiles] = useState(null)
+        const [backupProfileChoice, setBackupProfileChoice] = useState({})
+        const [backupDetails, setBackupDetails] = useState(false)
+        const createBackup = async () => {
+          setBackupBusy(true)
+          setBackupCreating(true)
+          setBackupError(null)
+          setBackupProgress(null)
+          backupProgressPercentRef.current = 0
           try {
             const res = await rpcCall('backup-create', backupStoragePayload())
             if (!res || res.ok === false) throw Object.assign(new Error('backup failed'), { code: res?.error })
@@ -113,8 +110,7 @@
           } catch (error) {
             setBackupError(mapBackupRestoreError(error?.code))
           } finally {
-            stop()
-            stopBackupPolling.current = null
+            setBackupCreating(false)
             setBackupProgress(null)
             setBackupBusy(false)
           }
@@ -144,8 +140,8 @@
           ].filter(Boolean).join(' · ')
         }
         const exportBackup = async (id) => {
-          if (backupBusy || exportLock.current) return
-          exportLock.current = true
+          if (backupBusy || backupExportLockRef.current) return
+          backupExportLockRef.current = true
           setBackupExportId(id)
           setBackupError(null)
           try {
@@ -160,7 +156,7 @@
           } catch (_) {
             setBackupError(translate('backup.exportError'))
           } finally {
-            exportLock.current = false
+            backupExportLockRef.current = false
             setBackupExportId(null)
           }
         }

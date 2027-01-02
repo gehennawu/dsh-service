@@ -1798,7 +1798,8 @@
         }
         const [healthError, setHealthError] = useState(null)
         const [backupDirIssue, setBackupDirIssue] = useState(false)
-        const overviewStateRef = useRef({})
+        const overviewStoreRef = useRef(null)
+        if (overviewStoreRef.current === null) overviewStoreRef.current = { values: {}, listeners: new Set() }
         const overviewNotesRefs = useRef({ cache: { current: {} }, hostUnsupported: { current: false }, latestHostUnsupported: { current: false } }).current
         const [diagnostics, setDiagnostics] = useState(null)
         const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
@@ -1811,6 +1812,13 @@
         const [backupListReady, setBackupListReady] = useState(false)
         const backupDirectoryFailed = useRef(false)
         const [backupBusy, setBackupBusy] = useState(false)
+        const [backupCreating, setBackupCreating] = useState(false)
+        const [backupProgress, setBackupProgress] = useState(null)
+        const backupProgressPercentRef = useRef(0)
+        const [backupImportBusy, setBackupImportBusy] = useState(false)
+        const [backupExportId, setBackupExportId] = useState(null)
+        const backupExportLockRef = useRef(false)
+        const [backupManualRestart, setBackupManualRestart] = useState(false)
         const [backupError, setBackupError] = useState(null)
         const [restoreCleanupPending, setRestoreCleanupPending] = useState(false)
         const [version, setVersion] = useState(null)
@@ -2306,7 +2314,7 @@
         const tabContent = visiblePrimaryTab === 'overview'
           ? React.createElement(OverviewSection, {
               features, alertPolicy, policyRef, savePolicy,
-              overviewStateRef, overviewNotesRefs, overviewCache, lazyLoads,
+              overviewStoreRef, overviewNotesRefs, overviewCache, lazyLoads,
               overviewWidgets, setOverviewWidgets, editedOverview, overviewLayoutReady, setOverviewLayoutReady,
               overviewCustomizeOpen, setOverviewCustomizeOpen,
               healthError, setHealthError, setBackupDirIssue,
@@ -2337,7 +2345,7 @@
                     : visibleMaintenanceTab === 'restart'
                       ? React.createElement(RestartSection, { showTitle: settingsEntry })
                       : visibleMaintenanceTab === 'backup'
-                        ? React.createElement(BackupSection, { features, backups, setBackups, backupListReady, backupBusy, setBackupBusy, backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending, version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint })
+                        ? React.createElement(BackupSection, { features, backups, setBackups, backupListReady, backupBusy, setBackupBusy, backupCreating, setBackupCreating, backupProgress, setBackupProgress, backupProgressPercentRef, backupImportBusy, setBackupImportBusy, backupExportId, setBackupExportId, backupExportLockRef, backupManualRestart, setBackupManualRestart, backupError, setBackupError, restoreCleanupPending, setRestoreCleanupPending, version, updateInfo, runtimeEnv, formatSize, shareNumber, card, hint })
                         : visibleMaintenanceTab === 'cleanup'
                           ? React.createElement(CleanupSection, null)
                         : visibleMaintenanceTab === 'skills'

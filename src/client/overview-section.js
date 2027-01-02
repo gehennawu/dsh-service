@@ -99,7 +99,7 @@
 
       function OverviewSection({
         features, alertPolicy, policyRef, savePolicy,
-        overviewStateRef, overviewNotesRefs, overviewCache, lazyLoads,
+        overviewStoreRef, overviewNotesRefs, overviewCache, lazyLoads,
         overviewWidgets, setOverviewWidgets, editedOverview, overviewLayoutReady, setOverviewLayoutReady,
         overviewCustomizeOpen, setOverviewCustomizeOpen,
         healthError, setHealthError, setBackupDirIssue,
@@ -117,14 +117,28 @@
       }) {
         const translate = useTranslation()
         const { limits, muted, disabled: disabledAlerts } = alertPolicy
+        // 面板级响应式状态仓：异步请求即便在原 OverviewSection 卸载后才落地，也能同步写入
+        // 共享存储并唤醒当前已挂载的实例，避免切页重挂载后状态与缓存时间戳脱节。
+        const overviewStore = overviewStoreRef.current
+        const [, setOverviewStoreTick] = useState(0)
+        useEffect(() => {
+          const onStoreUpdate = () => setOverviewStoreTick((tick) => tick + 1)
+          overviewStore.listeners.add(onStoreUpdate)
+          return () => { overviewStore.listeners.delete(onStoreUpdate) }
+        }, [overviewStore])
+        const writeOverviewStore = (key, next) => {
+          const prev = overviewStore.values[key]
+          const resolved = typeof next === 'function' ? next(prev) : next
+          if (Object.is(prev, resolved) && key in overviewStore.values) return resolved
+          overviewStore.values[key] = resolved
+          for (const listener of overviewStore.listeners) listener(key, resolved)
+          return resolved
+        }
         const useCachedState = (key, fallback) => {
-          const [value, setRaw] = useState(() => (key in overviewStateRef.current ? overviewStateRef.current[key] : (typeof fallback === 'function' ? fallback() : fallback)))
-          const setValue = (next) => setRaw((prev) => {
-            const resolved = typeof next === 'function' ? next(prev) : next
-            overviewStateRef.current[key] = resolved
-            return resolved
-          })
-          return [value, setValue]
+          if (!(key in overviewStore.values)) {
+            overviewStore.values[key] = typeof fallback === 'function' ? fallback() : fallback
+          }
+          return [overviewStore.values[key], (next) => { writeOverviewStore(key, next) }]
         }
         // 概览宽窄档位由实测宽度驱动：compact ≤440、stack <960、dual 960–1119、wide ≥1120。
         const [overviewRef, overviewWidth] = useElementWidth()
@@ -161,13 +175,21 @@
         const [persistedSessions, setPersistedSessions] = useCachedState('persistedSessions', null)
         const [updateError, setUpdateError] = useCachedState('updateError', null)
         const [updateNetwork, setUpdateNetwork] = useCachedState('updateNetwork', null)
-        const [retryingUpdate, setRetryingUpdate] = useState(false)
-        const [retryCooling, setRetryCooling] = useState(false)
+        const [updateRetryUntil, setUpdateRetryUntil] = useCachedState('updateRetryUntil', 0)
+        const [retryingUpdate, setRetryingUpdate] = useCachedState('retryingUpdate', false)
+        const [retryCooling, setRetryCooling] = useState(() => updateRetryUntil > Date.now())
         useEffect(() => {
-          const delay = updateNetwork?.retryAfterMs
-          setRetryCooling(delay > 0)
-          if (delay > 0) return serviceTimer.timeout(() => setRetryCooling(false), delay)
-        }, [updateNetwork])
+          const remaining = updateRetryUntil > 0 ? Math.max(0, updateRetryUntil - Date.now()) : 0
+          setRetryCooling(remaining > 0)
+          if (remaining <= 0) {
+            if (updateRetryUntil > 0) setUpdateRetryUntil(0)
+            return undefined
+          }
+          return serviceTimer.timeout(() => {
+            setRetryCooling(false)
+            setUpdateRetryUntil(0)
+          }, remaining)
+        }, [updateRetryUntil])
         const [overviewErrors, setOverviewErrors] = useCachedState('overviewErrors', () => ({ models: [], tools: [] }))
         const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
         const actionsMenuRef = useRef(null)
@@ -211,25 +233,23 @@
         }, [widgetDragId])
         const [overviewStorage, setOverviewStorage] = useCachedState('overviewStorage', null)
         const [overviewStorageReady, setOverviewStorageReady] = useCachedState('overviewStorageReady', false)
-        const [overviewStorageBusy, setOverviewStorageBusy] = useState(false)
-        const [overviewStorageError, setOverviewStorageError] = useState(null)
+        const [overviewStorageBusy, setOverviewStorageBusy] = useCachedState('overviewStorageBusy', false)
+        const [overviewStorageError, setOverviewStorageError] = useCachedState('overviewStorageError', null)
         const [overviewGit, setOverviewGit] = useCachedState('overviewGit', null)
         const [overviewGitReady, setOverviewGitReady] = useCachedState('overviewGitReady', false)
-        const [overviewGitBusy, setOverviewGitBusy] = useState(false)
-        const [overviewGitError, setOverviewGitError] = useState(null)
+        const [overviewGitBusy, setOverviewGitBusy] = useCachedState('overviewGitBusy', false)
+        const [overviewGitError, setOverviewGitError] = useCachedState('overviewGitError', null)
         const [gitYear, setGitYear] = useCachedState('gitYear', () => new Date().getFullYear())
         const [gitSelectedRepo, setGitSelectedRepo] = useCachedState('gitSelectedRepo', null)
         const [gitReposExpanded, setGitReposExpanded] = useState(false)
-        const overviewGitRequestRef = useRef(0)
-        const overviewStorageRequestRef = useRef(0)
         // 概览手动刷新反馈（今日用量/走势共享同一数据源，因此共用同一个反馈键）。
         const { run: runRefreshFeedback, phaseOf: refreshPhaseOf, messageOf: refreshMessageOf } = useRefreshFeedback()
-        const [upgradeBusy, setUpgradeBusy] = useState(false)
-        const [desktopUpdateBusy, setDesktopUpdateBusy] = useState(false)
-        const [upgradeError, setUpgradeError] = useState(null)
+        const [upgradeBusy, setUpgradeBusy] = useCachedState('upgradeBusy', false)
+        const [desktopUpdateBusy, setDesktopUpdateBusy] = useCachedState('desktopUpdateBusy', false)
+        const [upgradeError, setUpgradeError] = useCachedState('upgradeError', null)
         // 疑似手动启动环境的升级两段式：确认后果 → 仍要升级；成功后不自动退出，改示指引。
         const [upgradeManualConfirm, setUpgradeManualConfirm] = useState(false)
-        const [upgradeManualPending, setUpgradeManualPending] = useState(false)
+        const [upgradeManualPending, setUpgradeManualPending] = useCachedState('upgradeManualPending', false)
         const [modelErrorsOpen, setModelErrorsOpen] = useCachedState('modelErrorsOpen', false)
         const [toolErrorsOpen, setToolErrorsOpen] = useCachedState('toolErrorsOpen', false)
         const kpiUnknown = () => React.createElement('span', { className: 'dshsvc-kpi-unknown' }, '—')
@@ -330,7 +350,10 @@
         }, [])
         // 更新快照的统一落库口径：失败只置错误文案，成功同时清掉旧的错误态。
         const applyUpdateResult = (res) => {
-          setUpdateNetwork(res?.value?.updateNetwork ?? res?.updateNetwork ?? null)
+          const nextNetwork = res?.value?.updateNetwork ?? res?.updateNetwork ?? null
+          setUpdateNetwork(nextNetwork)
+          const retryAfterMs = Number(nextNetwork?.retryAfterMs) || 0
+          setUpdateRetryUntil(retryAfterMs > 0 ? Date.now() + retryAfterMs : 0)
           if (!res || res.ok === false) { setUpdateError(translate('update.unavailable')); return }
           setUpdateInfo(res.value)
           setUpdateError(null)
@@ -622,12 +645,12 @@
           if (!featureEnabled('spaceCleanup')) return { ok: false }
           if (overviewCache.current.storageBusy) return { ok: false, skipped: true }
           overviewCache.current.storageBusy = true
-          const requestId = ++overviewStorageRequestRef.current
+          const requestId = (overviewCache.current.storageRequestId = (overviewCache.current.storageRequestId || 0) + 1)
           setOverviewStorageBusy(true)
           setOverviewStorageError(null)
           try {
             const res = await rpcCall('cleanup-history', {})
-            if (overviewStorageRequestRef.current !== requestId) return { ok: false, skipped: true }
+            if (overviewCache.current.storageRequestId !== requestId) return { ok: false, skipped: true }
             if (res && res.ok !== false && res.value) {
               overviewCache.current.storage = Date.now()
               setOverviewStorage(res.value)
@@ -639,13 +662,13 @@
               return { ok: false, message: translate('overview.widgetLoadFailed') }
             }
           } catch (_) {
-            if (overviewStorageRequestRef.current !== requestId) return { ok: false, skipped: true }
+            if (overviewCache.current.storageRequestId !== requestId) return { ok: false, skipped: true }
             setOverviewStorageReady(true)
             setOverviewStorageError(translate('overview.widgetLoadFailed'))
             return { ok: false, message: translate('overview.widgetLoadFailed') }
           } finally {
             overviewCache.current.storageBusy = false
-            if (overviewStorageRequestRef.current === requestId) setOverviewStorageBusy(false)
+            if (overviewCache.current.storageRequestId === requestId) setOverviewStorageBusy(false)
           }
         }
         useEffect(() => {
@@ -656,7 +679,7 @@
         }, [overviewLayoutReady, overviewWidgets.enabled.storage, features.spaceCleanup])
         // 概览自选「仓库提交活跃度」卡：仅开启并在概览页时读取宿主工作区 Git 提交统计。
         const reloadOverviewGit = async (force = false, targetYear = gitYear, isCurrent = () => true) => {
-          const requestId = ++overviewGitRequestRef.current
+          const requestId = (overviewCache.current.gitRequestId = (overviewCache.current.gitRequestId || 0) + 1)
           setOverviewGitBusy(true)
           setOverviewGitError(null)
           try {
@@ -665,7 +688,7 @@
               year: targetYear,
               timezoneOffsetMinutes: new Date().getTimezoneOffset(),
             })
-            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return { ok: false, skipped: true }
+            if (overviewCache.current.gitRequestId !== requestId || !isCurrent()) return { ok: false, skipped: true }
             if (res && res.ok !== false && res.value && res.value.year === targetYear) {
               setOverviewGit(res.value)
               setOverviewGitReady(true)
@@ -676,12 +699,12 @@
               return { ok: false, message: translate('overview.widgetLoadFailed') }
             }
           } catch (_) {
-            if (overviewGitRequestRef.current !== requestId || !isCurrent()) return { ok: false, skipped: true }
+            if (overviewCache.current.gitRequestId !== requestId || !isCurrent()) return { ok: false, skipped: true }
             setOverviewGitReady(true)
             setOverviewGitError(translate('overview.widgetLoadFailed'))
             return { ok: false, message: translate('overview.widgetLoadFailed') }
           } finally {
-            if (overviewGitRequestRef.current === requestId && isCurrent()) setOverviewGitBusy(false)
+            if (overviewCache.current.gitRequestId === requestId) setOverviewGitBusy(false)
           }
         }
         useEffect(() => {

@@ -276,10 +276,13 @@ test('collectPluginHealth matches a real pending fiber built by the installed Co
     await new Promise((resolve) => setTimeout(resolve, 10))
     assert.equal(pending.state, PLUGIN_FIBER_STATE.PENDING, 'the fixture fiber must really be waiting for beta')
     if ('committed' in pending) {
-      // 新版宿主（store 已拆成 committed/provisions）上复现缺陷成因。
+      // 新版宿主（store 已拆成 committed/provisions）上复现缺陷成因；
+      // 更高版 Cordis 已进一步移除私有 `_store`，仅在该私有字段仍存在时做形状校验。
       assert.equal(pending.committed, undefined, 'committed is only assigned once all deps are satisfied')
       assert.equal(pending.store, undefined, 'the legacy store field is gone on this host')
-      assert.deepEqual(Object.keys(pending._store), ['alpha', 'zero'], 'satisfied dependencies only live in the private _store')
+      if (pending._store && typeof pending._store === 'object') {
+        assert.deepEqual(Object.keys(pending._store), ['alpha', 'zero'], 'satisfied dependencies only live in the private _store')
+      }
     }
     const loader = {
       entries: () => [{ id: 'real-pending', options: { name: '@fixture/real-pending' }, disabled: false, fiber: pending }],
