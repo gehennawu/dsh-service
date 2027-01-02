@@ -163,7 +163,7 @@ test('contract: dynamic owner identity and complete raw baseline are captured by
 test('contract: legacy facade still speaks the fixed llm-pi-ai namespace and exposes no dynamic id', () => {
   const host = modernHost({ ns: 'acme-gateway', raw: { providers: { relay: { models: [] } } }, revision: 3 })
   const access = modelSettingsFor(host.ctx)
-  // model-workbench-routes.js reads the revision back through describe(['llm-pi-ai']).
+  // Model configuration routes read the revision back through describe(['llm-pi-ai']).
   assert.deepEqual(access.describe(), [{ ns: NS, revision: 3 }])
   assert.equal(access.get(NS).providers.relay.models.length, 0)
   assert.equal(access.get('other-namespace'), undefined)

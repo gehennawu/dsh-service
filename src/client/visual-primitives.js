@@ -11,7 +11,7 @@
         const sizeMod = size === 'sm' || size === 'xs' ? ' ' + SVC_BTN_CLASS + '--' + size : ''
         return SVC_BTN_CLASS + mod + sizeMod
       }
-      // 兼容垫片：保留给历史遗留未挂载分片（models-workbench.js）及隔离单测；现行 UI 一律走 svcButtonClass。
+      // 按钮内联样式助手（model-config / sessions 及隔离单测使用）；新 UI 优先走 svcButtonClass。
       const SVC_BTN_BASE = { minHeight: 'var(--dsh-svc-control-h, 36px)', padding: '6px 14px', borderRadius: 'var(--dsh-svc-radius-control)', border: '1px solid transparent', cursor: 'pointer', fontSize: '13px', fontWeight: 550, transition: 'border-color 120ms ease, color 120ms ease, background 120ms ease', lineHeight: '20px' }
       const svcButtonStyle = (variant) => {
         if (variant === 'primary') return { ...SVC_BTN_BASE, background: 'var(--dsh-svc-brand)', borderColor: 'var(--dsh-svc-brand)', color: 'var(--dsh-svc-brand-text)' }

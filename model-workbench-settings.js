@@ -425,8 +425,8 @@ function facade({
       fingerprint,
     }),
 
-    // Legacy facade shape consumed by model-workbench-routes.js: `get`/`describe`/`mutate`
-    // always speak the fixed `llm-pi-ai` namespace, while `namespace`/`identity` expose the
+    // Facade shape consumed by model-config-routes.js: `get`/`describe`/`mutate`
+    // speak the fixed `llm-pi-ai` namespace, while `namespace`/`identity` expose the
     // resolved host entry id.
     get: (key) => key === NS ? clone(raw) : undefined,
     describe: () => [{ ns: NS, revision }],
